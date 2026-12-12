@@ -67,7 +67,7 @@ describe('push notification, Vibes visibility, feed ranking, likes, and missed c
     const profileStore = read('src/store/profileStore.js');
 
     const likesStart = fsSvc.indexOf('async getUserTotalPostLikes');
-    const likesBody = fsSvc.slice(likesStart, likesStart + 4200);
+    const likesBody = fsSvc.slice(likesStart, likesStart + 6000);
     expect(likesBody).toMatch(/const statsLikes = Number\(post\?\.stats\?\.likes\);/);
     expect(likesBody).toMatch(/snap\.size >= effectiveLimit/);
     expect(likesBody).toMatch(/return null;/);

@@ -1774,32 +1774,50 @@ class UltimateCommentService {
           const likeRef = doc(this.firestore, 'comments', c.id, 'likes', viewerId);
           const dislikeRef = doc(this.firestore, 'comments', c.id, 'dislikes', viewerId);
           const reactionRef = doc(this.firestore, 'comments', c.id, 'reactions', viewerId);
-          const [likeSnap, dislikeSnap, reactionSnap] = await Promise.all([
-            getDoc(likeRef).catch(() => null),
-            getDoc(dislikeRef).catch(() => null),
-            getDoc(reactionRef).catch(() => null),
+          const [likeRes, dislikeRes, reactionRes] = await Promise.allSettled([
+            getDoc(likeRef),
+            getDoc(dislikeRef),
+            getDoc(reactionRef),
           ]);
-          const userLiked = likeSnap
-            ? Boolean(likeSnap.exists())
-            : Boolean(Array.isArray(c.likesBy) && c.likesBy.includes(viewerId));
-          const userDisliked = dislikeSnap
-            ? Boolean(dislikeSnap.exists())
-            : Boolean(Array.isArray(c.dislikesBy) && c.dislikesBy.includes(viewerId));
-          const userReaction = reactionSnap?.exists?.() ? (reactionSnap.data()?.emoji || null) : null;
-          c.userLiked = userLiked;
-          c.userDisliked = userDisliked;
-          c.userReaction = userReaction;
+          const allRead = likeRes.status === 'fulfilled'
+            && dislikeRes.status === 'fulfilled'
+            && reactionRes.status === 'fulfilled';
+          if (!allRead) {
+            logger.warn('Comment viewer state partially unavailable; keeping existing flags', {
+              commentId: c.id,
+              likeRead: likeRes.status,
+              dislikeRead: dislikeRes.status,
+              reactionRead: reactionRes.status,
+            });
+          }
+          // A failed edge read is not evidence of "not liked". `likesBy` is
+          // capped at REACTION_ARRAY_CAP, so using it as a failure fallback
+          // silently un-liked a comment for viewers past the cap.
+          if (likeRes.status === 'fulfilled') {
+            c.userLiked = likeRes.value.exists()
+              ? true
+              : Boolean(Array.isArray(c.likesBy) && c.likesBy.includes(viewerId));
+          }
+          if (dislikeRes.status === 'fulfilled') {
+            c.userDisliked = dislikeRes.value.exists()
+              ? true
+              : Boolean(Array.isArray(c.dislikesBy) && c.dislikesBy.includes(viewerId));
+          }
+          if (reactionRes.status === 'fulfilled') {
+            c.userReaction = reactionRes.value.exists() ? (reactionRes.value.data()?.emoji || null) : null;
+          }
+          if (!allRead) return;
           if (this.viewerStateCache.size > 500) {
             this.viewerStateCache.clear();
           }
           this.viewerStateCache.set(cacheKey, {
-            userLiked,
-            userDisliked,
-            userReaction,
+            userLiked: Boolean(c.userLiked),
+            userDisliked: Boolean(c.userDisliked),
+            userReaction: c.userReaction ?? null,
             expires: now + 60_000,
           });
         } catch (err) {
-          logger.debug('Comment viewer state hydration skipped', { commentId: c.id, error: err?.message });
+          logger.warn('Comment viewer state hydration skipped', { commentId: c.id, error: err?.message });
         }
       })
     );

@@ -4,6 +4,8 @@ import { getFirestoreInstance } from '../firebase/firebase.js';
 import { callFunction, FUNCTIONS } from './callableService.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { buildSharedContentReference } from '../config/messagingContracts.js';
+import { cacheManager } from '../utils/CacheManager.js';
+import { readWarmEvent, readWarmEvents, removeWarmEvent, writeWarmEvent, writeWarmEvents } from '../utils/localContentCache.js';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp } from "firebase/firestore";
 
 const EVENTS_PER_PAGE = 20;
@@ -14,6 +16,20 @@ class EventService {
   constructor() {
     this.db = null;
     this.initialized = false;
+    this._eventCache = cacheManager.namespace('event', 60 * 1000);
+    this._eventListCache = cacheManager.namespace('event_list', 45 * 1000);
+  }
+
+  _eventKey(eventId, viewerId) {
+    return `${viewerId || 'anon'}_${eventId}`;
+  }
+
+  _invalidateEvent(eventId, viewerId = null) {
+    if (eventId) {
+      this._eventCache.invalidatePattern(`*_${eventId}`);
+      if (viewerId) removeWarmEvent(viewerId, eventId);
+    }
+    this._eventListCache.clear();
   }
 
   async initialize() {
@@ -66,6 +82,7 @@ class EventService {
     };
 
     await setDoc(doc(this.db, 'events', eventId), eventData);
+    this._invalidateEvent(eventId, userId);
     return { id: eventId, ...eventData };
   }
 
@@ -74,15 +91,42 @@ class EventService {
    * @param {string} eventId - Event ID
    * @returns {Promise<Object|null>} Event data or null
    */
-  async getEvent(eventId) {
+  async getEvent(eventId, options = {}) {
+    if (!eventId) return null;
+    const viewerId = options.viewerId || null;
+    const forceRefresh = options.forceRefresh === true;
+    const cacheKey = this._eventKey(eventId, viewerId);
+
+    if (!forceRefresh) {
+      const cached = this._eventCache.get(cacheKey);
+      if (cached) return cached;
+      const warm = readWarmEvent(viewerId, eventId);
+      if (warm) {
+        this._eventCache.set(cacheKey, warm, 60 * 1000);
+        this._refreshEvent(eventId, viewerId).catch((err) => {
+          logger.debug('[Event] background refresh skipped', { eventId, error: err?.message });
+        });
+        return warm;
+      }
+    }
+
+    return this._refreshEvent(eventId, viewerId);
+  }
+
+  async _refreshEvent(eventId, viewerId = null) {
     await this.initialize();
     const snap = await getDoc(doc(this.db, 'events', eventId));
-    
+
     if (!snap.exists()) {
+      this._eventCache.delete(this._eventKey(eventId, viewerId));
+      removeWarmEvent(viewerId, eventId);
       return null;
     }
-    
-    return { id: snap.id, ...snap.data() };
+
+    const event = { id: snap.id, ...snap.data() };
+    this._eventCache.set(this._eventKey(eventId, viewerId), event, 60 * 1000);
+    writeWarmEvent(viewerId, eventId, event);
+    return event;
   }
 
   /**
@@ -118,6 +162,7 @@ class EventService {
     });
 
     await updateDoc(doc(this.db, 'events', eventId), updateData);
+    this._invalidateEvent(eventId, userId);
     return true;
   }
 
@@ -147,6 +192,7 @@ class EventService {
     // turn a successful cancellation into a reported error.
     await this.notifyAttendees(eventId, 'Event Cancelled', 'This event has been cancelled by the organizer.')
       .catch((err) => logger.warn('Event cancellation notice failed', { eventId, error: err?.message }));
+    this._invalidateEvent(eventId, userId);
 
     return true;
   }
@@ -171,6 +217,7 @@ class EventService {
       status: 'published',
       updatedAt: serverTimestamp()
     });
+    this._invalidateEvent(eventId, userId);
 
     return true;
   }
@@ -193,6 +240,7 @@ class EventService {
     };
     if (idempotencyKey) payload.idempotencyKey = idempotencyKey;
     const result = await callFunction(FUNCTIONS.REGISTER_FOR_EVENT, payload);
+    this._invalidateEvent(eventId, userId);
     return {
       success: true,
       status: result?.status || (status === 'interested' ? 'interested' : 'registered'),
@@ -206,11 +254,13 @@ class EventService {
    */
   async refundEventTicket({ ticketId = null, eventId = null, reason = 'requested_by_user' } = {}) {
     await this.initialize();
-    return callFunction(FUNCTIONS.REFUND_EVENT_TICKET, {
+    const result = await callFunction(FUNCTIONS.REFUND_EVENT_TICKET, {
       ...(ticketId ? { ticketId } : {}),
       ...(eventId ? { eventId } : {}),
       reason,
     });
+    if (eventId) this._invalidateEvent(eventId);
+    return result;
   }
 
   /**
@@ -236,6 +286,7 @@ class EventService {
   async cancelRegistration(eventId, _userId) {
     await this.initialize();
     const res = await callFunction(FUNCTIONS.CANCEL_EVENT_REGISTRATION, { eventId });
+    this._invalidateEvent(eventId, _userId);
     return { success: true, refunded: Boolean(res?.refunded) };
   }
 
@@ -247,6 +298,7 @@ class EventService {
   async promoteFromWaitlist(eventId) {
     await this.initialize();
     const result = await callFunction(FUNCTIONS.PROMOTE_EVENT_WAITLIST, { eventId });
+    this._invalidateEvent(eventId);
     return result?.promotedUserId || null;
   }
 
@@ -260,6 +312,7 @@ class EventService {
   async checkInAttendee(eventId, attendeeId, _organizerId) {
     await this.initialize();
     await callFunction(FUNCTIONS.CHECK_IN_EVENT_ATTENDEE, { eventId, attendeeId });
+    this._invalidateEvent(eventId, _organizerId);
     return true;
   }
 
@@ -307,8 +360,21 @@ class EventService {
       userId = null,
       startAfterId = null,
       viewerId = null,
-      searchQuery = null
+      searchQuery = null,
+      forceRefresh = false,
     } = options;
+
+    const listScope = `ev_${sortBy}_${Array.isArray(status) ? status.join('-') : status || 'default'}_${type || 'all'}_${communityId || 'all'}_${userId || 'all'}_${String(searchQuery || '').toLowerCase().slice(0, 50)}_p${page}`;
+    const listCacheKey = `${viewerId || 'anon'}_${listScope}`;
+    if (!forceRefresh && page === 1 && !startAfterId) {
+      const cached = this._eventListCache.get(listCacheKey);
+      if (cached) return cached;
+      const warm = readWarmEvents(viewerId, listScope);
+      if (warm) {
+        this._eventListCache.set(listCacheKey, warm, 45 * 1000);
+        return warm;
+      }
+    }
 
     const hiddenAuthors = await this._getHiddenAuthors(viewerId);
 
@@ -389,12 +455,17 @@ class EventService {
     // a hidden organizer on a full page shortens `events` below EVENTS_PER_PAGE
     // and would falsely report the end of the list, stranding later pages.
     const hasMore = querySnapshot.docs.length === EVENTS_PER_PAGE;
-    return {
+    const result = {
       events,
       hasMore,
       page,
       nextCursor: hasMore && querySnapshot.docs.length ? querySnapshot.docs[querySnapshot.docs.length - 1].id : null
     };
+    if (page === 1 && !startAfterId && !searchTerm) {
+      this._eventListCache.set(listCacheKey, result, 45 * 1000);
+      writeWarmEvents(viewerId, listScope, result);
+    }
+    return result;
   }
 
   /**
@@ -525,7 +596,9 @@ class EventService {
    * @returns {Promise<Object>} Statistics
    */
   async getEventStats(eventId) {
-    const event = await this.getEvent(eventId);
+    // Counters derive from the attendees map, which the compact warm snapshot
+    // intentionally omits — always read the authoritative document.
+    const event = await this.getEvent(eventId, { forceRefresh: true });
     if (!event) throw new Error('Event not found');
 
     const attendees = Object.values(event.attendees || {});

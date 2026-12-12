@@ -104,7 +104,7 @@ describe('server-maintained aggregates', () => {
   it('total post likes reads the server aggregate first', () => {
     const svc = read('src/services/firestoreService.js');
     const start = svc.indexOf('getUserTotalPostLikes');
-    const body = svc.slice(start, start + 2500);
+    const body = svc.slice(start, start + 4000);
     expect(body).toMatch(/metrics\?\.likesCount|metrics\.likesCount/);
     expect(body).toMatch(/getDoc\(/);
   });

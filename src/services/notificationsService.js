@@ -568,7 +568,10 @@ class UltimateNotificationsService {
           let snap;
           try {
             snap = await this.fs.getDocs(this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(pageSize)));
-          } catch {
+          } catch (orderErr) {
+            logger.warn('[Notifications] ordered inbox fallback failed; reading unsorted page', {
+              error: orderErr?.message,
+            });
             snap = await this.fs.getDocs(this.fs.query(notifsRef, this.fs.limit(pageSize)));
           }
           const hidden = await this._getHiddenSenders(userId);
@@ -1182,7 +1185,32 @@ class UltimateNotificationsService {
             if (change.type === 'added') added.push(notification);
             else if (change.type === 'modified') modified.push(notification);
           });
-          if (!isFirstSnapshot && added.some((n) => n && n.read === false)) {
+          // Never hold the batch behind the graph read: use the cached set when it is
+          // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
+          const cachedHidden = this.hiddenSendersCache.get(userId);
+          // The first snapshot is the inbox itself, not a background update:
+          // wait for the real hidden set and fail closed if it cannot resolve.
+          // A live update keeps the short cap so a slow safety read cannot
+          // stall the badge.
+          const hidden = cachedHidden ?? (isFirstSnapshot
+            ? await this._getHiddenSenders(userId)
+            : await raceWithTimeout(this._getHiddenSenders(userId), 1500, { fallback: null }));
+          if (cancelled) return;
+          const hiddenKnown = hidden instanceof Set;
+          if (!hiddenKnown && !isFirstSnapshot) {
+            // Fail closed for a live update: showing an unknown sender could
+            // leak a blocked/muted notification. The inbox's next open still
+            // resolves the full hidden set and filters it there.
+            logger.warn('[notifications] hidden-sender lookup timed out; suppressing live update', { userId });
+            return;
+          }
+          const effectiveHidden = hiddenKnown ? hidden : new Set();
+          const visibleAdded = this._filterHiddenSenders(added, effectiveHidden);
+          const visibleModified = this._filterHiddenSenders(modified, effectiveHidden);
+          // Toast/sound/badge must be driven by the visible set. A blocked or
+          // muted sender could otherwise still ring the device even though the
+          // row was filtered out of the callback.
+          if (!isFirstSnapshot && visibleAdded.some((n) => n && n.read === false)) {
             const curAdj = this._readUnreadAdjustment(userId);
             if (curAdj && typeof curAdj.baselineTotal !== 'number') {
               this._writeUnreadAdjustment(userId, null);
@@ -1190,7 +1218,7 @@ class UltimateNotificationsService {
             if (hasWindow && typeof window.dispatchEvent === 'function') {
               window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
             }
-            const firstUnread = added.find((n) => n && n.read === false);
+            const firstUnread = visibleAdded.find((n) => n && n.read === false);
             if (firstUnread) {
               this._emitForegroundNotification({
                 id: firstUnread.id,
@@ -1203,15 +1231,10 @@ class UltimateNotificationsService {
             }
             playUiSound('notification');
           }
-          // Never hold the batch behind the graph read: use the cached set when it is
-          // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
-          const hidden = this.hiddenSendersCache.get(userId)
-            ?? await raceWithTimeout(this._getHiddenSenders(userId), 500, { fallback: new Set() });
-          if (cancelled) return;
           callback({
             type: 'update',
-            added: this._filterHiddenSenders(added, hidden),
-            modified: this._filterHiddenSenders(modified, hidden),
+            added: visibleAdded,
+            modified: visibleModified,
             removed,
             snapshotIds,
             isFirstSnapshot,

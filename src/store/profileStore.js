@@ -1201,50 +1201,9 @@ export const useProfileStore = create(
             __log.warn('Local post merge into profile failed', e?.message);
           }
 
-          const livePosts = (userPosts || []).filter(
-            (p) => p && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled'
-          );
-          const liveLoadedCount = livePosts.length;
-          let nextPostsCount = null;
-          if (result && result.hasMore === false) {
-            // When all pages are loaded (including 0 posts), the loaded count is exact.
-            nextPostsCount = liveLoadedCount;
-          } else if (typeof firestoreService.getUserPostsCount === 'function') {
-            const counted = await firestoreService.getUserPostsCount(userId, queryOpts).catch(() => null);
-            if (typeof counted === 'number' && Number.isFinite(counted)) {
-              nextPostsCount = Math.max(counted, liveLoadedCount);
-            } else if (liveLoadedCount > 0) {
-              nextPostsCount = liveLoadedCount;
-            }
-          }
-
-          const loadedLikesTotal = livePosts.reduce((sum, p) => {
-            const statsLikes = Number(p?.stats?.likes);
-            const fallbackLikes = Number(p?.likes ?? p?.stats?.likes ?? p?.likesCount ?? 0);
-            const likes = Number.isFinite(statsLikes) ? statsLikes : fallbackLikes;
-            return sum + (Number.isFinite(likes) && likes > 0 ? likes : 0);
-          }, 0);
-          const activeProfile = get().profile;
-          const profileMetrics =
-            activeProfile && (activeProfile.id === userId || activeProfile.uid === userId)
-              ? activeProfile.metrics
-              : undefined;
-          const metricLikes = Number(profileMetrics?.likesCount ?? profileMetrics?.totalLikes ?? 0);
-          const safeMetricLikes = Number.isFinite(metricLikes) && metricLikes > 0 ? metricLikes : 0;
-          let nextLikesCount = null;
-          if (result && result.hasMore === false) {
-            nextLikesCount = Math.max(loadedLikesTotal, safeMetricLikes);
-          } else if (typeof firestoreService.getUserTotalPostLikes === 'function') {
-            const aggregatedLikes = await firestoreService
-              .getUserTotalPostLikes(userId, { ...queryOpts, profileMetrics, postsCount: nextPostsCount })
-              .catch(() => null);
-            if (typeof aggregatedLikes === 'number' && Number.isFinite(aggregatedLikes)) {
-              nextLikesCount = Math.max(aggregatedLikes, loadedLikesTotal, safeMetricLikes);
-            } else if (safeMetricLikes > 0 || loadedLikesTotal > 0) {
-              nextLikesCount = Math.max(loadedLikesTotal, safeMetricLikes);
-            }
-          }
-
+          // Overlay sharded counters before deriving any displayed total. The
+          // stored `stats.likes` is seeded 0 and only the shard sum is live, so
+          // a total computed before this step reads a fabricated zero.
           try {
             countersManager.seedFromItems?.(userPosts, {
               collection: 'posts',
@@ -1256,61 +1215,191 @@ export const useProfileStore = create(
               fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
               scope: 'stats',
             });
-          } catch {
-            /* countersManager hydration is best-effort */
+          } catch (hydrateErr) {
+            __log.warn('Profile post counter hydration skipped', hydrateErr?.message);
           }
+
+          const livePosts = (userPosts || []).filter(
+            (p) => p && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled'
+          );
+          const liveLoadedCount = livePosts.length;
+          const activeProfile = get().profile;
+          const previousPostsCount = get().postsCount;
+          const previousLikesCount = get().postsLikesCount;
+          const rawProfilePostCount = Number(activeProfile?.postCount ?? activeProfile?.postsCount);
+          const profilePostCount = Number.isFinite(rawProfilePostCount) && rawProfilePostCount >= 0
+            ? rawProfilePostCount
+            : null;
+          const profileMetrics =
+            activeProfile && (activeProfile.id === userId || activeProfile.uid === userId)
+              ? activeProfile.metrics
+              : undefined;
+          const rawMetricLikes = Number(profileMetrics?.likesCount ?? profileMetrics?.totalLikes);
+          const metricLikes = Number.isFinite(rawMetricLikes) && rawMetricLikes >= 0 ? rawMetricLikes : null;
+
+          let nextPostsCount = null;
+          if (result && result.hasMore === false) {
+            // When all pages are loaded (including 0 posts), the loaded count is exact.
+            nextPostsCount = liveLoadedCount;
+          } else {
+            const knownPosts = [profilePostCount, previousPostsCount, liveLoadedCount > 0 ? liveLoadedCount : null]
+              .filter((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0);
+            nextPostsCount = knownPosts.length > 0 ? Math.max(...knownPosts) : null;
+          }
+
+          const loadedLikesTotal = livePosts.reduce((sum, p) => {
+            const statsLikes = Number(p?.stats?.likes);
+            const fallbackLikes = Number(p?.likes ?? p?.likesCount ?? 0);
+            const likes = Number.isFinite(statsLikes) ? statsLikes : fallbackLikes;
+            return sum + (Number.isFinite(likes) && likes > 0 ? likes : 0);
+          }, 0);
+          let nextLikesCount = null;
+          if (result && result.hasMore === false) {
+            nextLikesCount = Math.max(loadedLikesTotal, metricLikes ?? 0);
+          } else {
+            const knownLikes = [metricLikes, previousLikesCount, loadedLikesTotal > 0 ? loadedLikesTotal : null]
+              .filter((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0);
+            nextLikesCount = knownLikes.length > 0 ? Math.max(...knownLikes) : null;
+          }
+
+          // A missing aggregate must never erase a real cached count. Keep the
+          // last known value in state and in both caches until a refinement
+          // arrives.
+          const resolvedPostsCount = nextPostsCount ?? previousPostsCount ?? null;
+          const resolvedLikesCount = nextLikesCount ?? previousLikesCount ?? null;
 
           if (!get()._isLoadCurrent('posts', __seq)) return;
           set((state) => {
             state.posts = userPosts;
-            if (nextPostsCount !== null) {
-              state.postsCount = nextPostsCount;
+            if (resolvedPostsCount !== null) {
+              state.postsCount = resolvedPostsCount;
               if (state.profile && (state.profile.id === userId || state.profile.uid === userId)) {
                 const existingCount = Number(state.profile.postCount);
-                if (!result?.hasMore || !Number.isFinite(existingCount) || nextPostsCount > existingCount) {
-                  state.profile.postCount = nextPostsCount;
+                if (!result?.hasMore || !Number.isFinite(existingCount) || resolvedPostsCount > existingCount) {
+                  state.profile.postCount = resolvedPostsCount;
                 }
               }
             }
-            if (typeof nextLikesCount === 'number' && Number.isFinite(nextLikesCount)) {
-              state.postsLikesCount = nextLikesCount;
+            if (typeof resolvedLikesCount === 'number' && Number.isFinite(resolvedLikesCount)) {
+              state.postsLikesCount = resolvedLikesCount;
               if (state.profile && (state.profile.id === userId || state.profile.uid === userId)) {
-                state.profile.likesReceived = nextLikesCount;
+                state.profile.likesReceived = resolvedLikesCount;
               }
             }
             state.postsLoading = false;
             state.postsHasMore = result.hasMore || false;
             state.postsCursor = result.nextCursor || null;
+            state.postsError = null;
           });
           syncActiveSwrCache(userId, {
             posts: userPosts,
-            postsCount: nextPostsCount,
-            postsLikesCount: nextLikesCount,
+            postsCount: resolvedPostsCount,
+            postsLikesCount: resolvedLikesCount,
             postsHasMore: result?.hasMore || false,
             postsCursor: result?.nextCursor || null,
           });
           if (!options.viewAs) {
             writeWarmProfilePosts(warmKeyViewer, userId, {
               posts: userPosts,
-              postsCount: nextPostsCount,
-              postsLikesCount: nextLikesCount,
+              postsCount: resolvedPostsCount,
+              postsLikesCount: resolvedLikesCount,
               hasMore: result?.hasMore || false,
               nextCursor: result?.nextCursor || null,
             });
           }
           if (viewerId && userId === viewerId && (!options.viewAs || options.viewAs === 'owner')) {
             const warmCountPatch = {};
-            if (nextPostsCount !== null) {
-              warmCountPatch.postCount = nextPostsCount;
-              warmCountPatch.postsCount = nextPostsCount;
+            if (resolvedPostsCount !== null) {
+              warmCountPatch.postCount = resolvedPostsCount;
+              warmCountPatch.postsCount = resolvedPostsCount;
             }
-            if (typeof nextLikesCount === 'number' && Number.isFinite(nextLikesCount)) {
-              warmCountPatch.likesReceived = nextLikesCount;
-              warmCountPatch.postsLikesCount = nextLikesCount;
+            if (typeof resolvedLikesCount === 'number' && Number.isFinite(resolvedLikesCount)) {
+              warmCountPatch.likesReceived = resolvedLikesCount;
+              warmCountPatch.postsLikesCount = resolvedLikesCount;
             }
             if (Object.keys(warmCountPatch).length > 0) {
               patchWarmProfile(userId, warmCountPatch);
             }
+          }
+
+          // Lifetime aggregates are refinements, not prerequisites for the
+          // first page. Resolve them after the grid has painted so a slow
+          // 250-document aggregate never holds the profile skeleton open.
+          if (result?.hasMore !== false && typeof firestoreService.getUserTotalPostLikes === 'function'
+            && (metricLikes === null || metricLikes < loadedLikesTotal)) {
+            firestoreService
+              .getUserTotalPostLikes(userId, {
+                ...queryOpts,
+                // The page limit is a grid concern; the lifetime sample must
+                // use its own bounded maximum or every author with more than
+                // one page is reported as an unavailable total.
+                limit: 250,
+                minimumExpected: loadedLikesTotal,
+                profileMetrics,
+                postsCount: resolvedPostsCount,
+              })
+              .then((aggregatedLikes) => {
+                if (!get()._isLoadCurrent('posts', __seq)) return;
+                if (typeof aggregatedLikes !== 'number' || !Number.isFinite(aggregatedLikes)) return;
+                const latest = get();
+                const refinedLikes = Math.max(aggregatedLikes, latest.postsLikesCount ?? 0);
+                set((state) => {
+                  state.postsLikesCount = refinedLikes;
+                  if (state.profile && (state.profile.id === userId || state.profile.uid === userId)) {
+                    state.profile.likesReceived = refinedLikes;
+                  }
+                });
+                syncActiveSwrCache(userId, {
+                  posts: latest.posts,
+                  postsLikesCount: refinedLikes,
+                });
+                if (!options.viewAs) {
+                  writeWarmProfilePosts(warmKeyViewer, userId, {
+                    posts: latest.posts,
+                    postsCount: latest.postsCount,
+                    postsLikesCount: refinedLikes,
+                    hasMore: latest.postsHasMore,
+                    nextCursor: latest.postsCursor,
+                  });
+                }
+              })
+              .catch((likesErr) => __log.warn('Lifetime post likes refinement skipped', likesErr?.message));
+          }
+          // A stored count that is missing or no larger than the page already
+          // loaded is stale; ask the server for the authoritative total. A
+          // larger stored count is already ahead of the page and needs no read.
+          const needsAuthoritativePostCount = profilePostCount === null
+            || profilePostCount <= liveLoadedCount;
+          if (result?.hasMore !== false && needsAuthoritativePostCount
+            && typeof firestoreService.getUserPostsCount === 'function') {
+            firestoreService
+              .getUserPostsCount(userId, queryOpts)
+              .then((counted) => {
+                if (!get()._isLoadCurrent('posts', __seq)) return;
+                if (typeof counted !== 'number' || !Number.isFinite(counted)) return;
+                const latest = get();
+                const refinedPosts = Math.max(counted, latest.postsCount ?? 0, liveLoadedCount);
+                set((state) => {
+                  state.postsCount = refinedPosts;
+                  if (state.profile && (state.profile.id === userId || state.profile.uid === userId)) {
+                    state.profile.postCount = refinedPosts;
+                  }
+                });
+                syncActiveSwrCache(userId, {
+                  posts: latest.posts,
+                  postsCount: refinedPosts,
+                });
+                if (!options.viewAs) {
+                  writeWarmProfilePosts(warmKeyViewer, userId, {
+                    posts: latest.posts,
+                    postsCount: refinedPosts,
+                    postsLikesCount: latest.postsLikesCount,
+                    hasMore: latest.postsHasMore,
+                    nextCursor: latest.postsCursor,
+                  });
+                }
+              })
+              .catch((countErr) => __log.warn('Lifetime post count refinement skipped', countErr?.message));
           }
         } catch (error) {
           __log.error('❌ Load posts failed:', error);
@@ -1361,7 +1450,9 @@ export const useProfileStore = create(
           // Drop ids already in the feed: a post created between pages can
           // reappear on the next cursor page and would otherwise duplicate.
           const seen = new Set(state.posts.map((p) => p.id));
-          const fresh = (result.posts || []).filter((p) => p && !seen.has(p.id));
+          const fresh = (result.posts || []).filter(
+            (p) => p && !seen.has(p.id) && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled'
+          );
           state.posts = [...state.posts, ...fresh];
           const livePosts = state.posts.filter(
             (p) => p && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled'
@@ -1378,22 +1469,42 @@ export const useProfileStore = create(
             }
           }
           if (!result.hasMore) {
+            // `stats.likes` is the sharded-overlay field; a legacy top-level
+            // `likes` may still hold the create-time 0 and must not win.
             const fullLikesTotal = livePosts.reduce((sum, p) => {
-              const likes = Number(p?.likes ?? p?.stats?.likes ?? p?.likesCount ?? 0);
+              const statsLikes = Number(p?.stats?.likes);
+              const fallbackLikes = Number(p?.likes ?? p?.likesCount ?? 0);
+              const likes = Number.isFinite(statsLikes) ? statsLikes : fallbackLikes;
               return sum + (Number.isFinite(likes) && likes > 0 ? likes : 0);
             }, 0);
-            state.postsLikesCount = fullLikesTotal;
+            const reconciledLikes = Math.max(fullLikesTotal, state.postsLikesCount || 0);
+            state.postsLikesCount = reconciledLikes;
             if (state.profile && (state.profile.id === userId || state.profile.uid === userId)) {
-              state.profile.likesReceived = fullLikesTotal;
+              state.profile.likesReceived = reconciledLikes;
             }
           }
           state.postsLoading = false;
           state.postsHasMore = result.hasMore || false;
           state.postsCursor = result.nextCursor || null;
+          state.postsError = null;
         });
         const viewerNow = get().viewerUid || useAppStore.getState().currentUser?.uid || null;
+        const updatedState = get();
+        syncActiveSwrCache(userId, {
+          posts: updatedState.posts,
+          postsCount: updatedState.postsCount,
+          postsLikesCount: updatedState.postsLikesCount,
+          postsHasMore: updatedState.postsHasMore,
+          postsCursor: updatedState.postsCursor,
+        });
+        writeWarmProfilePosts(viewerNow || 'anon', userId, {
+          posts: updatedState.posts,
+          postsCount: updatedState.postsCount,
+          postsLikesCount: updatedState.postsLikesCount,
+          hasMore: updatedState.postsHasMore,
+          nextCursor: updatedState.postsCursor,
+        });
         if (viewerNow && userId === viewerNow && !result.hasMore) {
-          const updatedState = get();
           patchWarmProfile(userId, {
             ...(typeof updatedState.postsCount === 'number' ? { postCount: updatedState.postsCount, postsCount: updatedState.postsCount } : {}),
             ...(typeof updatedState.postsLikesCount === 'number' ? { likesReceived: updatedState.postsLikesCount, postsLikesCount: updatedState.postsLikesCount } : {}),

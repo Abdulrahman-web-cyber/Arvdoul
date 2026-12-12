@@ -38,6 +38,16 @@ export const LOCAL_PUBLIC_PROFILE_WARM_PREFIX = 'arvdoul_pub_profile_warm_';
 export const LOCAL_PROFILE_POSTS_WARM_PREFIX = 'arvdoul_profile_posts_warm_';
 export const LOCAL_COMMENTS_WARM_PREFIX = 'arvdoul_comments_warm_';
 export const LOCAL_CALLS_WARM_PREFIX = 'arvdoul_calls_warm_';
+export const LOCAL_COMMUNITY_WARM_PREFIX = 'arvdoul_community_warm_';
+export const LOCAL_COMMUNITIES_WARM_PREFIX = 'arvdoul_communities_warm_';
+export const LOCAL_EVENT_WARM_PREFIX = 'arvdoul_event_warm_';
+export const LOCAL_EVENTS_WARM_PREFIX = 'arvdoul_events_warm_';
+export const LOCAL_RELATIONSHIP_WARM_PREFIX = 'arvdoul_relationship_warm_';
+export const LOCAL_ECONOMY_WARM_PREFIX = 'arvdoul_economy_warm_';
+export const LOCAL_SEARCH_WARM_PREFIX = 'arvdoul_search_warm_';
+export const LOCAL_SAVED_WARM_PREFIX = 'arvdoul_saved_warm_';
+export const LOCAL_MARKETPLACE_WARM_PREFIX = 'arvdoul_marketplace_warm_';
+export const LOCAL_SPACES_WARM_PREFIX = 'arvdoul_spaces_warm_';
 
 const CREATE_POST_DB_NAME = 'arvdoul_create_post_v6';
 const CREATE_POST_DB_VERSION = 5;
@@ -54,6 +64,14 @@ const CREATE_POST_STORES_TO_SCRUB = [
 
 const WARM_TTL_MS = 24 * 60 * 60 * 1000;
 const SHORT_WARM_TTL_MS = 6 * 60 * 60 * 1000;
+const COMMUNITY_WARM_TTL_MS = 10 * 60 * 1000;
+const EVENT_WARM_TTL_MS = 10 * 60 * 1000;
+const RELATIONSHIP_WARM_TTL_MS = 60 * 1000;
+const ECONOMY_WARM_TTL_MS = 2 * 60 * 1000;
+const SEARCH_WARM_TTL_MS = 10 * 60 * 1000;
+const SAVED_WARM_TTL_MS = 5 * 60 * 1000;
+const MARKETPLACE_WARM_TTL_MS = 5 * 60 * 1000;
+const SPACES_WARM_TTL_MS = 2 * 60 * 1000;
 const WARM_CACHE_SCHEMA_VERSION = 2;
 const COMMENTS_STORE_KEY = 'arvdoul_comments_store_v63';
 const COMMENT_DRAFT_PREFIX = 'arvdoul_comment_draft';
@@ -164,7 +182,20 @@ export function sweepStaleWarmCaches({
       key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
       key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
       key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
-      key.startsWith(LOCAL_COMMENTS_WARM_PREFIX);
+      key.startsWith(LOCAL_COMMENTS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_SETTINGS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_GRAPH_WARM_PREFIX) ||
+      key.startsWith(LOCAL_CALLS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_COMMUNITY_WARM_PREFIX) ||
+      key.startsWith(LOCAL_COMMUNITIES_WARM_PREFIX) ||
+      key.startsWith(LOCAL_EVENT_WARM_PREFIX) ||
+      key.startsWith(LOCAL_EVENTS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_RELATIONSHIP_WARM_PREFIX) ||
+      key.startsWith(LOCAL_ECONOMY_WARM_PREFIX) ||
+      key.startsWith(LOCAL_SEARCH_WARM_PREFIX) ||
+      key.startsWith(LOCAL_SAVED_WARM_PREFIX) ||
+      key.startsWith(LOCAL_MARKETPLACE_WARM_PREFIX) ||
+      key.startsWith(LOCAL_SPACES_WARM_PREFIX);
 
     if (!isWarm) continue;
 
@@ -183,7 +214,20 @@ export function sweepStaleWarmCaches({
         key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
         key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
         key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
-        key.startsWith(LOCAL_COMMENTS_WARM_PREFIX)) &&
+        key.startsWith(LOCAL_COMMENTS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_SETTINGS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_GRAPH_WARM_PREFIX) ||
+        key.startsWith(LOCAL_CALLS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_COMMUNITY_WARM_PREFIX) ||
+        key.startsWith(LOCAL_COMMUNITIES_WARM_PREFIX) ||
+        key.startsWith(LOCAL_EVENT_WARM_PREFIX) ||
+        key.startsWith(LOCAL_EVENTS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_RELATIONSHIP_WARM_PREFIX) ||
+        key.startsWith(LOCAL_ECONOMY_WARM_PREFIX) ||
+        key.startsWith(LOCAL_SEARCH_WARM_PREFIX) ||
+        key.startsWith(LOCAL_SAVED_WARM_PREFIX) ||
+        key.startsWith(LOCAL_MARKETPLACE_WARM_PREFIX) ||
+        key.startsWith(LOCAL_SPACES_WARM_PREFIX)) &&
       !key.includes(`_${currentUid}`) &&
       !key.startsWith(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${currentUid}_`) &&
       !key.startsWith(`${LOCAL_PROFILE_POSTS_WARM_PREFIX}${currentUid}_`)
@@ -196,9 +240,25 @@ export function sweepStaleWarmCaches({
     try {
       const raw = storage.getItem(key) || 'null';
       const parsed = JSON.parse(raw);
-      const ttl = (key.startsWith(LOCAL_PROFILE_WARM_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX))
+      const ttl = (key.startsWith(LOCAL_PROFILE_WARM_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX) || key.startsWith(LOCAL_SETTINGS_WARM_PREFIX))
         ? WARM_TTL_MS
-        : (key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ? ANALYTICS_WARM_TTL_MS : SHORT_WARM_TTL_MS);
+        : key.startsWith(LOCAL_COMMUNITY_WARM_PREFIX) || key.startsWith(LOCAL_COMMUNITIES_WARM_PREFIX)
+          ? COMMUNITY_WARM_TTL_MS
+          : key.startsWith(LOCAL_EVENT_WARM_PREFIX) || key.startsWith(LOCAL_EVENTS_WARM_PREFIX)
+            ? EVENT_WARM_TTL_MS
+            : key.startsWith(LOCAL_RELATIONSHIP_WARM_PREFIX)
+              ? RELATIONSHIP_WARM_TTL_MS
+              : key.startsWith(LOCAL_ECONOMY_WARM_PREFIX)
+                ? ECONOMY_WARM_TTL_MS
+                : key.startsWith(LOCAL_SEARCH_WARM_PREFIX)
+                  ? SEARCH_WARM_TTL_MS
+                  : key.startsWith(LOCAL_SAVED_WARM_PREFIX)
+                    ? SAVED_WARM_TTL_MS
+                    : key.startsWith(LOCAL_MARKETPLACE_WARM_PREFIX)
+                      ? MARKETPLACE_WARM_TTL_MS
+                      : key.startsWith(LOCAL_SPACES_WARM_PREFIX)
+                        ? SPACES_WARM_TTL_MS
+                        : (key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ? ANALYTICS_WARM_TTL_MS : SHORT_WARM_TTL_MS);
       const ts = Number(parsed?.ts) || 0;
       const schemaOld = parsed?.v != null && parsed.v < WARM_CACHE_SCHEMA_VERSION;
       if (!parsed || typeof parsed !== 'object' || !ts || (now - ts) > ttl || schemaOld) {
@@ -243,7 +303,15 @@ export function sweepStaleWarmCaches({
         entry.key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
-        entry.key.startsWith(LOCAL_COMMENTS_WARM_PREFIX)
+        entry.key.startsWith(LOCAL_COMMENTS_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_COMMUNITY_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_COMMUNITIES_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_EVENT_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_EVENTS_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_SEARCH_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_SAVED_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_MARKETPLACE_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_SPACES_WARM_PREFIX)
       ) {
         storage.removeItem(entry.key);
         entry.dropped = true;
@@ -536,6 +604,466 @@ export function writeWarmComments(postId, viewerUid = null, data) {
     pinnedId: data.pinnedId || null,
     ranking: data.ranking || 'best',
   });
+}
+
+function toWarmDateValue(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value?.toDate === 'function') {
+    try { return value.toDate().toISOString(); } catch { return null; }
+  }
+  return value;
+}
+
+function compactWarmCommunity(community, viewerUid) {
+  if (!community?.id) return null;
+  const viewerMembership = community?.members?.[viewerUid] || community?.viewerMembership || null;
+  // A secret community's document is members-only. Never persist one to a
+  // viewer-scoped cache unless the viewer is (or was) a member, or a later
+  // account on the device could read it from localStorage.
+  if (community.privacy === 'secret' && !viewerMembership) return null;
+  const stats = community.stats && typeof community.stats === 'object' ? community.stats : {};
+  return {
+    id: community.id,
+    name: community.name || '',
+    description: community.description || '',
+    avatar: community.avatar || null,
+    cover: community.cover || null,
+    privacy: community.privacy || 'public',
+    createdAt: toWarmDateValue(community.createdAt),
+    settings: community.settings && typeof community.settings === 'object' ? community.settings : null,
+    stats: {
+      memberCount: stats.memberCount ?? community.memberCount ?? null,
+      postCount: stats.postCount ?? community.postCount ?? null,
+      eventCount: stats.eventCount ?? community.eventCount ?? null,
+      activityScore: stats.activityScore ?? null,
+    },
+    viewerMembership: viewerMembership
+      ? { role: viewerMembership.role || 'member', joinedAt: toWarmDateValue(viewerMembership.joinedAt) }
+      : null,
+    viewerIsMember: Boolean(viewerMembership),
+    ...(Array.isArray(community.posts)
+      ? {
+          posts: community.posts
+            .filter((p) => p && p.id && !p.isDeleted && p.status !== 'deleted')
+            .slice(0, 12)
+            .map(compactWarmFeedPost),
+        }
+      : {}),
+  };
+}
+
+export function readWarmCommunity(viewerUid, communityId) {
+  if (!communityId) return null;
+  return readWarmJson(
+    `${LOCAL_COMMUNITY_WARM_PREFIX}${viewerUid || 'anon'}_${communityId}`,
+    COMMUNITY_WARM_TTL_MS
+  );
+}
+
+export function writeWarmCommunity(viewerUid, communityId, community) {
+  if (!communityId || !community) return;
+  const compact = compactWarmCommunity(community, viewerUid);
+  if (!compact) return;
+  writeWarmJson(`${LOCAL_COMMUNITY_WARM_PREFIX}${viewerUid || 'anon'}_${communityId}`, compact);
+}
+
+export function removeWarmCommunity(viewerUid, communityId) {
+  if (typeof window === 'undefined' || !window.localStorage || !communityId) return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_COMMUNITY_WARM_PREFIX}${viewerUid || 'anon'}_${communityId}`);
+  } catch { /* device-local cache is best-effort */ }
+}
+
+export function readWarmCommunities(viewerUid, scope = 'directory') {
+  if (!viewerUid) return null;
+  return readWarmJson(
+    `${LOCAL_COMMUNITIES_WARM_PREFIX}${viewerUid}_${String(scope).slice(0, 120)}`,
+    COMMUNITY_WARM_TTL_MS
+  );
+}
+
+export function writeWarmCommunities(viewerUid, scope = 'directory', data) {
+  if (!viewerUid || !data || !Array.isArray(data.communities)) return;
+  writeWarmJson(`${LOCAL_COMMUNITIES_WARM_PREFIX}${viewerUid}_${String(scope).slice(0, 120)}`, {
+    communities: data.communities
+      .map((community) => compactWarmCommunity(community, viewerUid))
+      .filter(Boolean)
+      .slice(0, 20),
+    hasMore: Boolean(data.hasMore),
+    nextCursor: data.nextCursor || null,
+  });
+}
+
+export function removeWarmCommunities(viewerUid) {
+  if (typeof window === 'undefined' || !window.localStorage || !viewerUid) return;
+  const storage = window.localStorage;
+  const prefix = `${LOCAL_COMMUNITIES_WARM_PREFIX}${viewerUid}_`;
+  for (let i = storage.length - 1; i >= 0; i -= 1) {
+    const key = storage.key(i);
+    if (key && key.startsWith(prefix)) storage.removeItem(key);
+  }
+}
+
+function compactWarmEvent(event, viewerUid) {
+  if (!event?.id) return null;
+  const viewerRsvp = event?.attendees?.[viewerUid] || event?.viewerRsvp || null;
+  const stats = event.stats && typeof event.stats === 'object' ? event.stats : {};
+  return {
+    id: event.id,
+    title: event.title || '',
+    description: typeof event.description === 'string' ? event.description.slice(0, 2000) : '',
+    coverImage: event.coverImage || event.image || null,
+    startDate: toWarmDateValue(event.startDate),
+    endDate: toWarmDateValue(event.endDate),
+    timezone: event.timezone || null,
+    location: event.location || null,
+    type: event.type || 'physical',
+    status: event.status || 'published',
+    organizerId: event.organizerId || null,
+    organizerName: event.organizerName || null,
+    organizerPhoto: event.organizerPhoto || null,
+    communityId: event.communityId || null,
+    capacity: event.capacity ?? null,
+    tickets: event.tickets && typeof event.tickets === 'object' ? event.tickets : null,
+    stats: {
+      attendeeCount: stats.attendeeCount ?? event.attendeeCount ?? null,
+      waitlistCount: stats.waitlistCount ?? event.waitlistCount ?? null,
+    },
+    viewerRsvp: viewerRsvp
+      ? {
+          status: viewerRsvp.status || null,
+          ticketId: viewerRsvp.ticketId || null,
+          paymentStatus: viewerRsvp.paymentStatus || null,
+        }
+      : null,
+    updatedAt: toWarmDateValue(event.updatedAt),
+  };
+}
+
+export function readWarmEvent(viewerUid, eventId) {
+  if (!eventId) return null;
+  return readWarmJson(
+    `${LOCAL_EVENT_WARM_PREFIX}${viewerUid || 'anon'}_${eventId}`,
+    EVENT_WARM_TTL_MS
+  );
+}
+
+export function writeWarmEvent(viewerUid, eventId, event) {
+  if (!eventId || !event) return;
+  const compact = compactWarmEvent(event, viewerUid);
+  if (!compact) return;
+  writeWarmJson(`${LOCAL_EVENT_WARM_PREFIX}${viewerUid || 'anon'}_${eventId}`, compact);
+}
+
+export function removeWarmEvent(viewerUid, eventId) {
+  if (typeof window === 'undefined' || !window.localStorage || !eventId) return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_EVENT_WARM_PREFIX}${viewerUid || 'anon'}_${eventId}`);
+  } catch { /* device-local cache is best-effort */ }
+}
+
+export function readWarmEvents(viewerUid, scope = 'discovery') {
+  if (!viewerUid) return null;
+  return readWarmJson(
+    `${LOCAL_EVENTS_WARM_PREFIX}${viewerUid}_${String(scope).slice(0, 120)}`,
+    EVENT_WARM_TTL_MS
+  );
+}
+
+export function writeWarmEvents(viewerUid, scope = 'discovery', data) {
+  if (!viewerUid || !data || !Array.isArray(data.events)) return;
+  writeWarmJson(`${LOCAL_EVENTS_WARM_PREFIX}${viewerUid}_${String(scope).slice(0, 120)}`, {
+    events: data.events
+      .map((event) => compactWarmEvent(event, viewerUid))
+      .filter(Boolean)
+      .slice(0, 20),
+    hasMore: Boolean(data.hasMore),
+    nextCursor: data.nextCursor || null,
+  });
+}
+
+export function removeWarmEvents(viewerUid) {
+  if (typeof window === 'undefined' || !window.localStorage || !viewerUid) return;
+  const storage = window.localStorage;
+  const prefix = `${LOCAL_EVENTS_WARM_PREFIX}${viewerUid}_`;
+  for (let i = storage.length - 1; i >= 0; i -= 1) {
+    const key = storage.key(i);
+    if (key && key.startsWith(prefix)) storage.removeItem(key);
+  }
+}
+
+export function readWarmRelationship(viewerUid, targetUid) {
+  if (!viewerUid || !targetUid) return null;
+  return readWarmJson(
+    `${LOCAL_RELATIONSHIP_WARM_PREFIX}${viewerUid}_${targetUid}`,
+    RELATIONSHIP_WARM_TTL_MS
+  );
+}
+
+export function writeWarmRelationship(viewerUid, targetUid, edge) {
+  if (!viewerUid || !targetUid || !edge || typeof edge !== 'object') return;
+  writeWarmJson(`${LOCAL_RELATIONSHIP_WARM_PREFIX}${viewerUid}_${targetUid}`, {
+    uid: targetUid,
+    isOwner: Boolean(edge.isOwner),
+    isFollowing: Boolean(edge.isFollowing),
+    isFollower: Boolean(edge.isFollower),
+    isMutualFriend: Boolean(edge.isMutualFriend),
+    isBlocking: Boolean(edge.isBlocking),
+    isBlockedBy: Boolean(edge.isBlockedBy),
+    isBlocked: Boolean(edge.isBlocked),
+    isMuted: Boolean(edge.isMuted),
+    isRestricted: Boolean(edge.isRestricted),
+    requestStatus: edge.requestStatus || null,
+    canMessage: edge.canMessage !== false,
+    canViewPrivate: Boolean(edge.canViewPrivate),
+  });
+}
+
+export function invalidateWarmRelationship(viewerUid, targetUid) {
+  if (typeof window === 'undefined' || !window.localStorage || !viewerUid || !targetUid) return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_RELATIONSHIP_WARM_PREFIX}${viewerUid}_${targetUid}`);
+  } catch { /* device-local cache is best-effort */ }
+}
+
+export function invalidateWarmRelationshipsForTarget(targetUid) {
+  if (typeof window === 'undefined' || !window.localStorage || !targetUid) return;
+  const storage = window.localStorage;
+  const suffix = `_${targetUid}`;
+  for (let i = storage.length - 1; i >= 0; i -= 1) {
+    const key = storage.key(i);
+    if (key && key.startsWith(LOCAL_RELATIONSHIP_WARM_PREFIX) && key.endsWith(suffix)) {
+      storage.removeItem(key);
+    }
+  }
+}
+
+export function invalidateWarmRelationshipsForUser(uid) {
+  if (typeof window === 'undefined' || !window.localStorage || !uid) return;
+  const storage = window.localStorage;
+  const prefix = `${LOCAL_RELATIONSHIP_WARM_PREFIX}${uid}_`;
+  const suffix = `_${uid}`;
+  for (let i = storage.length - 1; i >= 0; i -= 1) {
+    const key = storage.key(i);
+    if (!key || !key.startsWith(LOCAL_RELATIONSHIP_WARM_PREFIX)) continue;
+    if (key.startsWith(prefix) || key.endsWith(suffix)) storage.removeItem(key);
+  }
+}
+
+export function readWarmEconomy(uid, scope = 'wallet') {
+  if (!uid) return null;
+  return readWarmJson(
+    `${LOCAL_ECONOMY_WARM_PREFIX}${uid}_${String(scope).slice(0, 80)}`,
+    ECONOMY_WARM_TTL_MS
+  );
+}
+
+export function writeWarmEconomy(uid, scope = 'wallet', data) {
+  if (!uid || !data || typeof data !== 'object') return;
+  writeWarmJson(`${LOCAL_ECONOMY_WARM_PREFIX}${uid}_${String(scope).slice(0, 80)}`, data);
+}
+
+export function readWarmSearch(uid, scope = 'trending') {
+  if (!uid) return null;
+  return readWarmJson(
+    `${LOCAL_SEARCH_WARM_PREFIX}${uid}_${String(scope).slice(0, 120)}`,
+    SEARCH_WARM_TTL_MS
+  );
+}
+
+export function writeWarmSearch(uid, scope = 'trending', data) {
+  if (!uid || data == null) return;
+  writeWarmJson(`${LOCAL_SEARCH_WARM_PREFIX}${uid}_${String(scope).slice(0, 120)}`, data);
+}
+
+function compactWarmSavedItem(item) {
+  if (!item || !item.id) return null;
+  return {
+    id: String(item.id),
+    source: item.source === 'video' ? 'video' : 'post',
+    title: String(item.title || '').slice(0, 200),
+    type: item.type || 'text',
+    thumbnail: item.thumbnail || null,
+    savedAt: item.savedAt || null,
+    videoId: item.videoId || null,
+    canonicalPostId: item.canonicalPostId || null,
+    author: {
+      name: String(item.author?.name || '').slice(0, 120),
+      username: String(item.author?.username || '').slice(0, 80),
+      avatar: item.author?.avatar || null,
+    },
+    tags: Array.isArray(item.tags) ? item.tags.slice(0, 5).map((tag) => String(tag).slice(0, 60)) : [],
+  };
+}
+
+export function readWarmSaved(userId) {
+  if (!userId) return null;
+  return readWarmJson(`${LOCAL_SAVED_WARM_PREFIX}${userId}`, SAVED_WARM_TTL_MS);
+}
+
+export function writeWarmSaved(userId, data) {
+  if (!userId || !data || typeof data !== 'object') return;
+  const items = Array.isArray(data.items)
+    ? data.items.map(compactWarmSavedItem).filter(Boolean).slice(0, 60)
+    : [];
+  if (items.length === 0) {
+    removeWarmSaved(userId);
+    return;
+  }
+  writeWarmJson(`${LOCAL_SAVED_WARM_PREFIX}${userId}`, {
+    items,
+    hasMore: Boolean(data.hasMore),
+  });
+}
+
+export function patchWarmSaved(userId, removeIds = []) {
+  if (!userId) return;
+  const key = `${LOCAL_SAVED_WARM_PREFIX}${userId}`;
+  const current = readWarmJson(key, SAVED_WARM_TTL_MS);
+  if (!current || !Array.isArray(current.items)) return;
+  const removed = new Set((Array.isArray(removeIds) ? removeIds : [removeIds]).filter(Boolean).map(String));
+  const items = current.items.filter((item) => !removed.has(String(item?.id)));
+  if (items.length === 0) {
+    removeWarmSaved(userId);
+    return;
+  }
+  writeWarmJson(key, { items, hasMore: Boolean(current.hasMore) });
+}
+
+export function removeWarmSaved(userId) {
+  if (!userId || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_SAVED_WARM_PREFIX}${userId}`);
+  } catch { /* device-local cache is best-effort */ }
+}
+
+function compactWarmMarketplaceItem(item) {
+  if (!item || !item.id) return null;
+  return {
+    id: String(item.id),
+    title: String(item.title || '').slice(0, 200),
+    category: item.category || 'Digital Assets',
+    priceCoins: Number(item.priceCoins) || 0,
+    priceUsd: item.priceUsd != null ? Number(item.priceUsd) : null,
+    image: item.image || null,
+    description: String(item.description || '').slice(0, 400),
+    includes: Array.isArray(item.includes) ? item.includes.slice(0, 10).map((value) => String(value).slice(0, 120)) : undefined,
+    stock: item.stock != null ? Number(item.stock) : undefined,
+    creatorId: item.creatorId || null,
+    creator: {
+      id: item.creator?.id || item.creatorId || null,
+      name: String(item.creator?.name || '').slice(0, 120),
+      username: item.creator?.username || null,
+      avatar: item.creator?.avatar || null,
+    },
+  };
+}
+
+export function readWarmMarketplace(uid, category = 'All') {
+  if (!uid) return null;
+  return readWarmJson(
+    `${LOCAL_MARKETPLACE_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`,
+    MARKETPLACE_WARM_TTL_MS
+  );
+}
+
+export function writeWarmMarketplace(uid, category = 'All', items) {
+  if (!uid || !Array.isArray(items)) return;
+  if (items.length === 0) {
+    removeWarmMarketplace(uid, category);
+    return;
+  }
+  writeWarmJson(
+    `${LOCAL_MARKETPLACE_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`,
+    items.map(compactWarmMarketplaceItem).filter(Boolean).slice(0, 60)
+  );
+}
+
+export function removeWarmMarketplace(uid, category = null) {
+  if (!uid || typeof window === 'undefined' || !window.localStorage) return;
+  const storage = window.localStorage;
+  if (category != null) {
+    try {
+      storage.removeItem(`${LOCAL_MARKETPLACE_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`);
+    } catch { /* device-local cache is best-effort */ }
+    return;
+  }
+  const prefix = `${LOCAL_MARKETPLACE_WARM_PREFIX}${uid}_`;
+  try {
+    for (let i = storage.length - 1; i >= 0; i -= 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(prefix)) storage.removeItem(key);
+    }
+  } catch { /* device-local cache is best-effort */ }
+}
+
+function compactWarmSpace(space) {
+  if (!space || !space.id) return null;
+  const compactPeople = (list, max) => (Array.isArray(list)
+    ? list.slice(0, max).map((person) => ({
+        id: person?.id || null,
+        name: String(person?.name || '').slice(0, 120),
+        avatar: person?.avatar || null,
+      }))
+    : []);
+  return {
+    id: String(space.id),
+    title: String(space.title || '').slice(0, 200),
+    category: space.category || 'General',
+    isLive: space.isLive !== false,
+    isRecording: Boolean(space.isRecording),
+    startedAt: space.startedAt || null,
+    tipsTotalCoins: Number(space.tipsTotalCoins) || 0,
+    audienceCount: Number(space.audienceCount) || 0,
+    hostId: space.hostId || null,
+    host: {
+      id: space.host?.id || space.hostId || null,
+      name: String(space.host?.name || '').slice(0, 120),
+      username: space.host?.username || null,
+      avatar: space.host?.avatar || null,
+    },
+    speakers: compactPeople(space.speakers, 20),
+    listeners: compactPeople(space.listeners, 30),
+  };
+}
+
+export function readWarmSpaces(uid, category = 'All') {
+  if (!uid) return null;
+  return readWarmJson(
+    `${LOCAL_SPACES_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`,
+    SPACES_WARM_TTL_MS
+  );
+}
+
+export function writeWarmSpaces(uid, category = 'All', items) {
+  if (!uid || !Array.isArray(items)) return;
+  if (items.length === 0) {
+    removeWarmSpaces(uid, category);
+    return;
+  }
+  writeWarmJson(
+    `${LOCAL_SPACES_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`,
+    items.map(compactWarmSpace).filter(Boolean).slice(0, 40)
+  );
+}
+
+export function removeWarmSpaces(uid, category = null) {
+  if (!uid || typeof window === 'undefined' || !window.localStorage) return;
+  const storage = window.localStorage;
+  if (category != null) {
+    try {
+      storage.removeItem(`${LOCAL_SPACES_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`);
+    } catch { /* device-local cache is best-effort */ }
+    return;
+  }
+  const prefix = `${LOCAL_SPACES_WARM_PREFIX}${uid}_`;
+  try {
+    for (let i = storage.length - 1; i >= 0; i -= 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(prefix)) storage.removeItem(key);
+    }
+  } catch { /* device-local cache is best-effort */ }
 }
 
 function compactWarmFeedPost(p) {
@@ -1450,6 +1978,16 @@ const WARM_PREFIXES_TO_PURGE = [
   LOCAL_PROFILE_POSTS_WARM_PREFIX,
   LOCAL_COMMENTS_WARM_PREFIX,
   LOCAL_CALLS_WARM_PREFIX,
+  LOCAL_COMMUNITY_WARM_PREFIX,
+  LOCAL_COMMUNITIES_WARM_PREFIX,
+  LOCAL_EVENT_WARM_PREFIX,
+  LOCAL_EVENTS_WARM_PREFIX,
+  LOCAL_RELATIONSHIP_WARM_PREFIX,
+  LOCAL_ECONOMY_WARM_PREFIX,
+  LOCAL_SEARCH_WARM_PREFIX,
+  LOCAL_SAVED_WARM_PREFIX,
+  LOCAL_MARKETPLACE_WARM_PREFIX,
+  LOCAL_SPACES_WARM_PREFIX,
   'arvdoul_polls_warm_',
   COMMENT_DRAFT_PREFIX,
   'arvdoul_coins_',
@@ -1533,6 +2071,47 @@ export default {
   LOCAL_PROFILE_POSTS_WARM_PREFIX,
   LOCAL_COMMENTS_WARM_PREFIX,
   LOCAL_CALLS_WARM_PREFIX,
+  LOCAL_COMMUNITY_WARM_PREFIX,
+  LOCAL_COMMUNITIES_WARM_PREFIX,
+  LOCAL_EVENT_WARM_PREFIX,
+  LOCAL_EVENTS_WARM_PREFIX,
+  LOCAL_RELATIONSHIP_WARM_PREFIX,
+  LOCAL_ECONOMY_WARM_PREFIX,
+  LOCAL_SEARCH_WARM_PREFIX,
+  LOCAL_SAVED_WARM_PREFIX,
+  LOCAL_MARKETPLACE_WARM_PREFIX,
+  LOCAL_SPACES_WARM_PREFIX,
+  readWarmCommunity,
+  writeWarmCommunity,
+  removeWarmCommunity,
+  readWarmCommunities,
+  writeWarmCommunities,
+  removeWarmCommunities,
+  readWarmEvent,
+  writeWarmEvent,
+  removeWarmEvent,
+  readWarmEvents,
+  writeWarmEvents,
+  removeWarmEvents,
+  readWarmRelationship,
+  writeWarmRelationship,
+  invalidateWarmRelationship,
+  invalidateWarmRelationshipsForTarget,
+  invalidateWarmRelationshipsForUser,
+  readWarmEconomy,
+  writeWarmEconomy,
+  readWarmSearch,
+  writeWarmSearch,
+  readWarmSaved,
+  writeWarmSaved,
+  patchWarmSaved,
+  removeWarmSaved,
+  readWarmMarketplace,
+  writeWarmMarketplace,
+  removeWarmMarketplace,
+  readWarmSpaces,
+  writeWarmSpaces,
+  removeWarmSpaces,
   readWarmAnalytics,
   writeWarmAnalytics,
   readWarmNavBadges,

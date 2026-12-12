@@ -13,8 +13,10 @@ import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { pickDisplayName, deriveHandle, resolveAvatarUrl } from '../services/profileReadModel.js';
+import { logger } from '../utils/Logger.js';
 import { cn } from '../lib/utils';
 import { LazyImage } from '../components/Shared/LazyImage';
+import { readWarmSaved, writeWarmSaved, patchWarmSaved } from '../utils/localContentCache.js';
 
 // Media-type filters. Every option maps to a real saved item type: posts carry
 // `type` from `{text,image,video,audio,poll,link}` and saved videos are typed
@@ -80,12 +82,14 @@ export default function SavedScreen() {
   const { user } = useAuth();
   const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
 
-  const [items, setItems] = useState([]);
-  const [savedLoading, setSavedLoading] = useState(true);
+  const [warmSaved] = useState(() => (user?.uid ? readWarmSaved(user.uid) : null));
+  const hasWarmSaved = Array.isArray(warmSaved?.items) && warmSaved.items.length > 0;
+  const [items, setItems] = useState(() => (hasWarmSaved ? warmSaved.items : []));
+  const [savedLoading, setSavedLoading] = useState(() => !hasWarmSaved);
   const [savedError, setSavedError] = useState(null);
   const [savedNonce, setSavedNonce] = useState(0);
   const [savedCursors, setSavedCursors] = useState({ posts: null, videos: null });
-  const [savedHasMore, setSavedHasMore] = useState(false);
+  const [savedHasMore, setSavedHasMore] = useState(() => Boolean(warmSaved?.hasMore));
   const [savedLoadingMore, setSavedLoadingMore] = useState(false);
 
   const appendSavedPage = useCallback(async (cursors) => {
@@ -97,6 +101,18 @@ export default function SavedScreen() {
       getFirestoreService().getSavedPosts(user.uid, { limit: 30, startAfter: cursors.posts || undefined }),
       getVideoService().getSavedVideos(user.uid, { limit: 30, startAfter: cursors.videos || undefined }),
     ]);
+    if (postRes.status === 'rejected' && videoRes.status === 'rejected') {
+      throw new Error(postRes.reason?.message || videoRes.reason?.message || 'Could not load saved items');
+    }
+    const errors = [];
+    if (postRes.status === 'rejected') {
+      errors.push({ source: 'posts', error: postRes.reason?.message });
+      logger.warn('[SavedScreen] saved posts read failed', { error: postRes.reason?.message });
+    }
+    if (videoRes.status === 'rejected') {
+      errors.push({ source: 'videos', error: videoRes.reason?.message });
+      logger.warn('[SavedScreen] saved videos read failed', { error: videoRes.reason?.message });
+    }
     const postPage = postRes.status === 'fulfilled' ? postRes.value : { posts: [], hasMore: false, nextCursor: null };
     const videoPage = videoRes.status === 'fulfilled'
       ? (Array.isArray(videoRes.value) ? { items: videoRes.value, hasMore: false, nextCursor: null } : videoRes.value)
@@ -106,6 +122,7 @@ export default function SavedScreen() {
       videoItems: (videoPage.items || []).map(mapSavedVideo),
       cursors: { posts: postPage.nextCursor || null, videos: videoPage.nextCursor || null },
       hasMore: Boolean(postPage.hasMore || videoPage.hasMore),
+      errors,
     };
   }, [user?.uid]);
 
@@ -114,42 +131,60 @@ export default function SavedScreen() {
     let cancelled = false;
     const load = async () => {
       if (!user?.uid) { setSavedLoading(false); return; }
-      setSavedLoading(true);
+      const cached = readWarmSaved(user.uid);
+      const hasWarm = Array.isArray(cached?.items) && cached.items.length > 0;
+      if (hasWarm) {
+        setItems((prev) => (prev.length > 0 ? prev : cached.items));
+        setSavedHasMore((prev) => prev || Boolean(cached.hasMore));
+      }
+      setSavedLoading(!hasWarm);
       setSavedError(null);
       try {
         const page = await appendSavedPage({ posts: null, videos: null });
         if (cancelled) return;
-        setItems([...page.videoItems, ...page.postItems]);
+        const firstPage = [...page.videoItems, ...page.postItems];
+        setItems(firstPage);
         setSavedCursors(page.cursors);
         setSavedHasMore(page.hasMore);
+        writeWarmSaved(user.uid, { items: firstPage, hasMore: page.hasMore });
+        if (page.errors?.length) {
+          toast.error('Some saved items could not be loaded.');
+        }
       } catch (err) {
-        // A failed read must not render as "no saved items" — surface a retry.
-        if (!cancelled) setSavedError(err?.message || 'Could not load your saved items.');
-        if (!cancelled) setItems([]);
+        if (cancelled) return;
+        if (hasWarm) {
+          toast.error('Showing saved items from this device; refresh failed.');
+        } else {
+          // A failed read must not render as "no saved items" — surface a retry.
+          setSavedError(err?.message || 'Could not load your saved items.');
+          setItems([]);
+        }
       } finally {
         if (!cancelled) setSavedLoading(false);
       }
     };
     load();
     return () => { cancelled = true; };
-  }, [user?.uid, savedNonce, appendSavedPage]);
+  }, [user?.uid, savedNonce, appendSavedPage, hasWarmSaved]);
 
   const handleLoadMoreSaved = async () => {
     if (!user?.uid || savedLoadingMore || !savedHasMore) return;
     setSavedLoadingMore(true);
     try {
       const page = await appendSavedPage(savedCursors);
-      setItems((prev) => {
-        const seen = new Set(prev.map((item) => `${item.source}:${item.id}`));
-        const next = [...prev];
-        [...page.videoItems, ...page.postItems].forEach((item) => {
-          const key = `${item.source}:${item.id}`;
-          if (!seen.has(key)) { seen.add(key); next.push(item); }
-        });
-        return next;
+      const seen = new Set(items.map((item) => `${item.source}:${item.id}`));
+      const merged = [...items];
+      [...page.videoItems, ...page.postItems].forEach((item) => {
+        const key = `${item.source}:${item.id}`;
+        if (!seen.has(key)) { seen.add(key); merged.push(item); }
       });
+      setItems(merged);
+      writeWarmSaved(user.uid, { items: merged, hasMore: page.hasMore });
       setSavedCursors(page.cursors);
       setSavedHasMore(page.hasMore);
+      if (page.errors?.length) {
+        toast.error('Some more saved items could not be loaded.');
+      }
     } catch (err) {
       toast.error(err?.message || 'Could not load more saved items');
     } finally {
@@ -200,6 +235,7 @@ export default function SavedScreen() {
         const { getFirestoreService } = await import('../services/firestoreService.js');
         await getFirestoreService().unsavePost(id, user.uid);
       }
+      patchWarmSaved(user.uid, [id]);
       toast.success(`Removed "${title}" from saved`);
     } catch {
       setItems(prevItems);
@@ -235,6 +271,7 @@ export default function SavedScreen() {
         const item = prevItems.find((i) => i.id === id);
         return item?.source === 'video' ? videoSvc.unsaveVideo(id, user.uid) : svc.unsavePost(id, user.uid);
       }));
+      patchWarmSaved(user.uid, ids);
       toast.success(`Removed ${ids.length} items from saved`);
     } catch {
       setItems(prevItems);

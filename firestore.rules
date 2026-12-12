@@ -318,8 +318,10 @@ service cloud.firestore {
     }
     // A "secret" community is members-only: its document, join requests and
     // member roster must not be readable by a non-member. "public" and
-    // "private" stay world-readable (private means "anyone can see, request to
-    // join"). Read via get() so the same helper works for the community's
+    // "private" community directory rows stay world-readable (private means
+    // "anyone can see, request to join"), but channel history and
+    // subcollection content are members-only for both private and secret
+    // communities. Read via get() so the same helper works for the community's
     // subcollections; the community document's own rule must NOT use
     // `.get(field, default)` on `resource.data` — that form silently defeats the
     // all-or-nothing list-query check (an unfiltered directory query would then
@@ -327,7 +329,11 @@ service cloud.firestore {
     function communityPrivacyOpen(communityId) {
       let commPath = /databases/$(database)/documents/communities/$(communityId);
       let c = exists(commPath) ? get(commPath).data : null;
-      return c != null && (c.privacy != 'secret' || (isSignedIn() && uid() in c.get('members', {})) || isAdmin());
+      return c != null && (
+        c.get('privacy', 'public') == 'public' ||
+        (isSignedIn() && uid() in c.get('members', {})) ||
+        isAdmin()
+      );
     }
 
     // A live viewer presence record (`live_viewers/{streamId}_{viewerId}`) names
@@ -1593,7 +1599,7 @@ service cloud.firestore {
       // unless they are an admin (prevents self-promotion / member tampering).
       // The one exception is leaving: a participant may remove THEMSELVES from
       // `participants` (the non-admin "leave group" path), and only themselves.
-      allow update: if isSignedIn() && uid() in resource.data.participants && (
+      allow update: if isSignedIn() && resource != null && uid() in resource.data.participants && (
         isConvAdmin() ||
         (
           // A plain member may change only their own conversation state. The
@@ -1604,8 +1610,31 @@ service cloud.firestore {
             'lastRead', 'lastDelivered', 'mutedBy', 'silencedBy', 'archivedBy',
             'pinnedBy', 'hiddenFor', 'pinnedMessages', 'isActive',
             'disableReadReceipts', 'ephemeral', 'disappearAfter',
-            'participants', 'participantCount', 'updatedAt'
+            'participants', 'participantCount', 'updatedAt',
+            'lastMessage', 'lastActivity', 'clearedAt'
           ]) &&
+          // A member may advance their own read/clear watermark only. Without
+          // the own-key diff a member could forge another participant's
+          // lastRead (hide their unread) or clear their chat.
+          request.resource.data.get('lastRead', {}).diff(resource.data.get('lastRead', {}))
+            .affectedKeys().hasOnly([uid()]) &&
+          request.resource.data.get('clearedAt', {}).diff(resource.data.get('clearedAt', {}))
+            .affectedKeys().hasOnly([uid()]) &&
+          // The preview is a convenience copy of a message the caller just
+          // sent. Pin the sender and the timestamp to the message so a member
+          // cannot stamp a preview as someone else or a future time.
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessage']) ||
+            (
+              'lastMessage' in request.resource.data &&
+              request.resource.data.lastMessage.senderId == uid() &&
+              request.resource.data.lastMessage.timestamp == request.resource.data.get('lastActivity', null)
+            )
+          ) &&
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastActivity']) ||
+            request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessage'])
+          ) &&
           ((!('admins' in resource.data) && !('admins' in request.resource.data)) ||
             request.resource.data.admins == resource.data.admins) &&
           ((!('roles' in resource.data) && !('roles' in request.resource.data)) ||

@@ -164,7 +164,7 @@ describe('Counters, sharded likes, profile views, and friend-request synchroniza
     expect(counters).toContain('item[field] ?? (item.stats && item.stats[field])');
     expect(fsSvc).toContain('post?.likes ?? post?.stats?.likes ?? post?.likesCount ?? 0');
     expect(fsSvc).toContain("this.invalidateCachePattern('user_posts_*');");
-    expect(profileStore).toContain('p?.likes ?? p?.stats?.likes ?? p?.likesCount ?? 0');
+    expect(profileStore).toContain('p?.likes ?? p?.likesCount ?? 0');
     expect(profileStore).toContain('_trackedProfileViews');
     expect(analyticsSvc).toContain("fields: ['likes', 'comments', 'shares']");
   });

@@ -19,6 +19,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
+import { readWarmEvent, removeWarmEvent, writeWarmEvent } from '../../utils/localContentCache.js';
 
 const toValidDate = (value) => {
   if (!value) return null;
@@ -45,9 +46,10 @@ const EventDetailScreen = () => {
   const paidEventsEnabled = useFeatureFlag('monetization.paid_events');
   const eventService = getEventService();
 
-  // State
-  const [event, setEvent] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // State. Warm event data renders the detail view on frame 1.
+  const [warmSnapshot] = useState(() => readWarmEvent(user?.uid || null, eventId));
+  const [event, setEvent] = useState(warmSnapshot || null);
+  const [loading, setLoading] = useState(!warmSnapshot);
   const [registering, setRegistering] = useState(false);
   const [refundingTicket, setRefundingTicket] = useState(false);
   const [myTicket, setMyTicket] = useState(null);
@@ -70,7 +72,12 @@ const EventDetailScreen = () => {
     try {
       setLoading(true);
       
-      const data = await eventService.getEvent(eventId);
+      let data = await eventService.getEvent(eventId, { viewerId: user?.uid });
+      if (data && !data.attendees) {
+        // The warm snapshot carries display fields only; re-read the full
+        // document before deriving the viewer's RSVP/ticket state.
+        data = await eventService.getEvent(eventId, { viewerId: user?.uid, forceRefresh: true });
+      }
       if (!data) {
         toast.error('Event not found');
         navigate('/event');
@@ -78,6 +85,7 @@ const EventDetailScreen = () => {
       }
 
       setEvent(data);
+      writeWarmEvent(user?.uid || null, eventId, data);
 
       // Set default ticket
       if (data.tickets?.tiers?.length > 0) {
@@ -115,6 +123,10 @@ const EventDetailScreen = () => {
 
     } catch (error) {
       __log.error('Failed to load event:', error);
+      if (error?.code === 'permission-denied') {
+        removeWarmEvent(user?.uid || null, eventId);
+        setEvent(null);
+      }
       toast.error('Failed to load event');
     } finally {
       setLoading(false);
@@ -131,11 +143,15 @@ const EventDetailScreen = () => {
     if (!eventId) return;
 
     const unsubscribe = eventService.subscribeToEvent(eventId, (updated) => {
-      setEvent(prev => ({ ...prev, ...updated }));
+      setEvent(prev => {
+        const next = { ...prev, ...updated };
+        writeWarmEvent(user?.uid || null, eventId, next);
+        return next;
+      });
     });
 
     return () => unsubscribe();
-  }, [eventId, eventService]);
+  }, [eventId, eventService, user?.uid]);
 
   // The attendee roster is served by the `getEventAttendees` callable so each
   // row carries the real displayName/username/avatar (the event document stores
@@ -432,7 +448,7 @@ const EventDetailScreen = () => {
     return null;
   };
 
-  if (loading) {
+  if (loading && !event) {
     return (
       <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] flex items-center justify-center">
         <div className="w-12 h-12 border-4 border-arvdoul-purple border-t-transparent rounded-full animate-spin" />

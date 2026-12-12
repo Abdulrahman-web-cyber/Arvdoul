@@ -82,4 +82,26 @@ describe('scheduled job hygiene', () => {
       }
     }
   });
+
+  test('cursor aggregators sweep and isolate per-document failures', () => {
+    const post = stripComments(exportBody(read('functions/postCounters.js'), 'aggregatePostCounters'));
+    expect(post).toMatch(/snap\.size < POST_MIRROR_BATCH \? null/);
+    expect(post).toMatch(/mapWithConcurrency/);
+    expect(post).toMatch(/catch \(err\)/);
+
+    const user = stripComments(exportBody(read('functions/userCounters.js'), 'aggregateUserCounters'));
+    expect(user).toMatch(/snapshot\.size < USER_MIRROR_BATCH \? null/);
+    expect(user).toMatch(/mapWithConcurrency/);
+    expect(user).toMatch(/catch \(err\)/);
+
+    const community = stripComments(exportBody(read('functions/communityPostCounters.js'), 'reconcileCommunityPostCounts'));
+    expect(community).toMatch(/snapshot\.size < RECONCILE_BATCH \? null/);
+    expect(community).toMatch(/mapWithConcurrency/);
+    expect(community).toMatch(/catch \(err\)/);
+
+    const video = stripComments(read('functions/video.js'));
+    expect(video).toMatch(/mapWithConcurrency\(snapshot\.docs, 8/);
+    expect(video).toMatch(/Video aggregate skipped a document/);
+    expect(video).toMatch(/swept \? null/);
+  });
 });

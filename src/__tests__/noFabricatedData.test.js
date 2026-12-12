@@ -1673,7 +1673,9 @@ describe('Profile level - no fabricated Level 1 / Citizen standing', () => {
     // metric grid renders unknown as '—'; the screen must keep it unknown.
     const src = fs.readFileSync(path.join(root, 'src/screens/Profile/ProfilePublicScreen.jsx'), 'utf8');
     expect(src).not.toContain('likesReceived: resolveCount(');
-    expect(src).toContain('unknownNumber(profileData.likesReceived ?? profileData.likesCount)');
+    expect(src).toContain('const publicLikeCandidates = [');
+    expect(src).toContain('const resolvedLikes = publicLikeCandidates.length > 0');
+    expect(src).not.toMatch(/likesReceived:\s*resolvedLikes\s*\?\?\s*0/);
   });
 
   test('N501 — socialGraphService.getSummary does not fabricate a measured friendCount of 0', () => {
@@ -2357,9 +2359,10 @@ describe('Rewarded ads - real inventory only, no invented sponsor or reward', ()
   });
 
   test('story ad impressions go through the server-authoritative callable', () => {
-    const s = read('src/services/storyService.js');
-    expect(s).toContain("getMonetizationService().recordAdImpression(adId, 'stories'");
+    const screen = read('src/screens/StoriesScreen.jsx');
+    expect(screen).toContain("recordAdImpression(storyId, 'stories')");
     // ad_impressions is server-write-only: no direct client addDoc/updateDoc.
+    const s = read('src/services/storyService.js');
     expect(s).not.toContain("collection(this.firestore, 'ad_impressions')");
     expect(s).not.toContain('_logSponsoredStory');
     expect(s).not.toContain('lastAdImpression: serverTimestamp()');

@@ -86,6 +86,13 @@ describe('ProfileFeedGrid like count is server-authoritative', () => {
     await waitFor(() => expect(likesFor('p2')).toBe('10'));
   });
 
+  test('the sharded stats overlay wins over a legacy top-level zero', async () => {
+    // `stats.likes` is the field the counter overlay writes; a legacy
+    // `post.likes` can still hold the create-time 0.
+    renderGrid([{ id: 'p5', type: 'photo', likes: 0, stats: { likes: 10 }, media: ['x.jpg'] }]);
+    await waitFor(() => expect(likesFor('p5')).toBe('10'));
+  });
+
   test('liking a post this session moves the count by exactly one', async () => {
     renderGrid([{ id: 'p3', type: 'photo', likes: 10, media: ['x.jpg'] }]);
     await waitFor(() => expect(likesFor('p3')).toBe('10'));

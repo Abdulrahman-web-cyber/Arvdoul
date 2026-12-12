@@ -16,6 +16,7 @@ import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { getUserService } from '../services/userService';
 import { toast } from 'sonner';
 import { useSearch } from '../hooks/useSearch';
+import { useSearchStore } from '../store/searchStore';
 import { cn } from '../lib/utils';
 import SearchSuggestions from '../components/search/SearchSuggestions';
 import SearchResults from '../components/search/SearchResults';
@@ -293,6 +294,18 @@ const SearchScreen = memo(() => {
             creators: prev.creators.filter((c) => (c.id || c.uid) !== hiddenId),
           };
         });
+        // The loaded result page and suggestions are separate state. Filtering
+        // only the trending rail left the blocked/muted author visible in the
+        // main results until the next search.
+        const store = useSearchStore.getState();
+        const belongsToHidden = (item) => {
+          if (!item) return false;
+          const owner = item.authorId || item.userId || item.creator?.id || item.uid
+            || (item.type === 'user' || item.type === 'people' ? item.id : null);
+          return owner === hiddenId;
+        };
+        store.setResults(store.results.filter((item) => !belongsToHidden(item)));
+        store.setSuggestions(store.suggestions.filter((item) => !belongsToHidden(item)));
       }
     };
     window.addEventListener('arvdoul:follow-changed', onFollowChanged);

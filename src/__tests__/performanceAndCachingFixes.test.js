@@ -70,6 +70,20 @@ describe('Platform-wide performance, caching, and low-end optimization guards', 
     expect(src).toMatch(/video\.preload\s*=\s*preloadType\s*===\s*['"]auto['"]\s*\?\s*['"]metadata['"]\s*:\s*preloadType/);
   });
 
+  test('Vibe publishing returns after the authoritative write instead of waiting on XP/achievements or settings', () => {
+    const storiesFn = read('functions/stories.js');
+    const start = storiesFn.indexOf('exports.publishVibe');
+    const end = storiesFn.indexOf('exports.deleteVibe', start);
+    const body = storiesFn.slice(start, end);
+    expect(body).not.toContain('evaluateAchievementsForUser(uid)');
+    expect(body).not.toContain('setTimeout(resolve, 2500)');
+    expect(body).toContain("awardXpSafe(uid, 'story_created'");
+
+    const storySvc = read('src/services/storyService.js');
+    expect(storySvc).toContain('settingsService.getCachedSettings(currentUser.uid)');
+    expect(storySvc).not.toMatch(/Promise\.race\(\[\s*settingsService\.getSettings/);
+  });
+
   test('AppBootstrap defers secondary startup work, AppRoutes lazy-loads MainLayout, and HomeScreen hoists Virtuoso header/footer', () => {
     const bootSrc = read('src/app/AppBootstrap.jsx');
     const routesSrc = read('src/routes/AppRoutes.jsx');
@@ -80,6 +94,37 @@ describe('Platform-wide performance, caching, and low-end optimization guards', 
     expect(routesSrc).toMatch(/lazyWithRetry\(\(\)\s*=>\s*import\(["']\.\.\/layouts\/MainLayout\.jsx["']\)/);
     expect(homeSrc).toMatch(/const HOME_VIRTUOSO_COMPONENTS\s*=/);
     expect(homeSrc).toMatch(/components=\{HOME_VIRTUOSO_COMPONENTS\}/);
+  });
+
+  test('PostCard renders the Follow control inside the author name row, not under it', () => {
+    const card = read('src/screens/PostCard.jsx');
+    const nameRow = card.indexOf('pc-name-row');
+    const follow = card.indexOf('className="pc-follow"');
+    const rowClose = card.indexOf('</div>', follow);
+    expect(nameRow).toBeGreaterThan(-1);
+    expect(follow).toBeGreaterThan(nameRow);
+    expect(rowClose).toBeGreaterThan(follow);
+    expect(card).not.toMatch(/pc-head-actions[\s\S]{0,400}pc-follow/);
+  });
+
+  test('Warm-cache sweep covers account-scoped settings/graph/call entries and viewer-state reads are coalesced', () => {
+    const lcc = read('src/utils/localContentCache.js');
+    expect(lcc).toMatch(/LOCAL_SETTINGS_WARM_PREFIX[\s\S]{0,120}LOCAL_GRAPH_WARM_PREFIX[\s\S]{0,120}LOCAL_CALLS_WARM_PREFIX/);
+    const fsSvc = read('src/services/firestoreService.js');
+    expect(fsSvc).toMatch(/this\.viewerStateCache = new Map\(\)/);
+    expect(fsSvc).toMatch(/this\.viewerStateInflight = new Map\(\)/);
+    expect(fsSvc).toMatch(/_patchViewerState\(postId, userId, \{ liked: true \}\)/);
+    expect(fsSvc).toMatch(/_patchViewerState\(postId, userId, \{ saved: false \}\)/);
+  });
+
+  test('Call teardown preserves the server outcome and the screen tolerates transient disconnects', () => {
+    const callSvc = read('src/services/callService.js');
+    expect(callSvc).toMatch(/if \(!serverTransitioned\) await this\.endCall/);
+    const callScreen = read('src/screens/CallScreen.jsx');
+    expect(callScreen).toMatch(/reconnectTimerRef/);
+    expect(callScreen).toMatch(/pc\.connectionState === 'disconnected'/);
+    expect(callScreen).toMatch(/remoteRef\.current\.play\?\.\(\)/);
+    expect(callScreen).not.toMatch(/toast\.error\([^\n]*\);[\s\n]*toast\.error\(/);
   });
 
   test('ConnectionsScreen uses deferred search filtering and StorageService adapts image compression threshold on constrained networks', () => {

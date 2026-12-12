@@ -354,7 +354,13 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
         senderId: uid,
         actionUrl: `/event/${eventId}`,
         metadata: { eventId, ticketId: outcome.ticket.id },
-      }).catch(() => {});
+      }).catch((err) => {
+        log('WARN', 'event organizer ticket notification failed', {
+          eventId,
+          organizerId: outcome.organizerId,
+          error: err.message,
+        });
+      });
     }
   }
   return {

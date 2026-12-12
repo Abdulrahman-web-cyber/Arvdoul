@@ -25,6 +25,7 @@ const { writeAudit } = require('./admin');
 const { isFlagEnabled } = require('./featureFlags');
 const { spendPurchasedCoins, creditCreatorEarnings } = require('./creatorFinance');
 const { writeNotification } = require('./notificationWriter');
+const { log } = require('./logger');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -914,7 +915,13 @@ exports.fundCollaborationMilestone = functions.https.onCall(async (data, context
         milestoneId,
         actionUrl: '/collaboration?tab=partnerships',
       },
-    }).catch(() => {});
+    }).catch((err) => {
+      log('WARN', 'collaboration milestone funded notification failed', {
+        partnershipId,
+        milestoneId,
+        error: err.message,
+      });
+    });
   }
 
   return result;
@@ -1067,7 +1074,13 @@ exports.releaseCollaborationMilestone = functions.https.onCall(async (data, cont
         milestoneId,
         actionUrl: '/creator-payout',
       },
-    }).catch(() => {});
+    }).catch((err) => {
+      log('WARN', 'collaboration milestone released notification failed', {
+        partnershipId,
+        milestoneId,
+        error: err.message,
+      });
+    });
   }
 
   return result;

@@ -12,7 +12,7 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const { checkRateLimit } = require('./rateLimit');
-const { checkIsAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
+const { checkIsAdmin, getRuntimeConfig } = require('./auth');
 const { writeAudit } = require('./admin');
 const {
   writeNotification,
@@ -610,7 +610,8 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const hidePreview = Boolean(prefs?.hidePreview);
   const pushBody = isMessageType && hidePreview ? 'Sent you a new message' : rawMessage;
   const inferredRoute = (() => {
-    if (type === 'friend_request' || type === 'follow_request') return '/notifications?tab=network';
+    if (type === 'friend_request') return '/notifications?tab=network';
+    if (type === 'follow_request') return '/notifications?tab=network&networkTab=follow_requests';
     if (type === 'follow' || type === 'follow_accepted' || type === 'friend_accepted') return `/profile/${senderId}`;
     if (type === 'message_request') return '/messages?tab=requests';
     return derivePushLink({ type, conversationId, data: metadata }) || null;
@@ -1118,6 +1119,41 @@ async function sendDigestEmail(to, subject, html) {
   }
 }
 
+async function resolveDigestEmails(userIds) {
+  const emails = new Map();
+  const ids = [...new Set(userIds.filter(Boolean))];
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 300) chunks.push(ids.slice(i, i + 300));
+
+  for (const chunk of chunks) {
+    try {
+      const privateSnaps = await db.getAll(...chunk.map((id) => db.doc(`users_private/${id}`)));
+      privateSnaps.forEach((snap) => {
+        const email = snap.exists ? snap.data()?.email : null;
+        if (email) emails.set(snap.id, email);
+      });
+    } catch (err) {
+      log('WARNING', 'digest private email batch read failed', { error: err.message });
+    }
+  }
+
+  const missing = ids.filter((id) => !emails.has(id));
+  for (let i = 0; i < missing.length; i += 300) {
+    const chunk = missing.slice(i, i + 300);
+    try {
+      const userSnaps = await db.getAll(...chunk.map((id) => db.doc(`users/${id}`)));
+      userSnaps.forEach((snap) => {
+        const email = snap.exists ? snap.data()?.email : null;
+        if (email) emails.set(snap.id, email);
+      });
+    } catch (err) {
+      log('WARNING', 'digest legacy email batch read failed', { error: err.message });
+    }
+  }
+
+  return emails;
+}
+
 exports.generateNotificationDigest = functions.pubsub
   .schedule('every 6 hours')
   .onRun(async () => {
@@ -1132,17 +1168,39 @@ exports.generateNotificationDigest = functions.pubsub
       if (cursor) usersQuery = usersQuery.startAfter(cursor);
       const usersSnap = await usersQuery.get();
       if (usersSnap.empty) break;
+
+      // One batched preference read per page. The per-user `get` turned a
+      // 500-user page into 500 sequential reads before any digest was written.
+      const prefsByUser = new Map();
+      for (let i = 0; i < usersSnap.docs.length; i += 300) {
+        const chunk = usersSnap.docs.slice(i, i + 300);
+        try {
+          const prefsSnaps = await db.getAll(
+            ...chunk.map((userDoc) => db.collection('user_settings').doc(userDoc.id))
+          );
+          prefsSnaps.forEach((snap) => {
+            if (snap?.exists) prefsByUser.set(snap.id, snap.data()?.notificationPreferences || null);
+          });
+        } catch (err) {
+          log('WARNING', 'digest preference batch read failed', { error: err.message });
+        }
+      }
+
+      const emailTargets = [];
       for (const userDoc of usersSnap.docs) {
         const userId = userDoc.id;
-        const prefsSnap = await db.collection('user_settings').doc(userId).get();
-        const prefs = prefsSnap.exists ? prefsSnap.data().notificationPreferences : null;
+        const prefs = prefsByUser.get(userId) || null;
         // Opt-out, matching the client default (`digestEnabled: true`). Requiring
         // an explicit `true` here meant the digest never ran: the Settings screen
         // never writes the flag, so every user was silently skipped.
         if (prefs?.digestEnabled === false) continue;
         const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000);
         const notifsRef = db.collection('users').doc(userId).collection('notifications');
-        const q = notifsRef.where('createdAt', '>=', Timestamp.fromDate(cutoff)).orderBy('createdAt', 'desc').limit(20);
+        const q = notifsRef
+          .where('createdAt', '>=', Timestamp.fromDate(cutoff))
+          .orderBy('createdAt', 'desc')
+          .limit(20)
+          .select('type', 'createdAt');
         const snap = await q.get();
         if (snap.empty) continue;
         const byType = {};
@@ -1167,15 +1225,24 @@ exports.generateNotificationDigest = functions.pubsub
             actionUrl: '/notifications',
           });
         }
-        // Email delivery (respects the email opt-out).
+        // Email delivery (respects the email opt-out). The address is resolved
+        // for the whole page below, not with one `users_private` read per user.
         if (!prefs || prefs.email !== false) {
-          const to = await getUserEmail(userId);
-          if (to) {
-            await sendDigestEmail(to, 'Your Arvdoul digest', `<p>You have ${digestMessage}.</p>`);
-          }
+          emailTargets.push({ userId, digestMessage });
         }
         processed += 1;
       }
+
+      if (emailTargets.length > 0) {
+        const emails = await resolveDigestEmails(emailTargets.map((target) => target.userId));
+        for (const target of emailTargets) {
+          const to = emails.get(target.userId);
+          if (to) {
+            await sendDigestEmail(to, 'Your Arvdoul digest', `<p>You have ${target.digestMessage}.</p>`);
+          }
+        }
+      }
+
       cursor = usersSnap.docs[usersSnap.docs.length - 1];
       if (usersSnap.size < PAGE) break;
     }

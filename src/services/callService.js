@@ -102,14 +102,14 @@ class CallService {
   /**
    * Create (or reuse) the shared signaling document for a 1:1 call.
    *  - absent            -> create it, this peer is the caller
-   *  - previous ended    -> reset it for the new call (clears stale SDP)
+   *  - terminal          -> throw; only the server `initiateCall` may reset it
    *  - already ringing/active -> leave it untouched so a late joiner does not
    *    clobber the in-flight offer/answer
    * @returns {Promise<string>} callId
    */
   async ensureCall({ conversationId, selfUid, peerId, participants, callId: explicitCallId = null }) {
     const db = await this._firestore();
-    const { doc, getDoc, setDoc, updateDoc, serverTimestamp, Timestamp } = await this._fs();
+    const { doc, getDoc, setDoc, serverTimestamp, Timestamp } = await this._fs();
     const callId = explicitCallId || this.deriveCallId(selfUid, peerId);
     const ref = doc(db, 'calls', callId);
     const memberList = Array.from(new Set([...(participants || []), selfUid, peerId]));
@@ -131,7 +131,10 @@ class CallService {
     if (!snap.exists()) {
       await setDoc(ref, { conversationId, ...ringFields, createdAt: serverTimestamp() });
     } else if (CALL_TERMINAL_STATES.has(snap.data().status)) {
-      await updateDoc(ref, { ...ringFields, offer: null, answer: null, updatedAt: serverTimestamp() });
+      // A terminal document cannot be resurrected by a participant: the rules
+      // pin `calleeIds`/`participants`, so this update was always denied. A new
+      // call must go through `initiateCall`, which owns the reset.
+      throw new Error('This call has already ended. Start a new call.');
     }
     return callId;
   }
@@ -338,15 +341,21 @@ class CallService {
    */
   async finishCall(callId, selfUid, { connected = false, isCaller = true } = {}) {
     if (!callId) return;
+    let serverTransitioned = false;
     try {
       if (connected) await this.updateCallSessionState(callId, 'ended', 'hangup');
       else await this.respondToCall(callId, isCaller ? 'cancel' : 'reject');
+      serverTransitioned = true;
     } catch (err) {
       logger.warn('[callService] server call teardown failed; keeping the local end write', {
         callId, error: err?.message,
       });
     }
-    await this.endCall(callId, selfUid);
+    // The server already wrote `ended`/`cancelled`/`rejected`. A bare local
+    // `ended` write would overwrite the real outcome (a declined call would
+    // look like a normal hang-up), so it is only a fallback when the callable
+    // was unreachable.
+    if (!serverTransitioned) await this.endCall(callId, selfUid);
   }
 
   async respondToCall(callId, action) {

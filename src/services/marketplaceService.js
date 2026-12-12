@@ -15,18 +15,6 @@ class MarketplaceService {
     this._initOrdersPromise = this._initOrdersStore();
   }
 
-  /**
-   * Generates a cryptographically strong random token hex string (CWE-330).
-   * @private
-   */
-  _generateSecureHex(bytes = 4) {
-    const arr = new Uint8Array(bytes);
-    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-      crypto.getRandomValues(arr);
-    }
-    return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
-  }
-
   async _initOrdersStore() {
     try {
       const saved = await localforage.getItem('arvdoul_marketplace_orders');
@@ -135,10 +123,20 @@ class MarketplaceService {
       if (!result.success || !result.order) {
         throw new Error('Purchase did not complete: the server returned no order.');
       }
-      const order = result.order;
+      const order = {
+        ...result.order,
+        // The callable already knows the post-debit total; keep it on the
+        // in-memory result so the screen does not have to re-read a cached
+        // balance that may still hold the pre-purchase value.
+        newBalance: typeof result.newBalance === 'number' ? result.newBalance : null,
+      };
       await this._initOrdersPromise;
       this.orders.unshift(order);
       await this._saveOrders();
+      // The callable debits the ledger without going through monetizationService,
+      // so its 15 s balance cache still holds the pre-purchase total.
+      const { getMonetizationService } = await import('./monetizationService.js');
+      getMonetizationService().invalidateBalanceCache(buyerUser.uid);
       return order;
     } catch (err) {
       const msg = err?.message || String(err);

@@ -29,6 +29,11 @@ import {
   invalidateWarmFeedsForAuthor,
   patchWarmConnectionsFollow,
   invalidateWarmPublicProfilesForTarget,
+  removeWarmCommunities,
+  removeWarmEvents,
+  removeWarmSaved,
+  removeWarmMarketplace,
+  removeWarmSpaces,
 } from '../utils/localContentCache.js';
 import { buildUserSearchTokens } from '../utils/searchTokens.js';
 
@@ -134,6 +139,9 @@ class ProfessionalUserService {
     socialGraphService.invalidate(userId, { preserveSafety });
     // Centralized cross-service invalidation (CacheManager + local warm stores).
     cacheManager.invalidateUser(userId);
+    removeWarmSaved(userId);
+    removeWarmMarketplace(userId);
+    removeWarmSpaces(userId);
     // `feedService` caches the viewer's hidden-author set (blocked + blocked_by +
     // muted) under `hidden_${uid}`; drop it explicitly so a mute/block hides the
     // author's posts on the next feed read instead of waiting out the TTL.
@@ -147,6 +155,10 @@ class ProfessionalUserService {
       import('./storyService.js')
         .then(({ getStoryService }) => getStoryService?.()._invalidateFeedCache?.(userId))
         .catch(logIgnored('src/services/userService.js:121'));
+      // Directory/event warm pages are viewer-filtered (blocked/muted authors),
+      // so a graph mutation must drop them in the same turn.
+      removeWarmCommunities(userId);
+      removeWarmEvents(userId);
       // Search caches fused result pages and the blocked/muted set. Drop both
       // so a new block is reflected immediately.
       import('./searchService.js')
@@ -972,18 +984,6 @@ class ProfessionalUserService {
 
     this.inFlightRequests.set(cacheKey, req);
     return req;
-  }
-
-  /** Merge the private contact document into a public profile object. */
-  async _mergePrivateProfile(profile) {
-    if (!profile?.id && !profile?.uid) return profile;
-    const privateData = await this.getPrivateProfile(profile.id || profile.uid);
-    if (!privateData) return profile;
-    const merged = { ...profile };
-    for (const key of PRIVATE_PROFILE_FIELDS) {
-      if (privateData[key] !== undefined) merged[key] = privateData[key];
-    }
-    return merged;
   }
 
   /**
@@ -2415,6 +2415,37 @@ class ProfessionalUserService {
         isRestricted: false, canMessage: false, canViewPrivate: false
       };
     }
+  }
+
+  /**
+   * First-paint relationship seed for UI chrome. Never an access decision;
+   * `getRelationshipState` performs the authoritative graph read.
+   */
+  peekRelationshipState(userA, userB) {
+    if (!userA || !userB) return null;
+    if (userA === userB) {
+      return {
+        isOwner: true, isFollowing: false, isFollower: false, isMutualFriend: false,
+        isBlocking: false, isBlockedBy: false, isBlocked: false, isMuted: false,
+        isRestricted: false, requestStatus: null, canMessage: true, canViewPrivate: true,
+      };
+    }
+    const edge = socialGraphService.peekRelationship?.(userA, userB);
+    if (!edge) return null;
+    return {
+      isOwner: false,
+      isFollowing: edge.isFollowing,
+      isFollower: edge.isFollower,
+      isMutualFriend: edge.isMutualFriend,
+      isBlocking: edge.isBlocking,
+      isBlockedBy: edge.isBlockedBy,
+      isBlocked: edge.isBlocked,
+      isMuted: edge.isMuted,
+      isRestricted: edge.isRestricted,
+      requestStatus: edge.requestStatus ?? null,
+      canMessage: !edge.isBlocked && !edge.isRestricted,
+      canViewPrivate: !edge.isBlocked && (edge.isMutualFriend || edge.isFollowing),
+    };
   }
 
   async getFriends(userId, options = {}) {

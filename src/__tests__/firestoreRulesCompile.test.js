@@ -779,8 +779,10 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       // alice allows 'everyone' — dave may DM.
       await assertSucceeds(setDoc(doc(dave, 'conversations/direct_alice_dave'), dm('dave', 'alice')));
 
-      // A 3-participant group is unaffected by allowDMs.
-      await assertSucceeds(setDoc(doc(dave, 'conversations/group_x'), {
+      // Client-side group creation is denied outright: the
+      // `createGroupConversation` callable is the only path, because it
+      // checks every invitee's whoCanAddToGroups preference.
+      await assertFails(setDoc(doc(dave, 'conversations/group_x'), {
         id: 'group_x', type: 'group', participants: ['dave', 'carol', 'bob'], createdBy: 'dave',
       }));
 
@@ -832,7 +834,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live checks`);
       return;
     }
-    const { initializeTestEnvironment, assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+    const { initializeTestEnvironment, assertFails } = await import('@firebase/rules-unit-testing');
     const { doc, setDoc } = await import('firebase/firestore');
 
     const env = await initializeTestEnvironment({
@@ -866,8 +868,9 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       await assertFails(setDoc(doc(erin, 'conversations/direct_dave_erin'), dm('erin', 'dave')));
       // … nor can the blocker re-open one to the blocked party.
       await assertFails(setDoc(doc(dave, 'conversations/direct_dave_erin'), dm('dave', 'erin')));
-      // A group is unaffected by a block between two of its members.
-      await assertSucceeds(setDoc(doc(dave, 'conversations/group_bk'), {
+      // Group creation never comes from the client, so a block between two
+      // members cannot be used to probe group membership through this path.
+      await assertFails(setDoc(doc(dave, 'conversations/group_bk'), {
         id: 'group_bk', type: 'group', participants: ['dave', 'erin', 'carol'], createdBy: 'dave',
       }));
     } finally {

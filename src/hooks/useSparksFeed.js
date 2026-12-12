@@ -271,6 +271,9 @@ export function useSparksFeed({
         limit,
         type: 'video',
       });
+      if (res?.success === false) {
+        throw new Error(res?.error || 'Could not load Sparks.');
+      }
       if (seq !== loadSeqRef.current) {
         return { success: false, items: [], initialIndex: 0, aborted: true };
       }
@@ -303,22 +306,34 @@ export function useSparksFeed({
       if (seq !== loadSeqRef.current) {
         return { success: false, items: [], initialIndex: 0, aborted: true };
       }
+      // A background refresh (`replace: false`) is page 1 only. Replacing the
+      // already-paged list with it collapses the feed and rewinds the cursor;
+      // merge the refreshed head into the existing list and keep pagination.
+      const shouldReplace = replace || !hasItems || Boolean(targetId);
+      let finalItems = mapped;
+      if (!shouldReplace) {
+        const incomingIds = new Set(mapped.map((item) => item.id));
+        finalItems = [...mapped, ...itemsRef.current.filter((item) => !incomingIds.has(item.id))];
+      }
       if (mode === 'store') {
-        store.setVideos(mapped);
+        store.setVideos(finalItems);
       } else {
-        setLocalItems(mapped);
+        setLocalItems(finalItems);
       }
-      if (!targetId && mapped.length > 0) {
-        writeWarmSparks(viewerUid, mapped, overrideFeedType);
+      if (!targetId && finalItems.length > 0) {
+        writeWarmSparks(viewerUid, finalItems.slice(0, 30), overrideFeedType);
       }
-      setHasMore(Boolean(res?.hasMore && res?.nextCursor));
-      setNextCursor(res?.nextCursor || null);
-      return { success: true, items: mapped, initialIndex: resolvedIndex };
+      if (shouldReplace) {
+        setHasMore(Boolean(res?.hasMore && res?.nextCursor));
+        setNextCursor(res?.nextCursor || null);
+      }
+      return { success: true, items: finalItems, initialIndex: resolvedIndex };
     } catch (err) {
       if (seq !== loadSeqRef.current) {
         return { success: false, items: [], initialIndex: 0, aborted: true };
       }
       const msg = err?.message || 'Could not load Sparks.';
+      __log.warn('[SparksFeed] loadFeed failed:', msg);
       if ((replace && !warmNormalized?.length) || !hasItems) {
         setError(msg);
       }
@@ -350,6 +365,9 @@ export function useSparksFeed({
         type: 'video',
         cursor: activeCursor,
       });
+      if (res?.success === false) {
+        throw new Error(res?.error || 'Could not load more Sparks.');
+      }
       if (seq !== loadSeqRef.current) return [];
       const mapped = (res?.feed || res?.videos || []).map(normalize).filter(Boolean);
       if (mapped.length > 0) {
@@ -368,7 +386,7 @@ export function useSparksFeed({
     } catch (err) {
       if (seq !== loadSeqRef.current) return [];
       __log.warn('[SparksFeed] loadMore failed:', err?.message);
-      return [];
+      throw err;
     } finally {
       if (seq === loadSeqRef.current) {
         setLoadingMore(false);

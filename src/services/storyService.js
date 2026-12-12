@@ -479,17 +479,6 @@ class UltimateStoryService {
 
     emitState(VIBE_UPLOAD_STATES.PROCESSING);
 
-    // AI caption after upload using reachable HTTPS URL if enabled and no caption supplied
-    if (STORY_CONFIG.AI_CAPTION.ENABLED && storyData.type === 'image' && !storyData.content && mediaInfo?.url && storyData.enableAiCaption === true) {
-      try {
-        const { callFunction, FUNCTIONS } = await import('./callableService.js');
-        const data = await callFunction(FUNCTIONS.GENERATE_CAPTION_FOR_IMAGE, {
-          imageUrl: mediaInfo.url,
-        });
-        if (data?.caption) storyData.content = data.caption;
-      } catch (err) { logger.warn('// AI caption failed', err); }
-    }
-
     const sanitizedOverlays = sanitizeTextOverlays(storyData.textOverlays || []);
     const sanitizedDrawing = sanitizeDrawingPaths(storyData.drawingPaths || []);
     const computedDuration = Number(storyData.duration) > 0
@@ -501,10 +490,10 @@ class UltimateStoryService {
     let userVibeSettings = { ...VIBE_DEFAULT_SETTINGS };
     try {
       const { settingsService } = await import('./settingsService.js');
-      const userSettings = await Promise.race([
-        settingsService.getSettings(currentUser.uid),
-        new Promise((resolve) => setTimeout(() => resolve(null), 400)),
-      ]);
+      // Settings are loaded once per sign-in and mirrored to a warm cache.
+      // Publishing must not wait on a settings round trip (it previously
+      // stalled for up to 400ms after the media upload had already finished).
+      const userSettings = settingsService.getCachedSettings(currentUser.uid);
       if (userSettings?.vibes) {
         userVibeSettings = { ...VIBE_DEFAULT_SETTINGS, ...userSettings.vibes };
       }
@@ -792,6 +781,29 @@ class UltimateStoryService {
       if (subdocWrites.length > 0) {
         await Promise.all(subdocWrites);
       }
+    }
+
+    // AI caption is a secondary enhancement: never hold the publish on a
+    // second model round trip. The story is already authoritative; the caption
+    // is written afterwards and the cache/event are patched when it arrives.
+    if (STORY_CONFIG.AI_CAPTION.ENABLED && story.type === 'image' && !story.content && mediaInfo?.url && storyData.enableAiCaption === true) {
+      (async () => {
+        const { callFunction, FUNCTIONS } = await import('./callableService.js');
+        const data = await callFunction(FUNCTIONS.GENERATE_CAPTION_FOR_IMAGE, { imageUrl: mediaInfo.url });
+        const caption = typeof data?.caption === 'string' ? data.caption.trim() : '';
+        if (!caption) return;
+        await this.fs.updateDoc(this.fs.doc(this.firestore, 'stories', story.id), {
+          content: caption,
+          updatedAt: this.fs.serverTimestamp(),
+        });
+        const cached = this.storyCache.get(story.id);
+        if (cached?.data) cached.data.content = caption;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
+            detail: { action: 'updated', storyId: story.id, userId: currentUser.uid },
+          }));
+        }
+      })().catch((err) => logger.warn('AI caption background update failed', { storyId: story.id, error: err?.message }));
     }
 
     const clientNow = new Date();
@@ -1208,7 +1220,16 @@ class UltimateStoryService {
     await this.ensureInitialized();
     const uid = viewerId || this.auth.currentUser?.uid;
     if (!uid || !storyId) return { success: false };
-    await this._markStorySeen(uid, storyId);
+    try {
+      await this._markStorySeen(uid, storyId);
+    } catch (seenErr) {
+      // The seen marker is UX state; a failure here must not prevent the
+      // authoritative view/insight record from being written.
+      logger.warn('[StoryService] seen marker write failed; recording view anyway', {
+        storyId,
+        error: seenErr?.message,
+      });
+    }
     try {
       const res = await this.recordVibeEngagement(storyId, 'view');
       if (res?.success) return res;
@@ -2565,30 +2586,6 @@ class UltimateStoryService {
 
   //  PRIVATE HELPERS (all fixed)
 
-  _buildStorySnapshot(story) {
-    return {
-      id: story.id,
-      userId: story.userId,
-      type: story.type,
-      content: story.content,
-      media: story.media,
-      music: story.music,
-      location: story.location,
-      backgroundColor: story.backgroundColor,
-      textColor: story.textColor,
-      font: story.font,
-      isSponsored: story.isSponsored || false,
-      moderationStatus: story.moderationStatus || 'pending',
-      stats: story.stats,
-      visibility: story.visibility,
-      allowReactions: story.allowReactions,
-      allowComments: story.allowComments,
-      createdAt: story.createdAt,
-      expiresAt: story.expiresAt,
-      isDeleted: false,
-    };
-  }
-
   /**
  * feed scoring (spec §37/38/39/91):
    *  - recency (decay by age)
@@ -2742,14 +2739,24 @@ class UltimateStoryService {
       chunks.push(storyIds.slice(i, i + STORY_CONFIG.BATCH_SIZE.SEEN_STORIES));
     }
     for (const chunk of chunks) {
-      const snap = await this.fs.getDocs(
-        this.fs.query(
-          this.fs.collection(this.firestore, 'users', userId, 'storySeen'),
-          this.fs.where('storyId', 'in', chunk),
-          this.fs.limit(STORY_CONFIG.BATCH_SIZE.SEEN_STORIES)
-        )
-      );
-      snap.docs.forEach(d => { seen[d.data().storyId] = true; });
+      try {
+        const snap = await this.fs.getDocs(
+          this.fs.query(
+            this.fs.collection(this.firestore, 'users', userId, 'storySeen'),
+            this.fs.where('storyId', 'in', chunk),
+            this.fs.limit(STORY_CONFIG.BATCH_SIZE.SEEN_STORIES)
+          )
+        );
+        snap.docs.forEach(d => { seen[d.data().storyId] = true; });
+      } catch (err) {
+        // Seen state is presentation only. A denied/failed chunk must not take
+        // down the whole Vibe feed; those stories stay unseen until the next
+        // refresh, which is safer than an empty strip.
+        logger.warn('[StoryService] seen-status chunk unavailable', {
+          chunkSize: chunk.length,
+          error: err?.message,
+        });
+      }
     }
     return seen;
   }
@@ -2760,6 +2767,9 @@ class UltimateStoryService {
       { storyId, viewedAt: serverTimestamp() },
       { merge: true }
     );
+    // The cached feed embeds `seen`; without invalidation the ring stays
+    // unread after the viewer returns to the strip.
+    this._invalidateFeedCache(userId);
   }
 
   _groupStoriesByUser(stories) {
@@ -2945,13 +2955,6 @@ class UltimateStoryService {
       result.push({ ...targetedAds[0], isAd: true, isSponsored: true });
     }
     return result;
-  }
-
-  async _trackAdImpression(adId, userId) {
-    // ad_impressions is server-write-only. The only honest path is the
-    // recordAdImpression callable, which the monetization service owns.
-    const { getMonetizationService } = await import('./monetizationService.js');
-    await getMonetizationService().recordAdImpression(adId, 'stories', { userId });
   }
 
   _moderateContent(data) {
@@ -3219,20 +3222,6 @@ class UltimateStoryService {
     } catch (err) {
       logger.warn('Story tag notification failed', { storyId, error: err?.message });
     }
-  }
-
-  async _logStoryReply(storyId, fromUserId, toUserId) {
-    // firestore.rules authorises the create on `userId == uid()` (or
-    // `authorId`). The reply document must therefore carry the canonical
-    // owner field — `fromUserId` alone was silently DENIED, so every story
-    // reply failed to log. `fromUserId`/`toUserId` are kept for the record.
-    await this.fs.addDoc(this.fs.collection(this.firestore, 'story_replies'), {
-      storyId,
-      userId: fromUserId,
-      fromUserId,
-      toUserId,
-      timestamp: serverTimestamp(),
-    });
   }
 
   _validateStory(data) {

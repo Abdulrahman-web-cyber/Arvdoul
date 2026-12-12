@@ -27,14 +27,6 @@ class PollService {
     return this.votedByUser.get(key);
   }
 
-  _generateSecureHex(bytes = 4) {
-    const arr = new Uint8Array(bytes);
-    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-      crypto.getRandomValues(arr);
-    }
-    return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
-  }
-
   async _initVotes(userId) {
     const key = userId || 'anon';
     if (this._loadedUsers.has(key)) return;

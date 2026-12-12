@@ -228,15 +228,26 @@ exports.joinCommunity = functions.https.onCall(async (data, context) => {
     throw httpError('permission-denied', 'You are banned from this community.');
   }
 
-  const patch = {
-    [`members.${uid}`]: { role: community.settings?.defaultRole || 'member', joinedAt: FieldValue.serverTimestamp(), permissions: [] },
-    updatedAt: FieldValue.serverTimestamp(),
-  };
-  const requiresApproval = community.settings?.joinApproval === true;
+  // Private communities, explicit join approval and invite-only all mean the same thing
+  // at this entry point: membership is not granted until an owner/admin
+  // approves. Previously the member entry and the pending request were written
+  // together, which granted access immediately while leaving a request row.
+  const requiresApproval = community.settings?.joinApproval === true
+    || community.privacy === 'private'
+    || community.settings?.inviteOnly === true;
+  if (requiresApproval && community.pendingRequests?.[uid]) {
+    return { success: true, requiresApproval: true, alreadyPending: true };
+  }
+
+  const patch = { updatedAt: FieldValue.serverTimestamp() };
   if (requiresApproval) {
     patch[`pendingRequests.${uid}`] = { requestedAt: FieldValue.serverTimestamp(), status: 'pending' };
   } else {
+    patch[`members.${uid}`] = { role: community.settings?.defaultRole || 'member', joinedAt: FieldValue.serverTimestamp(), permissions: [] };
     patch['stats.memberCount'] = FieldValue.increment(1);
+    if (community.pendingRequests?.[uid]) {
+      patch[`pendingRequests.${uid}`] = FieldValue.delete();
+    }
   }
 
   await ref.update(patch);
@@ -309,6 +320,15 @@ exports.approveJoinRequest = functions.https.onCall(async (data, context) => {
   const { ref, data: community } = await loadCommunity(communityId);
   assertRole(community, uid, ['owner', 'admin']);
   if (!community.pendingRequests?.[requesterId]) throw httpError('not-found', 'No pending request from that user.');
+  if (community.members?.[requesterId]) {
+    // A concurrent approval or an auto-join already granted membership; do not
+    // increment memberCount a second time.
+    await ref.update({
+      [`pendingRequests.${requesterId}`]: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { success: true, alreadyMember: true };
+  }
 
   await ref.update({
     [`members.${requesterId}`]: { role: community.settings?.defaultRole || 'member', joinedAt: FieldValue.serverTimestamp(), permissions: [] },

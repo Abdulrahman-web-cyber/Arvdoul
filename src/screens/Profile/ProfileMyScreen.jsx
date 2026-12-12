@@ -698,14 +698,17 @@ export default function ProfileMyScreen() {
       base.coins,
       base.coinBalance,
     ]);
-    const resolvedLikes = firstKnown(toCount, [
+    const likeCandidates = [
       postsReady ? postsLikesCount : null,
       base.likesReceived,
       base.postsLikesCount,
       base.likesCount,
       base.metrics?.likesCount,
       base.metrics?.totalLikes,
-    ]);
+    ]
+      .map((candidate) => toCount(candidate))
+      .filter((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0);
+    const resolvedLikes = likeCandidates.length > 0 ? Math.max(...likeCandidates) : null;
     const warmConns = isOwnerView && currentUserId ? readWarmConnections(currentUserId, currentUserId) : null;
     const warmFriendsCount = Array.isArray(warmConns?.friends) ? warmConns.friends.length : null;
     const resolvedFriends = firstKnown(toCount, [friendCount, base.friendCount, warmFriendsCount]);

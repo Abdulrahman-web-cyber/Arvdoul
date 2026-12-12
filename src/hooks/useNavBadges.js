@@ -12,8 +12,9 @@
 // the real sources and refreshes on the events that change them.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContextValue.js';
 import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCache.js';
+import { logger } from '../utils/Logger.js';
 
 const INITIAL = { messages: 0, notifications: 0, network: 0 };
 const BADGE_FOCUS_COOLDOWN_MS = 30000;
@@ -87,6 +88,20 @@ async function fetchBadgesShared(uid, force = false) {
           : Promise.resolve({ requests: [] }),
       ]);
 
+      [
+        ['messages', messagesRes],
+        ['notifications', statsRes],
+        ['friend requests', requestsRes],
+        ['follow requests', followRequestsRes],
+      ].forEach(([source, result]) => {
+        if (result.status === 'rejected') {
+          logger.warn('[useNavBadges] badge source failed; keeping the previous count', {
+            source,
+            error: result.reason?.message,
+          });
+        }
+      });
+
       const nextMessages =
         messagesRes.status === 'fulfilled' && Number.isFinite(Number(messagesRes.value))
           ? normalizeCount(messagesRes.value)
@@ -128,6 +143,11 @@ async function fetchBadgesShared(uid, force = false) {
       };
       publishCounts(uid, nextCounts);
       return nextCounts;
+    } catch (err) {
+      logger.warn('[useNavBadges] badge refresh failed; keeping the previous counts', {
+        error: err?.message,
+      });
+      return prev;
     } finally {
       if (sharedInFlight.uid === uid) {
         sharedInFlight = { uid: null, promise: null };

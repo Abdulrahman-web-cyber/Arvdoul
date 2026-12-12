@@ -1,7 +1,7 @@
 // src/services/firestoreService.js
 
 import { countersManager } from '../utils/CountersManager.js';
-import { setLocalLike, patchWarmFeedPost, removeWarmFeedPost } from '../utils/localContentCache.js';
+import { setLocalLike, patchWarmFeedPost, removeWarmFeedPost, removeWarmSaved } from '../utils/localContentCache.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
@@ -66,7 +66,19 @@ class EnterpriseFirestoreService {
     this.firestore = null;
     this.initialized = false;
     this.cache = cacheManager.namespace('posts', 60000);
+    // Per-viewer engagement state is a tiny, hot read (three point reads per
+    // card). Coalesce concurrent lookups and keep a short TTL so a remount or a
+    // second surface does not re-read the same viewer docs. Mutations patch
+    // this entry immediately; account-scoped keys make cross-account replay
+    // impossible.
+    this.viewerStateCache = new Map();
+    this.viewerStateInflight = new Map();
     this.subscriptions = new Map();
+    // One underlying Firestore listener per post, fanned out to every consumer.
+    // Replacing the previous callback on each subscribe silently stopped an
+    // earlier card from receiving live stats.
+    this.postSubscribers = new Map();
+    this.postStatsSubscribers = new Map();
     this.isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
     this.firestoreModule = null;
     this.firebaseApp = null;
@@ -768,15 +780,20 @@ class EnterpriseFirestoreService {
     const isOwnerView = Boolean(viewerId && viewerId === userId);
     const cacheKey = `user_posts_likes_${userId}_${viewerId || 'anon'}_${options.constrainAuthorIsPrivate === false ? 'priv_ok' : 'pub'}`;
     const preloadedLikes = Number(options.profileMetrics?.likesCount ?? options.profileMetrics?.totalLikes);
+    const minimumExpected = Number(options.minimumExpected) || 0;
     if (!options.forceRefresh) {
       const cached = this.cache.get(cacheKey);
       if (typeof cached === 'number') {
-        if (cached > 0) return cached;
-        if (Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
-          this.cache.set(cacheKey, preloadedLikes);
-          return preloadedLikes;
+        // A cached count below the page's own visible sum is stale; recompute
+        // instead of returning a total smaller than the grid already shows.
+        if (cached >= minimumExpected && cached > 0) return cached;
+        if (cached >= minimumExpected && cached === 0) {
+          if (Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
+            this.cache.set(cacheKey, preloadedLikes);
+            return preloadedLikes;
+          }
+          return cached;
         }
-        return cached;
       }
     }
     try {
@@ -803,13 +820,23 @@ class EnterpriseFirestoreService {
         Number.isFinite(preloadedLikes) &&
         preloadedLikes === 0 &&
         (options.postsCount === 0 || 'likesCount' in (options.profileMetrics || {}));
-      if (!options.forceRefresh && Number.isFinite(preloadedLikes) && (preloadedLikes > 0 || hasExplicitZeroLikes)) {
+      if (
+        !options.forceRefresh &&
+        Number.isFinite(preloadedLikes) &&
+        (preloadedLikes > 0 || hasExplicitZeroLikes) &&
+        preloadedLikes >= minimumExpected
+      ) {
         this.cache.set(cacheKey, preloadedLikes);
         return preloadedLikes;
       }
       const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
       const serverTotal = Number(profileSnap?.exists?.() ? (profileSnap.data()?.metrics?.likesCount ?? profileSnap.data()?.metrics?.totalLikes) : NaN);
-      if (!options.forceRefresh && Number.isFinite(serverTotal) && (serverTotal > 0 || (serverTotal === 0 && options.postsCount === 0))) {
+      if (
+        !options.forceRefresh &&
+        Number.isFinite(serverTotal) &&
+        (serverTotal > 0 || (serverTotal === 0 && options.postsCount === 0)) &&
+        serverTotal >= minimumExpected
+      ) {
         this.cache.set(cacheKey, serverTotal);
         return serverTotal;
       }
@@ -1083,6 +1110,7 @@ class EnterpriseFirestoreService {
         }
       });
       const saveDelta = alreadySaved ? 0 : 1;
+      this._patchViewerState(postId, userId, { saved: true });
       const saveSeedHint = this._getCachedPostStatSeed(postId, 'saves');
       this._patchCachedPostStat(postId, 'saves', saveDelta);
       countersManager.invalidate({
@@ -1093,6 +1121,7 @@ class EnterpriseFirestoreService {
         seedHint: saveSeedHint,
       });
       auditLogger.log('content.save', { userId, meta: { postId, alreadySaved } });
+      removeWarmSaved(userId);
       if (!alreadySaved) {
         this._emitPostMutation({ type: 'saved', postId, viewerId: userId });
       }
@@ -1116,6 +1145,7 @@ class EnterpriseFirestoreService {
         transaction.delete(postSaveRef);
       });
       const unsaveDelta = didUnsave ? -1 : 0;
+      this._patchViewerState(postId, userId, { saved: false });
       const saveSeedHint = this._getCachedPostStatSeed(postId, 'saves');
       this._patchCachedPostStat(postId, 'saves', unsaveDelta);
       countersManager.invalidate({
@@ -1126,6 +1156,7 @@ class EnterpriseFirestoreService {
         seedHint: saveSeedHint,
       });
       auditLogger.log('content.unsave', { userId, meta: { postId } });
+      removeWarmSaved(userId);
       this._emitPostMutation({ type: 'unsaved', postId, viewerId: userId });
       return { success: true };
     } catch (error) { throw enhanceError(error, 'Failed to unsave post'); }
@@ -1316,6 +1347,7 @@ class EnterpriseFirestoreService {
       const likeDelta = alreadyLiked ? 0 : 1;
       const likeSeedHint = this._getCachedPostStatSeed(postId, 'likes');
       this._rememberLocalLike(postId, userId, true);
+      this._patchViewerState(postId, userId, { liked: true });
       this._patchCachedPostStat(postId, 'likes', likeDelta, { authorId, updateLikesTotal: true });
       countersManager.invalidate({
         docPath: `posts/${postId}`,
@@ -1559,6 +1591,7 @@ class EnterpriseFirestoreService {
       const unlikeDelta = didRemove ? -1 : 0;
       const likeSeedHint = this._getCachedPostStatSeed(postId, 'likes');
       this._rememberLocalLike(postId, userId, false);
+      this._patchViewerState(postId, userId, { liked: false });
       this._patchCachedPostStat(postId, 'likes', unlikeDelta, { authorId, updateLikesTotal: true });
       countersManager.invalidate({
         docPath: `posts/${postId}`,
@@ -1841,6 +1874,7 @@ class EnterpriseFirestoreService {
         }
       });
       this.cache.delete(postId);
+      this._patchViewerState(postId, userId, { reaction: action === 'removed' ? null : reactionType });
       return { success: true, action, previousReaction: oldReaction };
     } catch (error) {
       logger.error(`❌ Add reaction failed for ${postId}:`, error);
@@ -1866,6 +1900,7 @@ class EnterpriseFirestoreService {
         });
       });
       if (removedType) this.cache.delete(postId);
+      if (removedType) this._patchViewerState(postId, userId, { reaction: null });
       return { success: true, removed: !!removedType };
     } catch (error) { throw enhanceError(error, 'Failed to remove reaction'); }
   }
@@ -1888,26 +1923,58 @@ class EnterpriseFirestoreService {
    */
   async getPostViewerState(postId, userId) {
     if (!postId || !userId) return { liked: false, saved: false, reaction: null };
-    await this.ensureInitialized();
-    const { doc, getDoc } = this.firestoreMethods;
-    const read = async (subcollection) => {
-      try {
-        const snap = await getDoc(doc(this.firestore, 'posts', postId, subcollection, userId));
-        return snap.exists() ? snap.data() : null;
-      } catch {
-        return null;
+    const cacheKey = `${userId}:${postId}`;
+    const cached = this.viewerStateCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 30000) return { ...cached.state };
+    const inflight = this.viewerStateInflight.get(cacheKey);
+    if (inflight) return inflight;
+
+    const promise = (async () => {
+      await this.ensureInitialized();
+      const { doc, getDoc } = this.firestoreMethods;
+      const read = async (subcollection) => {
+        try {
+          const snap = await getDoc(doc(this.firestore, 'posts', postId, subcollection, userId));
+          return snap.exists() ? snap.data() : null;
+        } catch {
+          return null;
+        }
+      };
+      const [like, save, reaction] = await Promise.all([
+        read('likes'),
+        read('saves'),
+        read(CONFIG.REACTIONS_SUBCOLLECTION),
+      ]);
+      return { like, save, reaction };
+    })().then(({ like, save, reaction }) => {
+      const state = {
+        liked: Boolean(like),
+        saved: Boolean(save),
+        reaction: reaction?.type || null,
+      };
+      if (this.viewerStateCache.size >= 500) {
+        const oldest = this.viewerStateCache.keys().next().value;
+        if (oldest) this.viewerStateCache.delete(oldest);
       }
-    };
-    const [like, save, reaction] = await Promise.all([
-      read('likes'),
-      read('saves'),
-      read(CONFIG.REACTIONS_SUBCOLLECTION),
-    ]);
-    return {
-      liked: Boolean(like),
-      saved: Boolean(save),
-      reaction: reaction?.type || null,
-    };
+      this.viewerStateCache.set(cacheKey, { state, at: Date.now() });
+      return { ...state };
+    }).finally(() => {
+      if (this.viewerStateInflight.get(cacheKey) === promise) this.viewerStateInflight.delete(cacheKey);
+    });
+    this.viewerStateInflight.set(cacheKey, promise);
+    return promise;
+  }
+
+  _patchViewerState(postId, userId, patch) {
+    if (!postId || !userId) return;
+    const cacheKey = `${userId}:${postId}`;
+    const cached = this.viewerStateCache.get(cacheKey);
+    if (cached) {
+      this.viewerStateCache.set(cacheKey, {
+        state: { ...cached.state, ...patch },
+        at: Date.now(),
+      });
+    }
   }
 
   /**
@@ -2322,69 +2389,120 @@ class EnterpriseFirestoreService {
   }
 
   subscribeToPost(postId, callback) {
-    const { doc, onSnapshot } = this.firestoreMethods;
-    const postRef = doc(this.firestore, 'posts', postId);
     const subKey = `post_${postId}`;
-    if (this.subscriptions.has(subKey)) {
-      try { this.subscriptions.get(subKey)(); } catch (e) {
-        logger.debug('Stale post subscription unsubscribe failed', { error: e?.message });
-      }
+    let listeners = this.postSubscribers.get(postId);
+    if (!listeners) {
+      listeners = new Set();
+      this.postSubscribers.set(postId, listeners);
+      const { doc, onSnapshot } = this.firestoreMethods;
+      const postRef = doc(this.firestore, 'posts', postId);
+      const unsubscribe = onSnapshot(postRef, (snap) => {
+        if (snap.exists()) {
+          const data = { id: snap.id, ...snap.data() };
+          this.cache.set(postId, data);
+          for (const listener of [...(this.postSubscribers.get(postId) || [])]) {
+            try { listener(data); } catch (err) {
+              logger.warn('Post subscription listener failed', { postId, error: err?.message });
+            }
+          }
+        } else {
+          for (const listener of [...(this.postSubscribers.get(postId) || [])]) {
+            try { listener(null); } catch (err) {
+              logger.warn('Post subscription listener failed', { postId, error: err?.message });
+            }
+          }
+        }
+      }, error => {
+        logger.error(`Post subscription error for ${postId}:`, error);
+      });
+      this.subscriptions.set(subKey, unsubscribe);
     }
-    const unsubscribe = onSnapshot(postRef, (snap) => {
-      if (snap.exists()) {
-        const data = { id: snap.id, ...snap.data() };
-        callback(data);
-        this.cache.set(postId, data);
-      } else {
-        callback(null);
+
+    listeners.add(callback);
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      const current = this.postSubscribers.get(postId);
+      if (!current) return;
+      current.delete(callback);
+      if (current.size === 0) {
+        this.postSubscribers.delete(postId);
+        const unsubscribe = this.subscriptions.get(subKey);
+        this.subscriptions.delete(subKey);
+        try { unsubscribe?.(); } catch (err) {
+          logger.debug('Post subscription unsubscribe failed', { error: err?.message });
+        }
       }
-    }, error => {
-      logger.error(`Post subscription error for ${postId}:`, error);
-    });
-    this.subscriptions.set(subKey, unsubscribe);
-    return unsubscribe;
+    };
   }
 
   // Engagement-only view of a post, for cards that render counts without the
   // whole document. Reuses `subscribeToPost` (one listener per post) and overlays
   // the sharded counters so document fields left at 0 never clobber real totals.
   subscribeToPostStats(postId, callback) {
-    let cancelled = false;
-    const unsubscribe = this.subscribeToPost(postId, async (data) => {
-      if (!data) {
-        if (!cancelled) callback(null);
-        return;
-      }
-      const overlaid = {
-        ...data,
-        stats: { ...(data.stats || {}) },
-      };
-      try {
-        await countersManager.apply({
-          data: overlaid,
-          docPath: `posts/${postId}`,
-          fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
-          scope: 'stats',
-        });
-      } catch (err) {
-        logger.debug('subscribeToPostStats shard overlay failed', { postId, error: err?.message });
-      }
-      if (cancelled) return;
-      const stats = overlaid.stats || {};
-      // A counter the post document never wrote is unknown, not a measured 0:
-      // the card's reducer keeps its prior value for a null (`?? state.x`) and
-      // renders '—' when nothing has ever been known.
-      callback({
-        likes: unknownNumber(stats.likes),
-        comments: unknownNumber(stats.comments),
-        shares: unknownNumber(stats.shares),
-        gifts: unknownNumber(stats.gifts),
-        views: unknownNumber(stats.views),
+    let channel = this.postStatsSubscribers.get(postId);
+    if (!channel) {
+      const listeners = new Set();
+      let cancelled = false;
+      const unsubscribePost = this.subscribeToPost(postId, async (data) => {
+        if (!data) {
+          for (const listener of [...listeners]) {
+            try { listener(null); } catch (err) {
+              logger.warn('Post stats listener failed', { postId, error: err?.message });
+            }
+          }
+          return;
+        }
+        const overlaid = {
+          ...data,
+          stats: { ...(data.stats || {}) },
+        };
+        try {
+          await countersManager.apply({
+            data: overlaid,
+            docPath: `posts/${postId}`,
+            fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+            scope: 'stats',
+          });
+        } catch (err) {
+          logger.debug('subscribeToPostStats shard overlay failed', { postId, error: err?.message });
+        }
+        if (cancelled) return;
+        const stats = overlaid.stats || {};
+        // A counter the post document never wrote is unknown, not a measured 0:
+        // the card's reducer keeps its prior value for a null (`?? state.x`) and
+        // renders '—' when nothing has ever been known.
+        const payload = {
+          likes: unknownNumber(stats.likes),
+          comments: unknownNumber(stats.comments),
+          shares: unknownNumber(stats.shares),
+          gifts: unknownNumber(stats.gifts),
+          views: unknownNumber(stats.views),
+        };
+        for (const listener of [...listeners]) {
+          try { listener(payload); } catch (err) {
+            logger.warn('Post stats listener failed', { postId, error: err?.message });
+          }
+        }
       });
-    });
+      channel = { listeners, unsubscribePost, cancel: () => { cancelled = true; } };
+      this.postStatsSubscribers.set(postId, channel);
+    }
+
+    channel.listeners.add(callback);
+    let active = true;
     return () => {
-      cancelled = true;
-      unsubscribe();
+      if (!active) return;
+      active = false;
+      const current = this.postStatsSubscribers.get(postId);
+      if (!current) return;
+      current.listeners.delete(callback);
+      if (current.listeners.size === 0) {
+        current.cancel();
+        current.unsubscribePost();
+        this.postStatsSubscribers.delete(postId);
+      }
     };
   }
 
@@ -2405,13 +2523,20 @@ class EnterpriseFirestoreService {
     };
   }
 
-  clearCache() { this.cache.clear(); logger.warn('// Firestore cache cleared'); }
+  clearCache() {
+    this.cache.clear();
+    this.viewerStateCache.clear();
+    this.viewerStateInflight.clear();
+    logger.warn('// Firestore cache cleared');
+  }
 
   destroy() {
     for (const unsub of this.subscriptions.values()) try { unsub(); } catch (e) {
       logger.debug('Subscription unsubscribe failed', { error: e?.message });
     }
     this.subscriptions.clear();
+    this.postSubscribers.clear();
+    this.postStatsSubscribers.clear();
     this.clearCache();
     this.initialized = false;
     this.firestore = null;

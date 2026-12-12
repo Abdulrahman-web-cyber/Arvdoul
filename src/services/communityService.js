@@ -6,6 +6,15 @@ import { callFunction, FUNCTIONS } from './callableService.js';
 import { logger } from '../utils/Logger.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { countersManager } from '../utils/CountersManager.js';
+import { cacheManager } from '../utils/CacheManager.js';
+import {
+  readWarmCommunities,
+  readWarmCommunity,
+  removeWarmCommunities,
+  removeWarmCommunity,
+  writeWarmCommunities,
+  writeWarmCommunity,
+} from '../utils/localContentCache.js';
 
 const COMMUNITIES_PER_PAGE = 20;
 // Hard ceiling for any single community read; a per-user membership list is
@@ -23,12 +32,29 @@ class CommunityService {
     this._channelCache = new Map();
     this._myCommunitiesCache = null;
     this._myCommunitiesInflight = new Map();
+    this._communityCache = cacheManager.namespace('community', 60 * 1000);
+    this._communityListCache = cacheManager.namespace('community_list', 45 * 1000);
   }
 
   clearCache() {
     this._channelCache.clear();
     this._myCommunitiesCache = null;
     this._myCommunitiesInflight.clear();
+    this._communityCache.clear();
+    this._communityListCache.clear();
+  }
+
+  _communityKey(communityId, viewerId) {
+    return `${viewerId || 'anon'}_${communityId}`;
+  }
+
+  _invalidateCommunity(communityId, viewerId = null) {
+    if (communityId) {
+      this._communityCache.invalidatePattern(`*_${communityId}`);
+      if (viewerId) removeWarmCommunity(viewerId, communityId);
+    }
+    this._communityListCache.clear();
+    if (viewerId) removeWarmCommunities(viewerId);
   }
 
   async initialize() {
@@ -53,18 +79,48 @@ class CommunityService {
       discoveryEnabled: data?.settings?.discoveryEnabled ?? data?.discoveryEnabled,
     });
     this._myCommunitiesCache = null;
+    this._invalidateCommunity(community?.id, userId);
     return community;
   }
 
-  async getCommunity(communityId) {
+  async getCommunity(communityId, options = {}) {
+    if (!communityId) return null;
+    const viewerId = options.viewerId || null;
+    const forceRefresh = options.forceRefresh === true;
+    const cacheKey = this._communityKey(communityId, viewerId);
+
+    if (!forceRefresh) {
+      const cached = this._communityCache.get(cacheKey);
+      if (cached) return cached;
+      const warm = readWarmCommunity(viewerId, communityId);
+      if (warm) {
+        // Paint the cached community immediately, then refresh silently so the
+        // member map/permissions still converge on the server document.
+        this._communityCache.set(cacheKey, warm, 60 * 1000);
+        this._refreshCommunity(communityId, viewerId).catch((err) => {
+          logger.debug('[Community] background refresh skipped', { communityId, error: err?.message });
+        });
+        return warm;
+      }
+    }
+
+    return this._refreshCommunity(communityId, viewerId);
+  }
+
+  async _refreshCommunity(communityId, viewerId = null) {
     await this.initialize();
     const snap = await getDoc(doc(this.db, 'communities', communityId));
-    
+
     if (!snap.exists() || snap.data().isDeleted) {
+      this._communityCache.delete(this._communityKey(communityId, viewerId));
+      removeWarmCommunity(viewerId, communityId);
       return null;
     }
-    
-    return { id: snap.id, ...snap.data() };
+
+    const community = { id: snap.id, ...snap.data() };
+    this._communityCache.set(this._communityKey(communityId, viewerId), community, 60 * 1000);
+    writeWarmCommunity(viewerId, communityId, community);
+    return community;
   }
 
   async updateCommunity(communityId, data, _userId) {
@@ -73,6 +129,7 @@ class CommunityService {
     // caller's role from the members map.
     await callFunction(FUNCTIONS.UPDATE_COMMUNITY_SETTINGS, { communityId, updates: data || {} });
     this._myCommunitiesCache = null;
+    this._invalidateCommunity(communityId, _userId);
     return true;
   }
 
@@ -80,6 +137,7 @@ class CommunityService {
     await this.initialize();
     await callFunction(FUNCTIONS.DELETE_COMMUNITY, { communityId });
     this._myCommunitiesCache = null;
+    this._invalidateCommunity(communityId, _userId);
     return true;
   }
 
@@ -91,8 +149,22 @@ class CommunityService {
       sortBy = 'popular',
       filter = 'all',
       searchQuery = '',
-      startAfterId = null
+      startAfterId = null,
+      viewerId = null,
+      forceRefresh = false,
     } = options;
+
+    const listScope = `dir_${sortBy}_${filter || 'all'}_${String(searchQuery || '').toLowerCase().slice(0, 60)}_p${page}`;
+    const listCacheKey = `${viewerId || 'anon'}_${listScope}`;
+    if (!forceRefresh && page === 1 && !startAfterId) {
+      const cached = this._communityListCache.get(listCacheKey);
+      if (cached) return cached;
+      const warm = readWarmCommunities(viewerId, listScope);
+      if (warm) {
+        this._communityListCache.set(listCacheKey, warm, 45 * 1000);
+        return warm;
+      }
+    }
 
     let q = collection(this.db, 'communities');
     const constraints = [
@@ -167,12 +239,17 @@ class CommunityService {
     }
 
     const hasMore = !exhausted && Boolean(lastScanned);
-    return {
+    const result = {
       communities,
       hasMore,
       page,
       nextCursor: hasMore ? lastScanned.id : null
     };
+    if (page === 1 && !startAfterId) {
+      this._communityListCache.set(listCacheKey, result, 45 * 1000);
+      writeWarmCommunities(viewerId, listScope, result);
+    }
+    return result;
   }
 
   async searchCommunities(searchQuery, limitNum = 10) {
@@ -203,6 +280,7 @@ class CommunityService {
     await this.initialize();
     const result = await callFunction(FUNCTIONS.JOIN_COMMUNITY, { communityId });
     this._myCommunitiesCache = null;
+    this._invalidateCommunity(communityId, _userId);
     return { success: true, requiresApproval: result?.requiresApproval === true };
   }
 
@@ -213,42 +291,49 @@ class CommunityService {
     // (which requires owner/admin, re-checked server-side).
     await callFunction(FUNCTIONS.LEAVE_COMMUNITY, { communityId, targetUserId: userId });
     this._myCommunitiesCache = null;
+    this._invalidateCommunity(communityId, userId);
     return true;
   }
 
   async requestToJoin(communityId, _userId) {
     await this.initialize();
     await callFunction(FUNCTIONS.REQUEST_TO_JOIN, { communityId });
+    this._invalidateCommunity(communityId, _userId);
     return true;
   }
 
   async approveJoinRequest(communityId, requesterId, _approverId) {
     await this.initialize();
     await callFunction(FUNCTIONS.APPROVE_JOIN_REQUEST, { communityId, requesterId });
+    this._invalidateCommunity(communityId, _approverId);
     return true;
   }
 
   async rejectJoinRequest(communityId, requesterId, _rejecterId) {
     await this.initialize();
     await callFunction(FUNCTIONS.REJECT_JOIN_REQUEST, { communityId, requesterId });
+    this._invalidateCommunity(communityId, _rejecterId);
     return true;
   }
 
   async assignRole(communityId, targetUserId, role, _adminUserId) {
     await this.initialize();
     await callFunction(FUNCTIONS.ASSIGN_COMMUNITY_ROLE, { communityId, targetUserId, role });
+    this._invalidateCommunity(communityId, _adminUserId);
     return true;
   }
 
   async updateMemberPermissions(communityId, targetUserId, permissions, _adminUserId) {
     await this.initialize();
     await callFunction(FUNCTIONS.UPDATE_MEMBER_PERMISSIONS, { communityId, targetUserId, permissions });
+    this._invalidateCommunity(communityId, _adminUserId);
     return true;
   }
 
   async updateCommunitySettings(communityId, adminUserId, data) {
     await this.initialize();
     await callFunction(FUNCTIONS.UPDATE_COMMUNITY_SETTINGS, { communityId, updates: data || {} });
+    this._invalidateCommunity(communityId, adminUserId);
     return true;
   }
 
@@ -370,6 +455,7 @@ class CommunityService {
       communityId,
       post: postData || {},
     });
+    this._invalidateCommunity(communityId, userId);
     return result?.post;
   }
 

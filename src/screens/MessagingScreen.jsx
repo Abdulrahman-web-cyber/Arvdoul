@@ -313,6 +313,18 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const searchInputRef = useRef(null);
   const recentlyReadWatermarksRef = useRef(new Map());
   const lastReconciledUnreadAtRef = useRef(0);
+  // Ids from the last authoritative page-1 snapshot. A live page-1 update must
+  // drop a page-1 conversation that was deleted, while still preserving rows
+  // the user explicitly paged in beyond page 1.
+  const pageOneIdsRef = useRef(new Set());
+  const loadMoreSeqRef = useRef(0);
+  const uidRef = useRef(null);
+  uidRef.current = user?.uid || null;
+  useEffect(() => {
+    // Page-one ids and in-flight page loads belong to one viewer.
+    pageOneIdsRef.current = new Set();
+    loadMoreSeqRef.current += 1;
+  }, [user?.uid]);
 
   const uidSeed = (() => {
     if (user?.uid) return user.uid;
@@ -460,12 +472,21 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       // The live inbox subscription only carries page 1. Once the user has
       // loaded later pages, replacing the list and resetting the cursor throws
       // that work away, so merge page-1 updates into the existing list instead.
+      // Only rows that were not part of the previous page 1 may be preserved:
+      // appending every missing row would resurrect a deleted page-1 thread.
       const existing = conversationsRef.current;
-      const preservePagination = merge && existing.length > mapped.length;
+      const firstPageIds = new Set(mapped.map((c) => c.id));
+      const previousPageOneIds = pageOneIdsRef.current;
+      const preservePagination = merge
+        && existing.length > mapped.length
+        && nextHasMore !== false
+        && Boolean(cursor);
       let nextList = mapped;
       if (preservePagination) {
-        const firstPageIds = new Set(mapped.map((c) => c.id));
-        nextList = [...mapped, ...existing.filter((c) => !firstPageIds.has(c.id))];
+        nextList = [
+          ...mapped,
+          ...existing.filter((c) => !firstPageIds.has(c.id) && !previousPageOneIds.has(c.id)),
+        ];
       }
       if (incomingEmptyCache && existing.length > 0) {
         // Keep warm cached rows while waiting for authoritative server snapshot
@@ -475,6 +496,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         // Do not flash "No conversations yet" on an empty local cache snapshot while server sync is in flight
         return;
       }
+      pageOneIdsRef.current = firstPageIds;
       conversationsRef.current = nextList;
       setConversations(nextList);
       if (typeof nextHasMore === 'boolean' && !preservePagination) {
@@ -781,16 +803,19 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
 
   const handleLoadMore = useCallback(async () => {
     if (!user?.uid || !nextCursor || loadingMore) return;
+    const seq = ++loadMoreSeqRef.current;
+    const requestedUid = user.uid;
     setLoadingMore(true);
     try {
       const { getMessagingService } = await import('../services/messagesService.js');
-      const res = await getMessagingService().getUserConversations(user.uid, {
+      const res = await getMessagingService().getUserConversations(requestedUid, {
         cacheFirst: false,
         limit: 50,
         startAfter: nextCursor,
       });
+      if (seq !== loadMoreSeqRef.current || uidRef.current !== requestedUid) return;
       const incoming = (res.conversations || []).map((c) =>
-        mapServiceConversation(c, user.uid, recentlyReadWatermarksRef.current.get(c.id) || 0)
+        mapServiceConversation(c, requestedUid, recentlyReadWatermarksRef.current.get(c.id) || 0)
       );
       setConversations((prev) => {
         const seen = new Set(prev.map((p) => p.id));
@@ -798,15 +823,18 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         for (const item of incoming) {
           if (!seen.has(item.id)) merged.push(item);
         }
+        conversationsRef.current = merged;
+        writeWarmConversations(requestedUid, { conversations: merged, messageRequests: requestsRef.current });
         return merged;
       });
       setHasMore(Boolean(res.hasMore && res.nextCursor));
       setNextCursor(res.nextCursor || null);
     } catch (err) {
+      if (seq !== loadMoreSeqRef.current) return;
       const rawErr = String(err?.message || '');
       toast.error(rawErr.toLowerCase().includes('index') ? 'Messages are syncing. Please retry.' : (rawErr || 'Could not load more conversations'));
     } finally {
-      setLoadingMore(false);
+      if (seq === loadMoreSeqRef.current) setLoadingMore(false);
     }
   }, [user?.uid, nextCursor, loadingMore]);
 
@@ -1186,13 +1214,39 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     try {
       const { getMessagingService } = await import('../services/messagesService.js');
       const svc = getMessagingService();
-      await svc.markAllConversationsAsRead?.(user.uid, unreadIds);
-      if (!hasMore) {
-        await svc.reconcileTotalUnread?.(user.uid, 0).catch(logIgnored('src/screens/MessagingScreen.jsx:reconcileTotalUnread'));
+      if (typeof svc.markAllConversationsAsRead !== 'function') {
+        throw new Error('Mark-all-read is unavailable');
       }
-      toast.success('All conversations marked as read');
+      const result = await svc.markAllConversationsAsRead(user.uid, unreadIds);
+      const failedIds = Array.isArray(result?.failedIds) ? result.failedIds : [];
+      if (failedIds.length > 0) {
+        const previousUnreadById = new Map(prevSnapshot.map((c) => [c.id, c.unread]));
+        failedIds.forEach((cid) => recentlyReadWatermarksRef.current.delete(cid));
+        setConversations((prev) => {
+          const next = prev.map((c) => (
+            failedIds.includes(c.id)
+              ? { ...c, unread: previousUnreadById.get(c.id) ?? c.unread, needsUnreadResync: true }
+              : c
+          ));
+          writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+          return next;
+        });
+        toast.error(`${failedIds.length} conversation${failedIds.length === 1 ? '' : 's'} could not be marked read`);
+      } else {
+        if (!hasMore) {
+          await svc.reconcileTotalUnread?.(user.uid, 0).catch(logIgnored('src/screens/MessagingScreen.jsx:reconcileTotalUnread'));
+        }
+        toast.success('All conversations marked as read');
+      }
     } catch (err) {
-      setConversations(prevSnapshot);
+      unreadIds.forEach((cid) => recentlyReadWatermarksRef.current.delete(cid));
+      const previousById = new Map(prevSnapshot.map((c) => [c.id, c]));
+      setConversations((prev) => {
+        const next = prev.map((c) => previousById.get(c.id) || c);
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
+      __log.warn('Mark-all-read failed:', err?.message || err);
       toast.error(err?.message || 'Could not mark conversations as read');
     } finally {
       setMarkingAllRead(false);

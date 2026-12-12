@@ -10,6 +10,7 @@
 import { jest } from '@jest/globals';
 import { firestoreService } from '../services/firestoreService.js';
 import { useProfileStore } from '../store/profileStore.js';
+import { readWarmProfilePosts } from '../utils/localContentCache.js';
 
 describe('profile feed pagination', () => {
   let spy;
@@ -207,5 +208,68 @@ describe('profileStore follow/unfollow rollback', () => {
     expect(state.followStatus.requestStatus).toBe(null);
     expect(spy).toHaveBeenCalledWith('viewer', 'target');
     spy.mockRestore();
+  });
+});
+
+describe('profile lifetime counts stay warm and consistent', () => {
+  let postsSpy;
+
+  beforeEach(() => {
+    useProfileStore.getState().clear();
+    window.localStorage.clear();
+    postsSpy = jest.spyOn(firestoreService, 'getPostsByUser').mockResolvedValue({
+      success: true, posts: [], hasMore: false, nextCursor: null,
+    });
+  });
+
+  afterEach(() => {
+    postsSpy.mockRestore();
+  });
+
+  test('a failed lifetime-likes refinement does not erase the cached count', async () => {
+    jest.spyOn(firestoreService, 'getUserTotalPostLikes').mockResolvedValue(null);
+    jest.spyOn(firestoreService, 'getUserPostsCount').mockResolvedValue(20);
+    useProfileStore.setState({
+      profile: { id: 'u1' },
+      postsCount: 20,
+      postsLikesCount: 9,
+    });
+    postsSpy.mockResolvedValue({
+      success: true,
+      posts: [{ id: 'p1', stats: { likes: 2 } }],
+      hasMore: true,
+      nextCursor: 'p1',
+    });
+
+    await useProfileStore.getState().loadPosts('u1', { limit: 12 });
+
+    expect(useProfileStore.getState().postsLikesCount).toBe(9);
+    expect(readWarmProfilePosts(null, 'u1')?.postsLikesCount).toBe(9);
+  });
+
+  test('the first page renders from profile metrics without waiting for the lifetime aggregate', async () => {
+    // A never-settling aggregate proves loadPosts does not await it.
+    jest.spyOn(firestoreService, 'getUserTotalPostLikes').mockReturnValue(new Promise(() => {}));
+    jest.spyOn(firestoreService, 'getUserPostsCount').mockReturnValue(new Promise(() => {}));
+    useProfileStore.setState({
+      profile: { id: 'u1', metrics: { likesCount: 42 }, postCount: 20 },
+    });
+    postsSpy.mockResolvedValue({
+      success: true,
+      posts: [{ id: 'p1', stats: { likes: 2 } }],
+      hasMore: true,
+      nextCursor: 'p1',
+    });
+
+    await Promise.race([
+      useProfileStore.getState().loadPosts('u1', { limit: 12 }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('loadPosts awaited an aggregate')), 1000)),
+    ]);
+
+    const state = useProfileStore.getState();
+    expect(state.posts.map((p) => p.id)).toEqual(['p1']);
+    expect(state.postsLikesCount).toBe(42);
+    expect(state.postsCount).toBe(20);
+    expect(state.postsLoading).toBe(false);
   });
 });
