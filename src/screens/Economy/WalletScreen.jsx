@@ -318,15 +318,22 @@ export default function WalletScreen() {
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
               <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-500 dark:text-amber-400">
-                Available Golden Reserve
+                Spendable Purchased Coins
               </span>
               <div className="flex items-baseline gap-2.5 mt-1">
                 <Coins className="w-6 h-6 text-amber-500 self-center shrink-0" />
                 <h2 id="balance-heading" className="text-4xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white">
-                  {fmtCoins(wallet?.availableCoins)}
+                  {Number.isFinite(wallet?.purchasedCoins) ? fmtCoins(wallet.purchasedCoins) : '—'}
                 </h2>
                 <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">Golden Coins</span>
               </div>
+              {Number.isFinite(wallet?.purchasedCoins)
+                && Number.isFinite(wallet?.availableCoins)
+                && wallet.purchasedCoins !== wallet.availableCoins && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                  {fmtCoins(wallet.availableCoins)} total · gifts, tips and purchases use purchased coins
+                </p>
+              )}
             </div>
 
             <button

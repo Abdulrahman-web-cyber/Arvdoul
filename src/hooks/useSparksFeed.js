@@ -336,9 +336,11 @@ export function useSparksFeed({
       __log.warn('[SparksFeed] loadFeed failed:', msg);
       if ((replace && !warmNormalized?.length) || !hasItems) {
         setError(msg);
+        // Only a failed first/replace load invalidates pagination. A transient
+        // background refresh failure must keep the loaded list and cursor.
+        setHasMore(false);
+        setNextCursor(null);
       }
-      setHasMore(false);
-      setNextCursor(null);
       return { success: false, items: [], initialIndex: 0, error: msg };
     } finally {
       if (seq === loadSeqRef.current) {
@@ -380,8 +382,12 @@ export function useSparksFeed({
           });
         }
       }
-      setHasMore(Boolean(res?.hasMore && res?.nextCursor));
-      setNextCursor(res?.nextCursor || null);
+      const next = res?.nextCursor || null;
+      // A page that returned no new rows and did not advance the cursor is
+      // terminal; otherwise the prefetch effect re-fires on the same anchor.
+      const stalled = mapped.length === 0 && (!next || next === activeCursor);
+      setHasMore(Boolean(res?.hasMore && next) && !stalled);
+      setNextCursor(next);
       return mapped;
     } catch (err) {
       if (seq !== loadSeqRef.current) return [];

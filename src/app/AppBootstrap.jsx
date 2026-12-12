@@ -2,7 +2,7 @@ import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { BrowserRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { MotionConfig } from 'framer-motion';
@@ -17,10 +17,11 @@ import ConfirmProvider from '../components/Shared/ConfirmProvider.jsx';
 import { initAppBackgroundPrefetch } from '../utils/routePrefetcher.js';
 import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/deviceCapabilities.js';
 import { syncQueue } from '../offline/syncEngine.js';
+import { lazyWithRetry, OptionalChunkBoundary } from '../utils/lazyWithRetry.js';
 
-const IncomingCallBanner = lazy(() => import('../components/Shared/IncomingCallBanner.jsx'));
-const PWAInstallBanner = lazy(() => import('../components/common/PWAInstallBanner.jsx'));
-const SWUpdateBanner = lazy(() => import('../components/common/SWUpdateBanner.jsx'));
+const IncomingCallBanner = lazyWithRetry(() => import('../components/Shared/IncomingCallBanner.jsx'), 'IncomingCallBanner');
+const PWAInstallBanner = lazyWithRetry(() => import('../components/common/PWAInstallBanner.jsx'), 'PWAInstallBanner');
+const SWUpdateBanner = lazyWithRetry(() => import('../components/common/SWUpdateBanner.jsx'), 'SWUpdateBanner');
 
 const IncomingCallBannerGate = () => {
   const { user } = useAuth();
@@ -256,13 +257,17 @@ export default function AppBootstrap() {
                 <OfflineIndicator />
 
                 {/* Incoming 1:1 call ring (only loaded/subscribed once signed in) */}
-                <IncomingCallBannerGate />
+                <OptionalChunkBoundary>
+                  <IncomingCallBannerGate />
+                </OptionalChunkBoundary>
 
                 {/* PWA Install and Update Banners */}
-                <Suspense fallback={null}>
-                  <PWAInstallBanner />
-                  <SWUpdateBanner />
-                </Suspense>
+                <OptionalChunkBoundary>
+                  <Suspense fallback={null}>
+                    <PWAInstallBanner />
+                    <SWUpdateBanner />
+                  </Suspense>
+                </OptionalChunkBoundary>
 
                 {/* Frosted glassmorphic, theme-adaptive toast notifications */}
                 <ThemedToaster />

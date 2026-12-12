@@ -743,11 +743,17 @@ class UltimateFeedService {
   async _getFollowingFeedEfficient(userId, options = {}) {
     if (this.offlineMode) return [];
     const { limit = 20, lastDoc } = options || {};
+    // The For You pool already has a public-post source; following only needs a
+    // recent slice there. The Following tab keeps the full 300-id window.
     try {
       const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      const followingRes = await getSocialGraphService()
-        .listFollowingIdsByRecency(userId, { limit: 300 })
+      const graph = getSocialGraphService();
+      const followingRes = options.followingLimit
+        ? await graph.listFollowingIdsByRecency(userId, {
+            limit: Math.min(Math.max(1, Number(options.followingLimit) || 300), 300),
+          })
+        : await graph.listFollowingIdsByRecency(userId, { limit: 300 })
         .catch(() => ({ ids: [] }));
       const hiddenAuthors = await hiddenAuthorsPromise;
       const followedIds = (Array.isArray(followingRes?.ids) ? followingRes.ids : []).filter(
@@ -1652,7 +1658,11 @@ class UltimateFeedService {
       } else if (isForYouTab) {
         const earlyWeights = this.configCache.weights || FEED_CONFIG.ALGORITHM.BASE_WEIGHTS;
         if (earlyWeights.following > 0.1) {
-          prefetchedSources.following = this._getFollowingFeedEfficient(userId, { ...prefetchOpts, lastDoc: cursorFor('following')?.o || cursorFor('following') });
+          prefetchedSources.following = this._getFollowingFeedEfficient(userId, {
+            ...prefetchOpts,
+            followingLimit: 100,
+            lastDoc: cursorFor('following')?.o || cursorFor('following'),
+          });
         }
         if (earlyWeights.for_you > 0.1) {
           prefetchedSources.for_you = this._getForYouFeedFromServer(userId, { ...prefetchOpts, lastDoc: cursorFor('for_you') });
@@ -1894,7 +1904,12 @@ class UltimateFeedService {
       addSource('videos', _prefetched.videos || this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
     } else {
       if (weights.following > 0.1) {
-        addSource('following', _prefetched.following || this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
+        addSource('following', _prefetched.following || this._getFollowingFeedEfficient(userId, {
+          ...options,
+          limit: pageLimit,
+          followingLimit: 100,
+          lastDoc: cursorFor('following')?.o || cursorFor('following'),
+        }));
       }
       // for_you/trending/discover all run the SAME
       // "newest public posts" query and differ only in client-side scoring.

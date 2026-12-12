@@ -2455,7 +2455,15 @@ exports.aggregateVideoViews = pubsub.schedule('every 5 minutes').onRun(async () 
     const shardsSnap = await doc.ref.collection('view_shards').get();
     let totalViews = 0;
     shardsSnap.forEach((s) => { totalViews += s.data().count || 0; });
-    await doc.ref.update({ 'stats.views': totalViews, updatedAt: FieldValue.serverTimestamp() });
+    // `recordVideoView` increments both the shard and `stats.views`, and the
+    // shard only covers views since sharding was introduced. Overwriting the
+    // stored total with the shard sum erased every historical view. Views are
+    // monotonic, so the larger value is the truth.
+    const stored = Number(doc.data()?.stats?.views) || 0;
+    const resolved = Math.max(stored, totalViews);
+    if (resolved !== stored) {
+      await doc.ref.update({ 'stats.views': resolved, updatedAt: FieldValue.serverTimestamp() });
+    }
   }, 'aggregation_cursor_views');
 });
 
@@ -2464,7 +2472,14 @@ exports.aggregateVideoLikes = pubsub.schedule('every 5 minutes').onRun(async () 
     const shardsSnap = await doc.ref.collection('like_shards').get();
     let totalLikes = 0;
     shardsSnap.forEach((s) => { totalLikes += s.data().count || 0; });
-    await doc.ref.update({ 'stats.likes': totalLikes, updatedAt: FieldValue.serverTimestamp() });
+    // The like transaction maintains `stats.likes`; `like_shards` is a legacy
+    // parallel counter. Replacing the total with the shard sum collapsed
+    // historical likes to the handful written after sharding.
+    const stored = Number(doc.data()?.stats?.likes) || 0;
+    const resolved = Math.max(stored, totalLikes);
+    if (resolved !== stored) {
+      await doc.ref.update({ 'stats.likes': resolved, updatedAt: FieldValue.serverTimestamp() });
+    }
   }, 'aggregation_cursor_likes');
 });
 

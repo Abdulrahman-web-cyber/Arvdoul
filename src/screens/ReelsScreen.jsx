@@ -156,7 +156,7 @@ export default function ReelsScreen() {
   const isReelAccessDenied = Boolean(
     hls.error && (
       /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
-      /payment required|access denied|unlock/i.test(String(hls.error || ''))
+      /payment required/i.test(String(hls.error || ''))
     )
   );
 
@@ -712,8 +712,10 @@ export default function ReelsScreen() {
             </div>
           )}
 
-          {/* HLS Stream Recovery / PPV Lock Overlay */}
-          {hls.error && isReelAccessDenied ? (
+          {/* HLS Stream Recovery / PPV Lock Overlay. Only a server-confirmed
+              price is a paywall; a generic playback error must not offer an
+              unlock that charges coins for a broken stream. */}
+          {hls.error && reelPaywall && Number(reelPaywall.price) > 0 ? (
             <div
               onClick={(e) => e.stopPropagation()}
               className={cn(

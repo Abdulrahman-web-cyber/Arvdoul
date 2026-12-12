@@ -59,6 +59,7 @@ const ProfileLocationModal = memo(({
   const [isDetecting, setIsDetecting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [coords, setCoords] = useState(null);
+  const [detectedCountry, setDetectedCountry] = useState('');
 
   const {
     suggestions: remoteSuggestions,
@@ -71,6 +72,7 @@ const ProfileLocationModal = memo(({
       setSearchQuery('');
       setPrivacy(currentPrivacy || 'public');
       setCoords(null);
+      setDetectedCountry('');
     }
   }, [isOpen, currentLocation, currentPrivacy]);
 
@@ -105,6 +107,8 @@ const ProfileLocationModal = memo(({
         const { latitude, longitude } = position.coords;
         setCoords({ lat: latitude, lng: longitude });
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
         try {
           // Attempt reverse geocoding via OpenStreetMap Nominatim
           const response = await fetch(
@@ -113,6 +117,7 @@ const ProfileLocationModal = memo(({
               headers: {
                 'Accept-Language': 'en',
               },
+              signal: controller.signal,
             }
           );
 
@@ -123,6 +128,7 @@ const ProfileLocationModal = memo(({
             const country = addr.country || '';
             const detectedStr = country ? `${city}, ${country}` : city;
 
+            setDetectedCountry(country);
             setSelectedLocation(detectedStr);
             toast.success(`Location detected: ${detectedStr}`, { id: toastId });
           } else {
@@ -132,11 +138,12 @@ const ProfileLocationModal = memo(({
             toast.success(`Coordinates found: ${coordStr}`, { id: toastId });
           }
         } catch (err) {
-          __log.warn('Reverse geocode lookup failed:', err);
-          const coordStr = `${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`;
+          __log.warn('Reverse geocode lookup failed:', err?.message);
+          const coordStr = `Near ${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`;
           setSelectedLocation(coordStr);
-          toast.success(`Location set to GPS coordinates`, { id: toastId });
+          toast.success('Location set to GPS coordinates', { id: toastId });
         } finally {
+          clearTimeout(timeoutId);
           setIsDetecting(false);
         }
       },
@@ -168,9 +175,13 @@ const ProfileLocationModal = memo(({
       const userService = getUserService();
       const maxLen = PROFILE_CONSTRAINTS?.LOCATION?.MAX_LENGTH || 100;
       let finalLocation = privacy === 'hidden' ? '' : selectedLocation.trim().slice(0, maxLen);
-      // `country_only` keeps the country, not the city.
-      if (privacy === 'country_only' && finalLocation.includes(',')) {
-        finalLocation = finalLocation.split(',').pop().trim().slice(0, maxLen);
+      // `country_only` keeps the country, never the city. A coordinate-only or
+      // city-only selection has no country to keep, so it is stored empty
+      // rather than leaking the precise string that was on screen.
+      if (privacy === 'country_only') {
+        finalLocation = detectedCountry
+          || (finalLocation.includes(',') ? finalLocation.split(',').pop().trim() : '');
+        finalLocation = finalLocation.slice(0, maxLen);
       }
 
       const payload = {

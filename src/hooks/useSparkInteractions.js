@@ -380,16 +380,35 @@ export async function toggleSparkSave({
 
   inFlightSaves.add(video.id);
   try {
+    let result;
     if (wasSaved) {
-      if (typeof unsaveFn === 'function') await unsaveFn(video.id, viewerUid);
-      else await videoService.unsaveVideo(video.id, viewerUid);
+      result = typeof unsaveFn === 'function'
+        ? await unsaveFn(video.id, viewerUid)
+        : await videoService.unsaveVideo(video.id, viewerUid);
       toast.info('Removed from saved');
     } else {
-      if (typeof saveFn === 'function') await saveFn(video.id, viewerUid);
-      else await videoService.saveVideo(video.id, viewerUid);
+      result = typeof saveFn === 'function'
+        ? await saveFn(video.id, viewerUid)
+        : await videoService.saveVideo(video.id, viewerUid);
       toast.success('Saved to your collection');
     }
-    return { isSaved: nextSaved, saves: nextSaves };
+    // The server is idempotent and may report `noop` when this client's saved
+    // state was stale. Only move the count when the server actually changed it.
+    const serverAction = result?.action ?? result?.data?.action;
+    const serverSaved = typeof result?.saved === 'boolean'
+      ? result.saved
+      : (typeof result?.data?.saved === 'boolean' ? result.data.saved : nextSaved);
+    const changed = serverAction ? serverAction !== 'noop' : true;
+    const reconciledSaves = knownSaves === null
+      ? null
+      : (changed ? nextSaves : knownSaves);
+    const reconciled = { isSaved: serverSaved, saves: reconciledSaves };
+    applyState?.(reconciled);
+    if (syncWatchLater) {
+      if (serverSaved) store.addToWatchLater?.(video);
+      else store.removeFromWatchLater?.(video.id);
+    }
+    return reconciled;
   } catch (err) {
     applyState?.({ isSaved: wasSaved, saves: knownSaves });
     if (syncWatchLater) {

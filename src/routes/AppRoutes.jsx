@@ -1,12 +1,13 @@
 // src/routes/AppRoutes.jsx
 
-import { lazy, Suspense, useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { Routes, Route, Navigate, Outlet, useParams, useLocation, useMatch } from "react-router-dom";
 import AppStateGuard from "../app/AppStateGuard.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import SplashScreen from "../screens/SplashScreen.jsx";
 import logger from "../utils/Logger.js";
 import metricsService from "../services/metricsService.js";
+import { lazyWithRetry } from "../utils/lazyWithRetry.js";
 
 import { useTheme } from "../context/ThemeContext.jsx";
 const MainLayout = lazyWithRetry(() => import("../layouts/MainLayout.jsx"), "MainLayout");
@@ -27,48 +28,6 @@ const FollowingScreen = lazyWithRetry(() => import("../screens/Profile/Following
 const FriendsScreen = lazyWithRetry(() => import("../screens/Profile/FriendsScreen.jsx"), "FriendsScreen");
 const ConnectionsScreen = lazyWithRetry(() => import("../screens/Profile/ConnectionsScreen.jsx"), "ConnectionsScreen");
 const PassportScreen = lazyWithRetry(() => import("../screens/Citizenship/PassportScreen.jsx"), "PassportScreen");
-
-function isDynamicImportError(err) {
-  const msg = String(err?.message || err || '');
-  return (
-    err?.name === 'ChunkLoadError' ||
-    msg.includes('Failed to fetch dynamically imported module') ||
-    msg.includes('Importing a module script failed') ||
-    msg.includes('error loading dynamically imported module') ||
-    msg.includes('Loading chunk')
-  );
-}
-
-function lazyWithRetry(loader, chunkKey) {
-  return lazy(async () => {
-    const delays = [150, 450, 1000];
-    let lastErr;
-    for (let attempt = 0; attempt <= delays.length; attempt++) {
-      try {
-        return await loader();
-      } catch (err) {
-        lastErr = err;
-        if (!isDynamicImportError(err) || attempt === delays.length) break;
-        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
-      }
-    }
-
-    if (typeof window !== 'undefined' && isDynamicImportError(lastErr)) {
-      try {
-        const storageKey = `arvdoul_chunk_reload:${chunkKey || 'route'}`;
-        const prev = Number(window.sessionStorage.getItem(storageKey) || '0');
-        if (!prev || Date.now() - prev > 20000) {
-          window.sessionStorage.setItem(storageKey, String(Date.now()));
-          window.location.reload();
-          return new Promise(() => {});
-        }
-      } catch {
-        // sessionStorage may be restricted in hardened webviews
-      }
-    }
-    throw lastErr;
-  });
-}
 
 const SubscriptionScreen = lazyWithRetry(() => import("../screens/SubscriptionScreen.jsx"), "SubscriptionScreen");
 const DataUsageScreen = lazyWithRetry(() => import("../screens/DataUsageScreen.jsx"), "DataUsageScreen");

@@ -117,9 +117,17 @@ exports.expireStaleLiveStreams = functions.pubsub
       .get();
     if (snap.empty) return null;
     const batch = db.batch();
+    const now = Date.now();
     snap.docs.forEach((doc) => {
+      const startTime = doc.data().startTime?.toDate?.() || null;
+      const duration = startTime ? Math.max(0, Math.floor((now - startTime.getTime()) / 60000)) : null;
       batch.update(doc.ref, {
         status: 'ended',
+        // The explicit end path writes `endTime` and every reader/history
+        // surface reads it. Writing only `endedAt` left swept streams with no
+        // end timestamp.
+        endTime: admin.firestore.FieldValue.serverTimestamp(),
+        ...(duration !== null ? { duration } : {}),
         endedAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         endedReason: 'stale_timeout',

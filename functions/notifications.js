@@ -842,7 +842,12 @@ exports.getUserNotifications = functions.https.onCall(async (data, context) => {
   let q = notifsRef.orderBy('createdAt', 'desc').limit(limit);
   if (cursor) {
     const cursorDoc = await db.collection('users').doc(userId).collection('notifications').doc(cursor).get();
-    if (cursorDoc.exists) q = q.startAfter(cursorDoc);
+    if (!cursorDoc.exists) {
+      // The anchor was deleted or pruned. Restarting from the top replays
+      // already-seen notifications; report the cursor as exhausted instead.
+      return { success: true, notifications: [], nextCursor: null, hasMore: false, cursorExpired: true };
+    }
+    q = q.startAfter(cursorDoc);
   }
   const snapshot = await q.get();
   const notifications = snapshot.docs.map(doc => {
@@ -901,13 +906,25 @@ exports.getNotificationStats = functions.https.onCall(async (data, context) => {
   // the actual unread rows, in either direction — clamping at `total` hid an
   // over-count forever, and a lost increment was never noticed.
   if (unread !== actualUnread) {
-    const batch = db.batch();
-    batch.set(shardRefs[0], {
-      count: actualUnread,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    // Repair with a relative delta inside a transaction. An absolute `count`
+    // write (and zeroing every other shard) clobbered an increment that landed
+    // between the read and the commit. Negative deltas are taken from shards
+    // that actually hold count, so a repair can never leave a negative shard.
+    const delta = actualUnread - unread;
+    await runTransactionWithRetry(async (t) => {
+      const snaps = await t.getAll(...shardRefs);
+      let remaining = Math.abs(delta);
+      for (let i = 0; i < snaps.length && remaining > 0; i += 1) {
+        const current = snaps[i].exists ? (snaps[i].data().count || 0) : 0;
+        const change = delta > 0 ? remaining : Math.min(current, remaining);
+        if (change <= 0) continue;
+        t.set(shardRefs[i], {
+          count: delta > 0 ? current + change : current - change,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        remaining -= change;
+      }
     });
-    for (let i = 1; i < shardRefs.length; i++) batch.set(shardRefs[i], { count: 0 });
-    await batch.commit();
     unread = actualUnread;
   }
   unread = Math.max(0, unread);

@@ -124,8 +124,24 @@ class LevelSystemService {
       this._cache.set(this._cacheKey(userId), { info, at: Date.now() });
       return info;
     } catch (err) {
-      logger.warn('[LevelSystem] Level info unavailable - returning base info:', { error: err.message });
-      return { ...getLevelInfo(0), experience: null };
+      logger.warn('[LevelSystem] Level info unavailable', { error: err.message });
+      // A missing read is not Level 1. Consumers render an unavailable state
+      // instead of a fabricated standing.
+      return {
+        level: null,
+        title: null,
+        rankTitle: null,
+        experience: null,
+        currentLevelXp: null,
+        nextLevelXp: null,
+        xpIntoLevel: null,
+        xpToNext: null,
+        progress: null,
+        isMaxLevel: false,
+        activeStreak: null,
+        activeDaysCount: null,
+        unavailable: true,
+      };
     }
   }
 
