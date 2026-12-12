@@ -479,17 +479,6 @@ class UltimateStoryService {
 
     emitState(VIBE_UPLOAD_STATES.PROCESSING);
 
-    // AI caption after upload using reachable HTTPS URL if enabled and no caption supplied
-    if (STORY_CONFIG.AI_CAPTION.ENABLED && storyData.type === 'image' && !storyData.content && mediaInfo?.url && storyData.enableAiCaption === true) {
-      try {
-        const { callFunction, FUNCTIONS } = await import('./callableService.js');
-        const data = await callFunction(FUNCTIONS.GENERATE_CAPTION_FOR_IMAGE, {
-          imageUrl: mediaInfo.url,
-        });
-        if (data?.caption) storyData.content = data.caption;
-      } catch (err) { logger.warn('// AI caption failed', err); }
-    }
-
     const sanitizedOverlays = sanitizeTextOverlays(storyData.textOverlays || []);
     const sanitizedDrawing = sanitizeDrawingPaths(storyData.drawingPaths || []);
     const computedDuration = Number(storyData.duration) > 0
@@ -501,10 +490,10 @@ class UltimateStoryService {
     let userVibeSettings = { ...VIBE_DEFAULT_SETTINGS };
     try {
       const { settingsService } = await import('./settingsService.js');
-      const userSettings = await Promise.race([
-        settingsService.getSettings(currentUser.uid),
-        new Promise((resolve) => setTimeout(() => resolve(null), 400)),
-      ]);
+      // Settings are loaded once per sign-in and mirrored to a warm cache.
+      // Publishing must not wait on a settings round trip (it previously
+      // stalled for up to 400ms after the media upload had already finished).
+      const userSettings = settingsService.getCachedSettings(currentUser.uid);
       if (userSettings?.vibes) {
         userVibeSettings = { ...VIBE_DEFAULT_SETTINGS, ...userSettings.vibes };
       }
@@ -792,6 +781,29 @@ class UltimateStoryService {
       if (subdocWrites.length > 0) {
         await Promise.all(subdocWrites);
       }
+    }
+
+    // AI caption is a secondary enhancement: never hold the publish on a
+    // second model round trip. The story is already authoritative; the caption
+    // is written afterwards and the cache/event are patched when it arrives.
+    if (STORY_CONFIG.AI_CAPTION.ENABLED && story.type === 'image' && !story.content && mediaInfo?.url && storyData.enableAiCaption === true) {
+      (async () => {
+        const { callFunction, FUNCTIONS } = await import('./callableService.js');
+        const data = await callFunction(FUNCTIONS.GENERATE_CAPTION_FOR_IMAGE, { imageUrl: mediaInfo.url });
+        const caption = typeof data?.caption === 'string' ? data.caption.trim() : '';
+        if (!caption) return;
+        await this.fs.updateDoc(this.fs.doc(this.firestore, 'stories', story.id), {
+          content: caption,
+          updatedAt: this.fs.serverTimestamp(),
+        });
+        const cached = this.storyCache.get(story.id);
+        if (cached?.data) cached.data.content = caption;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
+            detail: { action: 'updated', storyId: story.id, userId: currentUser.uid },
+          }));
+        }
+      })().catch((err) => logger.warn('AI caption background update failed', { storyId: story.id, error: err?.message }));
     }
 
     const clientNow = new Date();

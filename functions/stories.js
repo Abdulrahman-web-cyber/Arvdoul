@@ -1432,15 +1432,13 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
   await batch.commit();
   log('info', 'Authoritative Vibe published', { storyId: requestedStoryId, uid, visibility, shouldAutoArchive });
 
-  // Server-authoritative XP & achievement progression for publishing a Vibe (bounded so slow stats never stall publish)
-  const { evaluateAchievementsForUser } = require('./levelSystem');
-  await Promise.race([
-    Promise.allSettled([
-      awardXpSafe(uid, 'story_created', { source: requestedStoryId }),
-      evaluateAchievementsForUser(uid).catch(() => null),
-    ]),
-    new Promise((resolve) => setTimeout(resolve, 2500)),
-  ]);
+  // XP/achievement progression is a secondary concern: the `stories/{id}`
+  // onWrite trigger re-derives it from the persisted document and `awardXp` is
+  // idempotent by source. Waiting up to 2.5s here made every Vibe publish feel
+  // slow, so the callable returns as soon as the authoritative batch commits.
+  awardXpSafe(uid, 'story_created', { source: requestedStoryId }).catch((err) => {
+    log('warn', 'Vibe XP award deferred to trigger', { storyId: requestedStoryId, error: err.message });
+  });
 
   return {
     success: true,

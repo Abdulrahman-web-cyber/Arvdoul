@@ -1,5 +1,8 @@
 # Arvdoul — 30 real work items (reported-symptom program)
 
+> The current engineering inventory, cache policy, and verified fixes live in
+> [`PLATFORM_ENGINEERING_DIRECTIVE_V1.md`](./PLATFORM_ENGINEERING_DIRECTIVE_V1.md).
+
 Every item is a reported symptom turned into a traceable job: find the root
 cause, fix it, guard it. Status: **done** · **in progress** · **not started**.
 

@@ -3,7 +3,7 @@
 import { logger as __log } from '../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchStore } from '../store/searchStore';
-import { useOptionalAuth } from '../context/AuthContext.jsx';
+import { useOptionalAuth } from '../context/AuthContextValue.js';
 import searchService from '../services/searchService';
 import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/searchUtils';
 

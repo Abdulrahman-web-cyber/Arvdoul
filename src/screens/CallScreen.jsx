@@ -67,6 +67,7 @@ export default function CallScreen() {
   const statsTimerRef = useRef(null);
   const ringTimerRef = useRef(null);
   const ringDeadlineTimerRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
   const audioCtxRef = useRef(null);
   const endedRef = useRef(false);
   const connectedRef = useRef(false);
@@ -137,6 +138,7 @@ export default function CallScreen() {
     if (iceUnsubRef.current) { iceUnsubRef.current(); iceUnsubRef.current = null; }
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
     if (statsTimerRef.current) { clearInterval(statsTimerRef.current); statsTimerRef.current = null; }
+    if (reconnectTimerRef.current) { clearTimeout(reconnectTimerRef.current); reconnectTimerRef.current = null; }
     if (callIdRef.current && user?.uid) {
       await getCallService().finishCall(callIdRef.current, user.uid, {
         connected: connectedRef.current,
@@ -160,6 +162,10 @@ export default function CallScreen() {
     if (ringDeadlineTimerRef.current) {
       clearTimeout(ringDeadlineTimerRef.current);
       ringDeadlineTimerRef.current = null;
+    }
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
     }
     endCallRef.current?.();
   }, []);
@@ -248,20 +254,38 @@ export default function CallScreen() {
         pcRef.current = pc;
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
         pc.ontrack = (e) => {
-          if (remoteRef.current && e.streams[0]) remoteRef.current.srcObject = e.streams[0];
+          if (remoteRef.current && e.streams[0]) {
+            remoteRef.current.srcObject = e.streams[0];
+            // Autoplay can be blocked even after a user gesture on some mobile
+            // browsers; retry explicitly and surface nothing if it fails.
+            remoteRef.current.play?.().catch(logIgnored('src/screens/CallScreen.jsx:remotePlay'));
+          }
         };
         pc.onconnectionstatechange = () => {
           if (pc.connectionState === 'connected') {
+            if (reconnectTimerRef.current) { clearTimeout(reconnectTimerRef.current); reconnectTimerRef.current = null; }
             stopRingTone();
-            connectedRef.current = true;
-            setStatus(CALL_STATUS.ACTIVE);
-            startTimer();
-            if (callIdRef.current) {
-              svc.updateCallSessionState(callIdRef.current, 'connected', 'webrtc_connected').catch(logIgnored('src/screens/CallScreen.jsx:160'));
+            if (!connectedRef.current) {
+              connectedRef.current = true;
+              setStatus(CALL_STATUS.ACTIVE);
+              startTimer();
+              if (callIdRef.current) {
+                svc.updateCallSessionState(callIdRef.current, 'connected', 'webrtc_connected').catch(logIgnored('src/screens/CallScreen.jsx:160'));
+              }
             }
-          } else if (pc.connectionState === 'reconnecting') {
+          } else if (pc.connectionState === 'disconnected') {
+            // A brief network blip can recover on its own; only fail the call
+            // after the reconnect window, and never on the first event.
             setQuality({ label: 'Reconnecting', rttMs: null });
-          } else if (['failed', 'disconnected'].includes(pc.connectionState) && !endedRef.current) {
+            if (!reconnectTimerRef.current) {
+              reconnectTimerRef.current = setTimeout(() => {
+                reconnectTimerRef.current = null;
+                if (!endedRef.current && pcRef.current?.connectionState !== 'connected') {
+                  setError('Connection lost.');
+                }
+              }, 6000);
+            }
+          } else if (pc.connectionState === 'failed' && !endedRef.current) {
             setError('Connection lost.');
           }
         };

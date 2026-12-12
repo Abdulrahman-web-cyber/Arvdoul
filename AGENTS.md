@@ -1474,3 +1474,26 @@ the optional-call form.
   filtering the creator's latest 50 rows.
 - The callable-unavailable `markAllAsRead` fallback pages every unread row; a
   single 100-row page subtracted the whole shard counter over real unread rows.
+
+## Hot-path cache, listener and publish latency invariants (platform pass V1)
+
+- **One post listener, many consumers.** `firestoreService.subscribeToPost` must
+  keep a `Set` of callbacks per post and fan out one `onSnapshot`; replacing the
+  previous callback on every subscribe silently froze earlier cards' live stats.
+  `subscribeToPostStats` reuses the same channel and overlays sharded counters
+  once per snapshot, not once per subscriber. `postSubscriptionFanout.test.js`
+  pins it.
+- **Viewer engagement reads are coalesced.** `getPostViewerState` caches by
+  `uid:postId` for 30 s, dedupes in-flight reads, and is patched immediately by
+  like/unlike/save/unsave/reaction mutations. The key is account-scoped; never
+  drop the uid from it. `performanceAndCachingFixes.test.js` pins the wiring.
+- **A publish callable returns after the authoritative write.** `publishVibe`
+  must not await XP/achievements (the `stories/{id}` trigger re-derives them
+  idempotently) or any secondary model call. `createStory` reads settings from
+  the warm cache, and AI captions are written after publish.
+- **A teardown must not overwrite the server outcome.** `callService.finishCall`
+  writes the bare local `ended` only when the server transition failed;
+  otherwise a declined/cancelled call becomes a normal hang-up.
+- **Warm-cache sweeps include account-scoped settings, graph and call-history
+  entries.** A namespace written by a warm-cache helper but omitted from the
+  sweep grows until storage pressure evicts it.

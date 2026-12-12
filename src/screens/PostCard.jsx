@@ -106,8 +106,8 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-avatar-btn{position:relative;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
 .pc-avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid var(--pc-border);background:var(--pc-surface)}
 .pc-id{flex:1 1 auto;min-width:0}
-.pc-name-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;min-width:0}
-.pc-name{max-width:100%;min-width:0;padding:0;border:0;background:none;font:inherit;font-size:15px;line-height:1.3;font-weight:650;letter-spacing:-.005em;color:var(--pc-text);text-align:left;cursor:pointer;
+.pc-name-row{display:flex;align-items:center;flex-wrap:nowrap;gap:4px 6px;min-width:0}
+.pc-name{flex:0 1 auto;max-width:100%;min-width:0;padding:0;border:0;background:none;font:inherit;font-size:15px;line-height:1.3;font-weight:650;letter-spacing:-.005em;color:var(--pc-text);text-align:left;cursor:pointer;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-verified{width:15px;height:15px;flex:none;color:var(--pc-link)}
 .pc-tag-inline{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:650;line-height:1.2;color:var(--pc-text2);white-space:nowrap}
@@ -128,7 +128,7 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-icon-btn:active{background:var(--pc-surface-press)}
 
 /* follow: Arvdoul DNA pill with none, follow_back, requested, following */
-.pc-follow{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 2px;border:0;background:none;cursor:pointer}
+.pc-follow{display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:44px;padding:0 2px;border:0;background:none;cursor:pointer}
 .pc-follow > span{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:650;letter-spacing:-.01em;line-height:1;white-space:nowrap;
   border:1px solid transparent;transition:transform .14s,opacity .14s,filter .14s,background-color .14s}
 .pc-follow > span svg{width:13px;height:13px;flex:none}
@@ -2227,6 +2227,30 @@ function PostCardContent({
             <button type="button" className="pc-name" onClick={handleAuthorClick}>{authorName}</button>
             {isVerified && <CheckCircle className="pc-verified" role="img" aria-label="Verified" />}
             {isSponsored && <span className="pc-tag">Sponsored</span>}
+            {!isAuthor && currentUser && (
+              <button
+                type="button"
+                className="pc-follow"
+                data-state={followState}
+                onClick={handleFollow}
+                disabled={followBusy}
+                aria-busy={followBusy || undefined}
+                aria-label={followAria}
+              >
+                <span>
+                  {followBusy ? (
+                    <Loader2 className="animate-spin" aria-hidden="true" />
+                  ) : followState === 'following' ? (
+                    <UserCheck aria-hidden="true" />
+                  ) : followState === 'requested' ? (
+                    <Clock aria-hidden="true" />
+                  ) : (
+                    <UserPlus aria-hidden="true" />
+                  )}
+                  {followLabelText}
+                </span>
+              </button>
+            )}
           </div>
           <div className="pc-meta">
             {post.authorUsername && <span>@{post.authorUsername}</span>}
@@ -2267,30 +2291,6 @@ function PostCardContent({
           )}
         </div>
         <div className="pc-head-actions">
-          {!isAuthor && currentUser && (
-            <button
-              type="button"
-              className="pc-follow"
-              data-state={followState}
-              onClick={handleFollow}
-              disabled={followBusy}
-              aria-busy={followBusy || undefined}
-              aria-label={followAria}
-            >
-              <span>
-                {followBusy ? (
-                  <Loader2 className="animate-spin" aria-hidden="true" />
-                ) : followState === 'following' ? (
-                  <UserCheck aria-hidden="true" />
-                ) : followState === 'requested' ? (
-                  <Clock aria-hidden="true" />
-                ) : (
-                  <UserPlus aria-hidden="true" />
-                )}
-                {followLabelText}
-              </span>
-            </button>
-          )}
           <button type="button" className="pc-icon-btn" onClick={() => onOpenOptions?.(post)} aria-label="Post options">
             <MoreHorizontal aria-hidden="true" />
           </button>

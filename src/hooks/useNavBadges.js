@@ -12,7 +12,7 @@
 // the real sources and refreshes on the events that change them.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContextValue.js';
 import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCache.js';
 
 const INITIAL = { messages: 0, notifications: 0, network: 0 };

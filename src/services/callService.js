@@ -338,15 +338,21 @@ class CallService {
    */
   async finishCall(callId, selfUid, { connected = false, isCaller = true } = {}) {
     if (!callId) return;
+    let serverTransitioned = false;
     try {
       if (connected) await this.updateCallSessionState(callId, 'ended', 'hangup');
       else await this.respondToCall(callId, isCaller ? 'cancel' : 'reject');
+      serverTransitioned = true;
     } catch (err) {
       logger.warn('[callService] server call teardown failed; keeping the local end write', {
         callId, error: err?.message,
       });
     }
-    await this.endCall(callId, selfUid);
+    // The server already wrote `ended`/`cancelled`/`rejected`. A bare local
+    // `ended` write would overwrite the real outcome (a declined call would
+    // look like a normal hang-up), so it is only a fallback when the callable
+    // was unreachable.
+    if (!serverTransitioned) await this.endCall(callId, selfUid);
   }
 
   async respondToCall(callId, action) {

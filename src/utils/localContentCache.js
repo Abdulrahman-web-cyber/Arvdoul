@@ -164,7 +164,10 @@ export function sweepStaleWarmCaches({
       key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
       key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
       key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
-      key.startsWith(LOCAL_COMMENTS_WARM_PREFIX);
+      key.startsWith(LOCAL_COMMENTS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_SETTINGS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_GRAPH_WARM_PREFIX) ||
+      key.startsWith(LOCAL_CALLS_WARM_PREFIX);
 
     if (!isWarm) continue;
 
@@ -183,7 +186,10 @@ export function sweepStaleWarmCaches({
         key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
         key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
         key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
-        key.startsWith(LOCAL_COMMENTS_WARM_PREFIX)) &&
+        key.startsWith(LOCAL_COMMENTS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_SETTINGS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_GRAPH_WARM_PREFIX) ||
+        key.startsWith(LOCAL_CALLS_WARM_PREFIX)) &&
       !key.includes(`_${currentUid}`) &&
       !key.startsWith(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${currentUid}_`) &&
       !key.startsWith(`${LOCAL_PROFILE_POSTS_WARM_PREFIX}${currentUid}_`)
@@ -196,7 +202,7 @@ export function sweepStaleWarmCaches({
     try {
       const raw = storage.getItem(key) || 'null';
       const parsed = JSON.parse(raw);
-      const ttl = (key.startsWith(LOCAL_PROFILE_WARM_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX))
+      const ttl = (key.startsWith(LOCAL_PROFILE_WARM_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX) || key.startsWith(LOCAL_SETTINGS_WARM_PREFIX))
         ? WARM_TTL_MS
         : (key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ? ANALYTICS_WARM_TTL_MS : SHORT_WARM_TTL_MS);
       const ts = Number(parsed?.ts) || 0;
