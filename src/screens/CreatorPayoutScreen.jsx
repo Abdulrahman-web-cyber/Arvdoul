@@ -121,7 +121,7 @@ export default function CreatorPayoutScreen() {
     try {
       const monSvc = getMonetizationService();
       const anaSvc = getAnalyticsService();
-      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes, billingRes] = await Promise.allSettled([
+      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes, billingRes, payoutSettingsRes] = await Promise.allSettled([
         monSvc.getTransactionHistory(user.uid, 20),
         anaSvc?.getCoinEarningHistory?.(user.uid, 200),
         creatorEarningsService.getEarningsLedger(30),
@@ -129,6 +129,7 @@ export default function CreatorPayoutScreen() {
         creatorEarningsService.getCashBalance(),
         creatorEarningsService.getPayouts(25),
         callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY),
+        monSvc.getPayoutSettings(),
       ]);
 
       if (cashRes.status === 'fulfilled' && cashRes.value?.success) {
@@ -176,16 +177,16 @@ export default function CreatorPayoutScreen() {
           setSelectedCountry(taxData.taxCountry);
         }
       }
-      try {
-        const settings = await monSvc.getPayoutSettings();
+      if (payoutSettingsRes.status === 'fulfilled') {
+        const settings = payoutSettingsRes.value;
         setStripeConnected(settings?.status === 'ready');
         setPayoutAccountId(settings?.stripeAccountId || null);
         if (!taxData?.taxCountry && settings?.countryCode) {
           setSelectedCountry(settings.countryCode);
           setTaxForm((prev) => ({ ...prev, countryCode: settings.countryCode }));
         }
-      } catch (err) {
-        logger.warn('Failed to load payout settings', { error: err?.message });
+      } else {
+        logger.warn('Failed to load payout settings', { error: payoutSettingsRes.reason?.message });
         setStripeConnected(false);
         setPayoutAccountId(null);
       }

@@ -1105,7 +1105,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           'impression',
           placement,
           user?.uid
-        )?.catch?.(() => {});
+        )?.catch?.(logIgnored('src/screens/MessagingScreen.jsx:adImpression'));
       })
       .catch(logIgnored('src/screens/MessagingScreen.jsx:1081'));
   }, [user?.uid]);
@@ -1120,7 +1120,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           'click',
           placement,
           user?.uid
-        )?.catch?.(() => {});
+        )?.catch?.(logIgnored('src/screens/MessagingScreen.jsx:adClick'));
       })
       .catch(logIgnored('src/screens/MessagingScreen.jsx:1081'));
 

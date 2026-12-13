@@ -78,7 +78,7 @@ import {
 import { cn } from '../../lib/utils';
 import * as LevelModule from '../../services/levelSystemService';
 import * as ReadModel from '../../services/profileReadModel.js';
-import * as DeviceCaps from '../../utils/deviceCapabilities.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { sanitizeProfileUrl, PROFILE_CONSTRAINTS } from '../../config/profileContracts.js';
 import { writeWarmProfile, readWarmProfile } from '../../utils/localContentCache.js';
@@ -222,7 +222,8 @@ export const ProfileLevelProgressCard = memo(({
   navigate,
   onOpenRoadmap,
 }) => {
-  const material = buildMaterial(isDark, false);
+  const { blurEnabled, tier } = useAdaptiveMaterial();
+  const material = buildMaterial(isDark, !blurEnabled || tier !== 'liquid');
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
   const text = isDark ? 'text-white' : 'text-slate-900';
 
@@ -444,7 +445,7 @@ const PHS_CSS = `
   background:var(--lg-layers),var(--lg-base);background-origin:padding-box;background-clip:padding-box;
   box-shadow:var(--lg-shadow),var(--lg-inset);
   -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
-.phs-lg::after{content:"";position:absolute;z-index:-1;left:6%;right:6%;top:0;height:44%;border-radius:inherit;pointer-events:none;
+.phs-lg::after{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;height:48%;border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(255,255,255,var(--lg-gloss)),rgba(255,255,255,0))}
 .phs-lg[data-tier="subtle"]{--lg-v:.12;--lg-b:.16;--lg-spec:.18}
 .phs[data-theme="light"] .phs-lg[data-tier="subtle"]{--lg-v:.12;--lg-b:.16;--lg-spec:.92}
@@ -465,11 +466,11 @@ const PHS_CSS = `
     linear-gradient(120deg,var(--arv-brand-violet) 0%,var(--arv-brand-indigo) 52%,var(--arv-brand-blue) 100%);
   background-origin:padding-box;background-clip:padding-box;
   box-shadow:var(--sig-shadow),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px -10px rgba(5,20,120,.55)}
-.phs-sig::after{content:"";position:absolute;z-index:-1;left:6%;right:6%;top:0;height:44%;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0))}
+.phs-sig::after{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;height:48%;border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0))}
 
 /* ── portrait + seamless concentric Vibes ring (no subpixel seam) ─────── */
 .phs-portrait{position:relative;flex:none;width:104px;height:104px;border-radius:50%}
-.phs-photo{position:absolute;z-index:2;display:block;border-radius:50%;overflow:hidden;background:var(--photo-bg);padding:0;border:0;box-shadow:0 0 0 2.5px var(--edge);transform:translateZ(0)}
+.phs-photo{position:absolute;z-index:2;display:block;border-radius:50%;overflow:hidden;background:var(--photo-bg);padding:0;border:0;box-shadow:0 0 0 3px var(--edge);transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden}
 button.phs-photo{cursor:pointer;transition:transform .15s}
 button.phs-photo:active{transform:scale(.98)}
 .phs-photo::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
@@ -506,6 +507,7 @@ button.phs-vcheck:active{transform:scale(.94)}
 .phs-handle svg[data-ok]{opacity:1;color:var(--online)}
 .phs-ident{margin-top:5px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}
 .phs-pill{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:30px;padding:0 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:700;line-height:1;letter-spacing:.01em;white-space:nowrap}
+button.phs-pill::before{content:"";position:absolute;inset:-7px -4px}
 .phs-pill svg{flex:none;width:15px;height:15px}
 button.phs-pill{cursor:pointer;transition:filter .15s,transform .15s}
 button.phs-pill:hover{filter:brightness(1.1)}
@@ -524,8 +526,9 @@ button.phs-pill:active{transform:scale(.97)}
 .phs-mi>a:hover{text-decoration-color:currentColor}
 .phs-mi>button{padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;border-radius:4px}
 .phs-mi>button:hover{text-decoration:underline;text-underline-offset:2px}
-.phs-level{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:32px;padding:0 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:700;line-height:1;letter-spacing:.01em;color:var(--g-title);cursor:pointer;white-space:nowrap;
+.phs-level{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:32px;padding:0 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:700;line-height:1;letter-spacing:.01em;color:var(--g-title);cursor:pointer;white-space:nowrap;
   transition:transform .15s,filter .15s}
+.phs-level::before{content:"";position:absolute;inset:-6px -4px}
 .phs-level svg{flex:none;width:15px;height:15px}
 .phs-level:hover{filter:brightness(1.08)}
 .phs-level:active{transform:scale(.97)}
@@ -544,13 +547,13 @@ button.phs-pill:active{transform:scale(.97)}
 .phs-more svg{width:14px;height:14px;transition:transform .15s}
 .phs-more[aria-expanded="true"] svg{transform:rotate(180deg)}
 .phs-biolinks{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px}
-.phs-biolink{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:36px;padding:4px 10px;border-radius:10px;border:1px solid rgba(var(--b),.22);background:var(--g-hover);color:var(--g-link);font-size:12px;font-weight:600;text-decoration:none;transition:background-color .15s,border-color .15s}
+.phs-biolink{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:44px;padding:4px 12px;border-radius:10px;border:1px solid rgba(var(--b),.22);background:var(--g-hover);color:var(--g-link);font-size:12px;font-weight:600;text-decoration:none;transition:background-color .15s,border-color .15s}
 .phs-biolink:hover{border-color:rgba(var(--b),.45);text-decoration:underline;text-underline-offset:2px}
 .phs-biolink svg{flex:none;width:12.5px;height:12.5px}
 .phs-biolink span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
-.phs-biolink-toggle{display:inline-flex;align-items:center;gap:3px;min-height:36px;padding:0 8px;border:0;border-radius:8px;background:none;font:inherit;font-size:11.5px;font-weight:650;color:var(--g-muted);cursor:pointer}
+.phs-biolink-toggle{display:inline-flex;align-items:center;gap:3px;min-height:44px;padding:0 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:11.5px;font-weight:650;color:var(--g-muted);cursor:pointer}
 .phs-biolink-toggle:hover{color:var(--g-title);text-decoration:underline;text-underline-offset:2px}
-.phs-add{margin-top:6px;display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:0 12px;border:0;border-radius:10px;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--g-link);cursor:pointer}
+.phs-add{margin-top:6px;display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--g-link);cursor:pointer}
 .phs-add:hover{text-decoration:underline;text-underline-offset:2px}
 .phs-bio-edit{margin-top:8px;padding:12px;border-radius:16px;text-align:left}
 .phs-bio-field{width:100%;padding:8px 11px;border-radius:11px;border:1px solid rgba(var(--b),.25);background:var(--g-hover);color:var(--g-title);font:inherit;font-size:12.5px;line-height:1.4;resize:vertical}
@@ -873,13 +876,8 @@ export const ProfileHeroSection = memo(({
   const isDark = theme === 'dark';
   const callsEnabled = useFeatureFlag('messaging.calls');
 
-  const [isLite] = useState(() => {
-    try {
-      return Boolean(DeviceCaps.getAdaptiveTuning?.()?.isLiteMode);
-    } catch {
-      return false;
-    }
-  });
+  const { blurEnabled, tier } = useAdaptiveMaterial();
+  const isLite = !blurEnabled || tier !== 'liquid';
 
   const [copiedHandle, setCopiedHandle] = useState(false);
   const [bioExpanded, setBioExpanded] = useState(false);

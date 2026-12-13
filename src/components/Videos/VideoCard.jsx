@@ -670,7 +670,7 @@ const VideoCard = memo(({
                     whileTap={motionEnabled ? { scale: 0.85 } : undefined}
                     onClick={handleFollowClick}
                     aria-label={isFollowing ? 'Unfollow creator' : (isRequested ? 'Cancel follow request' : 'Follow creator')}
-                    className={`absolute -bottom-2 w-6 h-6 rounded-full flex items-center justify-center shadow-lg transition-all after:content-[''] after:absolute after:-inset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                    className={`absolute -bottom-2 w-6 h-6 rounded-full flex items-center justify-center shadow-lg transition-all after:content-[''] after:absolute after:-inset-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       isFollowing
                         ? 'bg-emerald-500 text-white ring-2 ring-black'
                         : 'text-white ring-2 ring-black'

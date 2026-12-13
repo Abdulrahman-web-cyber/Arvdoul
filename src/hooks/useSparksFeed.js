@@ -97,6 +97,8 @@ export function recordSparkSignal(viewerUid, spark, action = 'view') {
   feedService.updateUserInterestVector(viewerUid, signals, action).catch(logIgnored('src/hooks/useSparksFeed.js:96'));
 }
 
+const EMPTY_LIST = [];
+
 /**
  * Unified Sparks / Reels feed controller hook.
  *
@@ -115,7 +117,13 @@ export function useSparksFeed({
   shareFn = null,
   normalizeFn = null,
 } = {}) {
-  const store = useVideoStore();
+  const storeVideos = useVideoStore((s) => (mode === 'store' ? s.videos : EMPTY_LIST));
+  const storeLoading = useVideoStore((s) => (mode === 'store' ? s.loading : false));
+  const storeLoadingMore = useVideoStore((s) => (mode === 'store' ? s.loadingMore : false));
+  const storeHasMore = useVideoStore((s) => (mode === 'store' ? s.hasMore : false));
+  const storeNextCursor = useVideoStore((s) => (mode === 'store' ? s.nextCursor : null));
+  const notInterestedIds = useVideoStore((s) => s.notInterestedIds);
+
   const [localItems, setLocalItems] = useState(() => {
     if (mode !== 'local' || targetId) return [];
     const warm = readWarmSparks(viewerUid, feedType);
@@ -140,11 +148,11 @@ export function useSparksFeed({
   const cursorRef = useRef(null);
   const loadSeqRef = useRef(0);
 
-  const rawItems = mode === 'store' ? store.videos : localItems;
-  const loading = mode === 'store' ? store.loading : localLoading;
-  const loadingMore = mode === 'store' ? store.loadingMore : localLoadingMore;
-  const hasMore = mode === 'store' ? store.hasMore : localHasMore;
-  const currentCursor = mode === 'store' ? store.nextCursor : localCursor;
+  const rawItems = mode === 'store' ? storeVideos : localItems;
+  const loading = mode === 'store' ? storeLoading : localLoading;
+  const loadingMore = mode === 'store' ? storeLoadingMore : localLoadingMore;
+  const hasMore = mode === 'store' ? storeHasMore : localHasMore;
+  const currentCursor = mode === 'store' ? storeNextCursor : localCursor;
 
   const normalize = useCallback(
     (v) => (typeof normalizeFn === 'function' ? normalizeFn(v) : normalizeSparkItem(v)),
@@ -153,16 +161,17 @@ export function useSparksFeed({
 
   // Hydrate Zustand videoStore synchronously on first mount if empty and warm cache exists
   useLayoutEffect(() => {
-    if (mode !== 'store' || targetId || store.videos.length > 0) return;
+    if (mode !== 'store' || targetId || useVideoStore.getState().videos.length > 0) return;
     const warm = readWarmSparks(viewerUid, feedType);
     if (Array.isArray(warm) && warm.length > 0) {
       const normalized = warm.map(normalize).filter(Boolean);
       if (normalized.length > 0) {
-        store.setVideos(normalized);
-        store.setLoading(false);
+        const storeState = useVideoStore.getState();
+        storeState.setVideos(normalized);
+        storeState.setLoading(false);
       }
     }
-  }, [mode, targetId, viewerUid, feedType, store, normalize]);
+  }, [mode, targetId, viewerUid, feedType, normalize]);
 
   const persistWarmSparks = useCallback((nextList, overrideType = feedType) => {
     if (targetId || !Array.isArray(nextList) || nextList.length === 0) return;
@@ -175,28 +184,32 @@ export function useSparksFeed({
       .map(normalize)
       .filter(Boolean);
     if (mode === 'store') {
-      store.setVideos(normalized);
+      useVideoStore.getState().setVideos(normalized);
     } else {
       setLocalItems(normalized);
     }
     persistWarmSparks(normalized);
-  }, [mode, store, rawItems, normalize, persistWarmSparks]);
+  }, [mode, rawItems, normalize, persistWarmSparks]);
 
-  const setLoading = mode === 'store' ? store.setLoading : setLocalLoading;
-  const setLoadingMore = mode === 'store' ? store.setLoadingMore : setLocalLoadingMore;
-  const setHasMore = mode === 'store' ? store.setHasMore : setLocalHasMore;
+  const setStoreLoading = useCallback((val) => useVideoStore.getState().setLoading(val), []);
+  const setStoreLoadingMore = useCallback((val) => useVideoStore.getState().setLoadingMore(val), []);
+  const setStoreHasMore = useCallback((val) => useVideoStore.getState().setHasMore(val), []);
+
+  const setLoading = mode === 'store' ? setStoreLoading : setLocalLoading;
+  const setLoadingMore = mode === 'store' ? setStoreLoadingMore : setLocalLoadingMore;
+  const setHasMore = mode === 'store' ? setStoreHasMore : setLocalHasMore;
   const setNextCursor = useCallback((c) => {
     cursorRef.current = c || null;
-    if (mode === 'store') store.setNextCursor(c || null);
+    if (mode === 'store') useVideoStore.getState().setNextCursor(c || null);
     else setLocalCursor(c || null);
-  }, [mode, store]);
+  }, [mode]);
 
   const items = useMemo(() => {
-    const blocked = new Set(store.notInterestedIds || []);
+    const blocked = new Set(notInterestedIds || []);
     return rawItems
       .map(normalize)
       .filter((item) => item && !blocked.has(item.id));
-  }, [rawItems, store.notInterestedIds, normalize]);
+  }, [rawItems, notInterestedIds, normalize]);
 
   const creatorIds = useMemo(
     () => items.map((r) => r.creator?.id).filter(Boolean),
@@ -243,7 +256,7 @@ export function useSparksFeed({
 
     if (replace && warmNormalized && warmNormalized.length > 0) {
       if (mode === 'store') {
-        store.setVideos(warmNormalized);
+        useVideoStore.getState().setVideos(warmNormalized);
       } else {
         setLocalItems(warmNormalized);
       }
@@ -254,7 +267,7 @@ export function useSparksFeed({
     } else if (replace || !hasItems) {
       setLoading(true);
       if (replace) {
-        if (mode === 'store') store.setVideos([]);
+        if (mode === 'store') useVideoStore.getState().setVideos([]);
         else setLocalItems([]);
       }
     } else {
@@ -316,7 +329,7 @@ export function useSparksFeed({
         finalItems = [...mapped, ...itemsRef.current.filter((item) => !incomingIds.has(item.id))];
       }
       if (mode === 'store') {
-        store.setVideos(finalItems);
+        useVideoStore.getState().setVideos(finalItems);
       } else {
         setLocalItems(finalItems);
       }
@@ -348,7 +361,7 @@ export function useSparksFeed({
         setBackgroundRefreshing(false);
       }
     }
-  }, [feedType, viewerUid, limit, targetId, mode, store, fetchFeedFn, normalize, setLoading, setLoadingMore, setHasMore, setNextCursor]);
+  }, [feedType, viewerUid, limit, targetId, mode, fetchFeedFn, normalize, setLoading, setLoadingMore, setHasMore, setNextCursor]);
 
   const loadMore = useCallback(async ({ overrideFeedType = feedType, cursor, cursorOverride } = {}) => {
     const activeCursor = cursorOverride !== undefined
@@ -374,7 +387,7 @@ export function useSparksFeed({
       const mapped = (res?.feed || res?.videos || []).map(normalize).filter(Boolean);
       if (mapped.length > 0) {
         if (mode === 'store') {
-          store.appendVideos(mapped);
+          useVideoStore.getState().appendVideos(mapped);
         } else {
           setLocalItems((prev) => {
             const seen = new Set(prev.map((r) => r.id));
@@ -398,12 +411,12 @@ export function useSparksFeed({
         setLoadingMore(false);
       }
     }
-  }, [feedType, currentCursor, loadingMore, hasMore, viewerUid, limit, mode, store, fetchFeedFn, normalize, setLoadingMore, setHasMore, setNextCursor]);
+  }, [feedType, currentCursor, loadingMore, hasMore, viewerUid, limit, mode, fetchFeedFn, normalize, setLoadingMore, setHasMore, setNextCursor]);
 
   const patchItem = useCallback((id, patch) => {
     if (!id) return;
     if (mode === 'store') {
-      store.updateVideo(id, patch);
+      useVideoStore.getState().updateVideo(id, patch);
       persistWarmSparks(useVideoStore.getState().videos);
     } else {
       setLocalItems((prev) => {
@@ -412,12 +425,12 @@ export function useSparksFeed({
         return next;
       });
     }
-  }, [mode, store, persistWarmSparks]);
+  }, [mode, persistWarmSparks]);
 
   const removeItem = useCallback((id) => {
     if (!id) return;
     if (mode === 'store') {
-      store.removeVideo(id);
+      useVideoStore.getState().removeVideo(id);
       persistWarmSparks(useVideoStore.getState().videos);
     } else {
       setLocalItems((prev) => {
@@ -426,17 +439,17 @@ export function useSparksFeed({
         return next;
       });
     }
-  }, [mode, store, persistWarmSparks]);
+  }, [mode, persistWarmSparks]);
 
   const markNotInterested = useCallback((spark) => {
     const id = typeof spark === 'string' ? spark : spark?.id;
     if (!id) return;
-    store.markNotInterested(id);
+    useVideoStore.getState().markNotInterested(id);
     removeItem(id);
     if (viewerUid && typeof spark === 'object') {
       recordSparkSignal(viewerUid, spark, 'not_interested');
     }
-  }, [store, removeItem, viewerUid]);
+  }, [removeItem, viewerUid]);
 
   const handleToggleLike = useCallback(async (spark) => {
     if (!spark?.id) return null;

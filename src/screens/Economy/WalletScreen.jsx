@@ -18,6 +18,7 @@ import { unknownNumber } from '../../lib/unknownNumber';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
 import { readWarmEconomy, writeWarmEconomy } from '../../utils/localContentCache.js';
+import { logger } from '../../utils/Logger.js';
 
 // Package amounts/prices come from the shared COIN_PACKAGES (the same table the
 // server prices from). The server credits `coins` exactly, so no bonus is
@@ -102,8 +103,14 @@ export default function WalletScreen() {
       const [wData, txData, payoutRes, billingRes] = await Promise.all([
         walletService.getWalletOverview(user.uid),
         walletService.getTransactions(user.uid, 50),
-        monetizationService.getPayoutSettings().catch(() => null),
-        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY).catch(() => null),
+        monetizationService.getPayoutSettings().catch((err) => {
+          logger.warn('[Wallet] payout settings unavailable', { error: err?.message });
+          return null;
+        }),
+        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY).catch((err) => {
+          logger.warn('[Wallet] billing history unavailable', { error: err?.message });
+          return null;
+        }),
       ]);
       setWallet(wData);
       setTransactions(txData);
@@ -133,6 +140,7 @@ export default function WalletScreen() {
   useEffect(() => {
     if (!user?.uid) return undefined;
     const onBalanceUpdated = (evt) => {
+      if (evt?.detail?.source === 'wallet_screen') return;
       if (!evt?.detail?.userId || evt.detail.userId === user.uid) {
         loadWallet();
       }
@@ -141,17 +149,20 @@ export default function WalletScreen() {
     return () => window.removeEventListener('arvdoul:balance_updated', onBalanceUpdated);
   }, [user?.uid, loadWallet]);
 
-  // Real Stripe purchase: the modal hands back a PaymentMethod id which is
-  // verified server-side by the purchaseCoins callable. No free-coin path.
-  const confirmPurchase = useCallback(async (paymentMethodId) => {
+  // Real Stripe purchase: the modal hands back a PaymentMethod id (plus 3DS
+  // confirmation helper) verified server-side by purchaseCoins. No free-coin path.
+  const confirmPurchase = useCallback(async (paymentMethodId, helpers = {}) => {
     if (!paymentPkg || purchasing) return;
     setPurchasing(true);
     try {
       const monetizationService = getMonetizationService();
-      const res = await monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId);
+      const res = await monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId, helpers);
       if (res?.success) {
         toast.success(`+${res?.coinsAdded ?? paymentPkg.coins} coins added to your wallet.`);
         setPaymentPkg(null);
+        if (user?.uid) {
+          window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'wallet_screen' } }));
+        }
         await loadWallet();
       } else if (res?.offlineQueued) {
         toast.info('Purchase queued — it will complete when you are back online.');
@@ -164,7 +175,7 @@ export default function WalletScreen() {
     } finally {
       setPurchasing(false);
     }
-  }, [paymentPkg, purchasing, loadWallet]);
+  }, [paymentPkg, purchasing, loadWallet, user?.uid]);
 
   const handleWithdrawal = () => {
     toast.info('Coins are non-cash spending credits. Cash payouts are requested from Creator Earnings.');

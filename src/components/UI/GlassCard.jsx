@@ -11,6 +11,15 @@ import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
  * @param {boolean} props.hoverable - Enable hover effect
  * @param {string} props.className - Additional classes
  */
+const MATERIAL_CLASS_MAP = {
+  a: 'arv-glass-a',
+  b: 'arv-glass-b',
+  c: 'arv-glass-c',
+  d: 'arv-glass-d',
+  e: 'arv-glass-e',
+  f: 'arv-glass-f',
+};
+
 const GlassCard = memo(({
   children,
   size = 'md',
@@ -24,15 +33,6 @@ const GlassCard = memo(({
   const { isDark, glass, spring } = useTheme();
   const { motionEnabled, blurEnabled, tier } = useAdaptiveMaterial();
 
-  const materialClassMap = {
-    a: 'arv-glass-a',
-    b: 'arv-glass-b',
-    c: 'arv-glass-c',
-    d: 'arv-glass-d',
-    e: 'arv-glass-e',
-    f: 'arv-glass-f',
-  };
-
   // Generate glass classes (crisp elevated opaque cards on low-end / Lite Mode)
   const glassClass = useMemo(() => {
     if (!blurEnabled || tier !== 'liquid') {
@@ -40,7 +40,7 @@ const GlassCard = memo(({
         ? 'bg-[#080F2E] border border-white/12 text-white'
         : 'bg-white border border-slate-200/90 text-slate-900';
     }
-    const levelClass = materialClassMap[String(materialLevel).toLowerCase()];
+    const levelClass = MATERIAL_CLASS_MAP[String(materialLevel).toLowerCase()];
     if (levelClass) return levelClass;
     const sizeMap = {
       sm: glass.small,

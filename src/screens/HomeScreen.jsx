@@ -1103,6 +1103,7 @@ export default function HomeScreen() {
   const [rewardAd, setRewardAd] = useState(null);
   const [rewardAdLoading, setRewardAdLoading] = useState(false);
   const rewardTimerRef = useRef(null);
+  const rewardAdSessionRef = useRef(0);
 
   const FEED_CATEGORIES = useMemo(() => [
     { id: 'foryou', label: 'For You', desc: 'Recommended posts tailored to you' },
@@ -1119,9 +1120,12 @@ export default function HomeScreen() {
 
   // Clear reward countdown timer on modal close or unmount
   useEffect(() => {
-    if (!isRewardAdOpen && rewardTimerRef.current) {
-      clearInterval(rewardTimerRef.current);
-      rewardTimerRef.current = null;
+    if (!isRewardAdOpen) {
+      rewardAdSessionRef.current += 1;
+      if (rewardTimerRef.current) {
+        clearInterval(rewardTimerRef.current);
+        rewardTimerRef.current = null;
+      }
     }
   }, [isRewardAdOpen]);
 
@@ -1187,6 +1191,7 @@ export default function HomeScreen() {
 
   const handleOpenRewardAd = useCallback(async () => {
     if (!user?.uid) return;
+    const session = ++rewardAdSessionRef.current;
     if (rewardTimerRef.current) {
       clearInterval(rewardTimerRef.current);
       rewardTimerRef.current = null;
@@ -1199,6 +1204,7 @@ export default function HomeScreen() {
     let resolvedAd = null;
     try {
       const ad = await getAd('home', user.uid, {});
+      if (!mountedRef.current || rewardAdSessionRef.current !== session) return;
       resolvedAd = ad || null;
       setRewardAd(resolvedAd);
       if (!resolvedAd) {
@@ -1206,13 +1212,16 @@ export default function HomeScreen() {
         toast.info('No sponsored ads available right now.');
       }
     } catch (err) {
+      if (!mountedRef.current || rewardAdSessionRef.current !== session) return;
       __log.warn('HomeScreen: failed to fetch rewarded ad', err);
       setRewardAd(null);
       setAdWatchSeconds(0);
     } finally {
-      setRewardAdLoading(false);
+      if (mountedRef.current && rewardAdSessionRef.current === session) {
+        setRewardAdLoading(false);
+      }
     }
-    if (!resolvedAd) return;
+    if (!resolvedAd || !mountedRef.current || rewardAdSessionRef.current !== session) return;
     rewardTimerRef.current = setInterval(() => {
       setAdWatchSeconds((prev) => {
         if (prev <= 1) {
@@ -2182,16 +2191,18 @@ export default function HomeScreen() {
             <button
               type="button"
               onClick={handleRefresh}
+              disabled={status === STATUS.REFRESHING || isInitialLoading}
+              aria-busy={status === STATUS.REFRESHING}
               aria-label="Refresh feed"
               title="Refresh feed"
               className={cn(
-                "absolute top-12 right-3 z-40 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl border border-white/15 text-white shadow-lg transition-colors cursor-pointer",
+                "absolute top-12 right-3 z-40 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl border border-white/15 text-white shadow-lg transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed",
                 tuning.enableBackdropBlur
                   ? "bg-black/45 dark:bg-[#080F2E]/85 backdrop-blur-md hover:bg-black/65 dark:hover:bg-[#0E1844]"
                   : "bg-[#080F2E] hover:bg-[#0E1844]"
               )}
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={cn("w-4 h-4", status === STATUS.REFRESHING && tuning.enableComplexMotion && "animate-spin")} />
             </button>
           </div>
 

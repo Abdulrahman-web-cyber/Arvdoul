@@ -747,7 +747,7 @@ export default function ChatScreen() {
       pendingRef.current.clear();
       setMessages((prev) => prev.filter((m) => !m._local || m._failed || m._queued));
       const svc = getMessagingService();
-      svc.offlineQueue?.sync?.().catch?.(() => {});
+      svc.offlineQueue?.sync?.().catch?.(logIgnored('src/screens/ChatScreen.jsx:750'));
       svc.getMessages(conversationId, { limit: 50, deferReactions: true, cacheFirst: false }).then((res) => {
         if (res?.success) {
           const serverMessages = res.messages || [];

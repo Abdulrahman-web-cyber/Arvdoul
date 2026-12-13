@@ -55,13 +55,11 @@ const VideoFeed = memo(({
   const containerRef = useRef(null);
   const { isDark } = useTheme();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
-  const {
-    currentIndex: storeIndex,
-    setCurrentIndex: storeSetIndex,
-    updateVideo,
-    removeVideo,
-    notInterestedIds,
-  } = useVideoStore();
+  const storeIndex = useVideoStore((s) => s.currentIndex);
+  const notInterestedIds = useVideoStore((s) => s.notInterestedIds);
+  const storeSetIndex = useCallback((idx) => useVideoStore.getState().setCurrentIndex(idx), []);
+  const updateVideo = useCallback((id, patch) => useVideoStore.getState().updateVideo(id, patch), []);
+  const removeVideo = useCallback((id) => useVideoStore.getState().removeVideo(id), []);
   const [currentIndex, setCurrentIndex] = useState(() => Math.max(0, storeIndex || 0));
   const [showComments, setShowComments] = useState(false);
   const [showShareSheet, setShowShareSheet] = useState(false);
@@ -378,11 +376,11 @@ const VideoFeed = memo(({
         className="h-full w-full overflow-y-auto snap-y snap-mandatory scroll-smooth no-scrollbar"
         style={{ scrollSnapType: 'y mandatory', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
-        {videos.length > 0 ? (
-          videos.map((video, index) => {
-            const tuning = getAdaptiveTuning();
-            const caps = getDeviceCapabilities();
-            const windowRadius = (tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor') ? 1 : 2;
+        {videos.length > 0 ? (() => {
+          const tuning = getAdaptiveTuning();
+          const caps = getDeviceCapabilities();
+          const windowRadius = (tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor') ? 1 : 2;
+          return videos.map((video, index) => {
             const withinWindow = Math.abs(index - safeIndex) <= windowRadius;
             const posterSrc = video?.thumbnailUrl || video?.thumbnail || video?.poster || '';
             return (
@@ -427,8 +425,8 @@ const VideoFeed = memo(({
                 )}
               </div>
             );
-          })
-        ) : !loading && !error ? (
+          });
+        })() : !loading && !error ? (
           <EmptyState onRefresh={onRefresh} isDark={isDark} motionEnabled={motionEnabled} />
         ) : null}
 

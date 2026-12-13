@@ -1585,7 +1585,7 @@ describe('Monetization - canonical level curve (no duplicated drift)', () => {
 describe('Wallet - real purchase + canonical economics', () => {
   test('WalletScreen wires the real PaymentModal contract and purchaseCoins', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/Economy/WalletScreen.jsx'), 'utf8');
-    expect(src).toContain('monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId)');
+    expect(src).toContain('monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId, helpers)');
     expect(src).toContain('onConfirm={confirmPurchase}');
     expect(src).not.toContain('onSuccess={() => {');
   });

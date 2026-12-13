@@ -53,6 +53,7 @@ export default function CallScreen() {
   const [quality, setQuality] = useState(null); // { label: 'Good'|'Fair'|'Weak', rttMs }
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState(null);
+  const [mediaReady, setMediaReady] = useState(false);
   const [sessionSeed, setSessionSeed] = useState(0);
 
   const localRef = useRef(null);
@@ -128,6 +129,7 @@ export default function CallScreen() {
     screenStreamRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
+    setMediaReady(false);
   }, [stopRingTone]);
 
   const endCall = useCallback(async (reasonLabel = null) => {
@@ -197,6 +199,7 @@ export default function CallScreen() {
           return;
         }
         localStreamRef.current = stream;
+        setMediaReady(true);
         if (localRef.current) localRef.current.srcObject = stream;
 
         const isCaller = !isIncoming;
@@ -342,15 +345,11 @@ export default function CallScreen() {
             });
             await svc.setAnswer(callId, answer);
             stopRingTone();
-            connectedRef.current = true;
-            setStatus(CALL_STATUS.ACTIVE);
-            startTimer();
+            setStatus('connecting');
           } else if (data.answer && isCaller && !pc.currentRemoteDescription) {
             await pc.setRemoteDescription(data.answer);
             stopRingTone();
-            connectedRef.current = true;
-            setStatus(CALL_STATUS.ACTIVE);
-            startTimer();
+            setStatus('connecting');
           }
         });
 
@@ -482,6 +481,15 @@ export default function CallScreen() {
 
   const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
+  const handleBackPress = () => {
+    endCall();
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    navigate(conversationId ? `/messages/${conversationId}` : '/messages', { replace: true });
+  };
+
   return (
     <div className="min-h-screen bg-[#03071B] text-white flex flex-col">
       {/* Header */}
@@ -489,7 +497,7 @@ export default function CallScreen() {
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={() => { endCall(); navigate(-1); }}
+            onClick={handleBackPress}
             aria-label="Back"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
@@ -564,9 +572,31 @@ export default function CallScreen() {
                   </button>
                 </div>
               </div>
+            ) : error ? (
+              <div className="space-y-3 max-w-xs" role="alert">
+                <p className="text-rose-300 text-sm font-semibold">{error}</p>
+                <div className="flex items-center justify-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRedial}
+                    className="min-h-[44px] px-5 rounded-xl text-xs font-bold text-white flex items-center gap-2 shadow-lg hover:brightness-110 transition cursor-pointer"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    <Phone className="w-4 h-4" aria-hidden="true" />
+                    <span>Try again</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(conversationId ? `/messages/${conversationId}` : '/messages', { replace: true })}
+                    className="min-h-[44px] px-4 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition cursor-pointer"
+                  >
+                    Back to chat
+                  </button>
+                </div>
+              </div>
             ) : (
               <p className="text-slate-300 text-sm max-w-xs">
-                {error || (status === CALL_STATUS.RINGING ? 'Waiting for answer…' : 'Connecting…')}
+                {status === CALL_STATUS.RINGING ? 'Waiting for answer…' : 'Connecting…'}
               </p>
             )}
           </div>
@@ -586,8 +616,12 @@ export default function CallScreen() {
           <button
             type="button"
             onClick={toggleMute}
+            disabled={!mediaReady || Boolean(error)}
             aria-label={muted ? 'Unmute' : 'Mute'}
-            className={cn('min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition', muted ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20')}
+            className={cn(
+              'min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed',
+              muted ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20'
+            )}
           >
             {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
           </button>
@@ -597,24 +631,33 @@ export default function CallScreen() {
               <button
                 type="button"
                 onClick={toggleCamera}
+                disabled={!mediaReady || Boolean(error)}
                 aria-label={cameraOff ? 'Camera on' : 'Camera off'}
-                className={cn('min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition', cameraOff ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20')}
+                className={cn(
+                  'min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed',
+                  cameraOff ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20'
+                )}
               >
                 {cameraOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
               </button>
               <button
                 type="button"
                 onClick={flipCamera}
+                disabled={!mediaReady || Boolean(error) || screenSharing}
                 aria-label="Switch camera"
-                className="min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition"
+                className="min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <RefreshCw className="w-5 h-5" />
               </button>
               <button
                 type="button"
                 onClick={toggleScreenShare}
+                disabled={!mediaReady || Boolean(error)}
                 aria-label={screenSharing ? 'Stop screen share' : 'Share screen'}
-                className={cn('hidden sm:flex min-w-[52px] min-h-[52px] items-center justify-center rounded-full transition', screenSharing ? 'bg-indigo-500 text-white' : 'bg-white/10 hover:bg-white/20')}
+                className={cn(
+                  'hidden sm:flex min-w-[52px] min-h-[52px] items-center justify-center rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed',
+                  screenSharing ? 'bg-indigo-500 text-white' : 'bg-white/10 hover:bg-white/20'
+                )}
               >
                 {screenSharing ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
               </button>

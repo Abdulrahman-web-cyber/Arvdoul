@@ -819,7 +819,7 @@ export default function NotificationsScreen() {
               : 'Earlier';
       const senderId = fn.senderId || fn.metadata?.fromUserId || null;
       const rawSenderName = fn.senderName || fn.metadata?.senderName || '';
-      const resolvedName = rawSenderName || (!senderId ? fn.title : '') || 'Someone';
+      const resolvedName = rawSenderName || (senderId ? resolveActorName([rawSenderName], senderId) : (fn.title || 'Arvdoul'));
       return {
         id: fn.id || `fn-${idx}`,
         category,
@@ -2411,8 +2411,8 @@ export default function NotificationsScreen() {
           </div>
         ) : (
           <>
-            {/* Push Notification Opt-In Banner */}
-            {pushStatus === 'default' && !dismissPushBanner && (
+            {/* Push Notification Opt-In / Blocked Helper Banner */}
+            {(pushStatus === 'default' || pushStatus === 'denied') && !dismissPushBanner && (
               <div className={cn(
                 "p-4 rounded-2xl border flex items-center justify-between gap-3",
                 isDark
@@ -2424,29 +2424,35 @@ export default function NotificationsScreen() {
                 <div className="flex items-center gap-3 min-w-0">
                   <div className={cn(
                     "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
-                    isDark ? "bg-purple-500/15 text-purple-400" : "bg-purple-50 text-purple-700"
+                    pushStatus === 'denied'
+                      ? (isDark ? "bg-amber-500/15 text-amber-300" : "bg-amber-50 text-amber-700")
+                      : (isDark ? "bg-purple-500/15 text-purple-400" : "bg-purple-50 text-purple-700")
                   )}>
                     <Bell className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
                     <h3 className={cn("text-xs sm:text-sm font-bold", isDark ? "text-white" : "text-slate-900")}>
-                      Enable Push Alerts
+                      {pushStatus === 'denied' ? 'Push Alerts Blocked in Browser' : 'Enable Push Alerts'}
                     </h3>
-                    <p className={cn("text-xs line-clamp-1", isDark ? "text-slate-400" : "text-slate-600")}>
-                      Get instant alerts for messages, coin gifts, and live broadcasts.
+                    <p className={cn("text-xs line-clamp-2", isDark ? "text-slate-400" : "text-slate-600")}>
+                      {pushStatus === 'denied'
+                        ? 'Allow Notifications for Arvdoul in your browser site settings to receive instant push alerts.'
+                        : 'Get instant alerts for messages, coin gifts, and live broadcasts.'}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleEnablePush}
-                    disabled={requestingPush}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-                    style={{ background: BRAND_GRADIENT }}
-                  >
-                    {requestingPush ? 'Enabling…' : 'Enable'}
-                  </button>
+                  {pushStatus === 'default' && (
+                    <button
+                      type="button"
+                      onClick={handleEnablePush}
+                      disabled={requestingPush}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                      style={{ background: BRAND_GRADIENT }}
+                    >
+                      {requestingPush ? 'Enabling…' : 'Enable'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDismissPushBanner(true)}

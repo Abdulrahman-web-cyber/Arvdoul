@@ -173,6 +173,11 @@ export default function ReelsScreen() {
   }, [currentReel?.id, currentReel?.canonicalPostId, isReelAccessDenied]);
 
   const handleUnlockReel = async () => {
+    if (!user?.uid) {
+      toast.info('Sign in to unlock Sparks.');
+      navigate('/login');
+      return;
+    }
     const targetId = reelPaywall?.id || currentReel?.canonicalPostId || currentReel?.id;
     if (!targetId || unlockingReel) return;
     setUnlockingReel(true);
@@ -956,7 +961,7 @@ export default function ReelsScreen() {
                   ? 'Unfollow creator'
                   : (currentReel.creator.requestStatus === 'pending' ? 'Cancel follow request' : 'Follow creator')}
                 className={cn(
-                  "absolute -bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full text-white text-xs font-black flex items-center justify-center shadow-md border-2 border-[#03071B] transition-transform active:scale-90 after:content-[''] after:absolute after:-inset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  "absolute -bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full text-white text-xs font-black flex items-center justify-center shadow-md border-2 border-[#03071B] transition-transform active:scale-90 after:content-[''] after:absolute after:-inset-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   currentReel.creator.isFollowing
                     ? "bg-emerald-500"
                     : "bg-arvdoul-gradient"

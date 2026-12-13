@@ -24,6 +24,7 @@ import { adMobService, getAdNetworkConfig } from '../services/adMobService.js';
 import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { searchUsers } from '../services/userService.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
+import { resolveActorName } from '../services/profileReadModel.js';
 import { logger } from '../utils/Logger.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
@@ -54,7 +55,16 @@ export default function CoinsScreen() {
   const { user } = useAuth();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
-  const [monetization, setMonetization] = useState(null);
+  const monetizationSvcRef = useRef(null);
+  const mountedRef = useRef(true);
+
+  const getMonSvc = useCallback(async () => {
+    if (monetizationSvcRef.current) return monetizationSvcRef.current;
+    const mod = await import('../services/monetizationService.js');
+    const svc = mod.getMonetizationService();
+    monetizationSvcRef.current = svc;
+    return svc;
+  }, []);
 
   const [balance, setBalance] = useState(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
@@ -72,6 +82,7 @@ export default function CoinsScreen() {
   const [adWatching, setAdWatching] = useState(false);
   const [adTimer, setAdTimer] = useState(0);
   const adIntervalRef = useRef(null);
+  const adCompleteTimeoutRef = useRef(null);
   const adEligibleRef = useRef(Date.now());
   const adWatchKeyRef = useRef(null);
   const coinsAdSensePushedRef = useRef(false);
@@ -139,28 +150,30 @@ export default function CoinsScreen() {
       return;
     }
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
-      if (!monetization && seq === balanceSeqRef.current) setMonetization(svc);
+      const svc = await getMonSvc();
       const [bal, billingRes] = await Promise.all([
         svc.getBalance(targetUid),
-        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY).catch(() => null),
+        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY).catch((err) => {
+          logger.warn('[Coins] billing history unavailable', { error: err?.message });
+          return null;
+        }),
       ]);
-      if (seq !== balanceSeqRef.current) return;
+      if (!mountedRef.current || seq !== balanceSeqRef.current) return;
       // An unknown balance stays null (renders —); coercing it to 0 would
       // claim an empty wallet the read never confirmed.
       const value = typeof bal === 'number' ? bal : (bal?.coins ?? bal?.balance ?? null);
       setBalance(value === null ? null : Number(value));
       setBillingHistory(billingRes?.success ? billingRes : null);
     } catch (err) {
-      if (seq === balanceSeqRef.current) {
+      if (mountedRef.current && seq === balanceSeqRef.current) {
         toast.error('Could not load your coin balance.');
       }
     } finally {
-      if (seq === balanceSeqRef.current) {
+      if (mountedRef.current && seq === balanceSeqRef.current) {
         setBalanceLoading(false);
       }
     }
-  }, [user?.uid, monetization]);
+  }, [user?.uid, getMonSvc]);
 
   const loadTransactions = useCallback(async () => {
     const seq = ++txSeqRef.current;
@@ -174,46 +187,52 @@ export default function CoinsScreen() {
     try {
       setTransactionsLoading(true);
       setTransactionsError(null);
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const page = await svc.getTransactionHistory(targetUid, 15);
-      if (seq !== txSeqRef.current) return;
+      if (!mountedRef.current || seq !== txSeqRef.current) return;
       setTransactions(Array.isArray(page?.items) ? page.items : []);
       setTransactionsCursor(page?.nextCursor ?? null);
     } catch (err) {
-      if (seq !== txSeqRef.current) return;
+      if (!mountedRef.current || seq !== txSeqRef.current) return;
       // A failed history read must not render "No transactions yet" — that
       // tells the user their wallet history is empty when the read failed.
       setTransactionsError(err?.message || 'Could not load your transaction history.');
       setTransactions([]);
       setTransactionsCursor(null);
     } finally {
-      if (seq === txSeqRef.current) {
+      if (mountedRef.current && seq === txSeqRef.current) {
         setTransactionsLoading(false);
       }
     }
-  }, [user?.uid, monetization]);
+  }, [user?.uid, getMonSvc]);
 
   const loadMoreTransactions = useCallback(async () => {
     if (!user?.uid || !transactionsCursor || transactionsLoadingMore) return;
     setTransactionsLoadingMore(true);
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const page = await svc.getTransactionHistory(user.uid, 15, transactionsCursor);
+      if (!mountedRef.current) return;
       const items = Array.isArray(page?.items) ? page.items : [];
       setTransactions((prev) => [...prev, ...items]);
       setTransactionsCursor(page?.nextCursor ?? null);
     } catch (err) {
-      toast.error('Could not load more transactions.');
+      if (mountedRef.current) {
+        toast.error('Could not load more transactions.');
+      }
     } finally {
-      setTransactionsLoadingMore(false);
+      if (mountedRef.current) {
+        setTransactionsLoadingMore(false);
+      }
     }
-  }, [user?.uid, monetization, transactionsCursor, transactionsLoadingMore]);
+  }, [user?.uid, getMonSvc, transactionsCursor, transactionsLoadingMore]);
 
   useEffect(() => { loadBalance(); }, [loadBalance]);
   useEffect(() => { loadTransactions(); }, [loadTransactions]);
   useEffect(() => {
     if (!user?.uid) return undefined;
     const onBalanceUpdated = (evt) => {
+      if (evt?.detail?.source === 'coins_screen') return;
       if (!evt?.detail?.userId || evt.detail.userId === user.uid) {
         loadBalance();
         loadTransactions();
@@ -223,8 +242,21 @@ export default function CoinsScreen() {
     return () => window.removeEventListener('arvdoul:balance_updated', onBalanceUpdated);
   }, [user?.uid, loadBalance, loadTransactions]);
 
-  // Cleanup ad timer on unmount
-  useEffect(() => () => { if (adIntervalRef.current) clearInterval(adIntervalRef.current); }, []);
+  // Cleanup ad timer and track mount state on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (adIntervalRef.current) {
+        clearInterval(adIntervalRef.current);
+        adIntervalRef.current = null;
+      }
+      if (adCompleteTimeoutRef.current) {
+        clearTimeout(adCompleteTimeoutRef.current);
+        adCompleteTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   // Open the secure checkout for a coin package.
   const handlePurchase = (pkg) => {
@@ -241,11 +273,11 @@ export default function CoinsScreen() {
     if (!paymentPkg || purchasing) return;
     setPurchasing(paymentPkg.id);
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const res = await svc.purchaseCoins(paymentPkg.id, paymentMethodId, helpers);
       if (res?.success) {
         toast.success(`+${res?.coinsAdded ?? paymentPkg.coins} coins added to your account`);
-        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
         await loadBalance();
         await loadTransactions();
       } else if (res?.offlineQueued) {
@@ -254,8 +286,10 @@ export default function CoinsScreen() {
     } catch (err) {
       toast.error(err?.message || 'Purchase failed. Please try again.');
     } finally {
-      setPurchasing(null);
-      setPaymentPkg(null);
+      if (mountedRef.current) {
+        setPurchasing(null);
+        setPaymentPkg(null);
+      }
     }
   };
 
@@ -275,7 +309,7 @@ export default function CoinsScreen() {
       if (!ok) return;
       setPurchasing(tier.id);
       try {
-        const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+        const svc = await getMonSvc();
         const res = await svc.changeSubscriptionTier(tier.id, newIdempotencyKey());
         if (res?.success) {
           toast.success(`Membership updated to ${tier.name}.`);
@@ -286,7 +320,7 @@ export default function CoinsScreen() {
       } catch (err) {
         toast.error(err?.message || 'Plan switch failed.');
       } finally {
-        setPurchasing(null);
+        if (mountedRef.current) setPurchasing(null);
       }
       return;
     }
@@ -300,31 +334,31 @@ export default function CoinsScreen() {
       return;
     }
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const status = await svc.getSubscriptionStatus();
-      if (seq !== subSeqRef.current) return;
+      if (!mountedRef.current || seq !== subSeqRef.current) return;
       if (status?.success && status.active) {
         setCurrentSub(status.subscription || (status.tier ? { tier: status.tier, status: 'active' } : null));
       } else {
         setCurrentSub(null);
       }
     } catch (err) {
-      if (seq === subSeqRef.current) {
+      if (mountedRef.current && seq === subSeqRef.current) {
         logger.warn('[Coins] subscription status unavailable', { error: err?.message });
       }
     }
-  }, [user?.uid, monetization]);
+  }, [user?.uid, getMonSvc]);
 
   const confirmSubscription = async (paymentMethodId) => {
     if (!subTier || purchasing) return;
     setPurchasing(subTier.id);
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const res = await svc.createSubscription(subTier.id, paymentMethodId);
       if (res?.success) {
-        setCurrentSub({ tier: subTier.id, status: 'active' });
+        if (mountedRef.current) setCurrentSub({ tier: subTier.id, status: 'active' });
         toast.success(`Subscribed to ${subTier.name}! Coins granted.`);
-        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
         await Promise.all([loadBalance(), loadTransactions(), loadSubscriptionStatus()]);
       } else {
         toast.error(res?.message || 'Subscription failed.');
@@ -332,8 +366,10 @@ export default function CoinsScreen() {
     } catch (err) {
       toast.error(err?.message || 'Subscription failed.');
     } finally {
-      setPurchasing(null);
-      setSubTier(null);
+      if (mountedRef.current) {
+        setPurchasing(null);
+        setSubTier(null);
+      }
     }
   };
 
@@ -341,11 +377,11 @@ export default function CoinsScreen() {
     if (cancelingSub || !currentSub) return;
     setCancelingSub(true);
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const res = await svc.cancelSubscription();
       if (res?.success) {
         toast.success('Subscription will remain active until the end of the current period.');
-        setConfirmingCancelSub(false);
+        if (mountedRef.current) setConfirmingCancelSub(false);
         await loadSubscriptionStatus();
       } else {
         toast.error(res?.message || 'Could not cancel subscription.');
@@ -353,7 +389,7 @@ export default function CoinsScreen() {
     } catch (err) {
       toast.error(err?.message || 'Could not cancel subscription.');
     } finally {
-      setCancelingSub(false);
+      if (mountedRef.current) setCancelingSub(false);
     }
   };
 
@@ -388,8 +424,9 @@ export default function CoinsScreen() {
     if (!user?.uid) return;
     setAdLoading(true);
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const result = await svc.getAd('feed', user.uid, {});
+      if (!mountedRef.current) return;
       setAd(result || null);
       adWatchKeyRef.current = result?.id
         ? `adwatch_${user.uid}_${result.id}_${Date.now()}`
@@ -397,9 +434,9 @@ export default function CoinsScreen() {
       if (!result) toast.info('No active rewarded sponsor clips right now — check back soon.');
     } catch (err) {
       logger.warn('CoinsScreen: failed to fetch sponsored ad', { error: err?.message });
-      setAd(null);
+      if (mountedRef.current) setAd(null);
     } finally {
-      setAdLoading(false);
+      if (mountedRef.current) setAdLoading(false);
     }
   };
 
@@ -411,6 +448,7 @@ export default function CoinsScreen() {
     }
     if (adMobService.isNativeAdMobConfigured()) {
       const nativeRes = await adMobService.showNativeRewardedAd();
+      if (!mountedRef.current) return;
       if (nativeRes.shown && nativeRes.rewarded) {
         await completeAd();
         return;
@@ -421,13 +459,18 @@ export default function CoinsScreen() {
         return;
       }
     }
+    if (adIntervalRef.current) clearInterval(adIntervalRef.current);
+    if (adCompleteTimeoutRef.current) clearTimeout(adCompleteTimeoutRef.current);
     setAdTimer(30);
     adIntervalRef.current = setInterval(() => {
       setAdTimer((t) => {
         if (t <= 1) {
           clearInterval(adIntervalRef.current);
           adIntervalRef.current = null;
-          setTimeout(() => { completeAd(); }, 0);
+          adCompleteTimeoutRef.current = setTimeout(() => {
+            adCompleteTimeoutRef.current = null;
+            if (mountedRef.current) completeAd();
+          }, 0);
           return 0;
         }
         return t - 1;
@@ -436,20 +479,22 @@ export default function CoinsScreen() {
   };
 
   const completeAd = async () => {
-    if (!user?.uid || !ad) return;
+    if (!mountedRef.current || !user?.uid || !ad) return;
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const svc = await getMonSvc();
       const res = await svc.watchAd('feed', ad.id, 30, {}, adWatchKeyRef.current);
       if (res?.success) {
         toast.success(`+${res.xpAwarded ?? 5} XP earned! Rewarded ads are non-cash.`);
-        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
         await Promise.all([loadBalance(), loadTransactions()]);
       }
     } catch (err) {
       toast.error(err?.message || 'Ad reward could not be granted.');
     } finally {
-      setAdWatching(false);
-      setAd(null);
+      if (mountedRef.current) {
+        setAdWatching(false);
+        setAd(null);
+      }
       adWatchKeyRef.current = null;
       adEligibleRef.current = Date.now();
     }
@@ -528,8 +573,10 @@ export default function CoinsScreen() {
     setSharingCoins(true);
     try {
       const creatorEarnings = (await import('../services/creatorEarningsService.js')).default;
-      const recipientName =
-        selectedRecipient.displayName || selectedRecipient.username || 'creator';
+      const recipientName = resolveActorName(
+        [selectedRecipient.displayName, selectedRecipient.username],
+        recipientUid
+      );
       await creatorEarnings.sendTip({
         recipientUid,
         amount: parsedAmount,
@@ -539,13 +586,13 @@ export default function CoinsScreen() {
         idempotencyKey: newIdempotencyKey(),
       });
       toast.success(`Sent ${parsedAmount.toLocaleString()} coins to ${recipientName}`);
-      window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
+      window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
       closeShareModal();
       await Promise.all([loadBalance(), loadTransactions()]);
     } catch (err) {
       toast.error(err?.message || 'Could not send coins. Please try again.');
     } finally {
-      setSharingCoins(false);
+      if (mountedRef.current) setSharingCoins(false);
     }
   };
 
@@ -1199,12 +1246,12 @@ export default function CoinsScreen() {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <LazyImage
                         src={getSafeAvatarUrl(selectedRecipient.photoURL, selectedRecipient.displayName || selectedRecipient.username, selectedRecipient.uid || selectedRecipient.id)}
-                        alt={selectedRecipient.displayName || selectedRecipient.username || 'Recipient'}
+                        alt={resolveActorName([selectedRecipient.displayName, selectedRecipient.username], selectedRecipient.uid || selectedRecipient.id)}
                         className="w-9 h-9 rounded-full object-cover shrink-0"
                       />
                       <div className="min-w-0">
                         <p className="text-sm font-bold truncate">
-                          {selectedRecipient.displayName || selectedRecipient.username || 'Citizen'}
+                          {resolveActorName([selectedRecipient.displayName, selectedRecipient.username], selectedRecipient.uid || selectedRecipient.id)}
                         </p>
                         {selectedRecipient.username && (
                           <p className={cn("text-xs truncate", colors.secondary)}>
@@ -1253,7 +1300,7 @@ export default function CoinsScreen() {
                       )}>
                         {recipientResults.map((candidate) => {
                           const cid = candidate.uid || candidate.id;
-                          const label = candidate.displayName || candidate.username || 'Citizen';
+                          const label = resolveActorName([candidate.displayName, candidate.username], cid);
                           return (
                             <button
                               key={cid}

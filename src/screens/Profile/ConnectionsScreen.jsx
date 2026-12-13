@@ -842,7 +842,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                 writeWarmProfile(currentUserId, { ...warmProf, friendCount: fc, friendsCount: fc });
               }
             })
-            .catch(() => null);
+            .catch((err) => __log.warn('ConnectionsScreen: friendCount refresh failed:', err?.message));
         }
 
         const needsFollowHydration = Array.isArray(slice.list) && slice.list.some(
@@ -1372,7 +1372,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         return next;
       });
     }
-  }, [currentUserId, isOwner, follow, unfollow, followBusyIds, applyOwnerCountDeltas]);
+  }, [currentUserId, isOwner, follow, unfollow, followBusyIds, persistWarmPatch, applyOwnerCountDeltas]);
 
   // Withdraw a pending follow request (private target).
   const handleCancelRequest = useCallback(async (targetId) => {
@@ -1656,40 +1656,42 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     });
   }, [activeTab, tabVisible, followers, following, friends, suggestions, normalizedRequestItems, deferredSearchQuery]);
 
-  // Tab badges are totals, not page sizes. The loaded arrays hold at most one
-  // page (PAGE_SIZE), so `followers.length` told a 1,200-follower account it had
-  // 30. Prefer the profile's aggregate; fall back to the loaded page with a
-  // "+" while more pages exist.
-  const tabCount = (tab, authoritative, loaded) => {
-    if (authoritative !== null && authoritative !== undefined && authoritative !== '') {
-      const total = Number(authoritative);
-      if (Number.isFinite(total) && total >= 0) return total;
-    }
-    if (loaded > 0 || loadedTabsRef.current.has(tab)) {
-      return hasMore[tab] ? `${loaded}+` : loaded;
-    }
-    return null;
-  };
+  const tabs = useMemo(() => {
+    // Tab badges are totals, not page sizes. The loaded arrays hold at most one
+    // page (PAGE_SIZE), so `followers.length` told a 1,200-follower account it had
+    // 30. Prefer the profile's aggregate; fall back to the loaded page with a
+    // "+" while more pages exist.
+    const tabCount = (tab, authoritative, loaded) => {
+      if (authoritative !== null && authoritative !== undefined && authoritative !== '') {
+        const total = Number(authoritative);
+        if (Number.isFinite(total) && total >= 0) return total;
+      }
+      if (loaded > 0 || loadedTabsRef.current.has(tab)) {
+        return hasMore[tab] ? `${loaded}+` : loaded;
+      }
+      return null;
+    };
 
-  const tabs = useMemo(() => [
-    tabVisible.followers && { id: 'followers', label: 'Followers', count: tabCount('followers', targetProfile?.followerCount, followers.length), icon: Users },
-    tabVisible.following && { id: 'following', label: 'Following', count: tabCount('following', targetProfile?.followingCount, following.length), icon: UserCheck },
-    tabVisible.friends && {
-      id: 'friends',
-      label: isOwner ? 'Friends' : 'Mutual',
-      // A visitor sees the mutual list, never the target's total friend count.
-      count: tabCount(
-        'friends',
-        isOwner
-          ? (targetProfile?.friendCount ?? storeFriendCount ?? (friends.length > 0 || loadedTabsRef.current.has('friends') ? friends.length : null))
-          : (friends.length > 0 || loadedTabsRef.current.has('friends') ? friends.length : null),
-        friends.length
-      ),
-      icon: ShieldCheck,
-    },
-    tabVisible.requests && { id: 'requests', label: 'Requests', count: combinedRequestsCount, icon: Inbox },
-    tabVisible.discover && { id: 'discover', label: 'Discover', count: (discoverLoaded || suggestions.length > 0) ? suggestions.length : null, icon: UserPlus },
-  ].filter(Boolean), [tabVisible, targetProfile?.followerCount, targetProfile?.followingCount, targetProfile?.friendCount, storeFriendCount, followers.length, following.length, friends.length, hasMore, combinedRequestsCount, suggestions.length, discoverLoaded, isOwner]);
+    return [
+      tabVisible.followers && { id: 'followers', label: 'Followers', count: tabCount('followers', targetProfile?.followerCount, followers.length), icon: Users },
+      tabVisible.following && { id: 'following', label: 'Following', count: tabCount('following', targetProfile?.followingCount, following.length), icon: UserCheck },
+      tabVisible.friends && {
+        id: 'friends',
+        label: isOwner ? 'Friends' : 'Mutual',
+        // A visitor sees the mutual list, never the target's total friend count.
+        count: tabCount(
+          'friends',
+          isOwner
+            ? (targetProfile?.friendCount ?? storeFriendCount ?? (friends.length > 0 || loadedTabsRef.current.has('friends') ? friends.length : null))
+            : (friends.length > 0 || loadedTabsRef.current.has('friends') ? friends.length : null),
+          friends.length
+        ),
+        icon: ShieldCheck,
+      },
+      tabVisible.requests && { id: 'requests', label: 'Requests', count: combinedRequestsCount, icon: Inbox },
+      tabVisible.discover && { id: 'discover', label: 'Discover', count: (discoverLoaded || suggestions.length > 0) ? suggestions.length : null, icon: UserPlus },
+    ].filter(Boolean);
+  }, [tabVisible, targetProfile?.followerCount, targetProfile?.followingCount, targetProfile?.friendCount, storeFriendCount, followers.length, following.length, friends.length, hasMore, combinedRequestsCount, suggestions.length, discoverLoaded, isOwner]);
 
   useEffect(() => {
     vibeRingCheckedRef.current = new Set();
