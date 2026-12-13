@@ -663,7 +663,7 @@ export default function ReelsScreen() {
                   animate={{ scale: 1.3, opacity: 1 }}
                   exit={{ scale: 1.8, opacity: 0 }}
                   transition={{ duration: 0.6 }}
-                  className="absolute z-30 pointer-events-none text-rose-500 drop-shadow-[0_0_24px_rgba(244,63,94,0.85)]"
+                  className="absolute z-30 pointer-events-none text-rose-500 drop-shadow-md"
                 >
                   <Heart className="w-28 h-28 fill-current" />
                 </motion.div>
@@ -883,12 +883,12 @@ export default function ReelsScreen() {
                   motionEnabled ? (
                     <motion.span
                       layoutId="reelTab"
-                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full shadow-arvdoul-glow"
+                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full"
                       style={{ background: BRAND_GRADIENT }}
                     />
                   ) : (
                     <span
-                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full shadow-arvdoul-glow"
+                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full"
                       style={{ background: BRAND_GRADIENT }}
                     />
                   )
@@ -939,7 +939,7 @@ export default function ReelsScreen() {
               type="button"
               aria-label={`Open ${currentReel.creator.name || 'creator'} profile`}
               onClick={() => currentReel.creator.id && navigate(`/profile/${currentReel.creator.id}`)}
-              className="w-12 h-12 rounded-full p-0.5 cursor-pointer shadow-arvdoul-glow block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="w-12 h-12 rounded-full p-0.5 cursor-pointer shadow-md block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               <LazyImage
@@ -1051,7 +1051,7 @@ export default function ReelsScreen() {
               className="flex flex-col items-center gap-1 group active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
             >
               <div className={cn(
-                "w-11 h-11 rounded-full border flex items-center justify-center shadow-arvdoul-glow transition-colors",
+                "w-11 h-11 rounded-full border flex items-center justify-center shadow-md transition-colors",
                 blurEnabled && "backdrop-blur-xl",
                 isDark
                   ? "bg-amber-500/20 border-amber-500/45 hover:bg-amber-500/30"

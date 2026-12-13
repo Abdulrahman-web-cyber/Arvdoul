@@ -29,17 +29,17 @@ export function PWAInstallBanner() {
         transition={{ type: 'spring', damping: 25, stiffness: 300 }}
         className="fixed bottom-20 md:bottom-6 left-4 right-4 md:left-auto md:right-6 md:max-w-md z-40"
       >
-        <div className="p-4 rounded-2xl bg-gray-900/95 dark:bg-gray-950/95 border border-purple-500/30 text-white shadow-2xl backdrop-blur-xl">
+        <div className="p-4 rounded-2xl arv-glass-d text-slate-900 dark:text-white">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-purple-500/20 shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-arvdoul-gradient flex items-center justify-center shadow-sm shrink-0">
                 <Smartphone className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h4 className="text-sm font-semibold tracking-tight text-white">
+                <h4 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
                   Install Arvdoul
                 </h4>
-                <p className="text-xs text-gray-400 mt-0.5 leading-snug">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
                   Get faster feeds, offline mode, and instant notification alerts.
                 </p>
               </div>
@@ -50,7 +50,7 @@ export function PWAInstallBanner() {
               type="button"
               onClick={dismissPrompt}
               aria-label="Dismiss app install banner"
-              className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+              className="p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-900/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10 transition-colors shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -61,7 +61,7 @@ export function PWAInstallBanner() {
               id="pwa-later-btn"
               type="button"
               onClick={dismissPrompt}
-              className="px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-white rounded-lg transition-colors"
+              className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white rounded-lg transition-colors"
             >
               Not now
             </button>
@@ -69,7 +69,7 @@ export function PWAInstallBanner() {
               id="pwa-install-action-btn"
               type="button"
               onClick={handleAction}
-              className="px-4 py-1.5 text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white rounded-lg shadow-md shadow-purple-600/30 transition-all flex items-center gap-1.5 active:scale-95"
+              className="px-4 py-1.5 text-xs font-semibold bg-arvdoul-gradient hover:opacity-95 text-white rounded-lg shadow-sm transition-all flex items-center gap-1.5 active:scale-95"
             >
               <Download className="w-3.5 h-3.5" />
               Install App

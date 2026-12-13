@@ -17,6 +17,7 @@
 // Nothing in this module performs an unbounded `getDocs`.
 
 import { logger } from '../utils/Logger.js';
+import { countersManager } from '../utils/CountersManager.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
 import { projectProfileForViewer, pickDisplayName, pickHandle, resolveCount } from './profileReadModel.js';
@@ -1280,11 +1281,15 @@ class SocialGraphService {
     const { collection, query, where, getDocs, documentId, limit: fLimit } = await import('firebase/firestore');
 
     const byId = new Map();
+    const cachedDocs = [];
+    const fetchedDocs = [];
     const uncachedIds = [];
     for (const id of ids) {
       const cachedRaw = this._readCache(this.rawProfileCache, id, RAW_PROFILE_CACHE_TTL_MS);
       if (cachedRaw) {
-        byId.set(id, { ...cachedRaw });
+        const copy = { ...cachedRaw };
+        byId.set(id, copy);
+        cachedDocs.push(copy);
       } else {
         uncachedIds.push(id);
       }
@@ -1303,12 +1308,32 @@ class SocialGraphService {
           );
           snap.forEach((d) => {
             const raw = { id: d.id, uid: d.id, ...d.data() };
-            this._writeCache(this.rawProfileCache, d.id, raw, MAX_RAW_PROFILE_CACHE);
-            byId.set(d.id, { ...raw });
+            fetchedDocs.push(raw);
+            byId.set(d.id, raw);
           });
         })
       );
+      if (fetchedDocs.length > 0) {
+        await countersManager.applyAll({
+          items: fetchedDocs,
+          collection: 'users',
+          fields: ['followerCount', 'followingCount'],
+          scope: 'top',
+        }).catch(() => fetchedDocs);
+        for (const raw of fetchedDocs) {
+          this._writeCache(this.rawProfileCache, raw.id, { ...raw }, MAX_RAW_PROFILE_CACHE);
+        }
+      }
     };
+
+    if (cachedDocs.length > 0) {
+      countersManager.hydrateFromCache({
+        items: cachedDocs,
+        collection: 'users',
+        fields: ['followerCount', 'followingCount'],
+        scope: 'top',
+      });
+    }
 
     const [, edgeMap] = await Promise.all([
       fetchUserChunks(),
@@ -1572,7 +1597,7 @@ class SocialGraphService {
               requestStatus: null,
             });
           }
-          if (mutualIds.length < size && isMutual) mutualIds.push(id);
+          if (isMutual) mutualIds.push(id);
         }
         hasMore = page.hasMore;
         pageCursor = page.nextCursor;
@@ -1871,14 +1896,20 @@ class SocialGraphService {
     const cached = this._readCache(this.listCache, cacheKey, FRIEND_COUNT_TTL_MS);
     if (typeof cached === 'number') return cached;
 
-    if (typeof preloadedFriendCount === 'number' && Number.isFinite(preloadedFriendCount)) {
+    if (typeof preloadedFriendCount === 'number' && Number.isFinite(preloadedFriendCount) && preloadedFriendCount > 0) {
       const count = Math.max(0, preloadedFriendCount);
       this._writeCache(this.listCache, cacheKey, count);
       return count;
     }
 
+    const rawCachedEntry = this.rawProfileCache.get(userId)?.data;
     const rawCached = this.rawProfileCache.get(userId)?.data?.friendCount;
-    if (typeof rawCached === 'number' && Number.isFinite(rawCached)) {
+    const rawCachedHasEdges = Boolean(
+      rawCachedEntry &&
+      (Number(rawCachedEntry.followerCount ?? rawCachedEntry.followersCount ?? 0) > 0 &&
+        Number(rawCachedEntry.followingCount ?? 0) > 0)
+    );
+    if (typeof rawCached === 'number' && Number.isFinite(rawCached) && (rawCached > 0 || (rawCachedEntry && !rawCachedHasEdges))) {
       const count = Math.max(0, rawCached);
       this._writeCache(this.listCache, cacheKey, count);
       return count;
@@ -1890,15 +1921,37 @@ class SocialGraphService {
     const req = (async () => {
       try {
         await this._ensureInitialized();
-        const { doc, getDoc } = await import('firebase/firestore');
-        if (typeof doc === 'function' && typeof getDoc === 'function') {
+        const { doc, getDoc, collection, query, where, getCountFromServer } = await import('firebase/firestore');
+        let userData = rawCachedEntry || null;
+        if (!userData && typeof doc === 'function' && typeof getDoc === 'function') {
           const userSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
+          userData = userSnap?.exists?.() ? userSnap.data() : null;
           const rawField = userSnap?.exists?.() ? userSnap.data()?.friendCount : null;
-          if (typeof rawField === 'number' && Number.isFinite(rawField)) {
+          const hasPossibleMutuals = Boolean(
+            userData &&
+            Number(userData.followerCount ?? userData.followersCount ?? 0) > 0 &&
+            Number(userData.followingCount ?? 0) > 0
+          );
+          if (typeof rawField === 'number' && Number.isFinite(rawField) && (rawField > 0 || !hasPossibleMutuals)) {
             const count = Math.max(0, rawField);
             this._writeCache(this.listCache, cacheKey, count);
             return count;
           }
+        }
+
+        // For the viewer's own account, friend_pairs supports O(1) aggregate count()
+        // before falling back to bounded follow intersection when unbackfilled.
+        if (this._viewerScope() === userId && typeof getCountFromServer === 'function' && typeof collection === 'function') {
+          try {
+            const fpSnap = await getCountFromServer(
+              query(collection(this.firestore, 'friend_pairs'), where('participants', 'array-contains', userId))
+            );
+            const pairCount = fpSnap?.data?.()?.count;
+            if (typeof pairCount === 'number' && Number.isFinite(pairCount) && pairCount > 0) {
+              this._writeCache(this.listCache, cacheKey, pairCount);
+              return pairCount;
+            }
+          } catch { /* fall through to bounded mutual edge scan */ }
         }
 
         const [following, followers] = await Promise.all([
@@ -1906,7 +1959,13 @@ class SocialGraphService {
           this._collectEdgesBounded(userId, 'followers', cap),
         ]);
         // Never render a partial intersection as a total.
-        if (!following.complete || !followers.complete) return null;
+        if (!following.complete || !followers.complete) {
+          const fallbackField = Number(userData?.friendCount);
+          if (Number.isFinite(fallbackField) && fallbackField >= 0) {
+            return fallbackField;
+          }
+          return null;
+        }
         const followerSet = new Set(followers.ids);
         let count = 0;
         for (const id of following.ids) {
@@ -1935,14 +1994,19 @@ class SocialGraphService {
       getDoc(doc(this.firestore, 'users', userId)),
       viewerId ? this.getRelationship(viewerId, userId) : Promise.resolve(emptyEdge(userId)),
     ]);
-    const data = profileSnap.exists() ? profileSnap.data() : {};
+    const data = profileSnap.exists() ? { ...profileSnap.data() } : {};
+    await countersManager.apply({
+      data,
+      docPath: `users/${userId}`,
+      fields: ['followerCount', 'followingCount'],
+      scope: 'top',
+    }).catch(() => data);
     return {
       userId,
       followerCount: resolveCount(data.followerCount, data.followersCount),
       followingCount: resolveCount(data.followingCount),
-      // `friendCount` has no writer anywhere (friendships are resolved live via
-      // `areFriends`), so `resolveCount` (fallback 0) would fabricate a measured
-      // "0 friends". `ProfileMetricsGrid` renders an absent value as '—'.
+      // `friendCount` is server-maintained on `users/{uid}` when backfilled;
+      // keep `unknownNumber` so absent counts fail closed to '—'.
       friendCount: unknownNumber(data.friendCount),
       edge,
     };

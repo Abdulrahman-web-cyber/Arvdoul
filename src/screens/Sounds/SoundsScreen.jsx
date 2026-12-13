@@ -168,7 +168,7 @@ export default function SoundsScreen() {
 
         <button
           onClick={() => setIsUploadOpen(true)}
-          className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-pink-500 to-purple-600 text-white font-bold text-sm shadow-xl shadow-purple-500/25 hover:scale-105 transition-all"
+          className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-arvdoul-gradient text-white font-bold text-sm shadow-sm hover:opacity-95 transition-all"
         >
           <Plus className="w-4 h-4" /> Upload Sound
         </button>
@@ -196,8 +196,8 @@ export default function SoundsScreen() {
               onClick={() => setSelectedGenre(g)}
               className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                 selectedGenre === g
-                  ? 'bg-purple-600 text-white shadow-md shadow-purple-500/30'
-                  : isDark ? 'bg-gray-800/80 text-gray-400 hover:text-white' : 'bg-white text-gray-700 shadow-sm'
+                  ? 'bg-arvdoul-gradient text-white shadow-sm'
+                  : isDark ? 'bg-white/[0.06] text-slate-300 hover:text-white border border-white/10' : 'bg-white text-slate-700 border border-slate-200/80 shadow-xs'
               }`}
             >
               {g}
@@ -222,8 +222,8 @@ export default function SoundsScreen() {
                 key={snd.id}
                 className={`p-4 rounded-2xl border transition-all duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                   currentSound?.id === snd.id
-                    ? 'bg-purple-900/30 border-purple-500 shadow-lg shadow-purple-500/10'
-                    : isDark ? 'bg-gray-900/60 border-gray-800 hover:border-gray-700' : 'bg-white border-gray-200'
+                    ? isDark ? 'bg-white/[0.08] border-arvdoul-purple/60 shadow-sm' : 'bg-arvdoul-purple/[0.05] border-arvdoul-purple/40 shadow-sm'
+                    : 'arv-glass-c'
                 }`}
               >
                 {/* Left Info */}
@@ -302,18 +302,18 @@ export default function SoundsScreen() {
       {/* ==================== BOTTOM STICKY AUDIO PLAYER BAR ==================== */}
       {currentSound && (
         <div className="fixed bottom-16 left-0 right-0 z-40 px-3 sm:px-6">
-          <div className="max-w-4xl mx-auto rounded-3xl bg-gray-900/95 border border-purple-500/40 p-4 shadow-2xl backdrop-blur-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="max-w-4xl mx-auto rounded-3xl arv-glass-d p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3 w-full sm:w-auto">
               {currentSound.coverUrl ? (
                 <LazyImage src={currentSound.coverUrl} alt="" className="w-12 h-12 rounded-xl object-cover" />
               ) : (
-                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-700/70 to-blue-700/70 flex items-center justify-center shrink-0">
-                  <Music className="w-5 h-5 text-white/70" />
+                <div className="w-12 h-12 rounded-xl bg-arvdoul-gradient flex items-center justify-center shrink-0">
+                  <Music className="w-5 h-5 text-white" />
                 </div>
               )}
               <div className="min-w-0">
-                <h4 className="font-bold text-xs text-white truncate">{currentSound.title}</h4>
-                <p className="text-[11px] text-gray-400 truncate">{currentSound.artist || '—'}</p>
+                <h4 className={`font-bold text-xs truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentSound.title}</h4>
+                <p className={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{currentSound.artist || '—'}</p>
               </div>
             </div>
 
@@ -321,7 +321,7 @@ export default function SoundsScreen() {
             <div className="flex-1 w-full flex items-center gap-3">
               <button
                 onClick={() => handlePlaySound(currentSound)}
-                className="w-10 h-10 rounded-full bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center shadow-lg shadow-purple-600/40 shrink-0"
+                className="w-10 h-10 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-sm shrink-0"
               >
                 {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
               </button>
@@ -369,7 +369,7 @@ export default function SoundsScreen() {
               initial={{ scale: 0.95 }}
               animate={{ scale: 1 }}
               exit={{ scale: 0.95 }}
-              className={`w-full max-w-md p-6 rounded-3xl border ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'} shadow-2xl space-y-4`}
+              className="w-full max-w-md p-6 rounded-3xl arv-glass-f space-y-4"
             >
               <div className="flex items-center justify-between pb-3 border-b border-gray-800">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
@@ -438,7 +438,7 @@ export default function SoundsScreen() {
 
                 <button
                   type="submit"
-                  className="w-full py-4 rounded-2xl font-bold bg-gradient-to-r from-pink-500 to-purple-600 text-white shadow-xl shadow-purple-500/25 hover:opacity-95"
+                  className="w-full py-4 rounded-2xl font-bold bg-arvdoul-gradient text-white shadow-sm hover:opacity-95"
                 >
                   🚀 Publish to Sound Library
                 </button>

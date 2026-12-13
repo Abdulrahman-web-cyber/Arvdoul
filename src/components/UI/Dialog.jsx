@@ -143,8 +143,8 @@ export const Dialog = ({
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
-          'relative w-full bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100',
-          'rounded-t-3xl sm:rounded-3xl border border-gray-200 dark:border-gray-800',
+          'relative w-full arv-glass-f text-slate-900 dark:text-slate-100',
+          'rounded-t-3xl sm:rounded-3xl',
           'shadow-dialog outline-none',
           'max-h-[90dvh] overflow-y-auto overscroll-contain',
           'transition-all duration-200 ease-out',
@@ -153,10 +153,10 @@ export const Dialog = ({
         )}
       >
         {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between px-5 pt-4 pb-3 bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border-b border-gray-100 dark:border-gray-800">
+        <div className="sticky top-0 z-10 flex items-center justify-between px-5 pt-4 pb-3 arv-glass-a border-x-0 border-t-0 rounded-t-3xl">
           <h2
             id="arv-dialog-title"
-            className="text-base font-bold text-gray-900 dark:text-gray-100 truncate"
+            className="text-base font-bold text-slate-900 dark:text-slate-100 truncate"
           >
             {title}
           </h2>

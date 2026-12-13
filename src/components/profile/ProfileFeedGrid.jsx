@@ -349,26 +349,32 @@ const ProfileFeedGrid = memo(({
     const postId = typeof post === 'string' ? post : post?.id;
     if (!postId) return;
     const url = `${window.location.origin}/post/${postId}`;
-    // Fire the real share counter for the signed-in viewer; the share itself is
-    // best-effort UI, the count is the side effect that must reach the server.
-    if (currentUserId && postId) {
-      import('../../services/firestoreService.js')
-        .then(({ firestoreService }) => firestoreService.sharePost(postId, currentUserId))
-        .catch((e) => __log.warn('[ProfileFeed] share not recorded', e?.message));
-    }
+    let shared = false;
+    let channel = 'copy';
     if (navigator.share) {
-      navigator.share({
-        title: post?.title || 'Arvdoul Post',
-        text: post?.content || post?.caption || '',
-        url,
-      }).then(() => {
+      try {
+        await navigator.share({
+          title: post?.title || 'Arvdoul Post',
+          text: post?.content || post?.caption || '',
+          url,
+        });
+        shared = true;
+        channel = 'native';
         toast.success('Post shared');
-      }).catch(() => {
+      } catch {
         /* the user dismissed the native share sheet */
-      });
+      }
     } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(url);
-      toast.success('Post link copied to clipboard');
+      try {
+        await navigator.clipboard.writeText(url);
+        shared = true;
+        toast.success('Post link copied to clipboard');
+      } catch { /* ignore */ }
+    }
+    if (shared && currentUserId && postId) {
+      import('../../services/firestoreService.js')
+        .then(({ firestoreService }) => firestoreService.sharePost(postId, currentUserId, { channel }))
+        .catch((err) => __log.warn('[ProfileFeed] share not recorded', err?.message));
     }
   }, [currentUserId]);
 

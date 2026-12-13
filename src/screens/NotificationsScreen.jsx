@@ -38,9 +38,11 @@ import {
   Crown,
 } from "lucide-react";
 import FollowButton from '../components/profile/FollowButton.jsx';
+import ProfileAvatar from '../components/profile/ProfileAvatar.jsx';
 import notificationsService from '../services/notificationsService';
 import { getUserService } from '../services/userService.js';
 import { socialGraphService } from '../services/socialGraphService.js';
+import { getStoryService } from '../services/storyService.js';
 import { pickDisplayName, resolveActorName } from '../services/profileReadModel';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import logger from '../utils/Logger.js';
@@ -170,7 +172,10 @@ export default function NotificationsScreen() {
     Yesterday: true,
     Earlier: false,
   });
+  const [earlierManuallyToggled, setEarlierManuallyToggled] = useState(false);
   const [giftModal, setGiftModal] = useState(null);
+  const [vibeRingMap, setVibeRingMap] = useState(() => new Map());
+  const vibeRingCheckedRef = useRef(new Set());
   const [pushStatus, setPushStatus] = useState(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
       return Notification.permission;
@@ -875,7 +880,10 @@ export default function NotificationsScreen() {
         if (cancelled) return;
         const list = Array.isArray(res?.notifications) ? res.notifications : [];
         if (list.length > 0) {
-          mergeNotifications(list.map(formatNotification));
+          const formatted = list.map(formatNotification);
+          mergeNotifications(formatted, new Set(formatted.map((n) => n.id)));
+        } else if (!res?.cursorExpired) {
+          setNotifications([]);
         }
         setOlderCursor(res?.nextCursor || null);
         setHasOlder(Boolean(res?.hasMore));
@@ -927,9 +935,6 @@ export default function NotificationsScreen() {
         if (removedIds.length > 0) {
           const removedSet = new Set(removedIds);
           setNotifications((prev) => prev.filter((n) => !removedSet.has(n.id)));
-        }
-        if (initialSnapDone && (removedIds.length > 0 || addedItems.some((n) => !n.read))) {
-          window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
         }
         initialSnapDone = true;
         if (raw.length === 0) {
@@ -1133,7 +1138,11 @@ export default function NotificationsScreen() {
     if (!id || !user?.uid) return;
     const index = notifications.findIndex((n) => n.id === id);
     const removed = index >= 0 ? notifications[index] : null;
+    const hadUnread = Boolean(removed?.unread);
     setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (hadUnread) {
+      setAuthoritativeUnread((prev) => (typeof prev === 'number' ? Math.max(0, prev - 1) : prev));
+    }
     try {
       await notificationsService.deleteNotification(id, user.uid);
       toast.success('Notification deleted');
@@ -1146,6 +1155,9 @@ export default function NotificationsScreen() {
           next.splice(Math.min(index, next.length), 0, removed);
           return next;
         });
+      }
+      if (hadUnread) {
+        setAuthoritativeUnread((prev) => (typeof prev === 'number' ? prev + 1 : prev));
       }
       toast.error(err?.message || 'Could not delete notification');
     }
@@ -1518,6 +1530,66 @@ export default function NotificationsScreen() {
       return hay.includes(normalizedQuery);
     });
   }, [recommended, normalizedQuery]);
+
+  useEffect(() => {
+    vibeRingCheckedRef.current = new Set();
+    setVibeRingMap(new Map());
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    const candidateIds = new Set();
+    if (mainTab === 'alerts') {
+      notifications.slice(0, 45).forEach((n) => {
+        if (n?.user?.id && n.user.id !== user.uid) candidateIds.add(n.user.id);
+      });
+    } else {
+      const list = networkTab === 'requests'
+        ? requests
+        : networkTab === 'followRequests'
+          ? followRequests
+          : networkTab === 'followers'
+            ? followers
+            : networkTab === 'following'
+              ? following
+              : recommended;
+      list.slice(0, 45).forEach((row) => {
+        const id = row?.fromUserId || row?.id || row?.uid;
+        if (id && id !== user.uid) candidateIds.add(id);
+      });
+    }
+    const pendingIds = Array.from(candidateIds).filter((id) => !vibeRingCheckedRef.current.has(id));
+    if (pendingIds.length === 0) return;
+
+    let cancelled = false;
+    pendingIds.forEach((id) => vibeRingCheckedRef.current.add(id));
+    getStoryService()
+      .getUserVibeRingStates(pendingIds, user.uid)
+      .then((resMap) => {
+        if (cancelled || !(resMap instanceof Map) || resMap.size === 0) return;
+        setVibeRingMap((prev) => {
+          const next = new Map(prev);
+          resMap.forEach((val, k) => next.set(k, val));
+          return next;
+        });
+      })
+      .catch(() => {
+        pendingIds.forEach((id) => vibeRingCheckedRef.current.delete(id));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    user?.uid,
+    mainTab,
+    networkTab,
+    notifications,
+    requests,
+    followRequests,
+    followers,
+    following,
+    recommended,
+  ]);
 
   return (
     <div className={cn(
@@ -1928,32 +2000,29 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <button
-                          type="button"
-                          onClick={() => peerUid && navigate(`/profile/${peerUid}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                        >
-                          {reqAvatar ? (
-                            <LazyImage
-                              src={reqAvatar}
-                              alt={reqName}
-                              className="w-11 h-11 rounded-xl object-cover border border-white/10 shrink-0"
-                            />
-                          ) : (
-                            <div
-                              className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold shrink-0"
-                              style={{ background: BRAND_GRADIENT }}
-                            >
-                              {reqName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <ProfileAvatar
+                            src={reqAvatar}
+                            name={reqName}
+                            userId={peerUid || reqId}
+                            size={44}
+                            shape="rounded"
+                            hasStory={Boolean(vibeRingMap.get(peerUid)?.hasStory)}
+                            hasUnseen={Boolean(vibeRingMap.get(peerUid)?.hasUnseen)}
+                            onStoryPress={vibeRingMap.get(peerUid)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: peerUid } }) : undefined}
+                            onPress={() => peerUid && navigate(`/profile/${peerUid}`)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => peerUid && navigate(`/profile/${peerUid}`)}
+                            className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
                             <p className="font-semibold text-sm truncate">{reqName}</p>
                             <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
                               {reqHandle ? `@${reqHandle}` : (reqUser.bio || 'Wants to connect with you')}
                             </p>
-                          </div>
-                        </button>
+                          </button>
+                        </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -2008,32 +2077,29 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/profile/${req.fromUserId || reqUser.id || reqUser.uid}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                        >
-                          {reqAvatar ? (
-                            <LazyImage
-                              src={reqAvatar}
-                              alt={reqName}
-                              className="w-11 h-11 rounded-xl object-cover border border-white/10 shrink-0"
-                            />
-                          ) : (
-                            <div
-                              className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold shrink-0"
-                              style={{ background: BRAND_GRADIENT }}
-                            >
-                              {reqName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <ProfileAvatar
+                            src={reqAvatar}
+                            name={reqName}
+                            userId={req.fromUserId || reqUser.id || reqUser.uid}
+                            size={44}
+                            shape="rounded"
+                            hasStory={Boolean(vibeRingMap.get(req.fromUserId || reqUser.id || reqUser.uid)?.hasStory)}
+                            hasUnseen={Boolean(vibeRingMap.get(req.fromUserId || reqUser.id || reqUser.uid)?.hasUnseen)}
+                            onStoryPress={vibeRingMap.get(req.fromUserId || reqUser.id || reqUser.uid)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: req.fromUserId || reqUser.id || reqUser.uid } }) : undefined}
+                            onPress={() => navigate(`/profile/${req.fromUserId || reqUser.id || reqUser.uid}`)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/profile/${req.fromUserId || reqUser.id || reqUser.uid}`)}
+                            className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
                             <p className="font-semibold text-sm truncate">{reqName}</p>
                             <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
                               {reqUser.bio || 'Requested to follow you'}
                             </p>
-                          </div>
-                        </button>
+                          </button>
+                        </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -2084,32 +2150,29 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/profile/${fId}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                        >
-                          {fUser.photoURL ? (
-                            <LazyImage
-                              src={fUser.photoURL}
-                              alt={fName}
-                              className="w-11 h-11 rounded-xl object-cover border border-white/10 shrink-0"
-                            />
-                          ) : (
-                            <div
-                              className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold shrink-0"
-                              style={{ background: BRAND_GRADIENT }}
-                            >
-                              {fName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <ProfileAvatar
+                            src={fUser.photoURL}
+                            name={fName}
+                            userId={fId}
+                            size={44}
+                            shape="rounded"
+                            hasStory={Boolean(vibeRingMap.get(fId)?.hasStory)}
+                            hasUnseen={Boolean(vibeRingMap.get(fId)?.hasUnseen)}
+                            onStoryPress={vibeRingMap.get(fId)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: fId } }) : undefined}
+                            onPress={() => navigate(`/profile/${fId}`)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/profile/${fId}`)}
+                            className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
                             <p className="font-semibold text-sm truncate">{fName}</p>
                             {fUser.bio && (
                               <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>{fUser.bio}</p>
                             )}
-                          </div>
-                        </button>
+                          </button>
+                        </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -2172,32 +2235,29 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/profile/${gId}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                        >
-                          {gUser.photoURL ? (
-                            <LazyImage
-                              src={gUser.photoURL}
-                              alt={gName}
-                              className="w-11 h-11 rounded-xl object-cover border border-white/10 shrink-0"
-                            />
-                          ) : (
-                            <div
-                              className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold shrink-0"
-                              style={{ background: BRAND_GRADIENT }}
-                            >
-                              {gName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <ProfileAvatar
+                            src={gUser.photoURL}
+                            name={gName}
+                            userId={gId}
+                            size={44}
+                            shape="rounded"
+                            hasStory={Boolean(vibeRingMap.get(gId)?.hasStory)}
+                            hasUnseen={Boolean(vibeRingMap.get(gId)?.hasUnseen)}
+                            onStoryPress={vibeRingMap.get(gId)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: gId } }) : undefined}
+                            onPress={() => navigate(`/profile/${gId}`)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/profile/${gId}`)}
+                            className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
                             <p className="font-semibold text-sm truncate">{gName}</p>
                             {gUser.bio && (
                               <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>{gUser.bio}</p>
                             )}
-                          </div>
-                        </button>
+                          </button>
+                        </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -2245,32 +2305,29 @@ export default function NotificationsScreen() {
                         isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/profile/${rId}`)}
-                        className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                      >
-                        {rUser.photoURL ? (
-                          <LazyImage
-                            src={rUser.photoURL}
-                            alt={rName}
-                            className="w-11 h-11 rounded-xl object-cover border border-white/10 shrink-0"
-                          />
-                        ) : (
-                          <div
-                            className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold shrink-0"
-                            style={{ background: BRAND_GRADIENT }}
-                          >
-                            {rName.charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <ProfileAvatar
+                          src={rUser.photoURL}
+                          name={rName}
+                          userId={rId}
+                          size={44}
+                          shape="rounded"
+                          hasStory={Boolean(vibeRingMap.get(rId)?.hasStory)}
+                          hasUnseen={Boolean(vibeRingMap.get(rId)?.hasUnseen)}
+                          onStoryPress={vibeRingMap.get(rId)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: rId } }) : undefined}
+                          onPress={() => navigate(`/profile/${rId}`)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/profile/${rId}`)}
+                          className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        >
                           <p className="font-semibold text-sm truncate">{rName}</p>
                           <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
                             {rUser.bio || 'Suggested creator'}
                           </p>
-                        </div>
-                      </button>
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -2372,13 +2429,29 @@ export default function NotificationsScreen() {
             {['Now', 'Today', 'Yesterday', 'Earlier'].map((groupKey) => {
               const items = groupedNotifications[groupKey] || [];
               if (items.length === 0) return null;
-              const isExpanded = expandedSections[groupKey];
+              const hasNewerGroups =
+                (groupedNotifications.Now?.length || 0) > 0 ||
+                (groupedNotifications.Today?.length || 0) > 0 ||
+                (groupedNotifications.Yesterday?.length || 0) > 0;
+              const isExpanded =
+                groupKey === 'Earlier' &&
+                !earlierManuallyToggled &&
+                (!hasNewerGroups || activeFilter !== 'All' || unreadOnly || Boolean(searchQuery.trim()))
+                  ? true
+                  : expandedSections[groupKey];
 
               return (
                 <section key={groupKey} className="space-y-2">
                   <button
                     type="button"
-                    onClick={() => setExpandedSections((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))}
+                    onClick={() => {
+                      if (groupKey === 'Earlier') {
+                        setEarlierManuallyToggled(true);
+                        setExpandedSections((prev) => ({ ...prev, Earlier: !isExpanded }));
+                        return;
+                      }
+                      setExpandedSections((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+                    }}
                     className={cn(
                       "w-full min-h-[44px] flex items-center justify-between px-1 py-1 text-xs font-semibold uppercase tracking-wider cursor-pointer",
                       isDark ? "text-slate-400 hover:text-slate-200" : "text-slate-500 hover:text-slate-800"
@@ -2411,61 +2484,73 @@ export default function NotificationsScreen() {
                                   : "bg-white/80 border-slate-200/80 hover:border-slate-300"
                             )}
                           >
-                            {/* Avatar with type emblem */}
+                            {/* Avatar with type emblem and Stories Ring */}
                             <div className="relative shrink-0">
-                              <LazyImage
+                              <ProfileAvatar
                                 src={item.user.avatar}
-                                alt={item.user.name}
-                                referrerPolicy="no-referrer"
-                                className="w-11 h-11 rounded-xl object-cover border border-white/10"
+                                name={item.user.name}
+                                userId={item.user.id}
+                                size={44}
+                                shape="rounded"
+                                hasStory={Boolean(item.user?.id && vibeRingMap.get(item.user.id)?.hasStory)}
+                                hasUnseen={Boolean(item.user?.id && vibeRingMap.get(item.user.id)?.hasUnseen)}
+                                onStoryPress={
+                                  item.user?.id && vibeRingMap.get(item.user.id)?.hasStory
+                                    ? () => {
+                                        handleMarkRead(item.id);
+                                        navigate('/stories', { state: { vibeUserId: item.user.id } });
+                                      }
+                                    : undefined
+                                }
+                                onPress={() => handleNotificationClick(item)}
                               />
                               {item.type === 'friend_request' && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <Users className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'follow' || item.type === 'follow_request') && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <UserPlus className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'coin_gift' || item.type === 'tip' || item.type === 'tip_received' || item.type === 'ad_revenue' || item.type === 'creator_payout') && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <DollarSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'missed_call' && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <PhoneMissed className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'story_reply' || item.type === 'vibe_reply' || item.type === 'comment' || item.type === 'reply') && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-pink-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-pink-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <MessageCircle className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'post_like' && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <Heart className="w-2.5 h-2.5 fill-current" />
                                 </div>
                               )}
                               {(item.type === 'mention' || item.type === 'channel_mention') && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <AtSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'story_view' && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-cyan-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-cyan-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <Eye className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'royal_promotion' || item.type === 'royalty_promotion' || item.type === 'royal_announcement') && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <Crown className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'level_up' || item.type === 'achievement_unlocked' || item.type === 'badge_earned' || item.type === 'daily_streak') && (
-                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-arvdoul-gradient text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <Sparkles className="w-2.5 h-2.5" />
                                 </div>
                               )}

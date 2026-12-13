@@ -85,7 +85,7 @@ export default function TrimSubPanel({
             onClick={() => onSelectSubAction?.('trim')}
             className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
               activeSubAction === 'trim'
-                ? 'bg-purple-600/25 text-purple-400 border border-purple-500/50 shadow-md shadow-purple-600/20'
+                ? 'bg-purple-600/25 text-purple-400 border border-purple-500/50 shadow-xs'
                 : subBtnInactive
             }`}
           >

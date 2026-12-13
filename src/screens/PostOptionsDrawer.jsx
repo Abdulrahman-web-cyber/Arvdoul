@@ -383,15 +383,20 @@ export default function PostOptionsDrawer({
         shared = true;
       }
       if (shared && safePost.id) {
-        onPostUpdated?.(safePost.id, {
-          stats: {
-            ...(safePost.stats || {}),
-            shares: (safePost.stats?.shares ?? 0) + 1,
-          },
-        });
-        await callWithRetry(() => firestoreService.sharePost(safePost.id, currentUser.uid)).catch((e) => {
+        const res = await callWithRetry(() =>
+          firestoreService.sharePost(safePost.id, currentUser.uid, { channel: navigator.share ? 'native' : 'copy' })
+        ).catch((e) => {
           __log.warn('[PostOptions] share not recorded', e?.message);
+          return null;
         });
+        if (res?.counted === true) {
+          onPostUpdated?.(safePost.id, {
+            stats: {
+              ...(safePost.stats || {}),
+              shares: (safePost.stats?.shares ?? 0) + 1,
+            },
+          });
+        }
         debouncedAnalytics('post_option_click', { action: 'share', postId: safePost.id });
       }
     } catch (err) {

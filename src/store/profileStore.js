@@ -489,13 +489,22 @@ export const useProfileStore = create(
         if (!hasDiff) {
           return true;
         }
+        const mergedNext = { ...current.profile, ...authProfile, id: userId, uid: userId };
+        countersManager.hydrateFromCache({
+          items: [mergedNext],
+          collection: 'users',
+          fields: ['followerCount', 'followingCount'],
+          scope: 'top',
+        });
         const rawHydratedXp = authProfile.experience ?? authProfile.xp;
         const rawHydratedPosts = authProfile.postCount ?? authProfile.postsCount;
         const rawHydratedLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.likesCount ?? authProfile.metrics?.totalLikes;
         set((state) => {
-          state.profile = { ...state.profile, ...authProfile, id: userId, uid: userId };
+          state.profile = mergedNext;
           if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
-            state.friendCount = authProfile.friendCount;
+            state.friendCount = (state.friendCount !== null && state.friendCount > 0 && authProfile.friendCount === 0)
+              ? state.friendCount
+              : authProfile.friendCount;
           }
           if (rawHydratedPosts !== undefined && rawHydratedPosts !== null && Number.isFinite(Number(rawHydratedPosts))) {
             state.postsCount = state.postsCount != null ? Math.max(state.postsCount, Number(rawHydratedPosts)) : Number(rawHydratedPosts);
@@ -518,8 +527,15 @@ export const useProfileStore = create(
       const rawInitPosts = authProfile.postCount ?? authProfile.postsCount ?? warmOwner?.postCount ?? warmOwner?.postsCount;
       const rawInitLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.likesCount ?? authProfile.metrics?.totalLikes ?? warmOwner?.likesReceived ?? warmOwner?.postsLikesCount ?? warmOwner?.metrics?.likesCount;
       const rawInitFriends = authProfile.friendCount ?? authProfile.friendsCount ?? warmOwner?.friendCount;
+      const hydratedOwner = { ...(warmOwner || {}), ...authProfile, id: userId, uid: userId };
+      countersManager.hydrateFromCache({
+        items: [hydratedOwner],
+        collection: 'users',
+        fields: ['followerCount', 'followingCount'],
+        scope: 'top',
+      });
       set((state) => {
-        state.profile = { ...(warmOwner || {}), ...authProfile, id: userId, uid: userId };
+        state.profile = hydratedOwner;
         state.viewerUid = userId;
         state.isOwner = true;
         state.loading = false;
@@ -619,8 +635,16 @@ export const useProfileStore = create(
         _activeSwrKey = dedupeKey;
         const cachedUid = swrHit.entry.profile.id || swrHit.entry.profile.uid;
         _activeSwrAliasKey = cachedUid ? buildSwrKey(cachedUid, currentUserId, options?.viewAs) : null;
+        const hydratedSwrProfile = { ...swrHit.entry.profile };
+        countersManager.hydrateFromCache({
+          items: [hydratedSwrProfile],
+          collection: 'users',
+          fields: ['followerCount', 'followingCount'],
+          scope: 'top',
+        });
+        const hydratedEntry = { ...swrHit.entry, profile: hydratedSwrProfile };
         set((state) => {
-          applySwrToDraft(state, swrHit.entry, userId, currentUserId);
+          applySwrToDraft(state, hydratedEntry, userId, currentUserId);
         });
         if (swrHit.isFresh) {
           _lastCompletedProfileKey = dedupeKey;
@@ -877,7 +901,9 @@ export const useProfileStore = create(
             ? withStoreTimeout(userService.getMutualFriends(currentUserId, resolvedUid), 4500, 'mutualFriends')
             : Promise.resolve({ mutualFriends: [] }),
           canReadFriendsCount
-            ? (typeof baseResolvedProfile?.friendCount === 'number' && !options?.force
+            ? ((typeof baseResolvedProfile?.friendCount === 'number' && !options?.force &&
+                (baseResolvedProfile.friendCount > 0 ||
+                  !(Number(baseResolvedProfile.followerCount) > 0 && Number(baseResolvedProfile.followingCount) > 0)))
                 ? Promise.resolve(baseResolvedProfile.friendCount)
                 : (typeof socialGraphService.getFriendCount === 'function'
                     ? withStoreTimeout(socialGraphService.getFriendCount(resolvedUid), 4500, 'friendCount')
@@ -1255,9 +1281,9 @@ export const useProfileStore = create(
           }, 0);
           let nextLikesCount = null;
           if (result && result.hasMore === false) {
-            nextLikesCount = Math.max(loadedLikesTotal, metricLikes ?? 0);
+            nextLikesCount = loadedLikesTotal;
           } else {
-            const knownLikes = [metricLikes, previousLikesCount, loadedLikesTotal > 0 ? loadedLikesTotal : null]
+            const knownLikes = [previousLikesCount, metricLikes, loadedLikesTotal > 0 ? loadedLikesTotal : null]
               .filter((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0);
             nextLikesCount = knownLikes.length > 0 ? Math.max(...knownLikes) : null;
           }
@@ -1325,8 +1351,7 @@ export const useProfileStore = create(
           // Lifetime aggregates are refinements, not prerequisites for the
           // first page. Resolve them after the grid has painted so a slow
           // 250-document aggregate never holds the profile skeleton open.
-          if (result?.hasMore !== false && typeof firestoreService.getUserTotalPostLikes === 'function'
-            && (metricLikes === null || metricLikes < loadedLikesTotal)) {
+          if (result?.hasMore !== false && typeof firestoreService.getUserTotalPostLikes === 'function') {
             firestoreService
               .getUserTotalPostLikes(userId, {
                 ...queryOpts,
@@ -1342,7 +1367,7 @@ export const useProfileStore = create(
                 if (!get()._isLoadCurrent('posts', __seq)) return;
                 if (typeof aggregatedLikes !== 'number' || !Number.isFinite(aggregatedLikes)) return;
                 const latest = get();
-                const refinedLikes = Math.max(aggregatedLikes, latest.postsLikesCount ?? 0);
+                const refinedLikes = Math.max(aggregatedLikes, loadedLikesTotal);
                 set((state) => {
                   state.postsLikesCount = refinedLikes;
                   if (state.profile && (state.profile.id === userId || state.profile.uid === userId)) {
@@ -1361,6 +1386,9 @@ export const useProfileStore = create(
                     hasMore: latest.postsHasMore,
                     nextCursor: latest.postsCursor,
                   });
+                }
+                if (viewerId && userId === viewerId && (!options.viewAs || options.viewAs === 'owner')) {
+                  patchWarmProfile(userId, { likesReceived: refinedLikes, postsLikesCount: refinedLikes });
                 }
               })
               .catch((likesErr) => __log.warn('Lifetime post likes refinement skipped', likesErr?.message));
@@ -1697,9 +1725,10 @@ export const useProfileStore = create(
       const task = (async () => {
         try {
           const storyService = getStoryService();
+          const viewerUid = get().viewerUid || useAppStore.getState().currentUser?.uid || null;
           const storiesRes = await withStoreTimeout(
             typeof storyService.getUserStories === 'function'
-              ? storyService.getUserStories(userId)
+              ? storyService.getUserStories(userId, viewerUid ? { viewerId: viewerUid } : {})
               : storyService.getStoriesFeed(userId, {}),
             6000,
             'stories'

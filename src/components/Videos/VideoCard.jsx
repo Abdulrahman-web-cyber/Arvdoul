@@ -581,7 +581,7 @@ const VideoCard = memo(({
               }}
             >
               <div className="relative">
-                <Heart className="w-24 h-24 text-red-500 fill-red-500 filter drop-shadow-[0_0_25px_rgba(239,68,68,0.9)]" />
+                <Heart className="w-24 h-24 text-red-500 fill-red-500 drop-shadow-md" />
                 <Sparkles className={`w-8 h-8 text-amber-300 absolute -top-2 -right-2 ${motionEnabled ? 'animate-bounce' : ''}`} />
               </div>
             </motion.div>
@@ -709,7 +709,7 @@ const VideoCard = memo(({
                   <Heart
                     className={`w-6 h-6 transition-colors ${
                       video?.isLiked
-                        ? 'text-red-500 fill-red-500 drop-shadow-[0_0_12px_rgba(239,68,68,0.8)]'
+                        ? 'text-red-500 fill-red-500'
                         : 'text-white'
                     }`}
                   />

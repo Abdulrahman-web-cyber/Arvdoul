@@ -14,7 +14,7 @@
  * trigger a visual regression review of the whole app.
  */
 
-export const TOKEN_VERSION = '1.2.0';
+export const TOKEN_VERSION = '1.3.0';
 
 export const tokens = {
   version: TOKEN_VERSION,
@@ -42,11 +42,11 @@ export const tokens = {
     },
     text: {
       primaryDark: '#FFFFFF',
-      secondaryDark: 'rgba(255, 255, 255, 0.7)',
-      mutedDark: 'rgba(255, 255, 255, 0.45)',
+      secondaryDark: 'rgba(255, 255, 255, 0.72)',
+      mutedDark: 'rgba(255, 255, 255, 0.48)',
       primaryLight: '#111827',
-      secondaryLight: 'rgba(0, 0, 0, 0.6)',
-      mutedLight: 'rgba(0, 0, 0, 0.4)',
+      secondaryLight: 'rgba(17, 24, 39, 0.68)',
+      mutedLight: 'rgba(17, 24, 39, 0.48)',
     },
     semantic: {
       success: '#10B981',
@@ -66,7 +66,7 @@ export const tokens = {
       glassLight: 'rgba(255, 255, 255, 0.8)',
       overlay: 'rgba(3, 7, 27, 0.75)',
       borderDark: 'rgba(255, 255, 255, 0.08)',
-      borderLight: 'rgba(0, 0, 0, 0.08)',
+      borderLight: 'rgba(15, 23, 42, 0.08)',
     },
   },
 
@@ -93,14 +93,14 @@ export const tokens = {
     full: 9999,
   },
 
-  /** Elevation + glass shadows. */
+  /** Zero-glow elevation + optical glass specular rims. */
   shadow: {
-    sm: '0 1px 2px rgba(2, 4, 10, 0.1)',
-    md: '0 4px 12px rgba(2, 4, 10, 0.15)',
-    lg: '0 12px 32px rgba(2, 4, 10, 0.2)',
-    dialog: '0 24px 64px rgba(2, 4, 10, 0.35)',
-    glow: '0 0 20px rgba(139, 30, 243, 0.25)',
-    glowStrong: '0 0 32px rgba(139, 30, 243, 0.45)',
+    sm: '0 1px 2px rgba(2, 4, 18, 0.12)',
+    md: '0 4px 14px rgba(2, 4, 18, 0.18)',
+    lg: '0 12px 32px rgba(2, 4, 18, 0.24)',
+    dialog: '0 24px 64px rgba(2, 4, 18, 0.42)',
+    glow: '0 6px 20px rgba(2, 4, 18, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+    glowStrong: '0 10px 28px rgba(2, 4, 18, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
   },
 
   /** Glassmorphism backdrop blur. */
@@ -108,6 +108,46 @@ export const tokens = {
     backdropBlur: '24px',
     backdropBlurHeavy: '40px',
     saturate: '180%',
+  },
+
+  /** Six-tier Liquid Glass Material Architecture (Material A–F, zero-glow). */
+  materials: {
+    A: {
+      role: 'Shell & Top Bar',
+      blur: '24px',
+      dark: { bg: 'rgba(3, 7, 27, 0.78)', border: 'rgba(255, 255, 255, 0.09)' },
+      light: { bg: 'rgba(246, 248, 252, 0.84)', border: 'rgba(15, 23, 42, 0.08)' },
+    },
+    B: {
+      role: 'Primary Navigation Dock & Rail',
+      blur: '32px',
+      dark: { bg: 'rgba(6, 12, 36, 0.80)', border: 'rgba(255, 255, 255, 0.11)' },
+      light: { bg: 'rgba(255, 255, 255, 0.86)', border: 'rgba(15, 23, 42, 0.08)' },
+    },
+    C: {
+      role: 'Feature Panels & Feed Cards',
+      blur: '16px',
+      dark: { bg: 'rgba(11, 20, 53, 0.76)', border: 'rgba(255, 255, 255, 0.09)' },
+      light: { bg: 'rgba(255, 255, 255, 0.88)', border: 'rgba(15, 23, 42, 0.08)' },
+    },
+    D: {
+      role: 'Elevated Popovers & Menus',
+      blur: '24px',
+      dark: { bg: 'rgba(13, 23, 61, 0.90)', border: 'rgba(255, 255, 255, 0.13)' },
+      light: { bg: 'rgba(255, 255, 255, 0.95)', border: 'rgba(15, 23, 42, 0.10)' },
+    },
+    E: {
+      role: 'Media Scrims & Video/Story Overlays',
+      blur: '14px',
+      dark: { bg: 'rgba(3, 7, 27, 0.58)', border: 'rgba(255, 255, 255, 0.14)' },
+      light: { bg: 'rgba(3, 7, 27, 0.56)', border: 'rgba(255, 255, 255, 0.18)' },
+    },
+    F: {
+      role: 'Modals, Dialogs & Bottom Sheets',
+      blur: '28px',
+      dark: { bg: 'rgba(8, 15, 46, 0.94)', border: 'rgba(255, 255, 255, 0.12)' },
+      light: { bg: 'rgba(255, 255, 255, 0.96)', border: 'rgba(15, 23, 42, 0.10)' },
+    },
   },
 
   /**

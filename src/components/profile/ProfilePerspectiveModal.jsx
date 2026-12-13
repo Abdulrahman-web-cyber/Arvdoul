@@ -115,8 +115,8 @@ export const ProfilePerspectiveModal = memo(({
                   "w-full text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3.5 group cursor-pointer",
                   isSelected
                     ? (isDark
-                        ? "bg-purple-950/40 border-purple-500/50 shadow-md shadow-purple-950/40"
-                        : "bg-purple-50 border-purple-300 shadow-sm")
+                        ? "bg-white/[0.08] border-arvdoul-purple/50 shadow-xs"
+                        : "bg-arvdoul-purple/[0.06] border-arvdoul-purple/40 shadow-xs")
                     : (isDark
                         ? "bg-white/[0.02] border-white/5 hover:bg-white/[0.05] hover:border-white/10"
                         : "bg-slate-50/60 border-slate-200/80 hover:bg-slate-100/80")

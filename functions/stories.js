@@ -909,7 +909,11 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
   }
   const userId = context.auth.uid;
-  const { pageSize = 20, lastStoryId } = data;
+  const pageSize = Math.min(50, Math.max(1, Number(data?.pageSize) || 20));
+  const lastStoryId = data?.lastStoryId || null;
+  const targetUserId = typeof data?.targetUserId === 'string' && data.targetUserId.trim()
+    ? data.targetUserId.trim()
+    : null;
 
   await checkRateLimit(userId, 'personalizeFeed', 10, 60000);
 
@@ -961,9 +965,23 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
 
   const storiesRef = db.collection('stories');
 
+  function toMillis(ts) {
+    if (!ts) return 0;
+    if (typeof ts.toMillis === 'function') return ts.toMillis();
+    if (typeof ts.toDate === 'function') return ts.toDate().getTime();
+    if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+    const ms = new Date(ts).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
   async function canViewerSeeStory(docData) {
     if (!docData || docData.isDeleted) return false;
     if (docData.status === 'expired' || docData.status === 'removed') return false;
+    if (docData.moderationStatus === 'rejected' || docData.moderationStatus === 'removed') return false;
+    if (docData.expiresAt) {
+      const expMs = toMillis(docData.expiresAt);
+      if (expMs > 0 && expMs <= now.getTime()) return false;
+    }
     if (docData.userId === userId) return true;
     if (blockedIds.has(docData.userId) || blockers.has(docData.userId) || mutedIds.has(docData.userId) || restrictedBy.has(docData.userId)) {
       return false;
@@ -982,36 +1000,62 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     return false;
   }
 
-  async function fetchStories(query, limitCount) {
+  async function fetchStories(query, fallbackQuery, limitCount) {
+    let snap;
+    try {
+      snap = await query.limit(limitCount).get();
+    } catch (err) {
+      if (!fallbackQuery) throw err;
+      log('warn', 'Ordered stories query failed; using unordered fallback', { error: err.message });
+      snap = await fallbackQuery.limit(limitCount).get();
+    }
     const result = [];
-    const snap = await query.limit(limitCount).get();
     for (const doc of snap.docs) {
       const data = doc.data();
       if (await canViewerSeeStory(data)) {
         result.push({ id: doc.id, ...data });
       }
     }
-    return result;
+    return result.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
   }
 
-  // Public stories
+  // Targeted profile/creator story pull (admits followers/connections/close_circle/selected when viewer is eligible)
+  if (targetUserId) {
+    const orderedTargetQ = storiesRef
+      .where('userId', '==', targetUserId)
+      .where('isDeleted', '==', false)
+      .orderBy('createdAt', 'desc');
+    const fallbackTargetQ = storiesRef
+      .where('userId', '==', targetUserId)
+      .where('isDeleted', '==', false);
+    const targetStories = await fetchStories(orderedTargetQ, fallbackTargetQ, pageSize);
+    return {
+      success: true,
+      feed: targetStories,
+      hasMore: false,
+      generatedAt: now.toISOString(),
+    };
+  }
+
+  // Public stories (filter moderation/expiry in canViewerSeeStory to avoid inequality+orderBy failures and admit pending)
   const publicQuery = storiesRef
     .where('visibility', '==', 'public')
-    .where('moderationStatus', '==', 'approved')
     .where('isDeleted', '==', false)
-    .where('expiresAt', '>', now)
-    .orderBy('createdAt', 'desc')
-    .limit(pageSize * 2);
-  const publicStories = await fetchStories(publicQuery, pageSize * 2);
+    .orderBy('createdAt', 'desc');
+  const publicFallbackQuery = storiesRef
+    .where('visibility', '==', 'public')
+    .where('isDeleted', '==', false);
+  const publicStories = await fetchStories(publicQuery, publicFallbackQuery, pageSize * 2);
 
   // Own active stories
   const ownQuery = storiesRef
     .where('userId', '==', userId)
     .where('isDeleted', '==', false)
-    .where('expiresAt', '>', now)
-    .orderBy('createdAt', 'desc')
-    .limit(20);
-  const ownStories = await fetchStories(ownQuery, 20);
+    .orderBy('createdAt', 'desc');
+  const ownFallbackQuery = storiesRef
+    .where('userId', '==', userId)
+    .where('isDeleted', '==', false);
+  const ownStories = await fetchStories(ownQuery, ownFallbackQuery, 20);
 
   // Followed users (batched IN queries)
   let followedStories = [];
@@ -1024,12 +1068,12 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     const batchPromises = batches.map(chunk => {
       const q = storiesRef
         .where('userId', 'in', chunk)
-        .where('moderationStatus', '==', 'approved')
         .where('isDeleted', '==', false)
-        .where('expiresAt', '>', now)
-        .orderBy('createdAt', 'desc')
-        .limit(pageSize * 2);
-      return fetchStories(q, pageSize * 2);
+        .orderBy('createdAt', 'desc');
+      const fq = storiesRef
+        .where('userId', 'in', chunk)
+        .where('isDeleted', '==', false);
+      return fetchStories(q, fq, pageSize * 2);
     });
     const results = await Promise.all(batchPromises);
     const seen = new Set();
@@ -1058,7 +1102,7 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     const reactions = Object.values(stats.reactions || {}).reduce((a, b) => a + (Number(b) || 0), 0);
     const engagement = reactions * 2.5 + (stats.comments || 0) * 2.5
       + (stats.replies || 0) * 2 + (stats.shares || 0) * 4 + (stats.views || 0) * 0.2;
-    const ageHours = (now - (s.createdAt?.toDate() || now)) / 3600000;
+    const ageHours = (now.getTime() - toMillis(s.createdAt)) / 3600000;
     const decay = Math.exp(-ageHours / 12);
     const randomFactor = 0.95 + Math.random() * 0.1;
     return { ...s, _score: engagement * decay * randomFactor };

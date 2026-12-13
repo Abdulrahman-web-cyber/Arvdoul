@@ -698,8 +698,8 @@ export default function ProfileMyScreen() {
       base.coins,
       base.coinBalance,
     ]);
+    const liveLikesReady = postsReady && typeof postsLikesCount === 'number' && Number.isFinite(postsLikesCount) && postsLikesCount >= 0;
     const likeCandidates = [
-      postsReady ? postsLikesCount : null,
       base.likesReceived,
       base.postsLikesCount,
       base.likesCount,
@@ -708,10 +708,16 @@ export default function ProfileMyScreen() {
     ]
       .map((candidate) => toCount(candidate))
       .filter((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0);
-    const resolvedLikes = likeCandidates.length > 0 ? Math.max(...likeCandidates) : null;
+    const resolvedLikes = liveLikesReady
+      ? postsLikesCount
+      : (likeCandidates.length > 0 ? Math.max(...likeCandidates) : null);
     const warmConns = isOwnerView && currentUserId ? readWarmConnections(currentUserId, currentUserId) : null;
     const warmFriendsCount = Array.isArray(warmConns?.friends) ? warmConns.friends.length : null;
-    const resolvedFriends = firstKnown(toCount, [friendCount, base.friendCount, warmFriendsCount]);
+    const resolvedFriends = firstKnown(toCount, [
+      friendCount,
+      base.friendCount === 0 && typeof warmFriendsCount === 'number' && warmFriendsCount > 0 ? warmFriendsCount : base.friendCount,
+      warmFriendsCount,
+    ]);
     const isExplicitCreator = Boolean(
       base.isCreator === true ||
       base.creatorStatus === 'approved' ||

@@ -540,7 +540,7 @@ export default function ToolPanels({
                 onClick={() => onSpeedChange?.(spd)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                   playbackSpeed === spd
-                    ? 'bg-purple-600 text-white shadow-md shadow-purple-600/40 scale-105'
+                    ? 'bg-arvdoul-gradient text-white shadow-xs scale-105'
                     : cardInactiveClass
                 }`}
               >
@@ -663,7 +663,7 @@ export default function ToolPanels({
                 onClick={() => onSelectResolution?.(res)}
                 className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all border ${
                   selectedResolution?.id === res.id
-                    ? 'bg-purple-600 text-white border-purple-400 ring-2 ring-purple-400/50 shadow-lg shadow-purple-600/30'
+                    ? 'bg-arvdoul-gradient text-white border-white/25 ring-1 ring-white/25 shadow-sm'
                     : cardInactiveClass
                 }`}
               >

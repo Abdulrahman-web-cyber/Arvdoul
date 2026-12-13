@@ -201,17 +201,13 @@ export default function ForgotPasswordScreen() {
 
   if (isSubmitted) {
     return (
-      <div className={`h-[100dvh] flex flex-col ${resolvedTheme === 'dark' ? 'bg-gray-950' : 'bg-gradient-to-br from-blue-50 to-white'}`}>
+      <div className={`h-[100dvh] flex flex-col ${resolvedTheme === 'dark' ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`}>
         <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
           <div className="w-full max-w-md mx-auto">
             <motion.div
               animate={shakeCard ? { x: [0, -10, 10, -10, 10, 0] } : {}}
               transition={{ duration: 0.5 }}
-              className={`rounded-3xl border backdrop-blur-2xl shadow-2xl p-8 ${
-                resolvedTheme === 'dark'
-                  ? 'bg-gray-900/70 border-white/10 shadow-indigo-900/20'
-                  : 'bg-white/70 border-gray-200/60 shadow-indigo-100/20'
-              }`}
+              className="rounded-3xl arv-glass-c p-8"
             >
               <SuccessCard email={email} onBack={handleBack} />
             </motion.div>
@@ -222,7 +218,7 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <div className={`h-[100dvh] flex flex-col ${resolvedTheme === 'dark' ? 'bg-gray-950' : 'bg-gradient-to-br from-blue-50 to-white'}`}>
+    <div className={`h-[100dvh] flex flex-col ${resolvedTheme === 'dark' ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`}>
       <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
         <div className="w-full max-w-md mx-auto">
           <motion.div
@@ -234,11 +230,7 @@ export default function ForgotPasswordScreen() {
             <motion.div
               animate={shakeCard ? { x: [0, -10, 10, -10, 10, 0] } : {}}
               transition={{ duration: 0.5 }}
-              className={`rounded-3xl border backdrop-blur-2xl shadow-2xl p-8 ${
-                resolvedTheme === 'dark'
-                  ? 'bg-gray-900/70 border-white/10 shadow-indigo-900/20'
-                  : 'bg-white/70 border-gray-200/60 shadow-indigo-100/20'
-              }`}
+              className="rounded-3xl arv-glass-c p-8"
             >
               <div className="text-center mb-8">
                 <motion.div

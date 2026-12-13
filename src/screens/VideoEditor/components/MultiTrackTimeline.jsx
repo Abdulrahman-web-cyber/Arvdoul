@@ -306,7 +306,7 @@ export default function MultiTrackTimeline({
                           isLocked ? 'cursor-not-allowed opacity-75' : 'cursor-grab active:cursor-grabbing'
                         } ${
                           isSelected
-                            ? 'ring-2 ring-purple-400 shadow-lg shadow-purple-500/30 border-purple-400 z-10'
+                            ? 'ring-2 ring-arvdoul-purple shadow-md border-arvdoul-purple z-10'
                             : 'hover:border-white/40'
                         }`}
                         style={{
@@ -418,11 +418,11 @@ export default function MultiTrackTimeline({
             style={{ left: `${currentTime * pxPerSec}px` }}
           >
             {/* Top Playhead Tag / Time indicator */}
-            <div className="px-2 py-0.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 border border-purple-300 text-white text-[10px] font-mono font-bold shadow-lg shadow-purple-600/50">
+            <div className="px-2 py-0.5 rounded-full bg-arvdoul-gradient border border-white/30 text-white text-[10px] font-mono font-bold shadow-sm">
               {formatMinutesSeconds(currentTime)}
             </div>
-            {/* Vertical Glowing Purple Laser Line */}
-            <div className="w-[2px] flex-1 bg-purple-400 shadow-[0_0_12px_rgba(168,85,247,0.9)]" />
+            {/* Vertical Crisp Playhead Line */}
+            <div className="w-[2px] flex-1 bg-arvdoul-purple" />
           </div>
         </div>
       </div>

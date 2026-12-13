@@ -23,15 +23,10 @@ export default function NotFoundScreen() {
       aria-labelledby="not-found-title"
       className={`min-h-screen flex flex-col items-center justify-center px-6 text-center transition-colors duration-300 relative overflow-hidden ${
         isDark
-          ? 'bg-[#030614] text-white'
-          : 'bg-gradient-to-b from-slate-50 via-purple-50/30 to-white text-slate-900'
+          ? 'bg-[#03071B] text-white'
+          : 'bg-[#F6F8FC] text-slate-900'
       }`}
     >
-      {/* Ambient background glows */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-96 h-96 bg-purple-600/15 rounded-full blur-3xl" />
-        <div className="absolute -bottom-32 left-1/3 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl" />
-      </div>
 
       <div className="relative z-10 max-w-lg mx-auto flex flex-col items-center">
         {/* Glow Badge */}
@@ -65,7 +60,7 @@ export default function NotFoundScreen() {
         <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-sm mb-10">
           <Link
             to="/home"
-            className="flex-1 min-w-[140px] px-6 py-3 rounded-2xl text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-purple-500/25 hover:opacity-95 hover:scale-[1.02] active:scale-[0.98] transition-all"
+            className="flex-1 min-w-[140px] px-6 py-3 rounded-2xl text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm hover:opacity-95 hover:scale-[1.02] active:scale-[0.98] transition-all"
             style={{ background: ARVDOUL_GRADIENT }}
           >
             <Home className="w-4 h-4" />

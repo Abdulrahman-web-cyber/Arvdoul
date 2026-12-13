@@ -533,19 +533,27 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
     try { await task(); } finally { busyRef.current = false; setBusy(false); }
   }, []);
 
-  const recordShare = useCallback((channel = 'share') => {
-    onShared?.(channel);
-    if (postId && currentUser?.uid && typeof firestoreService.sharePost === 'function') {
-      Promise.resolve(firestoreService.sharePost(postId, currentUser.uid)).catch(() => {
+  const recordShare = useCallback(async (channel = 'share') => {
+    if (!postId || !currentUser?.uid) return;
+    if (firestoreService.hasUserSharedPost?.(postId, currentUser.uid)) {
+      return;
+    }
+    if (typeof firestoreService.sharePost === 'function') {
+      try {
+        const res = await firestoreService.sharePost(postId, currentUser.uid, { channel });
+        if (res?.counted === true) {
+          onShared?.(channel);
+        }
+      } catch {
         __log.warn('[PostCard] share persistence skipped');
-      });
+      }
     }
   }, [postId, currentUser?.uid, onShared]);
 
   const copyLink = useCallback(async () => {
     const ok = await copyToClipboard(url);
     if (ok) {
-      recordShare('copy');
+      await recordShare('copy');
       toast.success('Link copied');
       onClose();
     } else {
@@ -557,7 +565,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: content, url });
-        recordShare('native');
+        await recordShare('native');
         toast.success('Post shared');
         onClose();
         return;
@@ -571,7 +579,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
   const copyForInstagram = useCallback(async () => {
     const ok = await copyToClipboard(url);
     if (ok) {
-      recordShare('instagram');
+      await recordShare('instagram');
       toast.success('Link copied. Paste it in Instagram.');
       onClose();
     } else {
@@ -585,16 +593,20 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
     try {
       const res = await callService(firestoreService.repostPost, postId, currentUser.uid);
       if (res?.alreadyReposted) toast.info('You already reposted this');
-      else { recordShare('repost'); toast.success('Reposted to your profile'); }
+      else {
+        // repostPost already increments the server share counter; only bump UI once if not yet counted.
+        onShared?.('repost');
+        toast.success('Reposted to your profile');
+      }
     } catch (err) {
       toast.error(userMessage(err, 'Could not repost'));
     }
     onClose();
-  }), [postId, currentUser?.uid, recordShare, onClose, runExclusive]);
+  }), [postId, currentUser?.uid, onShared, onClose, runExclusive]);
 
   const quotePost = useCallback(() => {
     if (!postId || typeof navigate !== 'function') return;
-    recordShare('quote');
+    void recordShare('quote');
     const snippet = (postData?.content || postData?.title || '').slice(0, 180);
     const params = new URLSearchParams();
     if (snippet) params.set('quote', snippet);
@@ -604,7 +616,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
 
   const sendToFriends = useCallback(() => {
     if (!postId || typeof navigate !== 'function') return;
-    recordShare('direct');
+    void recordShare('direct');
     navigate(`/messages/new?sharePost=${encodeURIComponent(postId)}`);
     onClose();
   }, [postId, navigate, recordShare, onClose]);
@@ -1344,6 +1356,11 @@ function PostCardContent({
           if (uid) patchWarmFeedPost(uid, postId, (p) => ({ ...p, stats: { ...(p.stats || {}), comments: nextCount } }));
         }
         dispatchGuardedStats({ comments: nextCount });
+      } else if (detail.type === 'shared' && detail.counted === true && !lastCommittedShareRef.current) {
+        const current = engagementRef.current.shareCount;
+        const nextCount = current == null ? 1 : current + 1;
+        lastCommittedShareRef.current = { count: nextCount, mode: 'min', at: Date.now() };
+        dispatchGuardedStats({ shares: nextCount });
       } else if (detail.type === 'updated' && detail.updates?.stats) {
         dispatchGuardedStats(detail.updates.stats);
       } else if (detail.type === 'poll_voted' && detail.poll) {
@@ -2652,6 +2669,7 @@ function PostCardContent({
             content={post.content?.substring(0, 100) || 'Check out this post'}
             onClose={closeShareSheet}
             onShared={() => {
+              if (lastCommittedShareRef.current && Date.now() - lastCommittedShareRef.current.at < 60000) return;
               const nextShareCount = engagementRef.current.shareCount == null ? 1 : engagementRef.current.shareCount + 1;
               lastCommittedShareRef.current = { count: nextShareCount, mode: 'min', at: Date.now() };
               dispatchGuardedStats({ shares: nextShareCount });

@@ -180,16 +180,11 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
           )}
         >
           {/* Header */}
-          <div className={cn(
-            "border-b shrink-0",
-            isDark
-              ? "border-white/10 bg-[#080F2E]/85"
-              : "border-slate-200 bg-white/90"
-          )}>
+          <div className="border-b shrink-0 arv-glass-a">
             <div className="w-full max-w-4xl mx-auto p-4 sm:p-6 flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
                 <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-purple-500/25 shrink-0"
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-sm shrink-0"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {activeTab === 'royals' ? (
@@ -236,7 +231,7 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                 className={cn(
                   "flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
                   activeTab === 'levels'
-                    ? "text-white shadow-md shadow-purple-500/30"
+                    ? "text-white shadow-sm"
                     : isDark ? "text-slate-400 hover:bg-white/5" : "text-slate-600 hover:bg-slate-100"
                 )}
               >
@@ -251,7 +246,7 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                 className={cn(
                   "flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
                   activeTab === 'citizenship'
-                    ? "text-white shadow-md shadow-purple-500/30"
+                    ? "text-white shadow-sm"
                     : isDark ? "text-slate-400 hover:bg-white/5" : "text-slate-600 hover:bg-slate-100"
                 )}
               >

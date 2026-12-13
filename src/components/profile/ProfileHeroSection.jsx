@@ -142,10 +142,7 @@ const buildMaterial = (isDark, isLite) => {
           boxShadow: '0 14px 34px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.08)',
           ...blur(22),
         },
-        primaryShadow: isLite ? '0 6px 14px -8px rgba(68,49,247,0.6)' : '0 12px 26px -8px rgba(68,49,247,0.6)',
-        ringGlow: isLite
-          ? '0 0 14px rgba(68,49,247,0.35)'
-          : `0 0 26px ${brandRgba(0.42)}, 0 0 46px ${brandHexRgba(blue, 0.30)}`,
+        primaryShadow: '0 8px 20px -10px rgba(0,0,0,0.45)',
         gap: 'rgba(3,7,27,0.9)',
         reflection: 'via-white/30',
         control: 'bg-white/[0.06] hover:bg-white/[0.10] active:bg-white/[0.14] border-white/[0.10] text-slate-100',
@@ -178,10 +175,7 @@ const buildMaterial = (isDark, isLite) => {
           boxShadow: '0 14px 34px rgba(15,23,42,0.18), inset 0 1px 0 rgba(255,255,255,0.95)',
           ...blur(22),
         },
-        primaryShadow: isLite ? '0 6px 14px -8px rgba(68,49,247,0.5)' : '0 12px 24px -10px rgba(68,49,247,0.5)',
-        ringGlow: isLite
-          ? '0 4px 14px rgba(68,49,247,0.22)'
-          : `0 10px 30px ${brandHexRgba(indigo, 0.28)}, 0 0 24px ${brandRgba(0.16)}`,
+        primaryShadow: '0 8px 18px -10px rgba(15,23,42,0.22)',
         gap: 'rgba(246,248,252,0.92)',
         reflection: 'via-white',
         control: 'bg-white/70 hover:bg-white active:bg-white border-slate-300/60 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.05)]',
@@ -408,11 +402,11 @@ const PHS_CSS = `
   --g-title:#F5F7FF;--g-text:#E9EDFF;--g-muted:#B4BFDE;--g-body:#D2D9F1;--g-link:#8FC4FF;--g-hover:rgba(255,255,255,.08);--g-pop:rgba(8,14,42,.96);
   --lg-spec:.22;--lg-spec2:.05;--lg-v:.16;--lg-b:.22;--lg-gloss:.10;
   --lg-base:rgba(255,255,255,.035);--lg-solid:#0B1435;--lg-bd:rgba(255,255,255,.15);--lg-lite-bd:rgba(255,255,255,.16);
-  --lg-shadow:0 12px 24px -18px rgba(0,0,0,.55),0 2px 6px -3px rgba(0,0,0,.25),0 0 18px -10px rgba(var(--b),.24);
+  --lg-shadow:0 12px 24px -18px rgba(0,0,0,.55),0 2px 6px -3px rgba(0,0,0,.25);
   --lg-inset:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(150,170,255,.12);
-  --sig-shadow:0 14px 26px -12px rgba(68,49,247,.75),0 0 22px -6px rgba(var(--b),.48);
+  --sig-shadow:0 10px 22px -12px rgba(0,0,0,.6);
   --lv-a:#D9A0FF;--lv-b:#5FB2FF;
-  --focus:#B2A6FF;--edge:#03071B;--photo-bg:#0B1435;--online:#2EE59D;--ring-glow:rgba(88,70,255,.55);
+  --focus:#B2A6FF;--edge:#03071B;--photo-bg:#0B1435;--online:#2EE59D;
   --r-gold-bg:linear-gradient(180deg,rgba(245,184,59,.18),rgba(245,184,59,.06));--r-gold-bd:rgba(245,184,59,.48);--r-gold:#F8DC95;
   --r-vio-bg:linear-gradient(180deg,${brandRgba(.22)},rgba(68,49,247,.09));--r-vio-bd:rgba(176,132,255,.46);--r-vio:#EBDDFF;
   --r-neu-bg:rgba(255,255,255,.06);--r-neu-bd:rgba(226,232,240,.28);--r-neu:#E2E8F0;
@@ -424,11 +418,11 @@ const PHS_CSS = `
   --g-title:#121A3A;--g-text:#16204A;--g-muted:#4B5679;--g-body:#38425F;--g-link:var(--arv-brand-blue);--g-hover:rgba(68,49,247,.07);--g-pop:rgba(255,255,255,.98);
   --lg-spec:.96;--lg-spec2:.5;--lg-v:.16;--lg-b:.22;--lg-gloss:.7;
   --lg-base:rgba(255,255,255,.68);--lg-solid:#FFFFFF;--lg-bd:rgba(30,45,105,.14);--lg-lite-bd:rgba(30,45,105,.14);
-  --lg-shadow:0 14px 24px -18px rgba(40,50,150,.35),0 2px 4px -2px rgba(30,40,110,.10);
+  --lg-shadow:0 14px 24px -18px rgba(15,23,42,.20),0 2px 4px -2px rgba(15,23,42,.08);
   --lg-inset:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(110,120,230,.18);
-  --sig-shadow:0 14px 24px -12px rgba(68,49,247,.48),0 0 20px -8px rgba(var(--b),.36);
+  --sig-shadow:0 10px 20px -12px rgba(15,23,42,.24);
   --lv-a:var(--arv-brand-violet);--lv-b:var(--arv-brand-blue);
-  --focus:var(--arv-brand-indigo);--edge:#F6F8FC;--photo-bg:#E2E8F0;--online:#17B97A;--ring-glow:rgba(68,49,247,.34);
+  --focus:var(--arv-brand-indigo);--edge:#F6F8FC;--photo-bg:#E2E8F0;--online:#17B97A;
   --r-gold-bg:linear-gradient(180deg,#FFF8E6,#FFEBB8);--r-gold-bd:rgba(217,160,30,.6);--r-gold:#7A4E00;
   --r-vio-bg:linear-gradient(180deg,#F8F0FF,#E9DEFF);--r-vio-bd:${brandRgba(.36)};--r-vio:#6B21A8;
   --r-neu-bg:linear-gradient(180deg,#F8FAFC,#EEF2F7);--r-neu-bd:#CBD5E1;--r-neu:#334155;
@@ -482,12 +476,12 @@ button.phs-photo:active{transform:scale(.98)}
 .phs-photo img{display:block;width:100%;height:100%;object-fit:cover}
 .phs-initials{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:34px;font-weight:700;color:var(--g-muted)}
 .phs-ring{position:absolute;z-index:1;inset:0;border-radius:50%;pointer-events:none;
-  background:conic-gradient(from 200deg,var(--arv-brand-violet),var(--arv-brand-indigo),var(--arv-brand-blue),#22D3EE,var(--arv-brand-blue),var(--arv-brand-violet))}
-.phs-ring[data-state="seen"]{background:linear-gradient(135deg,${brandRgba(.6)},rgba(5,91,251,.6));opacity:.55}
-.phs-ring[data-state="active"]{opacity:.9}
-.phs-ring-glow{position:absolute;z-index:0;inset:3px;border-radius:50%;pointer-events:none;box-shadow:0 0 20px -2px var(--ring-glow)}
+  background:linear-gradient(135deg,var(--arv-brand-violet) 0%,var(--arv-brand-indigo) 50%,var(--arv-brand-blue) 100%)}
+.phs-ring[data-state="seen"]{background:rgba(148,163,184,.55);opacity:.72}
+.phs[data-theme="dark"] .phs-ring[data-state="seen"]{background:rgba(255,255,255,.26);opacity:.85}
+.phs-ring[data-state="active"]{opacity:.95}
 .phs-dot{position:absolute;left:5%;bottom:7%;width:15px;height:15px;border-radius:50%;background:var(--online);box-shadow:0 0 0 3px var(--edge)}
-.phs-vbadge{position:absolute;right:3%;bottom:3%;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:var(--arv-brand-blue);color:#fff;box-shadow:0 0 0 3px var(--edge),0 4px 10px -3px rgba(5,91,251,.6)}
+.phs-vbadge{position:absolute;right:3%;bottom:3%;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:var(--arv-brand-blue);color:#fff;box-shadow:0 0 0 3px var(--edge)}
 .phs-vbadge svg{width:14px;height:14px}
 .phs-avatar-edit{position:absolute;top:-6px;right:-6px;z-index:4;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;cursor:pointer;border-radius:50%}
 .phs-avatar-edit-orb{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--g-title);border:1px solid rgba(255,255,255,.32);background:var(--lg-layers),var(--lg-solid);box-shadow:0 4px 12px -2px rgba(0,0,0,.35),0 0 0 2px var(--edge);transition:transform .15s}
@@ -1386,7 +1380,6 @@ export const ProfileHeroSection = memo(({
         <div className="phs-portrait" style={{ width: PORTRAIT_SIZE, height: PORTRAIT_SIZE }}>
           {ringState && (
             <>
-              {!isLite && ringState === 'unseen' && <span aria-hidden="true" className="phs-ring-glow" />}
               <span aria-hidden="true" className="phs-ring" data-state={ringState} />
               <span className="phs-sr">Has active Vibes</span>
             </>

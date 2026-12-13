@@ -153,10 +153,8 @@ const ProfileQRCodeModal = memo(({
         aria-label="Universal Profile QR"
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "relative w-full max-w-sm rounded-3xl p-5 sm:p-6 border shadow-2xl transition-all max-h-[calc(100dvh-11.5rem)] sm:max-h-[85dvh] overflow-y-auto",
-          isDark
-            ? "bg-[#0B1230] border-white/[0.14] text-white shadow-[0_20px_50px_rgba(3,7,27,0.75)]"
-            : "bg-white border-slate-200 text-slate-900 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
+          "relative w-full max-w-sm rounded-3xl p-5 sm:p-6 arv-glass-f transition-all max-h-[calc(100dvh-11.5rem)] sm:max-h-[85dvh] overflow-y-auto",
+          isDark ? "text-white" : "text-slate-900"
         )}
       >
         {/* Close Button */}
@@ -171,7 +169,7 @@ const ProfileQRCodeModal = memo(({
 
         {/* Modal Title */}
         <div className="text-center mb-4">
-          <div className="w-12 h-12 mx-auto mb-2.5 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white shadow-lg shadow-purple-500/25">
+          <div className="w-12 h-12 mx-auto mb-2.5 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white shadow-sm">
             <QrCode className="w-6 h-6" />
           </div>
           <h3 className="text-lg font-bold">Universal Profile QR</h3>
@@ -283,7 +281,7 @@ const ProfileQRCodeModal = memo(({
           <button
             type="button"
             onClick={handleShare}
-            className="min-h-[44px] flex flex-col items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl font-bold text-xs bg-arvdoul-gradient hover:opacity-95 text-white shadow-md shadow-purple-500/25 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            className="min-h-[44px] flex flex-col items-center justify-center gap-1.5 py-2.5 px-2 rounded-2xl font-bold text-xs bg-arvdoul-gradient hover:opacity-95 text-white shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             title="Share Profile"
           >
             <Share2 className="w-4 h-4" />
@@ -296,7 +294,7 @@ const ProfileQRCodeModal = memo(({
           <button
             type="button"
             onClick={() => setShowScanner(true)}
-            className="w-full min-h-[44px] py-3 px-4 rounded-2xl font-bold text-xs bg-arvdoul-gradient hover:opacity-95 text-white shadow-lg shadow-purple-500/25 transition-all hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-[44px] py-3 px-4 rounded-2xl font-bold text-xs bg-arvdoul-gradient hover:opacity-95 text-white shadow-sm transition-all hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer"
           >
             <ScanLine className="w-4 h-4" />
             <span>Scan Another User's QR Code</span>

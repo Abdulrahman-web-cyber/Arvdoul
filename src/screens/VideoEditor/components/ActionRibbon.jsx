@@ -45,7 +45,7 @@ export default function ActionRibbon({
               aria-pressed={isActive}
               className={`group flex flex-col items-center justify-center min-w-[62px] sm:min-w-[70px] py-2 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 select-none border ${
                 isActive
-                  ? 'bg-gradient-to-b from-purple-600/90 to-indigo-700/90 text-white font-bold shadow-lg shadow-purple-600/30 border-purple-400/60 ring-1 ring-purple-300/40'
+                  ? 'bg-arvdoul-gradient text-white font-bold shadow-sm border-white/25 ring-1 ring-white/20'
                   : isDark
                     ? 'bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border-white/5'
                     : 'bg-gray-100 hover:bg-gray-200 text-gray-700 hover:text-gray-900 border-gray-200/80'

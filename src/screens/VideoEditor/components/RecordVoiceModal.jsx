@@ -353,7 +353,7 @@ export default function RecordVoiceModal({
               <button
                 type="button"
                 onClick={handleApplyToTimeline}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-xs font-bold shadow-lg shadow-purple-600/30"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold shadow-sm"
               >
                 <Check className="w-4 h-4" />
                 <span>Insert to Timeline</span>

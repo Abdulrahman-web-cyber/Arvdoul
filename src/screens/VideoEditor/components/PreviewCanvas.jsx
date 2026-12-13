@@ -387,7 +387,7 @@ export default function PreviewCanvas({
                   isLocked ? 'cursor-not-allowed' : 'cursor-move'
                 } ${
                   isSelected
-                    ? 'ring-2 ring-purple-400 ring-offset-2 ring-offset-black shadow-lg shadow-purple-500/40 bg-purple-900/60 backdrop-blur-md'
+                    ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-black shadow-md bg-black/75 backdrop-blur-md'
                     : 'hover:ring-1 hover:ring-white/40'
                 }`}
                 style={{
@@ -461,10 +461,10 @@ export default function PreviewCanvas({
 
         {/* Corner Crop Brackets */}
         <div className="absolute inset-2 sm:inset-3 pointer-events-none z-10">
-          <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-indigo-400/80 rounded-tl-lg shadow-[0_0_10px_rgba(99,102,241,0.5)]" />
-          <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-indigo-400/80 rounded-tr-lg shadow-[0_0_10px_rgba(99,102,241,0.5)]" />
-          <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-indigo-400/80 rounded-bl-lg shadow-[0_0_10px_rgba(99,102,241,0.5)]" />
-          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-indigo-400/80 rounded-br-lg shadow-[0_0_10px_rgba(99,102,241,0.5)]" />
+          <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-indigo-400/80 rounded-tl-lg" />
+          <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-indigo-400/80 rounded-tr-lg" />
+          <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-indigo-400/80 rounded-bl-lg" />
+          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-indigo-400/80 rounded-br-lg" />
         </div>
       </div>
 
@@ -499,7 +499,7 @@ export default function PreviewCanvas({
             id="editor-play-pause-btn"
             onClick={onTogglePlay}
             title="Play / Pause (Space)"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-500 hover:from-purple-500 hover:to-indigo-400 text-white flex items-center justify-center shadow-lg shadow-purple-600/30 transition-all duration-150 active:scale-95"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-sm transition-all duration-150 active:scale-95"
           >
             {isPlaying ? (
               <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />

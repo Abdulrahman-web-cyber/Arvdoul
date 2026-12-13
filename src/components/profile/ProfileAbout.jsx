@@ -181,7 +181,7 @@ const ProfileAbout = ({
                   className={cn(
                     'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all shadow-sm',
                     link.isPrimary
-                      ? 'bg-purple-600 text-white hover:bg-purple-700 shadow-purple-500/20'
+                      ? 'bg-arvdoul-gradient text-white hover:opacity-95 shadow-xs'
                       : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
                   )}
                 >

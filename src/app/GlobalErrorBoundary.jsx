@@ -179,24 +179,23 @@ class GlobalErrorBoundaryBase extends Component {
     setTimeout(() => this.setState({ copied: false }), 1500);
   };
 
-  // NEON SYSTEM (theme-aware)
+  // Optical semantic elevation (zero-glow)
   getGlow(type) {
     const theme = this.props.theme?.resolvedTheme;
-
     const isDark = theme === 'dark';
 
     const styles = {
       purple: isDark
-        ? "shadow-[0_0_25px_rgba(168,85,247,0.45)]"
-        : "shadow-[0_0_18px_rgba(168,85,247,0.25)]",
+        ? "shadow-lg border-white/15"
+        : "shadow-md border-slate-200/90",
 
       blue: isDark
-        ? "shadow-[0_0_25px_rgba(59,130,246,0.45)]"
-        : "shadow-[0_0_18px_rgba(59,130,246,0.25)]",
+        ? "shadow-lg border-blue-400/25"
+        : "shadow-md border-blue-200",
 
       red: isDark
-        ? "shadow-[0_0_25px_rgba(239,68,68,0.45)]"
-        : "shadow-[0_0_18px_rgba(239,68,68,0.25)]"
+        ? "shadow-lg border-rose-500/30"
+        : "shadow-md border-rose-200"
     };
 
     return styles[type] || "";

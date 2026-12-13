@@ -124,7 +124,7 @@ export default function EditorHeader({
           className="flex items-center gap-1.5 cursor-pointer select-none group"
           onClick={() => setShowProjectsMenu(!showProjectsMenu)}
         >
-          <span className="text-sm sm:text-base font-black tracking-widest bg-gradient-to-r from-cyan-400 via-indigo-400 to-purple-500 bg-clip-text text-transparent drop-shadow-[0_0_12px_rgba(139,92,246,0.35)]">
+          <span className="text-sm sm:text-base font-black tracking-widest bg-arvdoul-gradient bg-clip-text text-transparent">
             ARVDOUL
           </span>
           <Sparkles className="w-3.5 h-3.5 text-purple-400 animate-pulse" aria-hidden="true" />
@@ -334,11 +334,10 @@ export default function EditorHeader({
           id="editor-export-btn"
           type="button"
           onClick={onExportClick}
-          className="relative group flex items-center gap-1.5 px-4 sm:px-5 py-1.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-purple-600/30 hover:shadow-purple-600/50 transition-all duration-200 active:scale-95 border border-white/20"
+          className="relative group flex items-center gap-1.5 px-4 sm:px-5 py-1.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white font-semibold text-xs sm:text-sm shadow-sm transition-all duration-200 active:scale-95 border border-white/20"
         >
           <Upload className="w-4 h-4 stroke-[2.5]" />
           <span>Export</span>
-          <span className="absolute -inset-0.5 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 opacity-0 group-hover:opacity-30 blur transition-opacity pointer-events-none" />
         </button>
       </div>
     </header>

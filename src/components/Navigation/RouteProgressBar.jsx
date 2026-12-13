@@ -35,7 +35,7 @@ export const RouteProgressBar = ({ isAnimating = true }) => {
         animate={{ width: `${progress}%`, opacity: 1 }}
         exit={{ width: '100%', opacity: 0 }}
         transition={{ ease: [0.16, 1, 0.3, 1], duration: 0.35 }}
-        className="h-full shadow-[0_0_12px_rgba(168,85,247,0.7)]"
+        className="h-full"
         style={{ background: BRAND_GRADIENT }}
       />
     </div>
@@ -76,14 +76,14 @@ export const TopAppLoadingBanner = ({ isAnimating = true, label = null }) => {
           animate={{ width: `${progress}%`, opacity: 1 }}
           exit={{ width: '100%', opacity: 0 }}
           transition={{ ease: [0.16, 1, 0.3, 1], duration: 0.35 }}
-          className="h-full shadow-[0_0_12px_rgba(168,85,247,0.7)]"
-        style={{ background: BRAND_GRADIENT }}
+          className="h-full"
+          style={{ background: BRAND_GRADIENT }}
         />
       </div>
 
       {/* Floating subtle indicator pill - compact and unobtrusive */}
       {label && (
-        <div className="mt-2 px-3 py-1 rounded-full bg-black/80 dark:bg-[#0c1426]/90 text-white text-[11px] font-medium shadow-lg backdrop-blur-md flex items-center gap-2 border border-white/10">
+        <div className="mt-2 px-3 py-1 rounded-full arv-glass-d text-slate-900 dark:text-white text-[11px] font-medium flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" />
           <span>{label}</span>
         </div>

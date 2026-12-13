@@ -577,7 +577,7 @@ export default function ThumbnailDesignerScreen() {
           </button>
 
           {/* 4K 3840 x 2160 Badge */}
-          <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-gradient-to-r from-purple-950/60 to-indigo-950/60 border border-purple-500/40 shadow-[0_0_12px_rgba(139,30,243,0.3)]">
+          <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full arv-glass-c">
             <span className="text-[10px] sm:text-xs font-black tracking-wider px-1.5 py-0.2 rounded bg-purple-600 text-white shadow-sm">
               4K
             </span>
@@ -658,11 +658,11 @@ export default function ThumbnailDesignerScreen() {
             )}
           </div>
 
-          {/* Glowing Purple Export / Use Thumbnail Button */}
+          {/* Primary Export / Use Thumbnail Button */}
           <button
             onClick={handleExport}
             disabled={isExporting}
-            className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-full bg-gradient-to-r from-arvdoul-purple via-[#7015E0] to-arvdoul-blue text-white text-xs sm:text-sm font-bold tracking-wide shadow-[0_0_20px_rgba(139,30,243,0.5)] hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5"
+            className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-full bg-arvdoul-gradient text-white text-xs sm:text-sm font-bold tracking-wide shadow-sm hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             <span>{returnTo ? 'Use Cover' : 'Export'}</span>
@@ -746,7 +746,7 @@ export default function ThumbnailDesignerScreen() {
 
           {/* Frame Overlays */}
           {activeFrame === 'neon' && (
-            <div className="absolute inset-0 border-4 border-purple-500 shadow-[inset_0_0_24px_rgba(139,30,243,0.8),0_0_24px_rgba(139,30,243,0.8)] pointer-events-none rounded-xl" />
+            <div className="absolute inset-0 border-4 border-purple-500 ring-2 ring-inset ring-cyan-400/70 pointer-events-none rounded-xl" />
           )}
           {activeFrame === 'cinematic' && (
             <div className="absolute inset-0 pointer-events-none flex flex-col justify-between">
@@ -989,7 +989,7 @@ export default function ThumbnailDesignerScreen() {
             className={cn(
               'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
               activeTool === 'crop'
-                ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(139,30,243,0.7)]'
+                ? 'bg-arvdoul-gradient text-white shadow-sm'
                 : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
             )}
             title="Crop"
@@ -1003,7 +1003,7 @@ export default function ThumbnailDesignerScreen() {
             className={cn(
               'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
               activeTool === 'adjust'
-                ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(139,30,243,0.7)]'
+                ? 'bg-arvdoul-gradient text-white shadow-sm'
                 : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
             )}
             title="Adjust"
@@ -1017,7 +1017,7 @@ export default function ThumbnailDesignerScreen() {
             className={cn(
               'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
               activeTool === 'filters'
-                ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(139,30,243,0.7)]'
+                ? 'bg-arvdoul-gradient text-white shadow-sm'
                 : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
             )}
             title="Filters"
@@ -1031,7 +1031,7 @@ export default function ThumbnailDesignerScreen() {
             className={cn(
               'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
               activeTool === 'effects'
-                ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(139,30,243,0.7)]'
+                ? 'bg-arvdoul-gradient text-white shadow-sm'
                 : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
             )}
             title="Effects"
@@ -1188,7 +1188,7 @@ export default function ThumbnailDesignerScreen() {
                       className={cn(
                         'flex flex-col items-center gap-1.5 p-1.5 rounded-xl border transition-all shrink-0',
                         activeFilter === preset.id
-                          ? 'border-purple-500 bg-purple-600/20 shadow-[0_0_12px_rgba(139,30,243,0.4)]'
+                          ? 'border-arvdoul-purple bg-arvdoul-purple/20 shadow-xs'
                           : 'border-white/10 hover:border-white/20 bg-white/[0.04]'
                       )}
                     >
@@ -1557,7 +1557,7 @@ export default function ThumbnailDesignerScreen() {
               className={cn(
                 'relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden cursor-pointer transition-all duration-200 shrink-0 group text-left',
                 isActive
-                  ? 'ring-2 ring-purple-500 ring-offset-2 ring-offset-[#03071B] shadow-[0_0_16px_rgba(139,30,243,0.7)] scale-105'
+                  ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-[#03071B] shadow-md scale-105'
                   : 'opacity-70 hover:opacity-100 border border-white/[0.1]'
               )}
             >
@@ -1592,7 +1592,7 @@ export default function ThumbnailDesignerScreen() {
               className={cn(
                 'px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5',
                 isActive
-                  ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-[0_0_12px_rgba(139,30,243,0.4)]'
+                  ? 'bg-arvdoul-gradient text-white shadow-xs'
                   : 'bg-white/[0.05] text-white/70 hover:bg-white/[0.1] hover:text-white'
               )}
             >
@@ -1631,7 +1631,7 @@ export default function ThumbnailDesignerScreen() {
                 className={cn(
                   'flex flex-col items-center justify-center p-2 rounded-2xl transition-all duration-200 active:scale-95 group',
                   isToolActive
-                    ? 'bg-gradient-to-br from-purple-600/40 to-indigo-600/40 border border-purple-500/80 text-white shadow-[0_0_15px_rgba(139,30,243,0.4)]'
+                    ? 'bg-arvdoul-purple/25 border border-arvdoul-purple/75 text-white shadow-xs'
                     : 'bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-white/70 hover:text-white'
                 )}
               >
@@ -1689,7 +1689,7 @@ export default function ThumbnailDesignerScreen() {
               <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
               <span className="text-[10px] tracking-tight">{tab.label}</span>
               {(isActive || (tab.id === 'compare' && isComparing)) && (
-                <div className="w-1.5 h-1.5 rounded-full bg-purple-500 shadow-[0_0_8px_rgba(139,30,243,0.8)]" />
+                <div className="w-1.5 h-1.5 rounded-full bg-arvdoul-purple" />
               )}
             </button>
           );

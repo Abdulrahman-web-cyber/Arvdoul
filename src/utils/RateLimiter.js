@@ -81,7 +81,7 @@ class RateLimiter {
    * @returns {{allowed: boolean, count: number, retryAfterMs: number}}
    */
   checkAndHit(key, { max = 60, windowMs = 60000 } = {}) {
-    const window = this._window(this.prefix + key, windowMs);
+    const window = this._window(key, windowMs);
     if (window.timestamps.length >= max) {
       const oldest = window.timestamps[0];
       const retryAfterMs = Math.max(0, oldest + windowMs - Date.now());
@@ -95,14 +95,14 @@ class RateLimiter {
 
   /** Check without recording a hit. */
   isAllowed(key, { max = 60, windowMs = 60000 } = {}) {
-    const window = this._window(this.prefix + key, windowMs);
+    const window = this._window(key, windowMs);
     return { allowed: window.timestamps.length < max, count: window.timestamps.length };
   }
 
   /** Reset a key's window. */
   reset(key) {
     this._memory.delete(key);
-    this._persisted.delete(this.prefix + key);
+    this._persisted.delete(key);
     if (this._storage && this.persist) {
       try { this._storage.removeItem(this.prefix + key); } catch (err) { /* ignore */ }
     }

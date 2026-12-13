@@ -1212,86 +1212,112 @@ class UltimateNotificationsService {
         const pageLimit = NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT;
         const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(pageLimit));
 
+        let fallbackUsed = false;
+        const sortDescByCreatedAt = (list) => {
+          const toMs = (ts) => {
+            if (!ts) return 0;
+            if (typeof ts.toMillis === 'function') return ts.toMillis();
+            if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+            if (typeof ts._seconds === 'number') return ts._seconds * 1000;
+            const d = new Date(ts).getTime();
+            return Number.isFinite(d) ? d : 0;
+          };
+          return [...list].sort((a, b) => toMs(b?.createdAt) - toMs(a?.createdAt));
+        };
+
         const handleSnapshot = async (snapshot) => {
           if (cancelled) return;
           const isFirstSnapshot = firstEmission;
           firstEmission = false;
-          const changes = snapshot.docChanges();
-          const added = [];
-          const modified = [];
-          const removed = [];
-          const snapshotIds = snapshot.docs.map((d) => d.id);
-          changes.forEach(change => {
-            if (change.type === 'removed') {
-              removed.push(change.doc.id);
+          try {
+            const changes = snapshot.docChanges();
+            let added = [];
+            let modified = [];
+            const removed = [];
+            const snapshotIds = snapshot.docs.map((d) => d.id);
+            changes.forEach(change => {
+              if (change.type === 'removed') {
+                removed.push(change.doc.id);
+                return;
+              }
+              const data = change.doc.data();
+              const notification = { id: change.doc.id, ...data };
+              if (change.type === 'added') added.push(notification);
+              else if (change.type === 'modified') modified.push(notification);
+            });
+            // Never hold the batch behind the graph read: use the cached set when it is
+            // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
+            const cachedHidden = this.hiddenSendersCache.get(userId);
+            // The first snapshot is the inbox itself, not a background update:
+            // wait for the real hidden set and fail closed if it cannot resolve.
+            // A live update keeps the short cap so a slow safety read cannot
+            // stall the badge.
+            const hidden = cachedHidden ?? (isFirstSnapshot
+              ? await this._getHiddenSenders(userId)
+              : await raceWithTimeout(this._getHiddenSenders(userId), 1500, { fallback: null }));
+            if (cancelled) return;
+            const hiddenKnown = hidden instanceof Set;
+            if (!hiddenKnown && !isFirstSnapshot) {
+              // Fail closed for a live update: showing an unknown sender could
+              // leak a blocked/muted notification. The inbox's next open still
+              // resolves the full hidden set and filters it there.
+              logger.warn('[notifications] hidden-sender lookup timed out; suppressing live update', { userId });
               return;
             }
-            const data = change.doc.data();
-            const notification = { id: change.doc.id, ...data };
-            if (change.type === 'added') added.push(notification);
-            else if (change.type === 'modified') modified.push(notification);
-          });
-          // Never hold the batch behind the graph read: use the cached set when it is
-          // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
-          const cachedHidden = this.hiddenSendersCache.get(userId);
-          // The first snapshot is the inbox itself, not a background update:
-          // wait for the real hidden set and fail closed if it cannot resolve.
-          // A live update keeps the short cap so a slow safety read cannot
-          // stall the badge.
-          const hidden = cachedHidden ?? (isFirstSnapshot
-            ? await this._getHiddenSenders(userId)
-            : await raceWithTimeout(this._getHiddenSenders(userId), 1500, { fallback: null }));
-          if (cancelled) return;
-          const hiddenKnown = hidden instanceof Set;
-          if (!hiddenKnown && !isFirstSnapshot) {
-            // Fail closed for a live update: showing an unknown sender could
-            // leak a blocked/muted notification. The inbox's next open still
-            // resolves the full hidden set and filters it there.
-            logger.warn('[notifications] hidden-sender lookup timed out; suppressing live update', { userId });
-            return;
-          }
-          const effectiveHidden = hiddenKnown ? hidden : new Set();
-          const visibleAdded = this._filterHiddenSenders(added, effectiveHidden);
-          const visibleModified = this._filterHiddenSenders(modified, effectiveHidden);
-          // Toast/sound/badge must be driven by the visible set. A blocked or
-          // muted sender could otherwise still ring the device even though the
-          // row was filtered out of the callback.
-          if (!isFirstSnapshot && visibleAdded.some((n) => n && n.read === false)) {
-            const curAdj = this._readUnreadAdjustment(userId);
-            if (curAdj && typeof curAdj.baselineTotal !== 'number') {
-              this._writeUnreadAdjustment(userId, null);
+            const effectiveHidden = hiddenKnown ? hidden : new Set();
+            if (fallbackUsed) {
+              added = sortDescByCreatedAt(added);
+              modified = sortDescByCreatedAt(modified);
             }
-            if (hasWindow && typeof window.dispatchEvent === 'function') {
-              window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+            const visibleAdded = this._filterHiddenSenders(added, effectiveHidden);
+            const visibleModified = this._filterHiddenSenders(modified, effectiveHidden);
+            // Toast/sound/badge must be driven by the visible set. A blocked or
+            // muted sender could otherwise still ring the device even though the
+            // row was filtered out of the callback.
+            if (!isFirstSnapshot && visibleAdded.some((n) => n && (n.read === false || n.read == null))) {
+              const curAdj = this._readUnreadAdjustment(userId);
+              if (curAdj && typeof curAdj.baselineTotal !== 'number') {
+                this._writeUnreadAdjustment(userId, null);
+              }
+              if (hasWindow && typeof window.dispatchEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+              }
+              const firstUnread = visibleAdded.find((n) => n && n.read === false) || visibleAdded.find((n) => n && n.read !== true);
+              if (firstUnread) {
+                this._emitForegroundNotification({
+                  id: firstUnread.id,
+                  type: firstUnread.type || 'general',
+                  title: firstUnread.title || 'New notification',
+                  message: firstUnread.message || '',
+                  actionUrl: firstUnread.actionUrl || '/notifications',
+                  conversationId: firstUnread.metadata?.conversationId || firstUnread.conversationId || null,
+                });
+              }
+              playUiSound('notification');
             }
-            const firstUnread = visibleAdded.find((n) => n && n.read === false);
-            if (firstUnread) {
-              this._emitForegroundNotification({
-                id: firstUnread.id,
-                type: firstUnread.type || 'general',
-                title: firstUnread.title || 'New notification',
-                message: firstUnread.message || '',
-                actionUrl: firstUnread.actionUrl || '/notifications',
-                conversationId: firstUnread.metadata?.conversationId || firstUnread.conversationId || null,
+            const lastDoc = snapshot.docs[snapshot.docs.length - 1];
+            callback({
+              type: 'update',
+              added: visibleAdded,
+              modified: visibleModified,
+              removed,
+              snapshotIds,
+              isFirstSnapshot,
+              nextCursor: lastDoc?.id || null,
+              hasMore: snapshot.size === NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT,
+              subscriptionId,
+            });
+          } catch (snapErr) {
+            logger.warn('[notifications] snapshot processing failed', { userId, error: snapErr?.message });
+            if (isFirstSnapshot && !cancelled) {
+              callback({
+                type: 'error',
+                error: snapErr?.message || 'Failed to process notifications',
+                subscriptionId,
               });
             }
-            playUiSound('notification');
           }
-          const lastDoc = snapshot.docs[snapshot.docs.length - 1];
-          callback({
-            type: 'update',
-            added: visibleAdded,
-            modified: visibleModified,
-            removed,
-            snapshotIds,
-            isFirstSnapshot,
-            nextCursor: lastDoc?.id || null,
-            hasMore: snapshot.size === NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT,
-            subscriptionId,
-          });
         };
-
-        let fallbackUsed = false;
         let unsubscribe = null;
         const attachQueryListener = (targetQuery) =>
           this.fs.onSnapshot(targetQuery, handleSnapshot, (err) => {
@@ -1636,6 +1662,7 @@ const notificationsService = {
   createFriendRequestNotification: (from, to, name) => getNotificationsService().createFriendRequestNotification(from, to, name),
   getService: getNotificationsService,
   getStats: () => getNotificationsService().getStats(),
+  invalidate: (uid) => getNotificationsService()._invalidateUserCache(uid),
   clearCache: () => getNotificationsService().clearCache(),
   destroy: () => getNotificationsService().destroy(),
   purgeQueueForOwner: (uid) => {

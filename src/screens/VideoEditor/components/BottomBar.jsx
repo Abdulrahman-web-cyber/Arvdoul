@@ -77,12 +77,11 @@ export default function BottomBar({
           onClick={() => fileInputRef.current?.click()}
           aria-label="Import Video, Audio or Photo"
           title="Import Video, Audio or Photo"
-          className={`relative group w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-2xl shadow-purple-600/60 ring-4 transition-all duration-200 active:scale-95 cursor-pointer ${
+          className={`relative group w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-lg ring-4 transition-all duration-200 active:scale-95 cursor-pointer ${
             isDark ? 'ring-gray-950' : 'ring-white'
           }`}
         >
           <Plus className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.5] text-white transition-transform group-hover:rotate-90 duration-300" />
-          <span className="absolute -inset-1 rounded-full bg-purple-500 opacity-40 blur-md group-hover:opacity-75 transition-opacity pointer-events-none" />
         </button>
       </div>
 

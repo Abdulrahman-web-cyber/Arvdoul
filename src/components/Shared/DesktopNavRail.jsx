@@ -110,10 +110,10 @@ export default function DesktopNavRail() {
     <aside
       aria-label="Desktop navigation"
       className={cn(
-        'hidden lg:flex flex-col w-[248px] shrink-0 h-full border-r select-none',
+        'hidden lg:flex flex-col w-[248px] shrink-0 h-full border-r select-none arv-glass-b',
         isDark
-          ? 'bg-[#03071B]/95 border-white/10 text-slate-100'
-          : 'bg-white/95 border-slate-200 text-slate-900'
+          ? 'text-slate-100'
+          : 'text-slate-900'
       )}
     >
       {/* Brand mark */}
@@ -153,18 +153,18 @@ export default function DesktopNavRail() {
                 'w-full min-h-[40px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
                 active
                   ? isDark
-                    ? 'bg-purple-500/15 text-white border border-purple-400/25'
-                    : 'bg-purple-50 text-purple-700 border border-purple-200'
+                    ? 'bg-white/[0.09] text-white border border-white/15 shadow-xs'
+                    : 'bg-arvdoul-purple/[0.08] text-arvdoul-purple border border-arvdoul-purple/20 shadow-xs'
                   : isDark
-                    ? 'text-slate-300 border border-transparent hover:bg-white/5 hover:text-white'
-                    : 'text-slate-700 border border-transparent hover:bg-slate-100 hover:text-slate-950'
+                    ? 'text-slate-300 border border-transparent hover:bg-white/[0.06] hover:text-white'
+                    : 'text-slate-700 border border-transparent hover:bg-slate-900/[0.04] hover:text-slate-950'
               )}
             >
               <span className="flex items-center gap-3 min-w-0">
                 <Icon
                   className={cn(
                     'w-[18px] h-[18px] shrink-0',
-                    active && (isDark ? 'text-purple-400' : 'text-purple-600')
+                    active && (isDark ? 'text-arvdoul-blue' : 'text-arvdoul-purple')
                   )}
                   aria-hidden="true"
                 />

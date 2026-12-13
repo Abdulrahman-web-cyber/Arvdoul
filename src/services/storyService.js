@@ -2217,7 +2217,26 @@ class UltimateStoryService {
             });
           }
         }
-        return Array.from(byId.values())
+        // Pull-model fallback so authorized followers/connections/close_circle/selected
+        // Vibes still load even when fan-out was skipped or followed after publish.
+        if (byId.size === 0 || !(feedRes.status === 'fulfilled' && feedRes.value && !feedRes.value.empty)) {
+          try {
+            const { callFunction, FUNCTIONS } = await import('./callableService.js');
+            const pullRes = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, {
+              targetUserId: userId,
+              pageSize: limitCount,
+            });
+            const pulled = Array.isArray(pullRes?.feed) ? pullRes.feed : [];
+            pulled.forEach((s) => {
+              if (s?.id && s.userId === userId && !byId.has(s.id)) {
+                byId.set(s.id, s);
+              }
+            });
+          } catch (pullErr) {
+            logger.debug('[StoryService] target user pull fallback unavailable', { error: pullErr?.message });
+          }
+        }
+        const sorted = Array.from(byId.values())
           .filter((s) => (
             s &&
             s.isDeleted !== true &&
@@ -2231,7 +2250,12 @@ class UltimateStoryService {
             const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
             const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
             return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-          });
+          })
+          .slice(0, limitCount);
+        const seenMap = sorted.length > 0 && viewerUid
+          ? await this._getSeenStatus(viewerUid, sorted.map((s) => s.id)).catch(() => ({}))
+          : {};
+        return sorted.map((s) => ({ ...s, seen: Boolean(seenMap[s.id]) }));
       }
 
       const fetchLimit = Math.max(limitCount, 20);
@@ -2254,7 +2278,7 @@ class UltimateStoryService {
         );
         snap = await this.fs.getDocs(fallbackQ);
       }
-      return snap.docs
+      const ownSorted = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .filter(s => (
           s &&
@@ -2270,10 +2294,91 @@ class UltimateStoryService {
           return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
         })
         .slice(0, limitCount);
+      const ownViewerUid = viewerUid || userId;
+      const ownSeenMap = ownSorted.length > 0 && ownViewerUid
+        ? await this._getSeenStatus(ownViewerUid, ownSorted.map((s) => s.id)).catch(() => ({}))
+        : {};
+      return ownSorted.map((s) => ({ ...s, seen: Boolean(ownSeenMap[s.id]) }));
     } catch (err) {
       logger.warn('[StoryService] getUserStories error', err);
       return [];
     }
+  }
+
+  /**
+   * Batched Stories Ring lookup for avatar rows (Connections, Notifications, etc.).
+   * Checks cached feed groups plus targeted feed docs for the requested ids
+   * without N+1 per-user reads. Returns Map<userId, { hasStory, hasUnseen, count, latestStoryId }>.
+   */
+  async getUserVibeRingStates(userIds, viewerId = null) {
+    await this.ensureInitialized();
+    const uid = viewerId || this.auth?.currentUser?.uid || null;
+    const requested = [...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean))];
+    const ringMap = new Map();
+    if (requested.length === 0 || !uid) return ringMap;
+
+    const requestedSet = new Set(requested);
+    try {
+      const feedData = await this.getStoriesFeed(uid, { cacheFirst: true, limit: 30 }).catch(() => null);
+      const groups = Array.isArray(feedData?.groups) ? feedData.groups : [];
+      for (const g of groups) {
+        if (!g?.userId || !requestedSet.has(g.userId)) continue;
+        const active = (Array.isArray(g.stories) ? g.stories : []).filter(
+          (s) => s && !s.isDeleted && s.status !== 'expired' && s.status !== 'removed' && s.moderationStatus !== 'rejected' && !this._isStoryExpired(s)
+        );
+        if (active.length === 0) continue;
+        ringMap.set(g.userId, {
+          hasStory: true,
+          hasUnseen: active.some((s) => s.seen !== true && s.viewed !== true),
+          count: active.length,
+          latestStoryId: active[0]?.id || null,
+        });
+      }
+
+      // Check any remaining requested peers via viewer's feed fan-out entries (`ownerId in chunk`).
+      const remaining = requested.filter((id) => id !== uid && !ringMap.has(id)).slice(0, 60);
+      if (remaining.length > 0) {
+        const feedCol = this.fs.collection(this.firestore, 'users', uid, 'feeds');
+        const extraStoryIds = [];
+        for (let i = 0; i < remaining.length; i += 30) {
+          const chunk = remaining.slice(i, i + 30);
+          try {
+            const snap = await this.fs.getDocs(
+              this.fs.query(feedCol, this.fs.where('ownerId', 'in', chunk), this.fs.limit(chunk.length * 3))
+            );
+            snap.docs.forEach((d) => {
+              const sid = d.data()?.storyId || d.id;
+              if (sid) extraStoryIds.push(sid);
+            });
+          } catch (chunkErr) {
+            logger.debug('[StoryService] vibe ring feed chunk skipped', { error: chunkErr?.message });
+          }
+        }
+        if (extraStoryIds.length > 0) {
+          const visible = await this._fetchStoriesBatch(extraStoryIds, uid).catch(() => []);
+          const activeVisible = visible.filter((s) => s && requestedSet.has(s.userId) && !this._isStoryExpired(s));
+          if (activeVisible.length > 0) {
+            const seenMap = await this._getSeenStatus(uid, activeVisible.map((s) => s.id)).catch(() => ({}));
+            const groupedExtra = new Map();
+            for (const s of activeVisible) {
+              if (!groupedExtra.has(s.userId)) groupedExtra.set(s.userId, []);
+              groupedExtra.get(s.userId).push({ ...s, seen: Boolean(seenMap[s.id]) });
+            }
+            for (const [ownerId, list] of groupedExtra.entries()) {
+              ringMap.set(ownerId, {
+                hasStory: true,
+                hasUnseen: list.some((s) => s.seen !== true),
+                count: list.length,
+                latestStoryId: list[0]?.id || null,
+              });
+            }
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn('[StoryService] getUserVibeRingStates error', { error: err?.message });
+    }
+    return ringMap;
   }
 
   _isStoryExpired(story, now = Date.now()) {
@@ -2492,8 +2597,6 @@ class UltimateStoryService {
     const conditions = [
       this.fs.where('isDeleted', '==', false),
       this.fs.where('visibility', '==', 'public'),
-      this.fs.where('expiresAt', '>=', new Date()),
-      this.fs.where('moderationStatus', '!=', 'rejected'),
     ];
     if (hashtag) {
       const cleanTag = String(hashtag).trim().replace(/^#/, '').toLowerCase();
@@ -2518,7 +2621,12 @@ class UltimateStoryService {
 
     const stories = docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      .filter((s) => !hiddenAuthors.has(s.userId || s.ownerId));
+      .filter((s) => (
+        !hiddenAuthors.has(s.userId || s.ownerId) &&
+        s.moderationStatus !== 'rejected' &&
+        s.moderationStatus !== 'removed' &&
+        !this._isStoryExpired(s)
+      ));
     return { success: true, stories };
   }
 
@@ -3410,6 +3518,7 @@ const storyService = {
   removeFromHighlight: (...args) => getStoryService().removeFromHighlight(...args),
   getHighlights: (...args) => getStoryService().getHighlights(...args),
   getUserStories: (...args) => getStoryService().getUserStories(...args),
+  getUserVibeRingStates: (...args) => getStoryService().getUserVibeRingStates(...args),
   getHighlightStories: (...args) => getStoryService().getHighlightStories(...args),
   searchStories: (...args) => getStoryService().searchStories(...args),
   getTemplates: () => getStoryService().getTemplates(),

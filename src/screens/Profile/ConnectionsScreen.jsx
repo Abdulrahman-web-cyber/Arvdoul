@@ -28,13 +28,13 @@ import {
   Inbox,
 } from "lucide-react";
 import FollowButton from '../../components/profile/FollowButton';
+import ProfileAvatar from '../../components/profile/ProfileAvatar.jsx';
 import { useProfileStore, patchCachedProfile } from '../../store/profileStore';
 import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { pickHandle, deriveHandle, resolveActorName } from '../../services/profileReadModel.js';
 import { resolveCapabilities } from '../../services/profileCapabilityEngine';
 import { getRankTitle, LEVEL_GATES } from "../../shared/levelConfig.cjs";
 import { toast } from 'sonner';
-import { LazyImage } from '../../components/Shared/LazyImage';
 import { ConnectionsSkeleton } from '../../components/UI/Skeleton.jsx';
 import {
   patchWarmConnectionsFollow,
@@ -47,6 +47,7 @@ import {
 } from '../../utils/localContentCache.js';
 import { getUserService } from '../../services/userService.js';
 import { socialGraphService } from '../../services/socialGraphService.js';
+import { getStoryService } from '../../services/storyService.js';
 import SponsoredPostCard from '../../components/Ads/SponsoredPostCard.jsx';
 
 const PAGE_SIZE = 30;
@@ -134,6 +135,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const [sentFriendIds, setSentFriendIds] = useState(() => new Set());
   const [friendBusyIds, setFriendBusyIds] = useState(() => new Set());
   const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
+  const [vibeRingMap, setVibeRingMap] = useState(() => new Map());
+  const vibeRingCheckedRef = useRef(new Set());
   const listsRef = useRef({
     followers: [],
     following: [],
@@ -243,6 +246,32 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       useProfileStore.setState({ friendCount: Math.max(0, storeState.friendCount + friendDelta) });
     }
 
+    setTargetProfile((prev) => {
+      if (!prev || (prev.uid !== currentUserId && prev.id !== currentUserId)) return prev;
+      const patched = { ...prev };
+      let changed = false;
+      if (followerDelta && typeof prev.followerCount === 'number' && Number.isFinite(prev.followerCount)) {
+        patched.followerCount = Math.max(0, prev.followerCount + followerDelta);
+        patched.followersCount = patched.followerCount;
+        changed = true;
+      }
+      if (followingDelta && typeof prev.followingCount === 'number' && Number.isFinite(prev.followingCount)) {
+        patched.followingCount = Math.max(0, prev.followingCount + followingDelta);
+        changed = true;
+      }
+      if (friendDelta) {
+        const baseFriend = Number.isFinite(Number(prev.friendCount))
+          ? Number(prev.friendCount)
+          : (Number.isFinite(Number(storeState.friendCount)) ? Number(storeState.friendCount) : null);
+        if (baseFriend !== null) {
+          patched.friendCount = Math.max(0, baseFriend + friendDelta);
+          patched.friendsCount = patched.friendCount;
+          changed = true;
+        }
+      }
+      return changed ? patched : prev;
+    });
+
     const warmProf = readWarmProfile(currentUserId);
     if (warmProf) {
       const nextWarm = { ...warmProf };
@@ -270,6 +299,11 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     const nextCount = hasMoreFriends
       ? (existing !== null ? Math.max(existing, loadedFriends.length) : loadedFriends.length)
       : loadedFriends.length;
+    setTargetProfile((prev) => {
+      if (!prev || (prev.uid !== currentUserId && prev.id !== currentUserId)) return prev;
+      if (prev.friendCount === nextCount) return prev;
+      return { ...prev, friendCount: nextCount, friendsCount: nextCount };
+    });
     if (existing !== nextCount || (storeState.profile && storeState.profile.friendCount !== nextCount)) {
       useProfileStore.setState((s) => ({
         friendCount: nextCount,
@@ -286,7 +320,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   }, [currentUserId]);
 
   useEffect(() => {
-    const syncKey = `${propInitialTab || ''}|${location.pathname}|${location.search}|${isOwner ? '1' : '0'}`;
+    const syncKey = `${propInitialTab || ''}|${location.pathname}|${location.search}|${routeIsOwner ? '1' : '0'}`;
     if (lastRouteSyncKeyRef.current === syncKey) return;
     lastRouteSyncKeyRef.current = syncKey;
 
@@ -296,7 +330,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     }
     const searchTab = new URLSearchParams(location.search).get('tab')?.toLowerCase();
     if (searchTab && ['followers', 'following', 'friends', 'discover', 'requests'].includes(searchTab)) {
-      if (searchTab !== 'requests' || isOwner) {
+      if (searchTab !== 'requests' || routeIsOwner) {
         setActiveTab(searchTab);
         return;
       }
@@ -307,7 +341,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     else if (pathname.includes('/friends')) setActiveTab('friends');
     else if (pathname.includes('/discover')) setActiveTab('discover');
     else setActiveTab(derivedInitialTab);
-  }, [propInitialTab, location.pathname, location.search, isOwner, derivedInitialTab]);
+  }, [propInitialTab, location.pathname, location.search, routeIsOwner, derivedInitialTab]);
 
   const { follow, unfollow, cancelFollowRequest, friendCount: storeFriendCount } = useProfileStore();
 
@@ -792,6 +826,11 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           void socialGraphService.getFriendCount(currentUserId)
             .then((fc) => {
               if (!isMounted || typeof fc !== 'number') return;
+              setTargetProfile((prev) => (
+                prev && (prev.uid === currentUserId || prev.id === currentUserId)
+                  ? { ...prev, friendCount: fc, friendsCount: fc }
+                  : prev
+              ));
               useProfileStore.setState((s) => ({
                 friendCount: fc,
                 profile: s.profile && (s.profile.uid === currentUserId || s.profile.id === currentUserId)
@@ -1241,14 +1280,14 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           setFriends(markRequested);
           setSuggestions(markRequested);
           if (isOwner) {
-            writeWarmConnections(currentUserId, currentUserId, {
+            persistWarmPatch({
               followers: nextFollowers,
               following: nextFollowing,
               friends: nextFriends,
               suggestions: nextSuggestions,
               receivedFriendRequests: latest.receivedFriendRequests,
               followRequests: latest.followRequests,
-            });
+            }, currentUserId);
           }
           window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
             detail: { targetUserId: targetId, followState: 'requested' },
@@ -1274,14 +1313,14 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const nextFollowing = applyFollowing(latest.following);
           const nextFriends = optimisticMutual ? applyMutualFriend(latest.friends) : updater(latest.friends);
           const nextSuggestions = updater(latest.suggestions);
-          writeWarmConnections(currentUserId, currentUserId, {
+          persistWarmPatch({
             followers: nextFollowers,
             following: nextFollowing,
             friends: nextFriends,
             suggestions: nextSuggestions,
             receivedFriendRequests: latest.receivedFriendRequests,
             followRequests: latest.followRequests,
-          });
+          }, currentUserId);
           if (!result?.alreadyFollowing) {
             applyOwnerCountDeltas({ followingDelta: 1, friendDelta: optimisticMutual ? 1 : 0 });
           }
@@ -1306,14 +1345,14 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const nextFollowing = filterOutTarget(latest.following);
           const nextFriends = filterOutTarget(latest.friends);
           const nextSuggestions = updater(latest.suggestions);
-          writeWarmConnections(currentUserId, currentUserId, {
+          persistWarmPatch({
             followers: nextFollowers,
             following: nextFollowing,
             friends: nextFriends,
             suggestions: nextSuggestions,
             receivedFriendRequests: latest.receivedFriendRequests,
             followRequests: latest.followRequests,
-          });
+          }, currentUserId);
           if (!result?.alreadyNotFollowing) {
             applyOwnerCountDeltas({ followingDelta: -1, friendDelta: prevSnapshot.isMutualFriend ? -1 : 0 });
           }
@@ -1415,6 +1454,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
   const handleRespondFriendRequest = useCallback(async (requestId, accept) => {
     if (!currentUserId || !requestId || requestBusyIds.has(requestId)) return;
+    lastSelfMutationAtRef.current = Date.now();
     const req = receivedFriendRequests.find((r) => r.id === requestId) || null;
     setRequestBusyIds((prev) => new Set(prev).add(requestId));
     try {
@@ -1463,16 +1503,16 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           following: nextFollowing,
           friends: nextFriends,
           receivedFriendRequests: nextReqs,
-        });
+        }, currentUserId);
         applyOwnerCountDeltas({
           followerDelta: res?.createdForward && !alreadyFollower ? 1 : (!alreadyFollower && !res ? 1 : 0),
           followingDelta: res?.createdReverse && !alreadyFollowing ? 1 : (!alreadyFollowing && !res ? 1 : 0),
           friendDelta: alreadyFriend ? 0 : 1,
         });
       } else {
-        persistWarmPatch({ receivedFriendRequests: nextReqs });
+        persistWarmPatch({ receivedFriendRequests: nextReqs }, currentUserId);
       }
-      setRefreshNonce((n) => n + 1);
+      lastSelfMutationAtRef.current = Date.now();
     } catch (err) {
       toast.error(err?.message || 'Could not update friend request');
     } finally {
@@ -1486,6 +1526,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
   const handleRespondFollowRequest = useCallback(async (requestId, approve) => {
     if (!currentUserId || !requestId || requestBusyIds.has(requestId)) return;
+    lastSelfMutationAtRef.current = Date.now();
     const req = followRequests.find((r) => r.id === requestId) || null;
     setRequestBusyIds((prev) => new Set(prev).add(requestId));
     try {
@@ -1538,15 +1579,15 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           following: nextFollowing,
           friends: nextFriends,
           followRequests: nextFollowReqs,
-        });
+        }, currentUserId);
         applyOwnerCountDeltas({
           followerDelta: alreadyFollower ? 0 : 1,
           friendDelta: isAlsoFollowing && !alreadyFriend ? 1 : 0,
         });
       } else {
-        persistWarmPatch({ followRequests: nextFollowReqs });
+        persistWarmPatch({ followRequests: nextFollowReqs }, currentUserId);
       }
-      setRefreshNonce((n) => n + 1);
+      lastSelfMutationAtRef.current = Date.now();
     } catch (err) {
       toast.error(err?.message || 'Could not update follow request');
     } finally {
@@ -1620,9 +1661,14 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   // 30. Prefer the profile's aggregate; fall back to the loaded page with a
   // "+" while more pages exist.
   const tabCount = (tab, authoritative, loaded) => {
-    const total = Number(authoritative);
-    if (Number.isFinite(total) && total >= 0) return total;
-    return hasMore[tab] ? `${loaded}+` : loaded;
+    if (authoritative !== null && authoritative !== undefined && authoritative !== '') {
+      const total = Number(authoritative);
+      if (Number.isFinite(total) && total >= 0) return total;
+    }
+    if (loaded > 0 || loadedTabsRef.current.has(tab)) {
+      return hasMore[tab] ? `${loaded}+` : loaded;
+    }
+    return null;
   };
 
   const tabs = useMemo(() => [
@@ -1643,8 +1689,62 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     },
     tabVisible.requests && { id: 'requests', label: 'Requests', count: combinedRequestsCount, icon: Inbox },
     tabVisible.discover && { id: 'discover', label: 'Discover', count: (discoverLoaded || suggestions.length > 0) ? suggestions.length : null, icon: UserPlus },
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   ].filter(Boolean), [tabVisible, targetProfile?.followerCount, targetProfile?.followingCount, targetProfile?.friendCount, storeFriendCount, followers.length, following.length, friends.length, hasMore, combinedRequestsCount, suggestions.length, discoverLoaded, isOwner]);
+
+  useEffect(() => {
+    vibeRingCheckedRef.current = new Set();
+    setVibeRingMap(new Map());
+  }, [currentUserId, refreshNonce]);
+
+  useEffect(() => {
+    if (!currentUserId) return;
+    const candidateIds = new Set();
+    viewerMutuals.slice(0, 12).forEach((m) => {
+      const id = m?.id || m?.uid;
+      if (id) candidateIds.add(id);
+    });
+    if (activeTab === 'requests') {
+      normalizedRequestItems.friend.slice(0, 30).forEach((r) => {
+        if (r?.fromUserId) candidateIds.add(r.fromUserId);
+      });
+      normalizedRequestItems.follow.slice(0, 30).forEach((r) => {
+        if (r?.fromUserId) candidateIds.add(r.fromUserId);
+      });
+    } else {
+      currentItems.slice(0, 45).forEach((u) => {
+        const id = u?.id || u?.uid;
+        if (id) candidateIds.add(id);
+      });
+    }
+    const pendingIds = Array.from(candidateIds).filter((id) => !vibeRingCheckedRef.current.has(id));
+    if (pendingIds.length === 0) return;
+
+    let cancelled = false;
+    pendingIds.forEach((id) => vibeRingCheckedRef.current.add(id));
+    getStoryService()
+      .getUserVibeRingStates(pendingIds, currentUserId)
+      .then((resMap) => {
+        if (cancelled || !(resMap instanceof Map) || resMap.size === 0) return;
+        setVibeRingMap((prev) => {
+          const next = new Map(prev);
+          resMap.forEach((val, k) => next.set(k, val));
+          return next;
+        });
+      })
+      .catch(() => {
+        pendingIds.forEach((id) => vibeRingCheckedRef.current.delete(id));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    currentUserId,
+    activeTab,
+    viewerMutuals,
+    currentItems,
+    normalizedRequestItems,
+    refreshNonce,
+  ]);
 
   const targetDisplayName = targetProfile
     ? resolveActorName([targetProfile.displayName, targetProfile.username], targetUserId)
@@ -1677,11 +1777,12 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     const onRefresh = () => {
       setRefreshNonce((n) => n + 1);
     };
-    const onConnectionsMutated = (e) => {
-      const reason = e?.detail?.reason;
-      const isSelfEcho = (!reason || reason === 'follow_updated') &&
-        (Date.now() - lastSelfMutationAtRef.current < 1200);
-      if (isSelfEcho) return;
+    const onConnectionsMutated = () => {
+      if (Date.now() - lastSelfMutationAtRef.current < 1500) return;
+      setRefreshNonce((n) => n + 1);
+    };
+    const onRequestChanged = () => {
+      if (Date.now() - lastSelfMutationAtRef.current < 1500) return;
       setRefreshNonce((n) => n + 1);
     };
     const onAuthorHidden = (e) => {
@@ -1719,21 +1820,21 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     };
     window.addEventListener('arvdoul:network_search_query', onSearchQuery);
     window.addEventListener('arvdoul:network_refresh', onRefresh);
-    window.addEventListener('arvdoul:friend-request-changed', onRefresh);
-    window.addEventListener('arvdoul:follow-request-changed', onRefresh);
+    window.addEventListener('arvdoul:friend-request-changed', onRequestChanged);
+    window.addEventListener('arvdoul:follow-request-changed', onRequestChanged);
     window.addEventListener('arvdoul:author_hidden', onAuthorHidden);
     window.addEventListener('arvdoul:follow-changed', onFollowChanged);
     // userService._invalidateUserCache broadcasts this after any graph mutation
     // (follow/unfollow/block/mute/restrict/accept). Without a listener an open
     // connections list kept the stale count/row after an action taken on the
-    // profile or a row menu. Self-originated follow toggles already patch rows
-    // and warm cache inline, so short-circuit immediate self echoes.
+    // profile or a row menu. Self-originated mutations already patch rows,
+    // counts, and warm cache inline, so short-circuit immediate self echoes.
     window.addEventListener('arvdoul:connections_mutated', onConnectionsMutated);
     return () => {
       window.removeEventListener('arvdoul:network_search_query', onSearchQuery);
       window.removeEventListener('arvdoul:network_refresh', onRefresh);
-      window.removeEventListener('arvdoul:friend-request-changed', onRefresh);
-      window.removeEventListener('arvdoul:follow-request-changed', onRefresh);
+      window.removeEventListener('arvdoul:friend-request-changed', onRequestChanged);
+      window.removeEventListener('arvdoul:follow-request-changed', onRequestChanged);
       window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);
       window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
       window.removeEventListener('arvdoul:connections_mutated', onConnectionsMutated);
@@ -1917,28 +2018,39 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                 const mid = m.id || m.uid;
                 const mName = resolveActorName([m.displayName, m.name, m.username], mid);
                 const mAvatar = getSafeAvatarUrl(m.photoURL, mName, mid);
+                const ring = vibeRingMap.get(mid);
                 return (
-                  <button
+                  <div
                     key={mid}
-                    type="button"
-                    onClick={() => navigate(`/profile/${mid}`)}
                     className={cn(
-                      "min-h-[44px] px-2.5 py-1.5 rounded-xl border flex items-center gap-2 shrink-0 transition-colors cursor-pointer",
+                      "min-h-[44px] px-2.5 py-1.5 rounded-xl border flex items-center gap-2 shrink-0 transition-colors",
                       isDark
                         ? "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08]"
                         : "bg-slate-50 hover:bg-slate-100 border-slate-200/80"
                     )}
                   >
-                    <LazyImage
+                    <ProfileAvatar
                       src={mAvatar}
-                      alt=""
-                      className="w-7 h-7 rounded-lg object-cover shrink-0"
-                      onError={(e) => { e.target.src = getSafeAvatarUrl(null, mName, mid); }}
+                      name={mName}
+                      userId={mid}
+                      size={28}
+                      shape="rounded"
+                      hasStory={Boolean(ring?.hasStory)}
+                      hasUnseen={Boolean(ring?.hasUnseen)}
+                      onStoryPress={ring?.hasStory ? () => navigate('/stories', { state: { vibeUserId: mid } }) : undefined}
+                      onPress={() => navigate(`/profile/${mid}`)}
                     />
-                    <span className={cn("text-xs font-semibold max-w-[120px] truncate", isDark ? "text-slate-100" : "text-slate-800")}>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/profile/${mid}`)}
+                      className={cn(
+                        "min-h-[32px] text-xs font-semibold max-w-[120px] truncate cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded",
+                        isDark ? "text-slate-100" : "text-slate-800"
+                      )}
+                    >
                       {mName}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -2134,23 +2246,24 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                           : "bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300"
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/profile/${peerId}`)}
-                        className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-arvdoul-purple rounded-xl"
-                      >
-                        <div className={cn(
-                          "w-12 h-12 rounded-xl overflow-hidden border shrink-0",
-                          isDark ? "border-white/10 bg-white/[0.05]" : "border-slate-200 bg-slate-100"
-                        )}>
-                          <LazyImage
-                            src={safeAvatar}
-                            alt={peerName}
-                            className="w-full h-full object-cover"
-                            onError={(e) => { e.target.src = getSafeAvatarUrl(null, peerName, peerId); }}
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <ProfileAvatar
+                          src={safeAvatar}
+                          name={peerName}
+                          userId={peerId}
+                          size={48}
+                          shape="rounded"
+                          isVerified={Boolean(peer.isVerified)}
+                          hasStory={Boolean(vibeRingMap.get(peerId)?.hasStory)}
+                          hasUnseen={Boolean(vibeRingMap.get(peerId)?.hasUnseen)}
+                          onStoryPress={vibeRingMap.get(peerId)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: peerId } }) : undefined}
+                          onPress={() => navigate(`/profile/${peerId}`)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/profile/${peerId}`)}
+                          className="min-w-0 flex-1 min-h-[44px] cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-arvdoul-purple rounded-xl"
+                        >
                           <div className="flex items-center gap-1.5">
                             <span className={cn("text-sm font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>
                               {peerName}
@@ -2162,8 +2275,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                             <span aria-hidden="true">·</span>
                             <span>Wants to be friends</span>
                           </div>
-                        </div>
-                      </button>
+                        </button>
+                      </div>
 
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -2220,23 +2333,24 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                           : "bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300"
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/profile/${peerId}`)}
-                        className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-arvdoul-purple rounded-xl"
-                      >
-                        <div className={cn(
-                          "w-12 h-12 rounded-xl overflow-hidden border shrink-0",
-                          isDark ? "border-white/10 bg-white/[0.05]" : "border-slate-200 bg-slate-100"
-                        )}>
-                          <LazyImage
-                            src={safeAvatar}
-                            alt={peerName}
-                            className="w-full h-full object-cover"
-                            onError={(e) => { e.target.src = getSafeAvatarUrl(null, peerName, peerId); }}
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <ProfileAvatar
+                          src={safeAvatar}
+                          name={peerName}
+                          userId={peerId}
+                          size={48}
+                          shape="rounded"
+                          isVerified={Boolean(peer.isVerified)}
+                          hasStory={Boolean(vibeRingMap.get(peerId)?.hasStory)}
+                          hasUnseen={Boolean(vibeRingMap.get(peerId)?.hasUnseen)}
+                          onStoryPress={vibeRingMap.get(peerId)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: peerId } }) : undefined}
+                          onPress={() => navigate(`/profile/${peerId}`)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/profile/${peerId}`)}
+                          className="min-w-0 flex-1 min-h-[44px] cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-arvdoul-purple rounded-xl"
+                        >
                           <div className="flex items-center gap-1.5">
                             <span className={cn("text-sm font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>
                               {peerName}
@@ -2248,8 +2362,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                             <span aria-hidden="true">·</span>
                             <span>Requested to follow you</span>
                           </div>
-                        </div>
-                      </button>
+                        </button>
+                      </div>
 
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -2310,27 +2424,24 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                       : "bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300"
                   )}
                 >
-                  {/* Left: Avatar + Identity */}
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/profile/${rowId}`)}
-                    className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-arvdoul-purple rounded-xl"
-                  >
-                    <div className={cn(
-                      "w-12 h-12 rounded-xl overflow-hidden border shrink-0",
-                      isDark ? "border-white/10 bg-slate-800" : "border-slate-200 bg-slate-100"
-                    )}>
-                      <LazyImage
-                        src={safeAvatar}
-                        alt={rowName}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.target.src = getSafeAvatarUrl(null, rowName, rowId);
-                        }}
-                      />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
+                  {/* Left: Avatar (with active Vibe Ring when available) + Identity */}
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <ProfileAvatar
+                      src={safeAvatar}
+                      name={rowName}
+                      userId={rowId}
+                      size={48}
+                      shape="rounded"
+                      hasStory={Boolean(vibeRingMap.get(rowId)?.hasStory)}
+                      hasUnseen={Boolean(vibeRingMap.get(rowId)?.hasUnseen)}
+                      onStoryPress={vibeRingMap.get(rowId)?.hasStory ? () => navigate('/stories', { state: { vibeUserId: rowId } }) : undefined}
+                      onPress={() => navigate(`/profile/${rowId}`)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/profile/${rowId}`)}
+                      className="min-w-0 flex-1 min-h-[44px] cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-arvdoul-purple rounded-xl"
+                    >
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={cn(
                           "text-sm font-semibold truncate",
@@ -2388,8 +2499,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                           {rowUser.bio}
                         </p>
                       )}
-                    </div>
-                  </button>
+                    </button>
+                  </div>
 
                   {/* Right Actions */}
                   <div className="flex items-center gap-2 shrink-0">

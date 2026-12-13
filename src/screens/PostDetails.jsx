@@ -98,28 +98,32 @@ export default function PostDetails() {
       shared = true;
     }
 
-    if (shared && post?.id) {
-      const nextShares = (post.stats?.shares ?? 0) + 1;
-      setPost((prev) =>
-        prev
-          ? {
-              ...prev,
-              stats: {
-                ...(prev.stats || {}),
-                shares: nextShares,
-              },
-            }
-          : prev
-      );
-      countersManager.seedCachedCounts({ docPath: `posts/${post.id}`, stats: { shares: nextShares } });
-      if (currentUser?.uid) {
-        patchWarmFeedPost(currentUser.uid, post.id, (p) => ({
-          ...p,
-          stats: { ...(p.stats || {}), shares: nextShares },
-        }));
-        firestoreService.sharePost?.(post.id, currentUser.uid).catch((e) => {
-          __log.warn('[PostDetails] share not recorded', e?.message);
+    if (shared && post?.id && currentUser?.uid) {
+      try {
+        const res = await firestoreService.sharePost?.(post.id, currentUser.uid, {
+          channel: typeof navigator.share === 'function' ? 'native' : 'copy',
         });
+        if (res?.counted === true) {
+          const nextShares = (post.stats?.shares ?? 0) + 1;
+          setPost((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  stats: {
+                    ...(prev.stats || {}),
+                    shares: nextShares,
+                  },
+                }
+              : prev
+          );
+          countersManager.seedCachedCounts({ docPath: `posts/${post.id}`, stats: { shares: nextShares } });
+          patchWarmFeedPost(currentUser.uid, post.id, (p) => ({
+            ...p,
+            stats: { ...(p.stats || {}), shares: nextShares },
+          }));
+        }
+      } catch (e) {
+        __log.warn('[PostDetails] share not recorded', e?.message);
       }
     }
   }, [post?.id, post?.content, post?.stats?.shares, currentUser?.uid]);

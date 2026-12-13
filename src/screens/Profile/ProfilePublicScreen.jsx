@@ -712,8 +712,9 @@ export default function ProfilePublicScreen() {
       coinCandidates: [profileData.coins, profileData.coinBalance],
       userId,
     });
+    const resolvedLiveLikes = unknownNumber(likesCountForTarget);
     const publicLikeCandidates = [
-      likesCountForTarget,
+      resolvedLiveLikes,
       profileData.likesReceived,
       profileData.likesCount,
       profileData.metrics?.likesCount,
@@ -722,7 +723,7 @@ export default function ProfilePublicScreen() {
       .map((candidate) => unknownNumber(candidate))
       .filter((n) => n !== null && Number.isInteger(n) && n >= 0);
     const resolvedLikes = publicLikeCandidates.length > 0
-      ? Math.max(...publicLikeCandidates)
+      ? (resolvedLiveLikes !== null ? resolvedLiveLikes : Math.max(...publicLikeCandidates))
       : null;
     const isExplicitCreator = Boolean(
       profileData.isCreator === true ||

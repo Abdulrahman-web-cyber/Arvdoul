@@ -101,7 +101,7 @@ export default function LayersPanel({
                 className={`group relative flex items-center justify-between p-2 rounded-xl transition-all duration-150 cursor-pointer border ${
                   isSelected
                     ? isDark
-                      ? 'bg-gradient-to-r from-purple-900/60 to-indigo-900/40 border-purple-500/80 shadow-lg shadow-purple-500/20 ring-1 ring-purple-400/40'
+                      ? 'bg-gradient-to-r from-purple-900/60 to-indigo-900/40 border-purple-500/80 shadow-sm ring-1 ring-purple-400/40'
                       : 'bg-purple-50 border-purple-400 shadow-sm ring-1 ring-purple-300'
                     : isDark
                       ? 'bg-white/5 hover:bg-white/10 border-white/5 text-gray-300'

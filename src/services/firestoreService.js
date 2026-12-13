@@ -73,6 +73,8 @@ class EnterpriseFirestoreService {
     // impossible.
     this.viewerStateCache = new Map();
     this.viewerStateInflight = new Map();
+    this.inflightShares = new Map();
+    this.localSharedPosts = new Map();
     this.subscriptions = new Map();
     // One underlying Firestore listener per post, fanned out to every consumer.
     // Replacing the previous callback on each subscribe silently stopped an
@@ -783,17 +785,8 @@ class EnterpriseFirestoreService {
     const minimumExpected = Number(options.minimumExpected) || 0;
     if (!options.forceRefresh) {
       const cached = this.cache.get(cacheKey);
-      if (typeof cached === 'number') {
-        // A cached count below the page's own visible sum is stale; recompute
-        // instead of returning a total smaller than the grid already shows.
-        if (cached >= minimumExpected && cached > 0) return cached;
-        if (cached >= minimumExpected && cached === 0) {
-          if (Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
-            this.cache.set(cacheKey, preloadedLikes);
-            return preloadedLikes;
-          }
-          return cached;
-        }
+      if (typeof cached === 'number' && cached >= minimumExpected) {
+        return cached;
       }
     }
     try {
@@ -816,30 +809,6 @@ class EnterpriseFirestoreService {
         conditions.push(where('isDeleted', '==', false));
         conditions.push(where('visibility', '==', 'public'));
       }
-      const hasExplicitZeroLikes =
-        Number.isFinite(preloadedLikes) &&
-        preloadedLikes === 0 &&
-        (options.postsCount === 0 || 'likesCount' in (options.profileMetrics || {}));
-      if (
-        !options.forceRefresh &&
-        Number.isFinite(preloadedLikes) &&
-        (preloadedLikes > 0 || hasExplicitZeroLikes) &&
-        preloadedLikes >= minimumExpected
-      ) {
-        this.cache.set(cacheKey, preloadedLikes);
-        return preloadedLikes;
-      }
-      const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
-      const serverTotal = Number(profileSnap?.exists?.() ? (profileSnap.data()?.metrics?.likesCount ?? profileSnap.data()?.metrics?.totalLikes) : NaN);
-      if (
-        !options.forceRefresh &&
-        Number.isFinite(serverTotal) &&
-        (serverTotal > 0 || (serverTotal === 0 && options.postsCount === 0)) &&
-        serverTotal >= minimumExpected
-      ) {
-        this.cache.set(cacheKey, serverTotal);
-        return serverTotal;
-      }
 
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));
       const snap = await getDocs(query(postsRef, ...conditions, limit(effectiveLimit)));
@@ -848,9 +817,8 @@ class EnterpriseFirestoreService {
         .filter((p) => p && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled');
 
       if (posts.length === 0) {
-        const resolvedZero = Number.isFinite(serverTotal) && serverTotal >= 0 ? serverTotal : 0;
-        this.cache.set(cacheKey, resolvedZero);
-        return resolvedZero;
+        this.cache.set(cacheKey, 0);
+        return 0;
       }
 
       await countersManager.applyAll({
@@ -870,24 +838,25 @@ class EnterpriseFirestoreService {
         }
       }
 
-      const safeMetric = Number.isFinite(serverTotal) && serverTotal > 0
-        ? serverTotal
-        : (Number.isFinite(preloadedLikes) && preloadedLikes > 0 ? preloadedLikes : 0);
-
-      // A truncated sample is not a total. Reporting it as one undercounted
-      // every prolific author's lifetime likes, so use serverTotal if available else unknown.
+      // A truncated sample (>250 posts) is not a complete lifetime sum, so
+      // check the server-side metrics aggregate only when truncated.
       if (snap.size >= effectiveLimit) {
-        if (Number.isFinite(serverTotal) && serverTotal >= 0) {
-          const best = Math.max(serverTotal, totalLikes);
+        const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
+        const serverTotal = Number(profileSnap?.exists?.() ? (profileSnap.data()?.metrics?.likesCount ?? profileSnap.data()?.metrics?.totalLikes) : NaN);
+        const safeFallback = Number.isFinite(serverTotal) && serverTotal >= 0
+          ? serverTotal
+          : (Number.isFinite(preloadedLikes) && preloadedLikes >= 0 ? preloadedLikes : NaN);
+        if (Number.isFinite(safeFallback)) {
+          const best = Math.max(safeFallback, totalLikes);
           this.cache.set(cacheKey, best);
           return best;
         }
         logger.debug('getUserTotalPostLikes: sample truncated, total unavailable', { userId });
         return null;
       }
-      const finalLikes = Math.max(totalLikes, safeMetric);
-      this.cache.set(cacheKey, finalLikes);
-      return finalLikes;
+
+      this.cache.set(cacheKey, totalLikes);
+      return totalLikes;
     } catch (error) {
       logger.debug('getUserTotalPostLikes fallback to null', { userId, error: error?.message });
       return null;
@@ -1472,11 +1441,20 @@ class EnterpriseFirestoreService {
           }
         }
       }
-      if (updateLikesTotal && field === 'likes' && resolvedAuthorId) {
-        const likesPrefix = `user_posts_likes_${resolvedAuthorId}_`;
-        for (const [key, value] of entries) {
-          if (key.startsWith(likesPrefix) && typeof value === 'number' && Number.isFinite(value)) {
-            this.cache.set(key, Math.max(0, value + numericDelta));
+      if (updateLikesTotal && field === 'likes') {
+        if (resolvedAuthorId) {
+          const likesPrefix = `user_posts_likes_${resolvedAuthorId}_`;
+          for (const [key, value] of entries) {
+            if (key.startsWith(likesPrefix) && typeof value === 'number' && Number.isFinite(value)) {
+              this.cache.set(key, Math.max(0, value + numericDelta));
+            }
+          }
+        } else {
+          // If authorId was not stored on the cached snapshot, clear cached totals so the next read recomputes.
+          for (const [key] of entries) {
+            if (key.startsWith('user_posts_likes_')) {
+              this.cache.delete(key);
+            }
           }
         }
       }
@@ -1532,7 +1510,7 @@ class EnterpriseFirestoreService {
           stats: { ...(p.stats || {}), comments: Math.max(0, (p.stats?.comments ?? 1) - 1) },
         }));
         warmPatched = true;
-      } else if (detail.type === 'shared') {
+      } else if (detail.type === 'shared' && detail.counted !== false) {
         patchWarmFeedPost(uid, detail.postId, (p) => ({
           ...p,
           stats: { ...(p.stats || {}), shares: (p.stats?.shares ?? 0) + 1 },
@@ -1541,6 +1519,45 @@ class EnterpriseFirestoreService {
       }
       window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail: { ...detail, _warmPatched: warmPatched } }));
     } catch { /* ignore */ }
+  }
+
+  _hasLocalSharedPost(postId, userId) {
+    if (!postId || !userId) return false;
+    try {
+      const mem = this.localSharedPosts?.get(userId);
+      if (mem?.has(postId)) return true;
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(`arvdoul_shared_posts_${userId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.includes(postId)) {
+            if (!mem) this.localSharedPosts.set(userId, new Set(parsed));
+            return true;
+          }
+        }
+      }
+    } catch { /* ignore */ }
+    return false;
+  }
+
+  _rememberLocalSharedPost(postId, userId) {
+    if (!postId || !userId) return;
+    try {
+      let set = this.localSharedPosts?.get(userId);
+      if (!set) {
+        set = new Set();
+        this.localSharedPosts.set(userId, set);
+      }
+      set.add(postId);
+      if (typeof localStorage !== 'undefined') {
+        const items = Array.from(set).slice(-300);
+        localStorage.setItem(`arvdoul_shared_posts_${userId}`, JSON.stringify(items));
+      }
+    } catch { /* ignore */ }
+  }
+
+  hasUserSharedPost(postId, userId) {
+    return this._hasLocalSharedPost(postId, userId);
   }
 
   /**
@@ -1635,63 +1652,94 @@ class EnterpriseFirestoreService {
   }
 
   async sharePost(postId, userId) {
-    await this.ensureInitialized();
-    try {
-      const { collection, doc, serverTimestamp, getDoc } = this.firestoreMethods;
-      // Deterministic share record: the caller retries this call up to three
-      // times, so a random id (addDoc) turned one share into two or three
-      // records and increments. The counter moves only once the record exists.
-      const shareRef = doc(collection(this.firestore, 'shares'), `${userId}_${postId}`);
-      const existingShare = await getDoc(shareRef);
-      const isNewShare = !existingShare.exists();
-      if (isNewShare) {
-        await this.firestoreMethods.setDoc(shareRef, { postId, userId, sharedAt: serverTimestamp() }, { merge: true });
-        await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
-      }
-      const userShareRef = doc(this.firestore, 'users', userId, 'shared_posts', postId);
-      await this.firestoreMethods.setDoc(userShareRef, { postId, sharedAt: serverTimestamp() }, { merge: true });
-      const shareSeedHint = this._getCachedPostStatSeed(postId, 'shares');
-      const shareDelta = isNewShare ? 1 : 0;
-      this._patchCachedPostStat(postId, 'shares', shareDelta);
-      countersManager.invalidate({
-        docPath: `posts/${postId}`,
-        field: 'shares',
-        preserveOptimistic: true,
-        delta: shareDelta,
-        seedHint: shareSeedHint,
-      });
-      auditLogger.log('content.share', { userId, meta: { postId } });
-      this._emitPostMutation({ type: 'shared', postId, viewerId: userId });
-      // Best-effort XP; sharing is already recorded, so a failure must not fail
-      // the share. `source` makes the award idempotent server-side.
+    const options = arguments[2] || {};
+    if (!postId || !userId) return { success: false, counted: false, alreadyShared: false };
+    const inflightKey = `${userId}_${postId}`;
+    if (this.inflightShares.has(inflightKey)) return this.inflightShares.get(inflightKey);
+
+    const task = (async () => {
+      await this.ensureInitialized();
       try {
-        const { levelSystemService } = await import('./levelSystemService.js');
-        levelSystemService
-          .awardExperience({ userId, action: 'post_shared', source: postId })
-          .catch((err) => logger.warn('Share XP award failed', { postId, error: err?.message }));
-      } catch (e) {
-        logger.warn('Share XP award failed', { postId, error: e?.message });
+        const { collection, doc, serverTimestamp, getDoc, setDoc } = this.firestoreMethods;
+        const shareRef = doc(collection(this.firestore, 'shares'), `${userId}_${postId}`);
+        const userShareRef = doc(this.firestore, 'users', userId, 'shared_posts', postId);
+        const locallyShared = this._hasLocalSharedPost(postId, userId);
+        let isNewShare = !locallyShared;
+        if (isNewShare) {
+          const [existingShare, existingUserShare] = await Promise.all([
+            getDoc(shareRef).catch(() => null),
+            getDoc(userShareRef).catch(() => null),
+          ]);
+          isNewShare = !existingShare?.exists?.() && !existingUserShare?.exists?.();
+        }
+        const channel = typeof options?.channel === 'string' ? options.channel : 'share';
+        if (isNewShare) {
+          await setDoc(shareRef, { postId, userId, channel, sharedAt: serverTimestamp() }, { merge: true });
+          await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
+        }
+        if (isNewShare || !locallyShared) {
+          await setDoc(
+            userShareRef,
+            { postId, channel, sharedAt: serverTimestamp() },
+            { merge: true }
+          ).catch((err) => {
+            logger.debug('userShareRef mirror skipped', { postId, error: err?.message });
+          });
+        }
+        this._rememberLocalSharedPost(postId, userId);
+
+        if (isNewShare) {
+          const shareSeedHint = this._getCachedPostStatSeed(postId, 'shares');
+          this._patchCachedPostStat(postId, 'shares', 1);
+          countersManager.invalidate({
+            docPath: `posts/${postId}`,
+            field: 'shares',
+            preserveOptimistic: true,
+            delta: 1,
+            seedHint: shareSeedHint,
+          });
+          auditLogger.log('content.share', { userId, meta: { postId, channel } });
+          this._emitPostMutation({ type: 'shared', postId, viewerId: userId, counted: true, channel });
+          // Best-effort XP; sharing is already recorded, so a failure must not fail
+          // the share. `source` makes the award idempotent server-side.
+          try {
+            const { levelSystemService } = await import('./levelSystemService.js');
+            levelSystemService
+              .awardExperience({ userId, action: 'post_shared', source: postId })
+              .catch((err) => logger.warn('Share XP award failed', { postId, error: err?.message }));
+          } catch (e) {
+            logger.warn('Share XP award failed', { postId, error: e?.message });
+          }
+          // Best-effort share notification to post author
+          getDoc(doc(this.firestore, 'posts', postId)).then((postSnap) => {
+            const authorId = postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null;
+            if (!authorId || authorId === userId) return;
+            return import('./notificationsService.js').then(({ getNotificationsService }) =>
+              getNotificationsService().sendNotification({
+                type: 'share',
+                recipientId: authorId,
+                senderId: userId,
+                title: 'Post shared',
+                message: '',
+                actionUrl: `/post/${postId}`,
+                metadata: { postId },
+              })
+            );
+          }).catch((err) => logger.warn('Share notification failed', { postId, error: err?.message }));
+        }
+
+        return { success: true, counted: isNewShare, alreadyShared: !isNewShare };
+      } catch (error) {
+        throw enhanceError(error, 'Failed to share post');
+      } finally {
+        if (this.inflightShares.get(inflightKey) === task) {
+          this.inflightShares.delete(inflightKey);
+        }
       }
-      // Best-effort share notification to post author
-      if (isNewShare) {
-        getDoc(doc(this.firestore, 'posts', postId)).then((postSnap) => {
-          const authorId = postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null;
-          if (!authorId || authorId === userId) return;
-          return import('./notificationsService.js').then(({ getNotificationsService }) =>
-            getNotificationsService().sendNotification({
-              type: 'share',
-              recipientId: authorId,
-              senderId: userId,
-              title: 'Post shared',
-              message: '',
-              actionUrl: `/post/${postId}`,
-              metadata: { postId },
-            })
-          );
-        }).catch((err) => logger.warn('Share notification failed', { postId, error: err?.message }));
-      }
-      return { success: true };
-    } catch (error) { throw enhanceError(error, 'Failed to share post'); }
+    })();
+
+    this.inflightShares.set(inflightKey, task);
+    return task;
   }
 
   // A repost is a first-class post authored by the reposter that references the
@@ -2568,7 +2616,8 @@ const firestoreService = {
   batchDeletePosts: (ids, uid, isAdmin) => getFirestoreService().batchDeletePosts(ids, uid, isAdmin),
   likePost: (pid, uid) => getFirestoreService().likePost(pid, uid),
   unlikePost: (pid, uid) => getFirestoreService().unlikePost(pid, uid),
-  sharePost: (pid, uid) => getFirestoreService().sharePost(pid, uid),
+  sharePost: (pid, uid, opts) => getFirestoreService().sharePost(pid, uid, opts),
+  hasUserSharedPost: (pid, uid) => getFirestoreService().hasUserSharedPost(pid, uid),
   repostPost: (pid, uid) => getFirestoreService().repostPost(pid, uid),
   savePost: (pid, uid) => getFirestoreService().savePost(pid, uid),
   unsavePost: (pid, uid) => getFirestoreService().unsavePost(pid, uid),

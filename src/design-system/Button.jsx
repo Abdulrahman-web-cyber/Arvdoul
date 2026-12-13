@@ -11,17 +11,17 @@ import { cn } from '../lib/utils.js';
 
 const VARIANTS = {
   primary:
-    'bg-arvdoul-gradient text-white shadow-md shadow-black/15 hover:shadow-lg',
+    'bg-arvdoul-gradient text-white shadow-sm shadow-black/15 hover:brightness-105',
   secondary:
-    'bg-white/10 dark:bg-white/10 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-white/15 hover:bg-white/20 dark:hover:bg-white/20 backdrop-blur-sm',
+    'bg-white/85 dark:bg-white/[0.08] text-slate-800 dark:text-slate-100 border border-slate-200/90 dark:border-white/12 hover:bg-white dark:hover:bg-white/[0.14] backdrop-blur-md',
   ghost:
     'text-slate-700 dark:text-slate-200 hover:bg-slate-900/5 dark:hover:bg-white/10',
   outline:
     'border-2 border-indigo-500 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10',
   destructive:
-    'bg-red-500 text-white hover:bg-red-600 shadow-md shadow-black/15',
+    'bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-black/15',
   success:
-    'bg-emerald-500 text-white hover:bg-emerald-600 shadow-md shadow-black/15',
+    'bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-black/15',
 };
 
 const SIZES = {

@@ -522,20 +522,14 @@ export default function ExportModal({
         initial={{ opacity: 0, scale: 0.94, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.94, y: 15 }}
-        className={`w-full max-w-xl rounded-3xl border shadow-2xl p-6 relative overflow-hidden ${
-          isDark
-            ? 'bg-gray-950/95 border-white/15 text-white'
-            : 'bg-white border-gray-200 text-gray-900'
+        className={`w-full max-w-xl rounded-3xl arv-glass-f p-6 relative overflow-hidden ${
+          isDark ? 'text-white' : 'text-gray-900'
         }`}
       >
-        {/* Glowing background ambient lights */}
-        <div className="absolute -top-24 -left-24 w-60 h-60 bg-purple-600/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -right-24 w-60 h-60 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
-
         {/* Modal Header */}
         <div className={`flex items-center justify-between pb-4 border-b relative z-10 ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-purple-600/40">
+            <div className="w-10 h-10 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white shadow-sm">
               <Film className="w-5 h-5" />
             </div>
             <div>
@@ -578,7 +572,7 @@ export default function ExportModal({
                         className={`p-2.5 rounded-2xl text-left transition-all border ${
                           isSelected
                             ? isDark
-                              ? 'bg-purple-600/30 border-purple-500 text-white ring-1 ring-purple-400/50 shadow-md shadow-purple-500/20'
+                              ? 'bg-purple-600/30 border-purple-500 text-white ring-1 ring-purple-400/50 shadow-sm'
                               : 'bg-purple-50 border-purple-500 text-purple-950 ring-1 ring-purple-400/40 shadow-sm'
                             : isDark
                               ? 'bg-white/5 hover:bg-white/10 border-white/10 text-gray-300'
@@ -744,7 +738,7 @@ export default function ExportModal({
 
                 <button
                   onClick={handleShareToFeed}
-                  className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-xs shadow-lg shadow-purple-600/30 transition-all"
+                  className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-arvdoul-gradient hover:opacity-95 text-white font-semibold text-xs shadow-sm transition-all"
                 >
                   <Share2 className="w-4 h-4" />
                   <span>{returnTo ? 'Use in Post' : 'Post to Feed'}</span>
@@ -766,7 +760,7 @@ export default function ExportModal({
 
             <button
               onClick={handleStartExport}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-purple-600/30 active:scale-95 transition-all"
+              className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white text-xs font-bold shadow-sm active:scale-95 transition-all"
             >
               <HardDrive className="w-4 h-4" />
               <span>Start Render</span>

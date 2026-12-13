@@ -119,20 +119,16 @@ export class SectionErrorBoundary extends Component {
 
       return (
         <div className="w-full max-w-xl mx-auto my-8 px-4 animate-in fade-in zoom-in-95 duration-200">
-          <div className="relative rounded-3xl p-6 sm:p-8 bg-white/95 dark:bg-[#0d1424]/90 border border-slate-200/90 dark:border-white/10 shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_16px_50px_rgba(0,0,0,0.5)] backdrop-blur-2xl text-center overflow-hidden">
-            {/* Ambient Background Glow Halo */}
-            <div className="absolute -top-20 -right-20 w-48 h-48 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-20 -left-20 w-48 h-48 bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
-
+          <div className="relative rounded-3xl p-6 sm:p-8 arv-glass-c text-center overflow-hidden">
             <div className="relative z-10 space-y-4">
               {/* Section Badge */}
-              <div className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+              <div className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide bg-arvdoul-purple/10 text-arvdoul-purple dark:text-purple-300 border border-arvdoul-purple/20">
                 <span>{sectionName}</span>
               </div>
 
-              {/* Glowing Icon Container */}
-              <div className="relative mx-auto w-16 h-16 rounded-2xl p-[2px] bg-arvdoul-gradient shadow-lg shadow-purple-500/20">
-                <div className="w-full h-full rounded-2xl bg-white dark:bg-[#080d19] flex items-center justify-center text-purple-600 dark:text-purple-400">
+              {/* Optical Icon Container */}
+              <div className="relative mx-auto w-16 h-16 rounded-2xl p-[2px] bg-arvdoul-gradient shadow-sm">
+                <div className="w-full h-full rounded-2xl bg-white dark:bg-[#080d19] flex items-center justify-center text-arvdoul-purple dark:text-purple-300">
                   <Icon className="w-8 h-8" />
                 </div>
               </div>
@@ -153,7 +149,7 @@ export class SectionErrorBoundary extends Component {
                   type="button"
                   onClick={this.handleReset}
                   disabled={isRetrying}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-bold text-xs sm:text-sm text-white bg-arvdoul-gradient hover:opacity-95 shadow-lg shadow-purple-500/25 active:scale-95 transition-all disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-bold text-xs sm:text-sm text-white bg-arvdoul-gradient hover:opacity-95 shadow-sm active:scale-95 transition-all disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${isRetrying ? 'animate-spin' : ''}`} />
                   <span>{isRetrying ? 'Syncing...' : 'Retry Loading'}</span>

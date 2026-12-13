@@ -67,11 +67,28 @@
   --arv-surface-dark: rgba(255, 255, 255, 0.06);
   --arv-surface-light: rgba(255, 255, 255, 0.8);
   --arv-border-dark: rgba(255, 255, 255, 0.08);
-  --arv-border-light: rgba(0, 0, 0, 0.08);
+  --arv-border-light: rgba(15, 23, 42, 0.08);
   --arv-text-primary-dark: #FFFFFF;
-  --arv-text-secondary-dark: rgba(255, 255, 255, 0.7);
+  --arv-text-secondary-dark: rgba(255, 255, 255, 0.72);
   --arv-text-primary-light: #111827;
-  --arv-text-secondary-light: rgba(0, 0, 0, 0.6);
+  --arv-text-secondary-light: rgba(17, 24, 39, 0.68);
+
+  /* Liquid Glass Materials A–F (light defaults; .dark overrides below) */
+  --arv-material-a-bg: rgba(246, 248, 252, 0.84);
+  --arv-material-a-border: rgba(15, 23, 42, 0.08);
+  --arv-material-a-highlight: rgba(255, 255, 255, 0.85);
+  --arv-material-b-bg: rgba(255, 255, 255, 0.86);
+  --arv-material-b-border: rgba(15, 23, 42, 0.08);
+  --arv-material-b-highlight: rgba(255, 255, 255, 0.90);
+  --arv-material-c-bg: rgba(255, 255, 255, 0.88);
+  --arv-material-c-border: rgba(15, 23, 42, 0.08);
+  --arv-material-c-highlight: rgba(255, 255, 255, 0.82);
+  --arv-material-d-bg: rgba(255, 255, 255, 0.95);
+  --arv-material-d-border: rgba(15, 23, 42, 0.10);
+  --arv-material-e-bg: rgba(3, 7, 27, 0.56);
+  --arv-material-e-border: rgba(255, 255, 255, 0.18);
+  --arv-material-f-bg: rgba(255, 255, 255, 0.96);
+  --arv-material-f-border: rgba(15, 23, 42, 0.10);
 
   /* Semantic */
   --arv-success: #10B981;
@@ -101,13 +118,13 @@
   --arv-radius-sheet: 28px;
   --arv-radius-full: 9999px;
 
-  /* Elevation */
-  --arv-shadow-sm: 0 1px 2px rgba(2, 4, 10, 0.1);
-  --arv-shadow-md: 0 4px 12px rgba(2, 4, 10, 0.15);
-  --arv-shadow-lg: 0 12px 32px rgba(2, 4, 10, 0.2);
-  --arv-shadow-dialog: 0 24px 64px rgba(2, 4, 10, 0.35);
-  --arv-shadow-glow: 0 0 20px rgba(139, 30, 243, 0.25);
-  --arv-shadow-glow-strong: 0 0 32px rgba(139, 30, 243, 0.45);
+  /* Zero-glow elevation */
+  --arv-shadow-sm: 0 1px 2px rgba(2, 4, 18, 0.12);
+  --arv-shadow-md: 0 4px 14px rgba(2, 4, 18, 0.18);
+  --arv-shadow-lg: 0 12px 32px rgba(2, 4, 18, 0.24);
+  --arv-shadow-dialog: 0 24px 64px rgba(2, 4, 18, 0.42);
+  --arv-shadow-glow: 0 6px 20px rgba(2, 4, 18, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --arv-shadow-glow-strong: 0 10px 28px rgba(2, 4, 18, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 
   /* Glass */
   --arv-glass-blur: 24px;
@@ -136,6 +153,24 @@
   --arv-z-sheet: 70;
   --arv-z-toast: 80;
   --arv-z-max: 100;
+}
+
+.dark {
+  --arv-material-a-bg: rgba(3, 7, 27, 0.78);
+  --arv-material-a-border: rgba(255, 255, 255, 0.09);
+  --arv-material-a-highlight: rgba(255, 255, 255, 0.10);
+  --arv-material-b-bg: rgba(6, 12, 36, 0.80);
+  --arv-material-b-border: rgba(255, 255, 255, 0.11);
+  --arv-material-b-highlight: rgba(255, 255, 255, 0.14);
+  --arv-material-c-bg: rgba(11, 20, 53, 0.76);
+  --arv-material-c-border: rgba(255, 255, 255, 0.09);
+  --arv-material-c-highlight: rgba(255, 255, 255, 0.08);
+  --arv-material-d-bg: rgba(13, 23, 61, 0.90);
+  --arv-material-d-border: rgba(255, 255, 255, 0.13);
+  --arv-material-e-bg: rgba(3, 7, 27, 0.58);
+  --arv-material-e-border: rgba(255, 255, 255, 0.14);
+  --arv-material-f-bg: rgba(8, 15, 46, 0.94);
+  --arv-material-f-border: rgba(255, 255, 255, 0.12);
 }
 
 /*

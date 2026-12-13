@@ -2594,10 +2594,14 @@ service cloud.firestore {
     // ==================== MISC (bounded write surfaces) ====================
     match /shares/{shareId} {
       // A share record names the sharer (`userId`) and the `postId` they
-      // shared. No client ever reads it (the share counter is a separate sharded
-      // counter), so a world-readable rule only exposed who shared what to any
-      // client. Scope the read to the sharer and admins.
-      allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
+      // shared. Allow a signed-in user to check their own deterministic
+      // `${uid()}_${postId}` record even before creation (`resource == null`),
+      // while denying strangers and preserving sharer-only list queries.
+      allow get: if isSignedIn() && (
+        (resource == null && shareId.matches('^' + uid() + '_.*$')) ||
+        (resource != null && (resource.data.userId == uid() || isAdmin()))
+      );
+      allow list: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
       // A share record is immutable and must name the sharer as its author;
       // `if isSignedIn()` let anyone rewrite or delete another user's shares.
       allow create: if isSignedIn() && request.resource.data.userId == uid();

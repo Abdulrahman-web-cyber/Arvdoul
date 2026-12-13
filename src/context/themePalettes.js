@@ -4,7 +4,7 @@
 // provider) so the design-token drift guard can import the values directly.
 // Surfaces derive from the design tokens; the brand violet is `tokens.color.brand.violet`.
 
-import { tokens, brandRgba } from '../design-system/tokens.js';
+import { tokens } from '../design-system/tokens.js';
 
 const { color: TOKEN_COLOR, shadow: TOKEN_SHADOW } = tokens;
 
@@ -28,9 +28,9 @@ export const LIGHT_THEME = {
     },
     shadow: {
       ambient: '0 20px 60px rgba(0,0,0,0.08)',
-      glow: `0 0 40px ${brandRgba(0.12)}`,
+      glow: '0 6px 20px rgba(15, 23, 42, 0.08)',
       directional: TOKEN_SHADOW.md,
-      card: '0 25px 80px rgba(0,0,0,0.08)',
+      card: '0 16px 40px rgba(15, 23, 42, 0.07)',
     },
     success: TOKEN_COLOR.semantic.success,
     warning: TOKEN_COLOR.semantic.warning,
@@ -38,10 +38,10 @@ export const LIGHT_THEME = {
     info: TOKEN_COLOR.semantic.info,
   },
   glass: {
-    small: 'backdrop-blur-md bg-white/50 border border-white/20',
-    medium: 'backdrop-blur-xl bg-white/60 border border-white/30',
-    large: 'backdrop-blur-2xl bg-white/70 border border-white/40',
-    ultra: 'backdrop-blur-3xl bg-white/80 border border-white/50',
+    small: 'backdrop-blur-md bg-white/60 border border-slate-900/[0.08]',
+    medium: 'backdrop-blur-xl bg-white/75 border border-slate-900/[0.08]',
+    large: 'backdrop-blur-2xl bg-white/85 border border-slate-900/[0.09]',
+    ultra: 'backdrop-blur-3xl bg-white/95 border border-slate-900/[0.10]',
   },
 };
 
@@ -64,10 +64,10 @@ export const DARK_THEME = {
       strong: 'rgba(255,255,255,0.20)',
     },
     shadow: {
-      ambient: '0 20px 60px rgba(0,0,0,0.4)',
-      glow: `0 0 40px ${brandRgba(0.25)}`,
+      ambient: '0 20px 60px rgba(2, 4, 18, 0.45)',
+      glow: '0 8px 24px rgba(2, 4, 18, 0.36)',
       directional: TOKEN_SHADOW.lg,
-      card: `0 25px 80px ${brandRgba(0.45)}`,
+      card: '0 18px 44px rgba(2, 4, 18, 0.42)',
     },
     success: '#34D399',
     warning: '#FBBF24',

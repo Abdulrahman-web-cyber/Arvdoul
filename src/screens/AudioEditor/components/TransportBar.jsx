@@ -75,7 +75,7 @@ export default function TransportBar({
         "px-4 py-2 rounded-xl border flex items-center gap-2 font-mono select-none",
         isDark ? "bg-[#03071B] border-white/10" : "bg-slate-950 border-gray-300 text-white"
       )}>
-        <span className="text-emerald-400 text-lg font-black tracking-widest drop-shadow-[0_0_8px_rgba(52,211,153,0.6)]">
+        <span className="text-emerald-400 text-lg font-black tracking-widest">
           {formatLEDTime(currentTime)}
         </span>
         <span className="text-gray-500 text-xs">/</span>
@@ -101,7 +101,7 @@ export default function TransportBar({
           onClick={onPlayPause}
           disabled={!canPlay}
           aria-label={isPlaying ? 'Pause' : 'Play'}
-          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-[0_0_25px_rgba(139,30,243,0.5)] hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:scale-100"
+          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:scale-100"
           style={{ background: BRAND_GRADIENT }}
           title={!canPlay ? 'Load audio to enable playback' : isPlaying ? 'Pause' : 'Play'}
         >
