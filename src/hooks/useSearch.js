@@ -79,7 +79,7 @@ export function useSearch() {
         __log.error('[useSearch] Suggestions error:', error);
         setSuggestions([]);
       }
-    }, 300),
+    }, 180),
     [setSuggestions]
   );
 
@@ -105,13 +105,31 @@ export function useSearch() {
       return;
     }
 
+    const effectiveFilters = options.filters || filters;
+    const effectiveViewer = options.userId ?? viewerId;
+    const isInitialPage = (!options.page || options.page === 0) && !options.cursor;
+    const hasCustomFilters = Boolean(
+      (effectiveFilters?.contentType && effectiveFilters.contentType !== 'all') ||
+      effectiveFilters?.verifiedOnly ||
+      (effectiveFilters?.sortBy && effectiveFilters.sortBy !== 'relevance')
+    );
+    const warmScope = isInitialPage && !hasCustomFilters
+      ? `q:${category}:${normalizedQuery.slice(0, 60)}`
+      : null;
+
+    if (warmScope && effectiveViewer && !options.background) {
+      const warm = readWarmSearch(effectiveViewer, warmScope);
+      if (warm && Array.isArray(warm.items) && warm.items.length > 0) {
+        setResults(warm.items);
+      }
+    }
+
     setLoading(true);
     setIsSearching(true);
     setShowSuggestions(false);
     setSearchError(null);
 
     try {
-      const effectiveFilters = options.filters || filters;
       const indices = category === 'all'
         ? ['users', 'posts', 'videos']
         : category === 'hashtags'
@@ -124,7 +142,7 @@ export function useSearch() {
         signal: controller.signal,
         filters: effectiveFilters,
         sortBy: options.sortBy || effectiveFilters?.sortBy,
-        userId: options.userId ?? viewerId,
+        userId: effectiveViewer,
         ...options,
         facetFilters: options.facetFilters || buildFacetFilters(effectiveFilters),
       });
@@ -132,10 +150,40 @@ export function useSearch() {
       if (controller.signal.aborted || reqSeq !== requestSeqRef.current || response?.aborted) return;
 
       if (response.success) {
-        setResults(response.items || []);
+        const items = response.items || [];
+        setResults(items);
         setHasMore(response.hasMore || false);
         setCursor(response.nextCursor || null);
         setSearchError(null);
+        if (warmScope && effectiveViewer && items.length > 0) {
+          writeWarmSearch(effectiveViewer, warmScope, {
+            items: items.slice(0, 20).map((it) => ({
+              id: it.id,
+              type: it.type,
+              source: it.source,
+              score: it.score,
+              raw: it.raw ? {
+                id: it.raw.id,
+                objectID: it.raw.objectID,
+                type: it.raw.type,
+                title: it.raw.title,
+                content: typeof it.raw.content === 'string' ? it.raw.content.slice(0, 220) : '',
+                displayName: it.raw.displayName,
+                name: it.raw.name,
+                username: it.raw.username,
+                authorId: it.raw.authorId,
+                authorName: it.raw.authorName,
+                authorUsername: it.raw.authorUsername,
+                authorPhoto: it.raw.authorPhoto,
+                photoURL: it.raw.photoURL,
+                thumbnailUrl: it.raw.thumbnailUrl,
+                isVerified: it.raw.isVerified,
+                stats: it.raw.stats,
+              } : null,
+            })),
+            savedAt: Date.now(),
+          });
+        }
         if (normalizedQuery) {
           addRecent(normalizedQuery);
         }

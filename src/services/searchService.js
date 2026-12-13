@@ -160,7 +160,7 @@ const SEARCH_CONFIG = {
     TTL: 300,
   },
 
-  DEBOUNCE_MS: 300,
+  DEBOUNCE_MS: 180,
 
   // Blocked-pair filtering: a blocked user's content must never surface in
   // search (moderation enforcement, AGENTS.md §7.17). The block set is read
@@ -659,6 +659,8 @@ class UltimateSearchService {
     const windowPages = Math.max(1, SEARCH_CONFIG.PAGINATION.FETCH_PAGES);
     const windowSize = Math.min(hitsPerPage * windowPages, SEARCH_CONFIG.MAX_HITS_PER_PAGE * windowPages);
     const windowPage = Math.floor((page * hitsPerPage) / windowSize);
+    const firestoreWindowPages = Math.min(windowPages, Math.max(2, page + 2));
+    const firestoreWindowSize = Math.min(hitsPerPage * firestoreWindowPages, SEARCH_CONFIG.MAX_HITS_PER_PAGE * windowPages);
 
     try {
       const algoliaSupported = indices.every((idx) => ['users', 'posts', 'videos'].includes(idx));
@@ -670,7 +672,7 @@ class UltimateSearchService {
         } catch (algoliaError) {
           if (isStale()) return { success: false, aborted: true, items: [] };
           if (SEARCH_CONFIG.FIRESTORE_FALLBACK.ENABLED) {
-            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: windowSize, cursorByIndex, filters, facetFilters, sortBy });
+            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy });
             if (isStale()) return { success: false, aborted: true, items: [] };
             resultsByType = fallbackResult.resultsByType;
             nextCursorByIndex = fallbackResult.nextCursorByIndex;
@@ -681,7 +683,7 @@ class UltimateSearchService {
         }
       } else {
         // Strict fallback when credentials aren't defined or category is Firestore-native
-        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: windowSize, cursorByIndex, filters, facetFilters, sortBy });
+        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy });
         if (isStale()) return { success: false, aborted: true, items: [] };
         resultsByType = fallbackResult.resultsByType;
         nextCursorByIndex = fallbackResult.nextCursorByIndex;
@@ -730,7 +732,6 @@ class UltimateSearchService {
       }
 
       finalHits = finalHits.filter((item) => isSafeFeedItem(item.raw || item));
-      const start = page * hitsPerPage;
       const effectiveWindowStartPage = Number.isFinite(options.windowStartPage)
         ? options.windowStartPage
         : windowPage * windowPages;
@@ -746,12 +747,11 @@ class UltimateSearchService {
         return Number.isFinite(nb) ? sum + nb : sum;
       }, 0);
       const total = source === 'algolia' && providerNbHits > 0 ? providerNbHits : windowTotal;
-      const pageFull = paginated.length === hitsPerPage;
       const hasRemainingInWindow = finalHits.length > sliceOffset + paginated.length;
       const providerHasMore = indices.some((idx) => Boolean(resultsByType[`_${idx}_metadata`]?.hasMore));
-      const hasMore = pageFull && (
+      const hasMore = (
         hasRemainingInWindow
-        || (source === 'algolia' && providerNbHits > start + paginated.length)
+        || (source === 'algolia' && providerNbHits > (windowPage + 1) * windowSize)
         || (source === 'firestore' && providerHasMore && Boolean(nextCursorByIndex && Object.keys(nextCursorByIndex).length > 0))
       );
       const totalPages = hitsPerPage > 0 ? Math.ceil(total / hitsPerPage) : 1;
@@ -1181,48 +1181,44 @@ class UltimateSearchService {
     };
     let lastSnapshot = null;
 
-    if (isHashtagQuery && tokens.length > 0) {
-      try {
-        const tagConstraints = [
-          where('authorIsPrivate', '==', false),
-          where('visibility', '==', 'public'),
-          where('status', '==', 'published'),
-          where('isDeleted', '==', false),
-          ...(resolvedType ? [where('type', '==', resolvedType)] : []),
-          where('hashtags', 'array-contains', tokens[0]),
-          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
-          firestoreLimit(limitCount),
-        ];
-        const tagSnap = await getDocs(firestoreQuery(postsRef, ...tagConstraints));
-        if (!tagSnap.empty) {
-          addDocs(tagSnap.docs);
-          lastSnapshot = tagSnap.docs[tagSnap.docs.length - 1];
-        }
-      } catch (_e) {
-        logger.debug('[Search] hashtag post query failed; falling back to token search', { error: _e?.message });
-      }
-    }
-
-    if (docMap.size < limitCount && tokens.length > 0) {
+    if (tokens.length > 0) {
       const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
-      try {
-        const tokenConstraints = [
-          where('authorIsPrivate', '==', false),
-          where('visibility', '==', 'public'),
-          where('status', '==', 'published'),
-          where('isDeleted', '==', false),
-          ...(resolvedType ? [where('type', '==', resolvedType)] : []),
+      const baseConstraints = [
+        where('authorIsPrivate', '==', false),
+        where('visibility', '==', 'public'),
+        where('status', '==', 'published'),
+        where('isDeleted', '==', false),
+        ...(resolvedType ? [where('type', '==', resolvedType)] : []),
+      ];
+      const primaryQueries = [];
+      if (isHashtagQuery) {
+        primaryQueries.push(
+          getDocs(firestoreQuery(
+            postsRef,
+            ...baseConstraints,
+            where('hashtags', 'array-contains', tokens[0]),
+            ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+            firestoreLimit(limitCount)
+          ))
+        );
+      }
+      primaryQueries.push(
+        getDocs(firestoreQuery(
+          postsRef,
+          ...baseConstraints,
           where('searchTokens', 'array-contains', searchToken),
           ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
-          firestoreLimit(limitCount),
-        ];
-        const tokenSnap = await getDocs(firestoreQuery(postsRef, ...tokenConstraints));
-        if (!tokenSnap.empty) {
-          addDocs(tokenSnap.docs);
-          if (!lastSnapshot) lastSnapshot = tokenSnap.docs[tokenSnap.docs.length - 1];
+          firestoreLimit(limitCount)
+        ))
+      );
+      const settled = await Promise.allSettled(primaryQueries);
+      for (const entry of settled) {
+        if (entry.status === 'fulfilled' && !entry.value.empty) {
+          addDocs(entry.value.docs);
+          if (!lastSnapshot) lastSnapshot = entry.value.docs[entry.value.docs.length - 1];
+        } else if (entry.status === 'rejected') {
+          logger.debug('[Search] indexed post query note; falling back cleanly', { error: entry.reason?.message });
         }
-      } catch (_e) {
-        logger.debug('[Search] token query failed; falling back to recent public posts', { error: _e?.message });
       }
     }
 
@@ -1361,50 +1357,61 @@ class UltimateSearchService {
     let legacyDocs = [];
     let lastSnapshot = null;
 
-    if (isHashtagQuery && tokens.length > 0) {
-      try {
-        const tagConstraints = [
-          where('authorIsPrivate', '==', false),
-          where('visibility', '==', 'public'),
-          where('status', '==', 'published'),
-          where('isDeleted', '==', false),
-          where('type', '==', 'video'),
-          where('hashtags', 'array-contains', tokens[0]),
-          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
-          firestoreLimit(limitCount),
-        ];
-        const tagPostSnap = await getDocs(firestoreQuery(postsRef, ...tagConstraints));
-        if (!tagPostSnap.empty) {
-          postDocs = tagPostSnap.docs;
-          lastSnapshot = postDocs[postDocs.length - 1];
-        }
-      } catch (_e) {
-        logger.debug('[Search] canonical video hashtag query note:', { error: _e?.message });
-      }
-    }
+    const searchToken = tokens[0]?.replace(/[^a-z0-9]/g, '') || tokens[0];
+    const legacyPromise = (() => {
+      const legacyQ = tokens.length > 0
+        ? firestoreQuery(videosRef, where('isDeleted', '==', false), where('status', '==', 'ready'), where('visibility', '==', 'public'), where('searchTokens', 'array-contains', searchToken), firestoreLimit(limitCount))
+        : firestoreQuery(videosRef, where('isDeleted', '==', false), where('status', '==', 'ready'), where('visibility', '==', 'public'), firestoreLimit(limitCount));
+      return getDocs(legacyQ);
+    })();
 
-    if (postDocs.length === 0 && tokens.length > 0) {
-      const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
-      try {
-        const tokenConstraints = [
-          where('authorIsPrivate', '==', false),
-          where('visibility', '==', 'public'),
-          where('status', '==', 'published'),
-          where('isDeleted', '==', false),
-          where('type', '==', 'video'),
+    const videoPrimaryTasks = [legacyPromise];
+    if (tokens.length > 0) {
+      const baseVideoConstraints = [
+        where('authorIsPrivate', '==', false),
+        where('visibility', '==', 'public'),
+        where('status', '==', 'published'),
+        where('isDeleted', '==', false),
+        where('type', '==', 'video'),
+      ];
+      if (isHashtagQuery) {
+        videoPrimaryTasks.push(
+          getDocs(firestoreQuery(
+            postsRef,
+            ...baseVideoConstraints,
+            where('hashtags', 'array-contains', tokens[0]),
+            ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+            firestoreLimit(limitCount)
+          ))
+        );
+      }
+      videoPrimaryTasks.push(
+        getDocs(firestoreQuery(
+          postsRef,
+          ...baseVideoConstraints,
           where('searchTokens', 'array-contains', searchToken),
           ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
-          firestoreLimit(limitCount),
-        ];
-        const tokenPostSnap = await getDocs(firestoreQuery(postsRef, ...tokenConstraints));
-        if (!tokenPostSnap.empty) {
-          postDocs = tokenPostSnap.docs;
-          lastSnapshot = postDocs[postDocs.length - 1];
+          firestoreLimit(limitCount)
+        ))
+      );
+    }
+
+    const videoSettled = await Promise.allSettled(videoPrimaryTasks);
+    if (videoSettled[0]?.status === 'fulfilled') {
+      legacyDocs = videoSettled[0].value.docs;
+    }
+    const postDocMap = new Map();
+    for (const res of videoSettled.slice(1)) {
+      if (res.status === 'fulfilled' && !res.value.empty) {
+        for (const d of res.value.docs) {
+          if (!postDocMap.has(d.id)) postDocMap.set(d.id, d);
         }
-      } catch (_e) {
-        logger.debug('[Search] canonical video token query note:', { error: _e?.message });
+        if (!lastSnapshot) lastSnapshot = res.value.docs[res.value.docs.length - 1];
+      } else if (res.status === 'rejected') {
+        logger.debug('[Search] canonical video query note:', { error: res.reason?.message });
       }
     }
+    postDocs = Array.from(postDocMap.values());
 
     if (postDocs.length === 0) {
       try {
@@ -1438,19 +1445,6 @@ class UltimateSearchService {
           logger.debug('[Search] canonical video page query note:', { error: _fallbackErr?.message });
           postDocs = [];
         }
-      }
-    }
-
-    if (postDocs.length < limitCount) {
-      const searchToken = tokens[0]?.replace(/[^a-z0-9]/g, '') || tokens[0];
-      try {
-        const legacyQ = tokens.length > 0
-          ? firestoreQuery(videosRef, where('isDeleted', '==', false), where('status', '==', 'ready'), where('visibility', '==', 'public'), where('searchTokens', 'array-contains', searchToken), firestoreLimit(limitCount))
-          : firestoreQuery(videosRef, where('isDeleted', '==', false), where('status', '==', 'ready'), where('visibility', '==', 'public'), firestoreLimit(limitCount));
-        const legacySnap = await getDocs(legacyQ);
-        legacyDocs = legacySnap.docs;
-      } catch (_e) {
-        legacyDocs = [];
       }
     }
 
@@ -1558,14 +1552,18 @@ class UltimateSearchService {
     const cleanQ = String(queryStr || '').trim().toLowerCase();
     const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const hits = [];
-    try {
-      const snap = await getDocs(firestoreQuery(
+    const [eventsRes, postEventsRes] = await Promise.allSettled([
+      getDocs(firestoreQuery(
         eventsRef,
         where('status', 'in', ['published', 'open', 'live', 'ended']),
         orderBy('startDate', 'asc'),
         firestoreLimit(limitCount)
-      ));
-      snap.docs.forEach((d) => {
+      )),
+      this._firestoreSearchPosts(queryStr, limitCount, null, { typeFilter: 'event' }),
+    ]);
+
+    if (eventsRes.status === 'fulfilled') {
+      eventsRes.value.docs.forEach((d) => {
         const data = d.data();
         const locText = typeof data.location === 'string' ? data.location : (data.location?.displayName || data.location?.address || '');
         const text = `${data.title || ''} ${data.description || ''} ${data.category || ''} ${locText}`.toLowerCase();
@@ -1576,13 +1574,13 @@ class UltimateSearchService {
         }
         if (score > 0) hits.push({ objectID: d.id, id: d.id, ...data, _score: score });
       });
-    } catch (err) {
-      logger.debug('[Search] events collection query note', { error: err?.message });
+    } else {
+      logger.debug('[Search] events collection query note', { error: eventsRes.reason?.message });
     }
-    try {
-      const postEvents = await this._firestoreSearchPosts(queryStr, limitCount, null, { typeFilter: 'event' });
+
+    if (postEventsRes.status === 'fulfilled') {
       const seen = new Set(hits.map((h) => h.id));
-      for (const pe of postEvents.hits || []) {
+      for (const pe of postEventsRes.value?.hits || []) {
         if (!seen.has(pe.id)) {
           hits.push({
             ...pe,
@@ -1592,8 +1590,8 @@ class UltimateSearchService {
           });
         }
       }
-    } catch (err) {
-      logger.debug('[Search] post events query note', { error: err?.message });
+    } else {
+      logger.debug('[Search] post events query note', { error: postEventsRes.reason?.message });
     }
     if (tokens.length > 0) hits.sort((a, b) => b._score - a._score);
     return { hits: hits.slice(0, limitCount), lastSnapshot: null };

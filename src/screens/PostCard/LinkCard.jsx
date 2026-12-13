@@ -51,7 +51,8 @@ const VIDEO_LOAD_TIMEOUT_MS = 12000;
 /* -------------------------------------------------------------------------- */
 
 const LINKCARD_CSS = `
-.lc-root,.lc-err{display:block;position:relative;box-sizing:border-box;min-width:0;max-width:100%;margin:4px 14px 10px;overflow:hidden;border-radius:18px;border:1px solid var(--lc-border);background-color:var(--lc-bg);background-image:var(--lc-sheen);box-shadow:var(--lc-shadow);color:var(--lc-text);font-family:inherit;text-align:left;-webkit-tap-highlight-color:transparent}
+.lc-root,.lc-err{display:block;position:relative;box-sizing:border-box;min-width:0;max-width:100%;margin:4px 14px 10px;overflow:hidden;border-radius:18px;border:1px solid var(--lc-border);background-color:var(--lc-bg);background-image:var(--lc-sheen);box-shadow:var(--lc-shadow);color:var(--lc-text);font-family:inherit;text-align:left;-webkit-tap-highlight-color:transparent;transition:border-color .16s ease,box-shadow .16s ease}
+@media (hover:hover){.lc-root:hover{border-color:rgba(140,160,255,.32)}}
 .lc-root *,.lc-root *::before,.lc-root *::after,.lc-err *,.lc-err *::before,.lc-err *::after{box-sizing:border-box}
 .lc-root h4,.lc-root p,.lc-err p{margin:0}
 
@@ -373,41 +374,41 @@ const tokensEqual = (a, b) => {
 };
 
 const DARK_FALLBACK = {
-  cardBg: 'rgba(255, 255, 255, 0.05)',
-  border: 'rgba(255, 255, 255, 0.09)',
+  cardBg: 'rgba(18, 28, 72, 0.48)',
+  border: 'rgba(255, 255, 255, 0.14)',
   text: '#F3F5FF',
   textSecondary: 'rgba(214, 221, 250, 0.72)',
-  ambient: '0 1px 2px rgba(0, 0, 0, 0.40)',
-  directional: '0 10px 20px -16px rgba(0, 0, 0, 0.60)',
-  edge: 'rgba(255, 255, 255, 0.07)',
-  inner: 'rgba(255, 255, 255, 0.02)',
+  ambient: '0 1px 2px rgba(0, 0, 0, 0.45)',
+  directional: '0 14px 26px -18px rgba(0, 0, 0, 0.65)',
+  edge: 'rgba(255, 255, 255, 0.22)',
+  inner: 'rgba(255, 255, 255, 0.05)',
   solid: '#0A0F2C',
-  sheen: 'rgba(255, 255, 255, 0.05)',
+  sheen: 'rgba(255, 255, 255, 0.09)',
   focus: '#A9A6FF',
   mediaBg: 'rgba(255, 255, 255, 0.05)',
-  openBg: `linear-gradient(135deg, ${brandRgba(0.22)} 0%, rgba(5, 91, 251, 0.22) 100%)`,
+  openBg: `linear-gradient(135deg, ${brandRgba(0.24)} 0%, rgba(5, 91, 251, 0.24) 100%)`,
   openText: '#E4E2FF',
-  openBorder: 'rgba(150, 140, 255, 0.30)',
+  openBorder: 'rgba(150, 140, 255, 0.36)',
   danger: '#FF8A93',
   dangerBg: 'rgba(255, 107, 120, 0.16)',
 };
 
 const LIGHT_FALLBACK = {
-  cardBg: 'rgba(15, 23, 42, 0.045)',
-  border: 'rgba(15, 23, 42, 0.09)',
+  cardBg: 'rgba(255, 255, 255, 0.72)',
+  border: 'rgba(15, 23, 42, 0.11)',
   text: '#0B1224',
   textSecondary: '#475069',
-  ambient: '0 1px 2px rgba(15, 23, 42, 0.06)',
-  directional: '0 8px 18px -16px rgba(15, 23, 42, 0.18)',
-  edge: 'rgba(255, 255, 255, 0.85)',
-  inner: 'rgba(255, 255, 255, 0.50)',
+  ambient: '0 1px 2px rgba(15, 23, 42, 0.07)',
+  directional: '0 10px 22px -16px rgba(15, 23, 42, 0.20)',
+  edge: 'rgba(255, 255, 255, 0.95)',
+  inner: 'rgba(255, 255, 255, 0.58)',
   solid: '#FFFFFF',
-  sheen: 'rgba(255, 255, 255, 0.65)',
+  sheen: 'rgba(255, 255, 255, 0.72)',
   focus: tokens.color.brand.indigo,
   mediaBg: 'rgba(15, 23, 42, 0.05)',
-  openBg: `linear-gradient(135deg, ${brandRgba(0.1)} 0%, rgba(5, 91, 251, 0.10) 100%)`,
+  openBg: `linear-gradient(135deg, ${brandRgba(0.12)} 0%, rgba(5, 91, 251, 0.12) 100%)`,
   openText: '#3322C9',
-  openBorder: 'rgba(68, 49, 247, 0.28)',
+  openBorder: 'rgba(68, 49, 247, 0.32)',
   danger: '#B4232F',
   dangerBg: 'rgba(217, 63, 76, 0.12)',
 };

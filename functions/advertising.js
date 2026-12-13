@@ -67,6 +67,36 @@ const cleanText = (val, maxLen = 200) => {
   return val.trim().slice(0, maxLen);
 };
 
+const assertSafeAdUrl = (raw, fieldName, { required = false } = {}) => {
+  const cleaned = cleanText(raw || '', 1000);
+  if (!cleaned) {
+    if (required) {
+      throw new functions.https.HttpsError('invalid-argument', `${fieldName} is required.`);
+    }
+    return '';
+  }
+  if (/[\r\n\t\0]/.test(cleaned) || Array.from(cleaned).some((ch) => ch.charCodeAt(0) < 32)) {
+    throw new functions.https.HttpsError('invalid-argument', `${fieldName} contains invalid control characters.`);
+  }
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//')) {
+    return cleaned;
+  }
+  let parsed;
+  try {
+    parsed = new URL(cleaned);
+  } catch (_) {
+    throw new functions.https.HttpsError('invalid-argument', `${fieldName} must be a valid http(s) URL or internal path.`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new functions.https.HttpsError('invalid-argument', `${fieldName} must use http or https.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new functions.https.HttpsError('invalid-argument', `${fieldName} must not contain embedded credentials.`);
+  }
+  return parsed.href;
+};
+exports.assertSafeAdUrl = assertSafeAdUrl;
+
 const safeCurrency = (val) => {
   const c = String(val || 'USD').trim().toUpperCase().slice(0, 6);
   return /^[A-Z]{3}$/.test(c) ? c : 'USD';
@@ -622,6 +652,9 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
   const campaignRef = db.collection('ad_campaigns').doc();
   const creativeRef = db.collection('ad_creatives').doc();
 
+  const destinationUrl = assertSafeAdUrl(data?.destinationUrl, 'destinationUrl');
+  const mediaUrl = assertSafeAdUrl(data?.mediaUrl || sourcePostSnapshot?.thumbnailUrl || '', 'mediaUrl');
+
   const campaignPayload = {
     advertiserId: uid,
     partnerCreatorId: partnerCreatorId || null,
@@ -650,7 +683,7 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
     metrics: { impressions: 0, reach: 0, clicks: 0, conversions: 0, spendCents: 0 },
     creativeId: creativeRef.id,
     sourcePostSnapshot,
-    destinationUrl: cleanText(data?.destinationUrl || '', 1000),
+    destinationUrl,
     ctaLabel: cleanText(data?.ctaLabel || 'Learn More', 48),
     complianceNotes: cleanText(data?.complianceNotes || '', 500),
     createdAt: FieldValue.serverTimestamp(),
@@ -664,8 +697,8 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
     headline: cleanText(data?.headline || title, 160),
     body: cleanText(data?.body || sourcePostSnapshot?.contentPreview || '', 1000),
     ctaLabel: cleanText(data?.ctaLabel || 'Learn More', 48),
-    destinationUrl: cleanText(data?.destinationUrl || '', 1000),
-    mediaUrl: cleanText(data?.mediaUrl || sourcePostSnapshot?.thumbnailUrl || '', 1000),
+    destinationUrl,
+    mediaUrl,
     disclosureType: data?.disclosureType === 'paid_partnership'
       ? 'paid_partnership'
       : data?.disclosureType === 'own_promotion'
@@ -765,7 +798,12 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
       }
       safeUpdates.targeting = cleanTargeting;
     }
-    if (typeof updates.destinationUrl === 'string') safeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
+    if (typeof updates.destinationUrl === 'string') {
+      safeUpdates.destinationUrl = assertSafeAdUrl(updates.destinationUrl, 'destinationUrl');
+    }
+    if (typeof updates.mediaUrl === 'string') {
+      safeUpdates.mediaUrl = assertSafeAdUrl(updates.mediaUrl, 'mediaUrl');
+    }
     if (typeof updates.ctaLabel === 'string') safeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
     if (Number.isInteger(Number(updates.bidCapCents)) && Number(updates.bidCapCents) >= MIN_AD_BID_CAP_CENTS) {
       safeUpdates.bidCapCents = Math.min(Number(updates.bidCapCents), 100_000);
@@ -814,13 +852,13 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
     return { creativeId: existing.creativeId || null };
   });
 
-  if (txMeta.creativeId && (updates.headline || updates.body || updates.mediaUrl || updates.ctaLabel || updates.destinationUrl)) {
+  if (txMeta.creativeId && (updates.headline || updates.body || typeof updates.mediaUrl === 'string' || updates.ctaLabel || typeof updates.destinationUrl === 'string')) {
     const creativeUpdates = { updatedAt: FieldValue.serverTimestamp() };
     if (typeof updates.headline === 'string') creativeUpdates.headline = cleanText(updates.headline, 160);
     if (typeof updates.body === 'string') creativeUpdates.body = cleanText(updates.body, 1000);
-    if (typeof updates.mediaUrl === 'string') creativeUpdates.mediaUrl = cleanText(updates.mediaUrl, 1000);
+    if (typeof updates.mediaUrl === 'string') creativeUpdates.mediaUrl = assertSafeAdUrl(updates.mediaUrl, 'mediaUrl');
     if (typeof updates.ctaLabel === 'string') creativeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
-    if (typeof updates.destinationUrl === 'string') creativeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
+    if (typeof updates.destinationUrl === 'string') creativeUpdates.destinationUrl = assertSafeAdUrl(updates.destinationUrl, 'destinationUrl');
     await db.collection('ad_creatives').doc(txMeta.creativeId).set(creativeUpdates, { merge: true });
   }
 

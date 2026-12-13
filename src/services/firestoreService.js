@@ -1652,10 +1652,12 @@ class EnterpriseFirestoreService {
   }
 
   async sharePost(postId, userId) {
-    const options = arguments[2] || {};
-    if (!postId || !userId) return { success: false, counted: false, alreadyShared: false };
-    const inflightKey = `${userId}_${postId}`;
-    if (this.inflightShares.has(inflightKey)) return this.inflightShares.get(inflightKey);
+    const channel = typeof arguments[2]?.channel === 'string' ? arguments[2].channel : 'share';
+    if (!postId || !userId) return { success: false, counted: false };
+    if (this._hasLocalSharedPost(postId, userId)) return { success: true, counted: false, alreadyShared: true };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { success: true, counted: false, offline: true };
+    const k = `${userId}_${postId}`;
+    if (this.inflightShares.has(k)) return this.inflightShares.get(k);
 
     const task = (async () => {
       await this.ensureInitialized();
@@ -1663,21 +1665,16 @@ class EnterpriseFirestoreService {
         const { collection, doc, serverTimestamp, getDoc, setDoc } = this.firestoreMethods;
         const shareRef = doc(collection(this.firestore, 'shares'), `${userId}_${postId}`);
         const userShareRef = doc(this.firestore, 'users', userId, 'shared_posts', postId);
-        const locallyShared = this._hasLocalSharedPost(postId, userId);
-        let isNewShare = !locallyShared;
-        if (isNewShare) {
-          const [existingShare, existingUserShare] = await Promise.all([
-            getDoc(shareRef).catch(() => null),
-            getDoc(userShareRef).catch(() => null),
-          ]);
-          isNewShare = !existingShare?.exists?.() && !existingUserShare?.exists?.();
-        }
-        const channel = typeof options?.channel === 'string' ? options.channel : 'share';
+        const [existingShare, existingUserShare] = await Promise.all([
+          getDoc(shareRef).catch(() => null),
+          getDoc(userShareRef).catch(() => null),
+        ]);
+        const isNewShare = !existingShare?.exists?.() && !existingUserShare?.exists?.();
         if (isNewShare) {
           await setDoc(shareRef, { postId, userId, channel, sharedAt: serverTimestamp() }, { merge: true });
           await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
         }
-        if (isNewShare || !locallyShared) {
+        if (isNewShare || !existingUserShare?.exists?.()) {
           await setDoc(
             userShareRef,
             { postId, channel, sharedAt: serverTimestamp() },
@@ -1732,13 +1729,13 @@ class EnterpriseFirestoreService {
       } catch (error) {
         throw enhanceError(error, 'Failed to share post');
       } finally {
-        if (this.inflightShares.get(inflightKey) === task) {
-          this.inflightShares.delete(inflightKey);
+        if (this.inflightShares.get(k) === task) {
+          this.inflightShares.delete(k);
         }
       }
     })();
 
-    this.inflightShares.set(inflightKey, task);
+    this.inflightShares.set(k, task);
     return task;
   }
 

@@ -9,81 +9,82 @@ const GRADIENT = typeof BRAND_GRADIENT === 'string' && /gradient\(/i.test(BRAND_
   : undefined;
 
 const STYLES = `
-.pc{--pc-accent:${tokens.color.brand.indigo};--pc-grad:${GRADIENT || BRAND_GRADIENT};
+.plc{--plc-accent:${tokens.color.brand.indigo};--plc-grad:${GRADIENT || BRAND_GRADIENT};
   position:relative;box-sizing:border-box;width:100%;min-width:0;padding:14px 16px;border-radius:20px;
   display:flex;flex-direction:column;gap:12px;color:inherit;font-family:inherit;
-  border:1px solid rgba(127,127,127,0.22);border:1px solid var(--pc-border,color-mix(in srgb,currentColor 13%,transparent));
-  background-color:rgba(127,127,127,0.07);
-  background-color:var(--pc-bg,color-mix(in srgb,currentColor 5%,transparent));
-  background-image:linear-gradient(180deg,rgba(255,255,255,0.07),transparent 42%);
-  box-shadow:var(--pc-shadow,0 1px 2px rgba(0,0,0,0.12)),inset 0 1px 0 rgba(255,255,255,0.10);
-  -webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%)}
-.pc *,.pc *::before,.pc *::after{box-sizing:border-box}
-.pc-head{display:flex;flex-direction:column;gap:6px;min-width:0}
-.pc-q{margin:0;font-size:17px;line-height:1.35;font-weight:650;letter-spacing:-0.005em;overflow-wrap:anywhere;white-space:pre-wrap}
-.pc-status{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;font-size:12px;line-height:1.2;font-weight:600;
-  color:rgba(127,127,127,0.95);color:var(--pc-text2,color-mix(in srgb,currentColor 68%,transparent))}
-.pc-status svg{width:13px;height:13px;flex:none}
-.pc-status[data-state='soon']{color:color-mix(in srgb,var(--pc-accent) 62%,currentColor)}
-.pc-options{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
-.pc-opt{all:unset;box-sizing:border-box;position:relative;width:100%;min-height:48px;display:flex;flex-direction:column;justify-content:center;gap:8px;
+  border:1px solid rgba(127,127,127,0.24);border:1px solid var(--plc-border,color-mix(in srgb,currentColor 15%,transparent));
+  background-color:rgba(127,127,127,0.08);
+  background-color:var(--plc-bg,color-mix(in srgb,currentColor 6%,transparent));
+  background-image:linear-gradient(180deg,rgba(255,255,255,0.12),rgba(255,255,255,0.02) 45%,transparent);
+  box-shadow:var(--plc-shadow,0 4px 12px rgba(0,0,0,0.16)),inset 0 1px 0 rgba(255,255,255,0.18);
+  -webkit-backdrop-filter:blur(16px) saturate(165%);backdrop-filter:blur(16px) saturate(165%)}
+.plc *,.plc *::before,.plc *::after{box-sizing:border-box}
+.plc-head{display:flex;flex-direction:column;gap:6px;min-width:0}
+.plc-q{margin:0;font-size:17px;line-height:1.35;font-weight:650;letter-spacing:-0.005em;overflow-wrap:anywhere;white-space:pre-wrap}
+.plc-status{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;font-size:12px;line-height:1.2;font-weight:600;
+  color:rgba(127,127,127,0.95);color:var(--plc-text2,color-mix(in srgb,currentColor 68%,transparent))}
+.plc-status svg{width:13px;height:13px;flex:none}
+.plc-status[data-state='soon']{color:color-mix(in srgb,var(--plc-accent) 62%,currentColor)}
+.plc-options{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.plc-opt{all:unset;box-sizing:border-box;position:relative;width:100%;min-height:48px;display:flex;flex-direction:column;justify-content:center;gap:8px;
   padding:11px 14px;border-radius:14px;cursor:pointer;color:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
   border:1px solid rgba(127,127,127,0.24);border:1px solid color-mix(in srgb,currentColor 14%,transparent);
   background:rgba(127,127,127,0.06);background:color-mix(in srgb,currentColor 5%,transparent);
   transition:background-color .16s ease,border-color .16s ease,transform .12s ease}
-.pc-opt:focus-visible{outline:2px solid var(--pc-accent);outline-offset:2px}
+.plc-opt:focus-visible{outline:2px solid var(--plc-accent);outline-offset:2px}
 @media (hover:hover) and (pointer:fine){
-  .pc-opt[data-interactive='true']:hover{background:color-mix(in srgb,currentColor 9%,transparent);border-color:color-mix(in srgb,currentColor 26%,transparent)}
+  .plc-opt[data-interactive='true']:hover{background:color-mix(in srgb,currentColor 9%,transparent);border-color:color-mix(in srgb,currentColor 26%,transparent)}
 }
-.pc-opt[data-interactive='true']:active{transform:scale(0.992);background:color-mix(in srgb,currentColor 12%,transparent)}
-.pc-opt[data-interactive='false']{cursor:default}
-.pc-opt[data-closed='true']{cursor:default}
-.pc-opt[data-selected='true']{border-color:color-mix(in srgb,var(--pc-accent) 70%,transparent);background:color-mix(in srgb,var(--pc-accent) 11%,transparent);
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pc-accent) 40%,transparent)}
-.pc-opt[data-locked='true'][data-selected='false']{color:var(--pc-text2,color-mix(in srgb,currentColor 78%,transparent))}
-.pc-row{display:flex;align-items:flex-start;gap:10px;min-width:0}
-.pc-mark{flex:none;width:20px;height:20px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid color-mix(in srgb,currentColor 38%,transparent);
+.plc-opt[data-interactive='true']:active{transform:scale(0.992);background:color-mix(in srgb,currentColor 12%,transparent)}
+.plc-opt[data-interactive='false']{cursor:default}
+.plc-opt[data-closed='true']{cursor:default}
+.plc-opt[data-selected='true']{border-color:color-mix(in srgb,var(--plc-accent) 70%,transparent);background:color-mix(in srgb,var(--plc-accent) 11%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--plc-accent) 40%,transparent)}
+.plc-opt[data-locked='true'][data-selected='false']{color:var(--plc-text2,color-mix(in srgb,currentColor 78%,transparent))}
+.plc-row{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.plc-mark{flex:none;width:20px;height:20px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid color-mix(in srgb,currentColor 38%,transparent);
   border-radius:50%}
-.pc-opt[data-multi='true'] .pc-mark{border-radius:6px}
-.pc-mark svg{width:13px;height:13px;stroke-width:3}
-.pc-opt[data-selected='true'] .pc-mark{border-color:transparent;color:#fff;background-color:var(--pc-accent);background-image:var(--pc-grad)}
-.pc-spin{width:12px;height:12px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:var(--pc-accent);animation:pc-rot .8s linear infinite}
-@keyframes pc-rot{to{transform:rotate(360deg)}}
-.pc-label{flex:1;min-width:0;font-size:14.5px;line-height:1.35;font-weight:500;overflow-wrap:anywhere}
-.pc-pct{flex:none;font-size:13px;line-height:1.35;font-weight:700;font-variant-numeric:tabular-nums;margin-left:8px}
-.pc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding-left:30px;margin-top:-4px;font-size:12px;line-height:1.3;font-variant-numeric:tabular-nums;
-  color:var(--pc-text2,color-mix(in srgb,currentColor 68%,transparent))}
-.pc-tag{font-weight:700;color:color-mix(in srgb,var(--pc-accent) 62%,currentColor)}
-.pc-track{position:relative;height:4px;margin-left:30px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,currentColor 11%,transparent)}
-.pc-fill{position:absolute;inset:0;border-radius:inherit;transform-origin:left center;background:color-mix(in srgb,currentColor 36%,transparent);transition:transform .22s ease}
-.pc-fill[data-lead='true']{background-color:var(--pc-accent);background-image:var(--pc-grad)}
-.pc-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;line-height:1.35;font-weight:500;
-  color:var(--pc-text2,color-mix(in srgb,currentColor 68%,transparent));font-variant-numeric:tabular-nums}
-.pc-dot{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.5}
-.pc-err{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.4;
+.plc-opt[data-multi='true'] .plc-mark{border-radius:6px}
+.plc-mark svg{width:13px;height:13px;stroke-width:3}
+.plc-opt[data-selected='true'] .plc-mark{border-color:transparent;color:#fff;background-color:var(--plc-accent);background-image:var(--plc-grad)}
+.plc-spin{width:12px;height:12px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:var(--plc-accent);animation:plc-rot .8s linear infinite}
+@keyframes plc-rot{to{transform:rotate(360deg)}}
+.plc-label{flex:1;min-width:0;font-size:14.5px;line-height:1.35;font-weight:500;overflow-wrap:anywhere}
+.plc-pct{flex:none;font-size:13px;line-height:1.35;font-weight:700;font-variant-numeric:tabular-nums;margin-left:8px}
+.plc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding-left:30px;margin-top:-4px;font-size:12px;line-height:1.3;font-variant-numeric:tabular-nums;
+  color:var(--plc-text2,color-mix(in srgb,currentColor 68%,transparent))}
+.plc-tag{font-weight:700;color:color-mix(in srgb,var(--plc-accent) 62%,currentColor)}
+.plc-track{position:relative;height:4px;margin-left:30px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,currentColor 11%,transparent)}
+.plc-fill{position:absolute;inset:0;border-radius:inherit;transform-origin:left center;background:color-mix(in srgb,currentColor 36%,transparent);transition:transform .22s ease}
+.plc-fill[data-lead='true']{background-color:var(--plc-accent);background-image:var(--plc-grad)}
+.plc-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;line-height:1.35;font-weight:500;
+  color:var(--plc-text2,color-mix(in srgb,currentColor 68%,transparent));font-variant-numeric:tabular-nums}
+.plc-dot{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.5}
+.plc-err{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.4;
   border:1px solid color-mix(in srgb,currentColor 16%,transparent);background:color-mix(in srgb,currentColor 6%,transparent)}
-.pc-err svg{width:15px;height:15px;flex:none;margin-top:1px}
-.pc-err span{flex:1;min-width:0}
-.pc-err button{all:unset;cursor:pointer;min-height:32px;padding:0 6px;font-weight:700;font-size:12px;color:color-mix(in srgb,var(--pc-accent) 62%,currentColor);border-radius:8px;display:inline-flex;align-items:center}
-.pc-err button:focus-visible{outline:2px solid var(--pc-accent);outline-offset:1px}
-.pc-note{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:16px;font-size:13px;
+.plc-err svg{width:15px;height:15px;flex:none;margin-top:1px}
+.plc-err span{flex:1;min-width:0}
+.plc-err button{all:unset;cursor:pointer;min-height:32px;padding:0 6px;font-weight:700;font-size:12px;color:color-mix(in srgb,var(--plc-accent) 62%,currentColor);border-radius:8px;display:inline-flex;align-items:center}
+.plc-err button:focus-visible{outline:2px solid var(--plc-accent);outline-offset:1px}
+.plc-note{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:16px;font-size:13px;
   border:1px solid color-mix(in srgb,currentColor 13%,transparent);background:color-mix(in srgb,currentColor 5%,transparent);
-  color:var(--pc-text2,color-mix(in srgb,currentColor 72%,transparent))}
-.pc-note svg{width:16px;height:16px;flex:none}
-.pc-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.pc{background-color:var(--pc-bg,rgba(127,127,127,0.10))}}
-@media (prefers-reduced-transparency:reduce){.pc{-webkit-backdrop-filter:none;backdrop-filter:none}}
+  color:var(--plc-text2,color-mix(in srgb,currentColor 72%,transparent))}
+.plc-note svg{width:16px;height:16px;flex:none}
+.plc-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.plc{background-color:var(--plc-bg,rgba(127,127,127,0.10))}}
+html.arvdoul-lite-mode .plc{-webkit-backdrop-filter:none;backdrop-filter:none}
+@media (prefers-reduced-transparency:reduce){.plc{-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media (prefers-reduced-motion:reduce){
-  .pc-opt,.pc-fill{transition:none}
-  .pc-opt[data-interactive='true']:active{transform:none}
-  .pc-spin{animation:none;border-top-color:currentColor}
+  .plc-opt,.plc-fill{transition:none}
+  .plc-opt[data-interactive='true']:active{transform:none}
+  .plc-spin{animation:none;border-top-color:currentColor}
 }
 @media (forced-colors:active){
-  .pc,.pc-opt,.pc-err,.pc-note{border-color:CanvasText;background:Canvas;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
-  .pc-opt[data-selected='true']{outline:2px solid Highlight;outline-offset:-2px}
-  .pc-opt[data-selected='true'] .pc-mark{background:Highlight;color:HighlightText}
-  .pc-fill{background:GrayText}.pc-fill[data-lead='true']{background:Highlight}
-  .pc-track{background:Canvas;border:1px solid CanvasText}
+  .plc,.plc-opt,.plc-err,.plc-note{border-color:CanvasText;background:Canvas;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .plc-opt[data-selected='true']{outline:2px solid Highlight;outline-offset:-2px}
+  .plc-opt[data-selected='true'] .plc-mark{background:Highlight;color:HighlightText}
+  .plc-fill{background:GrayText}.plc-fill[data-lead='true']{background:Highlight}
+  .plc-track{background:Canvas;border:1px solid CanvasText}
 }
 `;
 
@@ -354,11 +355,11 @@ const PollCard = React.memo(({
   const rootStyle = useMemo(() => {
     const style = {};
     if (typeof t.text === 'string' && t.text) style.color = t.text;
-    if (typeof t.cardBgAlt === 'string' && t.cardBgAlt) style['--pc-bg'] = t.cardBgAlt;
-    if (typeof t.border === 'string' && t.border) style['--pc-border'] = t.border;
-    if (typeof t.textSecondary === 'string' && t.textSecondary) style['--pc-text2'] = t.textSecondary;
-    if (typeof t.shadowAmbient === 'string' && t.shadowAmbient) style['--pc-shadow'] = t.shadowAmbient;
-    if (GRADIENT) style['--pc-grad'] = GRADIENT;
+    if (typeof t.cardBgAlt === 'string' && t.cardBgAlt) style['--plc-bg'] = t.cardBgAlt;
+    if (typeof t.border === 'string' && t.border) style['--plc-border'] = t.border;
+    if (typeof t.textSecondary === 'string' && t.textSecondary) style['--plc-text2'] = t.textSecondary;
+    if (typeof t.shadowAmbient === 'string' && t.shadowAmbient) style['--plc-shadow'] = t.shadowAmbient;
+    if (GRADIENT) style['--plc-grad'] = GRADIENT;
     return style;
   }, [t.text, t.cardBgAlt, t.border, t.textSecondary, t.shadowAmbient]);
 
@@ -366,7 +367,7 @@ const PollCard = React.memo(({
 
   if (!poll || typeof poll !== 'object') {
     return (
-      <div className="pc-note" style={rootStyle}>
+      <div className="plc-note" style={rootStyle}>
         {styleTag}
         <AlertCircle aria-hidden="true" focusable="false" />
         <span>Poll unavailable</span>
@@ -375,7 +376,7 @@ const PollCard = React.memo(({
   }
   if (incomingOptions.length === 0) {
     return (
-      <div className="pc-note" style={rootStyle}>
+      <div className="plc-note" style={rootStyle}>
         {styleTag}
         <AlertCircle aria-hidden="true" focusable="false" />
         <span>Voting options are unavailable</span>
@@ -384,23 +385,23 @@ const PollCard = React.memo(({
   }
 
   const question = typeof poll.question === 'string' ? poll.question.trim() : '';
-  const qid = `pc-q-${String(postId ?? 'poll').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const qid = `plc-q-${String(postId ?? 'poll').replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const footParts = [plural(total, 'vote', 'votes')];
   if (isMulti) footParts.push('Multiple selections');
   if (hasVoted) footParts.push('You voted');
 
   return (
-    <section className="pc" style={rootStyle} aria-labelledby={question ? qid : undefined} aria-label={question ? undefined : 'Poll'}>
+    <section className="plc" style={rootStyle} aria-labelledby={question ? qid : undefined} aria-label={question ? undefined : 'Poll'}>
       {styleTag}
-      <div className="pc-head">
-        {question ? <p id={qid} className="pc-q">{question}</p> : null}
-        <span className="pc-status" data-state={isClosed ? 'closed' : time.soon ? 'soon' : 'open'}>
+      <div className="plc-head">
+        {question ? <p id={qid} className="plc-q">{question}</p> : null}
+        <span className="plc-status" data-state={isClosed ? 'closed' : time.soon ? 'soon' : 'open'}>
           {isClosed ? <Lock aria-hidden="true" focusable="false" /> : <Clock aria-hidden="true" focusable="false" />}
           <span>{time.text}</span>
         </span>
       </div>
 
-      <div className="pc-options" role="group" aria-labelledby={question ? qid : undefined} aria-label={question ? undefined : 'Poll options'}>
+      <div className="plc-options" role="group" aria-labelledby={question ? qid : undefined} aria-label={question ? undefined : 'Poll options'}>
         {results.map((opt) => {
           const isSelected = view.userVote.includes(opt.key);
           const isLeader = showResults && leaderKeys.includes(opt.key);
@@ -413,7 +414,7 @@ const PollCard = React.memo(({
             <button
               key={opt.key}
               type="button"
-              className="pc-opt"
+              className="plc-opt"
               disabled={isClosed}
               aria-pressed={isSelected}
               aria-busy={isPending ? 'true' : undefined}
@@ -425,28 +426,28 @@ const PollCard = React.memo(({
               data-multi={isMulti ? 'true' : 'false'}
               onClick={interactive ? () => handleVote(opt) : undefined}
             >
-              <span className="pc-row">
-                <span className="pc-mark" aria-hidden="true">
-                  {isPending ? <span className="pc-spin" /> : isSelected ? <Check focusable="false" /> : null}
+              <span className="plc-row">
+                <span className="plc-mark" aria-hidden="true">
+                  {isPending ? <span className="plc-spin" /> : isSelected ? <Check focusable="false" /> : null}
                 </span>
-                <span className="pc-label">{opt.text}</span>
-                {showResults ? <span className="pc-pct" aria-hidden="true">{opt.percentLabel}</span> : null}
+                <span className="plc-label">{opt.text}</span>
+                {showResults ? <span className="plc-pct" aria-hidden="true">{opt.percentLabel}</span> : null}
               </span>
               {showResults ? (
                 <>
-                  <span className="pc-meta">
+                  <span className="plc-meta">
                     <span>{plural(opt.votes, 'vote', 'votes')}</span>
-                    {tag ? <span className="pc-tag" aria-hidden="true">{tag}</span> : null}
+                    {tag ? <span className="plc-tag" aria-hidden="true">{tag}</span> : null}
                     {isPending ? <span>Submitting…</span> : null}
                   </span>
-                  <span className="pc-track" aria-hidden="true">
-                    <span className="pc-fill" data-lead={isLeader ? 'true' : 'false'} style={{ transform: `scaleX(${opt.share})` }} />
+                  <span className="plc-track" aria-hidden="true">
+                    <span className="plc-fill" data-lead={isLeader ? 'true' : 'false'} style={{ transform: `scaleX(${opt.share})` }} />
                   </span>
                 </>
               ) : isPending ? (
-                <span className="pc-meta"><span>Submitting…</span></span>
+                <span className="plc-meta"><span>Submitting…</span></span>
               ) : null}
-              <span className="pc-sr">
+              <span className="plc-sr">
                 {`${showResults ? `, ${opt.percentLabel}, ${plural(opt.votes, 'vote', 'votes')}` : ''}${isSelected ? ', your vote' : ''}${tag ? `, ${tag.toLowerCase()}` : ''}${isPending ? ', submitting' : ''}`}
               </span>
             </button>
@@ -454,23 +455,23 @@ const PollCard = React.memo(({
         })}
       </div>
 
-      <div className="pc-foot">
+      <div className="plc-foot">
         {footParts.map((part, i) => (
           <React.Fragment key={part}>
-            {i > 0 ? <span className="pc-dot" aria-hidden="true" /> : null}
+            {i > 0 ? <span className="plc-dot" aria-hidden="true" /> : null}
             <span>{part}</span>
           </React.Fragment>
         ))}
       </div>
 
       {error ? (
-        <div className="pc-err" role="alert">
+        <div className="plc-err" role="alert">
           <AlertCircle aria-hidden="true" focusable="false" />
           <span>{error}</span>
           <button type="button" onClick={() => setError(null)}>Dismiss</button>
         </div>
       ) : null}
-      <span className="pc-sr" role="status" aria-live="polite">{live}</span>
+      <span className="plc-sr" role="status" aria-live="polite">{live}</span>
     </section>
   );
 });

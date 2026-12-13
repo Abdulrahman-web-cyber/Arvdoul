@@ -609,9 +609,16 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
 
     const candidateLimit = Math.min(60, Math.max(pageSize * 3, 30));
     const snapshot = await query.limit(candidateLimit).get();
-    let posts = snapshot.docs
-      .map(doc => ({ id: doc.id, ...doc.data() }))
-      .filter(p => !blockedIds.has(p.authorId));
+    const visibleDocs = [];
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      if (!blockedIds.has(data.authorId)) {
+        visibleDocs.push(doc);
+      }
+    }
+    const pageRawDocs = visibleDocs.slice(0, pageSize);
+    const hasExtraVisible = visibleDocs.length > pageSize;
+    let posts = pageRawDocs.map((doc) => ({ id: doc.id, ...doc.data() }));
 
     const toMs = (v) => {
       if (!v) return null;
@@ -692,11 +699,12 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
     }
 
     posts.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
-    const hasMore = snapshot.docs.length === candidateLimit;
     const feed = posts.slice(0, pageSize);
-    const nextCursor = hasMore && snapshot.docs.length > 0
-      ? snapshot.docs[snapshot.docs.length - 1].id
-      : null;
+    const lastConsumedDoc = pageRawDocs.length > 0
+      ? pageRawDocs[pageRawDocs.length - 1]
+      : (snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null);
+    const hasMore = (hasExtraVisible || snapshot.docs.length === candidateLimit) && Boolean(lastConsumedDoc);
+    const nextCursor = hasMore ? lastConsumedDoc.id : null;
 
     return {
       feed,
@@ -791,6 +799,15 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
 
     const candidateLimit = Math.min(60, pageSize * 2);
     const snapshot = await query.limit(candidateLimit).get();
+    const visibleDocs = [];
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      if (!blockedIds.has(data.authorId)) {
+        visibleDocs.push(doc);
+      }
+    }
+    const pageRawDocs = visibleDocs.slice(0, pageSize);
+    const hasExtraVisible = visibleDocs.length > pageSize;
     const toMs = (v) => {
       if (!v) return null;
       if (typeof v.toDate === 'function') return v.toDate().getTime();
@@ -798,38 +815,36 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
       const parsed = v instanceof Date ? v.getTime() : new Date(v).getTime();
       return Number.isNaN(parsed) ? null : parsed;
     };
-    const scored = snapshot.docs
-      .map((doc) => {
-        const p = { id: doc.id, ...doc.data() };
-        const s = p.stats || {};
-        const engagement = (s.likes || 0)
-          + (s.comments || 0) * 2
-          + (s.shares || 0) * 3
-          + (s.saves || 0) * 2.5
-          + Math.log1p(Math.max(0, s.views || 0)) * 0.5
-          + 1;
-        const createdMs = toMs(p.createdAt);
-        const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
-        const velocity = engagement / Math.pow(ageHours + 2, 1.25);
+    const scored = pageRawDocs.map((doc) => {
+      const p = { id: doc.id, ...doc.data() };
+      const s = p.stats || {};
+      const engagement = (s.likes || 0)
+        + (s.comments || 0) * 2
+        + (s.shares || 0) * 3
+        + (s.saves || 0) * 2.5
+        + Math.log1p(Math.max(0, s.views || 0)) * 0.5
+        + 1;
+      const createdMs = toMs(p.createdAt);
+      const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
+      const velocity = engagement / Math.pow(ageHours + 2, 1.25);
 
-        let score = (typeof p.personalizationScore === 'number' && p.personalizationScore > 0)
-          ? (p.personalizationScore * 0.4 + velocity * 0.6)
-          : velocity;
+      let score = (typeof p.personalizationScore === 'number' && p.personalizationScore > 0)
+        ? (p.personalizationScore * 0.4 + velocity * 0.6)
+        : velocity;
 
-        const postTopics = [
-          ...(Array.isArray(p.topics) ? p.topics : []),
-          ...(Array.isArray(p.hashtags) ? p.hashtags : []),
-        ].map((t) => String(t || '').replace(/^#/, '').trim().toLowerCase()).filter(Boolean);
-        if (topicWeights.size > 0 && postTopics.length > 0) {
-          let matchScore = 0;
-          postTopics.forEach((t) => { matchScore += topicWeights.get(t) || 0; });
-          if (matchScore > 0) score *= 1 + Math.min(0.65, matchScore * 0.12);
-        }
-        score *= authorAffinity.get(p.authorId) || 1.0;
-        p.personalizationScore = score;
-        return p;
-      })
-      .filter((p) => !blockedIds.has(p.authorId));
+      const postTopics = [
+        ...(Array.isArray(p.topics) ? p.topics : []),
+        ...(Array.isArray(p.hashtags) ? p.hashtags : []),
+      ].map((t) => String(t || '').replace(/^#/, '').trim().toLowerCase()).filter(Boolean);
+      if (topicWeights.size > 0 && postTopics.length > 0) {
+        let matchScore = 0;
+        postTopics.forEach((t) => { matchScore += topicWeights.get(t) || 0; });
+        if (matchScore > 0) score *= 1 + Math.min(0.65, matchScore * 0.12);
+      }
+      score *= authorAffinity.get(p.authorId) || 1.0;
+      p.personalizationScore = score;
+      return p;
+    });
 
     scored.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
     const authorSeen = new Map();
@@ -841,9 +856,12 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
     });
     diversified.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
 
-    const hasMore = snapshot.docs.length === candidateLimit;
+    const lastConsumedDoc = pageRawDocs.length > 0
+      ? pageRawDocs[pageRawDocs.length - 1]
+      : (snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null);
+    const hasMore = (hasExtraVisible || snapshot.docs.length === candidateLimit) && Boolean(lastConsumedDoc);
     const rankedFeed = diversified.slice(0, pageSize);
-    const nextCursor = hasMore ? snapshot.docs[snapshot.docs.length - 1].id : null;
+    const nextCursor = hasMore ? lastConsumedDoc.id : null;
 
     return { feed: rankedFeed, nextCursor, hasMore, personalized: true, generatedAt: new Date().toISOString() };
   } catch (error) {

@@ -68,30 +68,38 @@ const cn = (...classes) => classes.filter(Boolean).join(' ');
 const POSTCARD_CSS = `
 [data-pc-theme]{--pc-focus:#4D9BFF;--pc-brand:var(--arv-brand-blue);--pc-brand-press:#0449C9;--pc-danger:#FF4D67}
 [data-pc-theme="dark"]{
-  --pc-text:#FFFFFF;--pc-text2:rgba(255,255,255,.72);--pc-text3:rgba(255,255,255,.52);--pc-link:#6EB1FF;
-  --pc-card:linear-gradient(180deg,rgba(26,36,86,.52) 0%,rgba(9,15,44,.68) 100%);
-  --pc-border:rgba(255,255,255,.09);--pc-hairline:rgba(255,255,255,.08);
-  --pc-inset:inset 0 1px 0 rgba(255,255,255,.06);--pc-shadow:0 12px 26px -18px rgba(0,0,0,.6);
-  --pc-surface:rgba(255,255,255,.05);--pc-surface-hover:rgba(255,255,255,.09);--pc-surface-press:rgba(255,255,255,.13);
-  --pc-sheet:rgba(14,21,58,.9);--pc-scrim:rgba(1,3,12,.62);--pc-solid:#080F2E;--pc-warn:#F5C451;--pc-save:#6EB1FF}
+  --pc-text:#FFFFFF;--pc-text2:rgba(255,255,255,.74);--pc-text3:rgba(255,255,255,.52);--pc-link:#6EB1FF;
+  --pc-card:linear-gradient(155deg,rgba(28,40,96,.58) 0%,rgba(10,16,48,.74) 55%,rgba(6,11,34,.82) 100%);
+  --pc-border:rgba(255,255,255,.14);--pc-hairline:rgba(255,255,255,.09);
+  --pc-inset:inset 0 1px 1px rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.05);--pc-shadow:0 16px 36px -18px rgba(0,0,0,.68);
+  --pc-surface:rgba(255,255,255,.06);--pc-surface-hover:rgba(255,255,255,.1);--pc-surface-press:rgba(255,255,255,.14);
+  --pc-sheet:rgba(14,21,58,.92);--pc-scrim:rgba(1,3,12,.62);--pc-solid:#080F2E;--pc-warn:#F5C451;--pc-save:#6EB1FF}
 [data-pc-theme="light"]{
-  --pc-text:#111827;--pc-text2:rgba(0,0,0,.62);--pc-text3:rgba(0,0,0,.48);--pc-link:#0B55E0;
-  --pc-card:linear-gradient(180deg,rgba(255,255,255,.9) 0%,rgba(244,247,253,.8) 100%);
-  --pc-border:rgba(15,23,42,.09);--pc-hairline:rgba(15,23,42,.08);
-  --pc-inset:inset 0 1px 0 rgba(255,255,255,.9);--pc-shadow:0 12px 24px -18px rgba(15,23,42,.24);
+  --pc-text:#111827;--pc-text2:rgba(15,23,42,.66);--pc-text3:rgba(15,23,42,.48);--pc-link:#0B55E0;
+  --pc-card:linear-gradient(155deg,rgba(255,255,255,.92) 0%,rgba(244,247,253,.84) 100%);
+  --pc-border:rgba(15,23,42,.11);--pc-hairline:rgba(15,23,42,.08);
+  --pc-inset:inset 0 1px 1px #FFFFFF,inset 0 -1px 0 rgba(15,23,42,.04);--pc-shadow:0 14px 28px -18px rgba(15,23,42,.26);
   --pc-surface:rgba(15,23,42,.045);--pc-surface-hover:rgba(15,23,42,.075);--pc-surface-press:rgba(15,23,42,.11);
-  --pc-sheet:rgba(255,255,255,.93);--pc-scrim:rgba(15,23,42,.4);--pc-solid:#FFFFFF;--pc-warn:#8A5A00;--pc-save:#0B55E0}
+  --pc-sheet:rgba(255,255,255,.94);--pc-scrim:rgba(15,23,42,.4);--pc-solid:#FFFFFF;--pc-warn:#8A5A00;--pc-save:#0B55E0}
 
 .pc-card{position:relative;width:100%;min-width:0;flex-shrink:0;box-sizing:border-box;overflow:hidden;margin:8px 0;border-radius:22px;border:1px solid var(--pc-border);background:var(--pc-card);
   box-shadow:var(--pc-inset),var(--pc-shadow);color:var(--pc-text);font-family:inherit;
-  -webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);-webkit-tap-highlight-color:transparent}
+  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);-webkit-tap-highlight-color:transparent}
+@supports ((mask-composite:exclude) or (-webkit-mask-composite:xor)){
+  .pc-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:0;
+    background:linear-gradient(140deg,rgba(255,255,255,.42),rgba(255,255,255,.06) 32%,${brandRgba(0.36)});
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;mask-composite:exclude;opacity:.68}
+  .pc-card > *{position:relative;z-index:1}
+}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.pc-card{background:var(--pc-solid)}}
-@media (prefers-reduced-transparency:reduce){.pc-card{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--pc-solid)}}
+@media (prefers-reduced-transparency:reduce){.pc-card{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--pc-solid)}.pc-card::before{display:none}}
 html.arvdoul-lite-mode .pc-card,
 html.arvdoul-lite-mode .pc-sheet,
 html.arvdoul-lite-mode .pc-reactions,
 html.arvdoul-lite-mode .pc-reveal{-webkit-backdrop-filter:none;backdrop-filter:none}
 html.arvdoul-lite-mode .pc-card{background:var(--pc-solid);box-shadow:0 2px 10px rgba(0,0,0,.18)}
+html.arvdoul-lite-mode .pc-card::before{display:none}
 html.arvdoul-lite-mode .pc-sheet,
 html.arvdoul-lite-mode .pc-reactions{background:var(--pc-solid)}
 html.arvdoul-lite-mode .pc-reveal{background:rgba(8,12,30,.92)}
@@ -128,10 +136,11 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-icon-btn:active{background:var(--pc-surface-press)}
 
 /* follow: Arvdoul DNA pill with none, follow_back, requested, following */
-.pc-follow{display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:44px;padding:0 2px;border:0;background:none;cursor:pointer}
-.pc-follow > span{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:650;letter-spacing:-.01em;line-height:1;white-space:nowrap;
+.pc-follow{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:26px;padding:0;border:0;background:none;cursor:pointer}
+.pc-follow::after{content:"";position:absolute;inset:-9px -4px}
+.pc-follow > span{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:650;letter-spacing:-.01em;line-height:1;white-space:nowrap;
   border:1px solid transparent;transition:transform .14s,opacity .14s,filter .14s,background-color .14s}
-.pc-follow > span svg{width:13px;height:13px;flex:none}
+.pc-follow > span svg{width:12px;height:12px;flex:none}
 .pc-follow[data-state="none"] > span,
 .pc-follow[data-state="follow_back"] > span{background:${BRAND_GRADIENT};color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 6px 16px -6px ${brandRgba(0.45)}}
 .pc-follow[data-state="following"] > span{background:var(--pc-surface);border-color:var(--pc-border);color:var(--pc-text);box-shadow:var(--pc-inset)}
@@ -165,6 +174,7 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-repost-ctx{display:flex;align-items:center;gap:6px;padding:0 14px 4px;font-size:12.5px;color:var(--pc-text2)}
 .pc-repost-ctx svg{width:13px;height:13px;flex:none}
 .pc-embed{margin:4px 14px 10px;padding:12px;border-radius:16px;background:var(--pc-surface);border:1px solid var(--pc-hairline)}
+.pc-subcard{margin:4px 14px 10px;min-width:0}
 .pc-embed img{display:block;width:100%;max-height:240px;margin-top:8px;border-radius:12px;object-fit:cover}
 .pc-media{position:relative}
 .pc-reveal{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;
@@ -521,6 +531,7 @@ const EXTENSION_BY_TYPE = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp
 const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, postId, postData, isCreator, hasMedia, navigate, currentUser, allowRepost = true, allowDownload = true, allowStory = false, allowPromote = false }) => {
   const sheetRef = useRef(null);
   const busyRef = useRef(false);
+  const sharedOnceRef = useRef(false);
   const [busy, setBusy] = useState(false);
   useBodyScrollLock();
   useDialogA11y(sheetRef, onClose);
@@ -534,10 +545,12 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
   }, []);
 
   const recordShare = useCallback(async (channel = 'share') => {
-    if (!postId || !currentUser?.uid) return;
+    if (!postId || !currentUser?.uid || sharedOnceRef.current) return;
     if (firestoreService.hasUserSharedPost?.(postId, currentUser.uid)) {
+      sharedOnceRef.current = true;
       return;
     }
+    sharedOnceRef.current = true;
     if (typeof firestoreService.sharePost === 'function') {
       try {
         const res = await firestoreService.sharePost(postId, currentUser.uid, { channel });
@@ -545,6 +558,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
           onShared?.(channel);
         }
       } catch {
+        sharedOnceRef.current = false;
         __log.warn('[PostCard] share persistence skipped');
       }
     }
@@ -595,7 +609,10 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
       if (res?.alreadyReposted) toast.info('You already reposted this');
       else {
         // repostPost already increments the server share counter; only bump UI once if not yet counted.
-        onShared?.('repost');
+        if (!sharedOnceRef.current) {
+          sharedOnceRef.current = true;
+          onShared?.('repost');
+        }
         toast.success('Reposted to your profile');
       }
     } catch (err) {
@@ -1077,15 +1094,28 @@ function PostCardContent({
     try { return window.localStorage.getItem(`arvdoul_reaction_${uid}_${postId}`) || null; } catch { return null; }
   }, [postId, uid]);
 
+  const initialSeededStats = useMemo(() => {
+    const base = { id: postId, stats: { ...(post.stats || {}) } };
+    if (typeof countersManager?.hydrateFromCache === 'function') {
+      countersManager.hydrateFromCache({
+        items: [base],
+        collection: 'posts',
+        fields: ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views'],
+        scope: 'stats',
+      });
+    }
+    return base.stats || {};
+  }, [postId, post.stats]);
+
   const [engagement, dispatch] = useReducer(engagementReducer, {
     liked: Boolean(viewerState?.liked || isInitiallyLiked),
     reaction: initialLocalReaction,
     saved: Boolean(viewerState?.saved),
     followState: initialFollowState || 'none',
-    likeCount: post.stats?.likes ?? null,
-    commentCount: post.stats?.comments ?? null,
-    shareCount: post.stats?.shares ?? null,
-    giftCount: post.stats?.gifts ?? null,
+    likeCount: initialSeededStats.likes ?? null,
+    commentCount: initialSeededStats.comments ?? null,
+    shareCount: initialSeededStats.shares ?? null,
+    giftCount: initialSeededStats.gifts ?? null,
   });
   const engagementRef = useRef(engagement);
   useEffect(() => { engagementRef.current = engagement; }, [engagement]);
@@ -2170,6 +2200,23 @@ function PostCardContent({
     try { return formatDistanceToNow(postedDate, { addSuffix: true }); } catch { return null; }
   }, [postedDate]);
 
+  const normalizedLink = useMemo(() => {
+    const raw = post.link;
+    if (!raw) return null;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      return {
+        url: trimmed,
+        title: post.linkTitle || post.title || undefined,
+        description: post.linkDescription || undefined,
+        image: post.linkImage || post.thumbnailUrl || undefined,
+      };
+    }
+    if (typeof raw === 'object' && raw.url) return raw;
+    return null;
+  }, [post.link, post.linkTitle, post.title, post.linkDescription, post.linkImage, post.thumbnailUrl]);
+
   const isTextOnly = post.type === 'text' && (!post.media || post.media.length === 0);
   const isImage = post.type === 'image' || (post.media?.length > 0 && post.type !== 'video' && post.type !== 'audio');
   const isVideo = post.type === 'video';
@@ -2177,11 +2224,11 @@ function PostCardContent({
   const isPoll = post.type === 'poll' && post.poll;
   const isQuestion = post.type === 'question' && Boolean(post.question || post.content);
   const isEvent = post.type === 'event' && post.event;
-  const isLink = post.type === 'link' && post.link;
+  const isLink = post.type === 'link' && Boolean(normalizedLink);
   const isRepost = post.type === 'repost' && Boolean(post.originalPostId);
 
   const ctaText = adDetails?.cta || post.cta || post.ctaText || 'Learn More';
-  const ctaTarget = safeLink(adDetails?.link || post.link || post.ctaLink);
+  const ctaTarget = safeLink(adDetails?.link || normalizedLink?.url || post.link || post.ctaLink);
   const sensitiveBlocked = isSensitivePost && !sensitiveRevealed && (isImage || isVideo);
 
   const hashtags = useMemo(() => {
@@ -2243,7 +2290,6 @@ function PostCardContent({
           <div className="pc-name-row">
             <button type="button" className="pc-name" onClick={handleAuthorClick}>{authorName}</button>
             {isVerified && <CheckCircle className="pc-verified" role="img" aria-label="Verified" />}
-            {isSponsored && <span className="pc-tag">Sponsored</span>}
             {!isAuthor && currentUser && (
               <button
                 type="button"
@@ -2268,6 +2314,7 @@ function PostCardContent({
                 </span>
               </button>
             )}
+            {isSponsored && <span className="pc-tag">Sponsored</span>}
           </div>
           <div className="pc-meta">
             {post.authorUsername && <span>@{post.authorUsername}</span>}
@@ -2495,52 +2542,62 @@ function PostCardContent({
       {(isAudio || isPoll || isQuestion || isEvent || isLink) && (
         <Suspense fallback={<div className="pc-skel pc-pulse" style={{ height: 84, borderRadius: 14, marginTop: 8 }} aria-hidden="true" />}>
           {isAudio && (
-            <AudioCard
-              audio={{
-                ...(post.audio || {}),
-                ...(post.media?.[0] || {}),
-                url: post.media?.[0]?.url || post.audio?.url,
-                name: post.audio?.title || post.media?.[0]?.title || post.media?.[0]?.name || 'Untitled Audio',
-                coverUrl: post.media?.[0]?.coverUrl || post.audio?.coverUrl || post.thumbnailUrl || null,
-              }}
-              isVisible={isVisible}
-              tokens={tokens}
-              postId={postId}
-              authorName={post.authorName}
-            />
+            <div className="pc-subcard">
+              <AudioCard
+                audio={{
+                  ...(post.audio || {}),
+                  ...(post.media?.[0] || {}),
+                  url: post.media?.[0]?.url || post.audio?.url,
+                  name: post.audio?.title || post.media?.[0]?.title || post.media?.[0]?.name || 'Untitled Audio',
+                  coverUrl: post.media?.[0]?.coverUrl || post.audio?.coverUrl || post.thumbnailUrl || null,
+                }}
+                isVisible={isVisible}
+                tokens={tokens}
+                postId={postId}
+                authorName={post.authorName}
+              />
+            </div>
           )}
-          {isPoll && <PollCard poll={pollWithVote} postId={postId} currentUser={currentUser} tokens={tokens} onVote={handlePollVote} onAnalytics={handleAnalytics} />}
+          {isPoll && (
+            <div className="pc-subcard">
+              <PollCard poll={pollWithVote} postId={postId} currentUser={currentUser} tokens={tokens} onVote={handlePollVote} onAnalytics={handleAnalytics} />
+            </div>
+          )}
           {isQuestion && (
-            <QuestionCard
-              question={questionWithVotes}
-              postId={postId}
-              currentUser={currentUser}
-              tokens={tokens}
-              isAuthor={isAuthor}
-              answers={questionWithVotes?.answers || []}
-              userReputation={typeof authUserProfile?.reputation === 'number' ? authUserProfile.reputation : (typeof currentUser?.reputation === 'number' ? currentUser.reputation : null)}
-              onSubmitAnswer={handleAddAnswer}
-              onVote={handleAnswerVote}
-              onMarkBest={handleMarkBest}
-              onEditAnswer={handleEditAnswer}
-              onDeleteAnswer={handleDeleteAnswer}
-              onReport={handleReportAnswer}
-            />
+            <div className="pc-subcard">
+              <QuestionCard
+                question={questionWithVotes}
+                postId={postId}
+                currentUser={currentUser}
+                tokens={tokens}
+                isAuthor={isAuthor}
+                answers={questionWithVotes?.answers || []}
+                userReputation={typeof authUserProfile?.reputation === 'number' ? authUserProfile.reputation : (typeof currentUser?.reputation === 'number' ? currentUser.reputation : null)}
+                onSubmitAnswer={handleAddAnswer}
+                onVote={handleAnswerVote}
+                onMarkBest={handleMarkBest}
+                onEditAnswer={handleEditAnswer}
+                onDeleteAnswer={handleDeleteAnswer}
+                onReport={handleReportAnswer}
+              />
+            </div>
           )}
           {isEvent && (
-            <EventCard
-              event={eventStatsOverride ? { ...post.event, stats: eventStatsOverride } : post.event}
-              currentUser={currentUser}
-              tokens={tokens}
-              userStatus={eventUserStatus}
-              onRSVP={post.event?.id && post.event?.rsvpEnabled !== false ? handleEventRSVP : undefined}
-              hostName={post.authorName}
-              hostUsername={post.authorUsername}
-              hostVerified={isVerified}
-              onOpenEvent={() => go(`/event/${encodeURIComponent(post.event?.id || postId)}`)}
-            />
+            <div className="pc-subcard">
+              <EventCard
+                event={eventStatsOverride ? { ...post.event, stats: eventStatsOverride } : post.event}
+                currentUser={currentUser}
+                tokens={tokens}
+                userStatus={eventUserStatus}
+                onRSVP={post.event?.id && post.event?.rsvpEnabled !== false ? handleEventRSVP : undefined}
+                hostName={post.authorName}
+                hostUsername={post.authorUsername}
+                hostVerified={isVerified}
+                onOpenEvent={() => go(`/event/${encodeURIComponent(post.event?.id || postId)}`)}
+              />
+            </div>
           )}
-          {isLink && <LinkCard link={post.link} tokens={tokens} postId={postId} onAnalytics={handleAnalytics} />}
+          {isLink && <LinkCard link={normalizedLink} tokens={tokens} postId={postId} onAnalytics={handleAnalytics} />}
         </Suspense>
       )}
 

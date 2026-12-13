@@ -31,7 +31,7 @@ import {
   Globe,
   ExternalLink,
 } from 'lucide-react';
-import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
@@ -53,44 +53,44 @@ const RSVP_STATUSES = new Set(['going', 'interested', 'waitlisted']);
 
 const EVENT_CARD_CSS = `
 .ev-card{
-  --ev-v:200,43,255;--ev-b:0,136,255;
-  --ev-tx:#FFFFFF;--ev-tx2:rgba(255,255,255,.72);--ev-tx3:rgba(255,255,255,.52);--ev-link:#6EB1FF;--ev-focus:#6EB1FF;
-  --ev-base:rgba(14,22,66,.42);--ev-solid:#0B1233;--ev-hair:rgba(255,255,255,.09);
-  --ev-spec:.20;--ev-spec2:.045;--ev-cv:.15;--ev-cb:.20;--ev-gloss:.07;
-  --ev-surface:rgba(255,255,255,.06);--ev-surface-hover:rgba(255,255,255,.10);--ev-surface-press:rgba(255,255,255,.15);
-  --ev-shadow:0 20px 34px -26px rgba(0,0,0,.65),0 2px 6px -3px rgba(0,0,0,.3);
-  --ev-inset:inset 0 1px 1px rgba(255,255,255,.22),inset 0 -14px 20px -18px rgba(var(--ev-b),.32),inset 0 0 18px rgba(130,110,255,.05);
-  --ev-rim:linear-gradient(140deg,rgba(255,255,255,.44),rgba(255,255,255,.08) 28%,rgba(255,255,255,.02) 56%,rgba(var(--ev-b),.4));
-  --ev-danger:#FF6B81;--ev-danger-bg:rgba(255,77,103,.14);--ev-ok:#5EEAD4;
+  --ev-v:200,43,255;--ev-b:5,91,251;
+  --ev-tx:#FFFFFF;--ev-tx2:rgba(255,255,255,.76);--ev-tx3:rgba(255,255,255,.54);--ev-link:#6EB1FF;--ev-focus:#6EB1FF;
+  --ev-base:rgba(12,20,62,.54);--ev-solid:#0B1233;--ev-hair:rgba(255,255,255,.12);
+  --ev-spec:.28;--ev-spec2:.06;--ev-cv:.16;--ev-cb:.22;--ev-gloss:.10;
+  --ev-surface:rgba(255,255,255,.07);--ev-surface-hover:rgba(255,255,255,.12);--ev-surface-press:rgba(255,255,255,.17);
+  --ev-shadow:0 16px 32px -22px rgba(0,0,0,.68),0 2px 8px -3px rgba(0,0,0,.32);
+  --ev-inset:inset 0 1px 1px rgba(255,255,255,.26),inset 0 -10px 18px -16px rgba(var(--ev-b),.34),inset 0 0 16px rgba(130,110,255,.06);
+  --ev-rim:linear-gradient(140deg,rgba(255,255,255,.48),rgba(255,255,255,.10) 28%,rgba(255,255,255,.03) 56%,rgba(var(--ev-b),.44));
+  --ev-danger:#FF6B81;--ev-danger-bg:rgba(255,77,103,.15);--ev-ok:#5EEAD4;
   position:relative;display:block;width:100%;min-width:0;color:var(--ev-tx);font-family:inherit;text-align:left;
   -webkit-tap-highlight-color:transparent}
 .ev-card[data-theme="light"]{
-  --ev-tx:#111827;--ev-tx2:rgba(0,0,0,.64);--ev-tx3:rgba(0,0,0,.5);--ev-link:#0B55E0;--ev-focus:${tokens.color.brand.blue};
-  --ev-base:rgba(255,255,255,.58);--ev-solid:#FFFFFF;--ev-hair:rgba(15,23,42,.09);
-  --ev-spec:.92;--ev-spec2:.4;--ev-cv:.08;--ev-cb:.10;--ev-gloss:.55;
-  --ev-surface:rgba(15,23,42,.045);--ev-surface-hover:rgba(15,23,42,.075);--ev-surface-press:rgba(15,23,42,.11);
-  --ev-shadow:0 18px 30px -24px rgba(40,50,130,.34),0 1px 3px -1px rgba(30,40,110,.1);
-  --ev-inset:inset 0 1px 1px #fff,inset 0 -12px 18px -16px rgba(var(--ev-b),.18),inset 0 0 16px rgba(255,255,255,.55);
-  --ev-rim:linear-gradient(140deg,#fff,rgba(255,255,255,.5) 28%,rgba(90,80,220,.08) 56%,rgba(var(--ev-b),.3));
+  --ev-tx:#111827;--ev-tx2:rgba(0,0,0,.66);--ev-tx3:rgba(0,0,0,.5);--ev-link:#0B55E0;--ev-focus:${tokens.color.brand.blue};
+  --ev-base:rgba(255,255,255,.68);--ev-solid:#FFFFFF;--ev-hair:rgba(15,23,42,.10);
+  --ev-spec:.95;--ev-spec2:.45;--ev-cv:.09;--ev-cb:.11;--ev-gloss:.62;
+  --ev-surface:rgba(15,23,42,.05);--ev-surface-hover:rgba(15,23,42,.08);--ev-surface-press:rgba(15,23,42,.12);
+  --ev-shadow:0 14px 28px -20px rgba(40,50,130,.32),0 1px 3px -1px rgba(30,40,110,.1);
+  --ev-inset:inset 0 1px 1px #fff,inset 0 -10px 16px -14px rgba(var(--ev-b),.18),inset 0 0 16px rgba(255,255,255,.58);
+  --ev-rim:linear-gradient(140deg,#fff,rgba(255,255,255,.55) 28%,rgba(90,80,220,.10) 56%,rgba(var(--ev-b),.32));
   --ev-danger:#BE123C;--ev-danger-bg:rgba(225,29,72,.09);--ev-ok:#047857}
 @media (prefers-color-scheme:dark){.ev-card[data-theme="auto"]{color-scheme:dark}}
 .dark .ev-card[data-theme="auto"]{
-  --ev-tx:#FFFFFF;--ev-tx2:rgba(255,255,255,.72);--ev-tx3:rgba(255,255,255,.52);--ev-link:#6EB1FF;
-  --ev-base:rgba(14,22,66,.42);--ev-solid:#0B1233;--ev-hair:rgba(255,255,255,.09);--ev-spec:.2;--ev-spec2:.045;--ev-cv:.15;--ev-cb:.2;--ev-gloss:.07;
-  --ev-surface:rgba(255,255,255,.06);--ev-surface-hover:rgba(255,255,255,.1);--ev-surface-press:rgba(255,255,255,.15)}
+  --ev-tx:#FFFFFF;--ev-tx2:rgba(255,255,255,.76);--ev-tx3:rgba(255,255,255,.54);--ev-link:#6EB1FF;
+  --ev-base:rgba(12,20,62,.54);--ev-solid:#0B1233;--ev-hair:rgba(255,255,255,.12);--ev-spec:.28;--ev-spec2:.06;--ev-cv:.16;--ev-cb:.22;--ev-gloss:.10;
+  --ev-surface:rgba(255,255,255,.07);--ev-surface-hover:rgba(255,255,255,.12);--ev-surface-press:rgba(255,255,255,.17)}
 .ev-card *,.ev-card *::before,.ev-card *::after{box-sizing:border-box}
 .ev-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 
-/* material: specular bloom + violet/blue caustics + translucent base, gradient rim, gloss, real blur */
+/* material: stronger layered liquid glass */
 .ev-shell{
   --ev-layers:
     radial-gradient(120% 65% at 12% -12%,rgba(255,255,255,var(--ev-spec)) 0%,rgba(255,255,255,var(--ev-spec2)) 36%,transparent 60%),
-    radial-gradient(70% 55% at -4% 108%,rgba(var(--ev-v),var(--ev-cv)) 0%,transparent 62%),
+    radial-gradient(70% 55% at -4% 108%,${brandRgba('var(--ev-cv)')} 0%,transparent 62%),
     radial-gradient(70% 55% at 104% 108%,rgba(var(--ev-b),var(--ev-cb)) 0%,transparent 64%),
-    linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.01));
-  position:relative;isolation:isolate;border:1px solid var(--ev-hair);border-radius:26px;
+    linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.01));
+  position:relative;isolation:isolate;border:1px solid var(--ev-hair);border-radius:20px;
   background:var(--ev-layers),var(--ev-base);background-origin:border-box;box-shadow:var(--ev-shadow),var(--ev-inset);
-  -webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%)}
+  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
 @supports ((-webkit-mask-composite:xor) or (mask-composite:exclude)){
   .ev-shell{border-color:transparent}
   .ev-shell::before{content:"";position:absolute;inset:-1px;padding:1px;border-radius:inherit;pointer-events:none;z-index:4;background:var(--ev-rim);
@@ -100,116 +100,107 @@ const EVENT_CARD_CSS = `
 .ev-shell::after{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;height:42%;border-radius:inherit;pointer-events:none;
   background:radial-gradient(70% 100% at 50% 0%,rgba(255,255,255,var(--ev-gloss)),rgba(255,255,255,0) 72%)}
 .ev-card[data-blur="off"] .ev-shell,
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.ev-shell{background:var(--ev-layers),var(--ev-solid);background-origin:border-box}}
+html.arvdoul-lite-mode .ev-shell,
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.ev-shell{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--ev-layers),var(--ev-solid);background-origin:border-box}}
 .ev-card[data-blur="off"] .ev-shell{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--ev-layers),var(--ev-solid);background-origin:border-box}
+html.arvdoul-lite-mode .ev-shell{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--ev-solid)}
 @media (prefers-reduced-transparency:reduce){.ev-shell{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--ev-layers),var(--ev-solid);background-origin:border-box}}
 .ev-card[data-phase="cancelled"] .ev-shell{--ev-cv:.05;--ev-cb:.06}
-.ev-inner{border-radius:25px;overflow:hidden}
+.ev-inner{border-radius:19px;overflow:hidden}
 
-/* cover */
-.ev-cover{position:relative;display:block;width:100%;aspect-ratio:16/8.5;min-height:132px;max-height:240px;margin:0;padding:0;border:0;overflow:hidden;background:#0B1233;text-align:left;color:#fff;
-  border-radius:0 0 22px 22px;font:inherit}
-button.ev-cover{cursor:pointer}
-.ev-art{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:rgba(255,255,255,.92);
-  background:
-    linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0) 45%),
-    radial-gradient(80% 90% at 18% 110%,rgba(var(--ev-v),.5),transparent 62%),
-    radial-gradient(80% 90% at 92% 100%,rgba(var(--ev-b),.55),transparent 64%),
-    var(--ev-brand)}
-.ev-art svg{width:34px;height:34px}
-.ev-art span{max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
-.ev-cover img,.ev-cover .ev-img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
-.ev-scrim{position:absolute;inset:0;pointer-events:none;
-  background:linear-gradient(180deg,rgba(2,6,23,.5) 0%,rgba(2,6,23,0) 38%,rgba(2,6,23,0) 56%,rgba(2,6,23,.62) 100%)}
-.ev-float{position:absolute;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.ev-float-top{top:12px;left:12px;right:12px;justify-content:space-between}
-.ev-float-bottom{left:12px;right:12px;bottom:12px}
-/* chips over imagery are always dark glass so they stay readable on any cover */
-.ev-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:26px;padding:0 10px;border-radius:999px;border:1px solid rgba(255,255,255,.2);
-  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.04)),rgba(10,16,40,.46);color:#fff;
-  box-shadow:inset 0 1px 1px rgba(255,255,255,.3);font-size:11.5px;font-weight:650;line-height:1;white-space:nowrap;
-  -webkit-backdrop-filter:blur(12px) saturate(160%);backdrop-filter:blur(12px) saturate(160%)}
-.ev-card[data-blur="off"] .ev-chip{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(10,16,40,.78)}
-.ev-chip svg{width:12px;height:12px;flex:none}
-.ev-chip[data-tone="live"]{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,0)),rgba(225,29,72,.8);border-color:rgba(255,255,255,.3)}
-.ev-chip[data-tone="cancelled"]{background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0)),rgba(159,18,57,.82)}
-.ev-chip[data-tone="soon"]{background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,0)),rgba(5,91,251,.62)}
-.ev-dot{width:6px;height:6px;border-radius:50%;background:#fff;flex:none}
-.ev-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-
-/* information surface */
-.ev-body{display:flex;flex-direction:column;gap:12px;padding:14px 16px 16px}
-.ev-headline{display:flex;align-items:flex-start;gap:12px;min-width:0}
-.ev-date{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:64px;padding:9px 8px 8px;border-radius:18px;
-  background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.03)),var(--ev-surface);border:1px solid var(--ev-hair);
-  box-shadow:inset 0 1px 1px rgba(255,255,255,.25);font-variant-numeric:tabular-nums;text-align:center;overflow:hidden}
+/* compact body & horizontal strip */
+.ev-body{display:flex;flex-direction:column;gap:8px;padding:12px 13px}
+.ev-headline{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.ev-date{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;width:54px;padding:6px 5px 5px;border-radius:14px;
+  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.04)),var(--ev-surface);border:1px solid var(--ev-hair);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.26);font-variant-numeric:tabular-nums;text-align:center;overflow:hidden}
 .ev-card[data-theme="light"] .ev-date{background:linear-gradient(180deg,#fff,rgba(255,255,255,.55)),var(--ev-surface);box-shadow:inset 0 1px 1px #fff}
 .ev-date::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--ev-brand)}
-.ev-date-m{margin-top:2px;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--ev-tx2);line-height:1.2}
-.ev-date-d{font-size:24px;font-weight:800;line-height:1.05;letter-spacing:-.02em;color:var(--ev-tx)}
-.ev-date-t{margin-top:2px;font-size:10.5px;font-weight:600;line-height:1.2;color:var(--ev-tx2);white-space:nowrap}
+.ev-date-m{margin-top:2px;font-size:9.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--ev-tx2);line-height:1.15}
+.ev-date-d{font-size:20px;font-weight:800;line-height:1.05;letter-spacing:-.02em;color:var(--ev-tx)}
+.ev-date-t{margin-top:1px;font-size:9.5px;font-weight:600;line-height:1.15;color:var(--ev-tx2);white-space:nowrap}
 .ev-main{min-width:0;flex:1 1 auto}
-.ev-title{margin:0;font-size:clamp(16px,4.4vw,19px);line-height:1.25;font-weight:700;letter-spacing:-.01em;color:var(--ev-tx);overflow-wrap:anywhere;
+.ev-badges{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:3px}
+.ev-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:20px;padding:0 8px;border-radius:999px;border:1px solid var(--ev-hair);
+  background:var(--ev-surface);color:var(--ev-tx);font-size:10.5px;font-weight:650;line-height:1;white-space:nowrap}
+.ev-chip svg{width:11px;height:11px;flex:none}
+.ev-chip[data-tone="live"]{background:rgba(225,29,72,.82);border-color:rgba(255,255,255,.28);color:#fff}
+.ev-chip[data-tone="cancelled"]{background:rgba(159,18,57,.82);border-color:rgba(255,255,255,.24);color:#fff}
+.ev-chip[data-tone="soon"]{background:rgba(5,91,251,.68);border-color:rgba(255,255,255,.24);color:#fff}
+.ev-dot{width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+.ev-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+.ev-title{margin:0;font-size:15.5px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:var(--ev-tx);overflow-wrap:anywhere;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ev-title[data-cancelled="true"]{text-decoration:line-through;text-decoration-thickness:1.5px;color:var(--ev-tx2)}
 button.ev-title-btn{display:block;width:100%;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:8px}
 @media (hover:hover){button.ev-title-btn:hover .ev-title{text-decoration:underline;text-underline-offset:3px}}
-.ev-meta{display:flex;flex-direction:column;gap:3px;margin-top:6px;font-size:12.5px;line-height:1.35;color:var(--ev-tx2);min-width:0}
-.ev-meta > span{display:flex;align-items:center;gap:6px;min-width:0}
-.ev-meta svg{width:14px;height:14px;flex:none}
+.ev-meta{display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:12px;line-height:1.3;color:var(--ev-tx2);min-width:0}
+.ev-meta > span{display:flex;align-items:center;gap:5px;min-width:0}
+.ev-meta svg{width:13px;height:13px;flex:none}
 .ev-meta b{font-weight:650;color:var(--ev-tx)}
 .ev-meta .ev-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-meta .ev-verified{color:var(--ev-link)}
-.ev-desc{margin:0;font-size:13.5px;line-height:1.5;color:var(--ev-tx2);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* compact right cover thumbnail */
+.ev-thumb{position:relative;flex:none;width:72px;height:72px;margin:0;padding:0;border:1px solid var(--ev-hair);border-radius:14px;overflow:hidden;
+  background:#0B1233;color:#fff;display:flex;align-items:center;justify-content:center}
+button.ev-thumb{cursor:pointer}
+.ev-thumb-art{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  background:radial-gradient(90% 90% at 20% 100%,rgba(var(--ev-b),.55),transparent 68%),var(--ev-brand)}
+.ev-thumb-art svg{width:22px;height:22px}
+.ev-thumb img,.ev-thumb .ev-img{position:relative;z-index:1;display:block;width:100%;height:100%;object-fit:cover}
+
+.ev-desc{margin:0;font-size:12.5px;line-height:1.4;color:var(--ev-tx2);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 
 /* temporal + status */
-.ev-time{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--ev-tx2)}
-.ev-pill{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border-radius:999px;background:var(--ev-surface);border:1px solid var(--ev-hair);
-  box-shadow:inset 0 1px 1px rgba(255,255,255,.12);color:var(--ev-tx);font-size:12.5px;font-weight:650;font-variant-numeric:tabular-nums}
+.ev-time{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--ev-tx2)}
+.ev-pill{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:0 10px;border-radius:999px;background:var(--ev-surface);border:1px solid var(--ev-hair);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.12);color:var(--ev-tx);font-size:11.5px;font-weight:650;font-variant-numeric:tabular-nums}
 .ev-card[data-theme="light"] .ev-pill{box-shadow:inset 0 1px 1px #fff}
-.ev-pill svg{width:13px;height:13px;flex:none}
-.ev-pill[data-urgent="true"]{background:var(--ev-danger-bg);color:var(--ev-danger);border-color:currentColor}
-.ev-pill[data-tone="live"]{background:var(--ev-danger-bg);color:var(--ev-danger);border-color:currentColor}
-.ev-mystatus{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--ev-ok)}
-.ev-mystatus svg{width:14px;height:14px;flex:none}
+.ev-pill svg{width:12px;height:12px;flex:none}
+.ev-pill[data-urgent="true"],.ev-pill[data-tone="live"]{background:var(--ev-danger-bg);color:var(--ev-danger);border-color:currentColor}
+.ev-mystatus{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ev-ok)}
+.ev-mystatus svg{width:13px;height:13px;flex:none}
 .ev-mystatus[data-kind="interested"]{color:var(--ev-link)}
 .ev-mystatus[data-kind="waitlisted"]{color:var(--ev-tx2)}
-.ev-foot{display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--ev-hair)}
-.ev-stats{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;font-size:12.5px;color:var(--ev-tx2);font-variant-numeric:tabular-nums}
+
+/* single compact footer bar */
+.ev-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid var(--ev-hair)}
+.ev-stats{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:12px;color:var(--ev-tx2);font-variant-numeric:tabular-nums}
 .ev-stats b{font-weight:700;color:var(--ev-tx)}
 
-/* actions */
-.ev-actions{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
-.ev-btn{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:48px;padding:0 14px;border-radius:16px;
+/* compact accessible 44px buttons */
+.ev-actions{display:flex;align-items:center;gap:6px;flex:1 1 auto;justify-content:flex-end;min-width:0}
+.ev-btn{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:44px;padding:0 12px;border-radius:14px;
   border:1px solid var(--ev-hair);background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.02)),var(--ev-surface);color:var(--ev-tx);
-  box-shadow:inset 0 1px 1px rgba(255,255,255,.2);font:inherit;font-size:13.5px;font-weight:650;line-height:1;cursor:pointer;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.22);font:inherit;font-size:12.5px;font-weight:650;line-height:1;cursor:pointer;
   transition:background-color .14s ease,transform .14s ease,filter .14s ease,border-color .14s ease}
 .ev-card[data-theme="light"] .ev-btn{background:linear-gradient(180deg,#fff,rgba(255,255,255,.55)),var(--ev-surface);box-shadow:inset 0 1px 1px #fff}
 .ev-btn > span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-btn svg{width:16px;height:16px;flex:none}
+.ev-btn svg{width:15px;height:15px;flex:none}
 @media (hover:hover){.ev-btn:hover:not(:disabled){filter:brightness(1.08)}}
 .ev-btn:active:not(:disabled){transform:scale(.97)}
 .ev-btn:disabled{opacity:.55;cursor:not-allowed}
 .ev-btn[aria-busy="true"]{cursor:progress}
-/* signature glass: the primary action and the selected Going state */
 .ev-btn[data-variant="primary"],.ev-btn[data-variant="primary-on"]{border-color:rgba(255,255,255,.3);color:#fff;
   background:
     radial-gradient(130% 95% at 16% -28%,rgba(255,255,255,.5) 0%,rgba(255,255,255,.08) 36%,transparent 58%),
     radial-gradient(80% 70% at 102% 122%,rgba(var(--ev-b),.45) 0%,transparent 62%),
     var(--ev-brand);
-  background-origin:border-box;box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -10px 16px -10px rgba(5,20,120,.55),0 12px 20px -16px rgba(68,49,247,.6)}
-.ev-btn[data-variant="selected"]{border-color:rgba(var(--ev-b),.55);background:linear-gradient(180deg,rgba(var(--ev-b),.2),rgba(var(--ev-b),.08)),var(--ev-surface);color:var(--ev-tx)}
+  background-origin:border-box;box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -10px 16px -10px rgba(5,20,120,.55),0 10px 18px -14px rgba(68,49,247,.6)}
+.ev-btn[data-variant="selected"]{border-color:rgba(var(--ev-b),.55);background:linear-gradient(180deg,rgba(var(--ev-b),.22),rgba(var(--ev-b),.08)),var(--ev-surface);color:var(--ev-tx)}
 .ev-btn[data-variant="selected"] svg{color:var(--ev-link)}
 .ev-btn[data-variant="waitlist"]{border-style:dashed;border-color:var(--ev-tx3);background:var(--ev-surface)}
-.ev-spin{width:15px;height:15px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:ev-spin .8s linear infinite;flex:none}
+.ev-spin{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:ev-spin .8s linear infinite;flex:none}
 @keyframes ev-spin{to{transform:rotate(360deg)}}
-.ev-view{grid-column:1 / -1}
+.ev-view{min-width:110px}
 .ev-card :where(button):focus-visible{outline:2px solid var(--ev-focus);outline-offset:2px}
-.ev-cover:focus-visible{outline-offset:-3px}
+.ev-thumb:focus-visible{outline-offset:-3px}
 
-@media (max-width:359px){.ev-actions{grid-template-columns:1fr}.ev-date{min-width:58px}.ev-body{padding:12px 12px 14px}}
+@media (max-width:359px){.ev-thumb{width:58px;height:58px}.ev-date{width:48px}.ev-body{padding:10px 11px}.ev-foot{flex-direction:column;align-items:stretch}.ev-actions{justify-content:stretch}.ev-btn{flex:1 1 0}}
 @media (forced-colors:active){
-  .ev-shell,.ev-btn,.ev-pill,.ev-chip,.ev-date{border:1px solid CanvasText;background:Canvas;color:CanvasText;box-shadow:none}
+  .ev-shell,.ev-btn,.ev-pill,.ev-chip,.ev-date,.ev-thumb{border:1px solid CanvasText;background:Canvas;color:CanvasText;box-shadow:none}
   .ev-shell::before,.ev-shell::after{display:none}
 }
 @media (prefers-reduced-motion:reduce){
@@ -513,11 +504,10 @@ const EventCard = React.memo(({
   const myStatusText = isGoing ? "You're going" : isInterested ? "You're interested" : isWaitlisted ? "You're on the waitlist" : '';
   const phaseLabel = isCancelled ? 'Cancelled' : isEnded ? 'Ended' : isLive ? 'Live now' : '';
 
-  const coverInner = (
+  const thumbInner = (
     <>
-      <div className="ev-art" aria-hidden="true">
+      <div className="ev-thumb-art" aria-hidden="true">
         <Calendar />
-        <span>{categoryLabel || typeMeta?.label || 'Event'}</span>
       </div>
       {showBanner && (
         <LazyImage
@@ -526,21 +516,6 @@ const EventCard = React.memo(({
           className="ev-img"
           onError={() => setFailedBanner(bannerUrl)}
         />
-      )}
-      <div className="ev-scrim" aria-hidden="true" />
-      <div className="ev-float ev-float-top">
-        <div className="ev-float" style={{ position: 'static' }}>
-          {isLive && <span className="ev-chip" data-tone="live"><span className="ev-dot" aria-hidden="true" /><span>LIVE</span></span>}
-          {isEnded && <span className="ev-chip"><span>Ended</span></span>}
-          {isCancelled && <span className="ev-chip" data-tone="cancelled"><span>Cancelled</span></span>}
-          {phase === 'upcoming' && isUrgent && <span className="ev-chip" data-tone="soon"><Clock aria-hidden="true" /><span>Starting soon</span></span>}
-        </div>
-        {typeMeta && (
-          <span className="ev-chip"><typeMeta.Icon aria-hidden="true" /><span>{typeMeta.label}</span></span>
-        )}
-      </div>
-      {categoryLabel && showBanner && (
-        <div className="ev-float ev-float-bottom"><span className="ev-chip"><span>{categoryLabel}</span></span></div>
       )}
     </>
   );
@@ -560,24 +535,28 @@ const EventCard = React.memo(({
     >
       <div className="ev-shell">
         <div className="ev-inner">
-          {/* cover hero */}
-          {canOpen ? (
-            <button type="button" className="ev-cover" onClick={handleOpen} aria-label={`Open event ${title}${phaseLabel ? `, ${phaseLabel}` : ''}`}>
-              {coverInner}
-            </button>
-          ) : (
-            <div className="ev-cover" role="group" aria-label={`Event cover${phaseLabel ? `, ${phaseLabel}` : ''}`}>{coverInner}</div>
-          )}
-
           <div className="ev-body">
             <div className="ev-headline">
               <div className="ev-date" role="group" aria-label={parts ? `Starts ${parts.full}` : 'Date to be announced'}>
-                <span className="ev-date-m" aria-hidden="true">{parts ? parts.month : 'TBD'}</span>
+                <span className="ev-date-m" aria-hidden="true">{parts ? parts.month : '—'}</span>
                 <span className="ev-date-d" aria-hidden="true">{parts ? parts.day : '—'}</span>
                 {parts && <span className="ev-date-t" aria-hidden="true">{parts.time}</span>}
               </div>
 
               <div className="ev-main">
+                {(isLive || isEnded || isCancelled || (phase === 'upcoming' && isUrgent) || typeMeta || categoryLabel) && (
+                  <div className="ev-badges">
+                    {isLive && <span className="ev-chip" data-tone="live"><span className="ev-dot" aria-hidden="true" /><span>LIVE</span></span>}
+                    {isEnded && <span className="ev-chip"><span>Ended</span></span>}
+                    {isCancelled && <span className="ev-chip" data-tone="cancelled"><span>Cancelled</span></span>}
+                    {phase === 'upcoming' && isUrgent && <span className="ev-chip" data-tone="soon"><Clock aria-hidden="true" /><span>Soon</span></span>}
+                    {typeMeta && (
+                      <span className="ev-chip"><typeMeta.Icon aria-hidden="true" /><span>{typeMeta.label}</span></span>
+                    )}
+                    {categoryLabel && <span className="ev-chip"><span>{categoryLabel}</span></span>}
+                  </div>
+                )}
+
                 {canOpen ? (
                   <button type="button" className="ev-title-btn" onClick={handleOpen}>
                     <h3 className="ev-title" data-cancelled={isCancelled || undefined}>{title}</h3>
@@ -585,6 +564,7 @@ const EventCard = React.memo(({
                 ) : (
                   <h3 className="ev-title" data-cancelled={isCancelled || undefined}>{title}</h3>
                 )}
+
                 <div className="ev-meta">
                   {hostDisplay && (
                     <span>
@@ -604,12 +584,19 @@ const EventCard = React.memo(({
                       <span className="ev-ell">{location}</span>
                     </span>
                   )}
-                  {parts?.zoneName && <span><Clock aria-hidden="true" /><span className="ev-ell">{parts.zoneName}</span></span>}
                 </div>
               </div>
+
+              {canOpen ? (
+                <button type="button" className="ev-thumb" onClick={handleOpen} aria-label={`Open event ${title}${phaseLabel ? `, ${phaseLabel}` : ''}`}>
+                  {thumbInner}
+                </button>
+              ) : (
+                <div className="ev-thumb" role="group" aria-label={`Event cover${phaseLabel ? `, ${phaseLabel}` : ''}`}>{thumbInner}</div>
+              )}
             </div>
 
-            {(countdownText || isLive || isEnded || isCancelled || myStatusText) && (
+            {(countdownText || isLive || isEnded || isCancelled || myStatusText || description) && (
               <div className="ev-time">
                 {countdownText && (
                   <span className="ev-pill" data-urgent={isUrgent || undefined}>
@@ -617,9 +604,9 @@ const EventCard = React.memo(({
                     <span>{isUrgent ? 'Starts in ' : 'In '}{countdownText}</span>
                   </span>
                 )}
-                {isLive && <span className="ev-pill" data-tone="live"><span className="ev-dot" aria-hidden="true" style={{ background: 'currentColor' }} /><span>Happening now</span></span>}
-                {isEnded && <span className="ev-pill"><span>This event has ended</span></span>}
-                {isCancelled && <span className="ev-pill" data-tone="live"><span>This event was cancelled</span></span>}
+                {isLive && <span className="ev-pill" data-tone="live"><span className="ev-dot" aria-hidden="true" /><span>Happening now</span></span>}
+                {isEnded && <span className="ev-pill"><span>Ended</span></span>}
+                {isCancelled && <span className="ev-pill" data-tone="live"><span>Cancelled</span></span>}
                 <span id={liveRegionId} className="ev-mystatus" data-kind={displayStatus || undefined} role="status" aria-live="polite">
                   {myStatusText && (
                     <>

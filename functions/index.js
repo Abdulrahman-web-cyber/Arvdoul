@@ -263,6 +263,9 @@ function parseHttpUrl(url) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new functions.https.HttpsError('invalid-argument', 'unsupported protocol');
   }
+  if (parsed.username || parsed.password) {
+    throw new functions.https.HttpsError('invalid-argument', 'embedded credentials are not allowed');
+  }
   return parsed;
 }
 
@@ -367,12 +370,30 @@ exports.sendEmailNotification = functions.https.onCall(async (data, context) => 
   // authenticated-but-unprivileged caller could otherwise use it as an open
   // relay to send arbitrary HTML to any address from the Arvdoul domain.
   const uid = await assertAdmin(context);
-  const { subject, body, notificationId } = data;
+  const { notificationId } = data || {};
+  const rawSubject = typeof data?.subject === 'string' ? data.subject : '';
+  const subject = rawSubject.replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
+  const body = typeof data?.body === 'string' ? data.body : '';
+  if (!subject || !body) {
+    throw new functions.https.HttpsError('invalid-argument', 'subject and body are required.');
+  }
+
+  let explicitTo = null;
+  if (data?.to !== undefined && data?.to !== null && data?.to !== '') {
+    if (typeof data.to !== 'string' || /[\r\n]/.test(data.to)) {
+      throw new functions.https.HttpsError('invalid-argument', 'Invalid recipient email address.');
+    }
+    const candidate = data.to.trim();
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(candidate)) {
+      throw new functions.https.HttpsError('invalid-argument', 'Invalid recipient email address.');
+    }
+    explicitTo = candidate;
+  }
 
   // The recipient is derived server-side from the caller's own verified
   // account (or an explicit `to` an admin supplies for support flows) — never
   // an arbitrary client-chosen address.
-  const to = data.to || (await getUserEmail(uid));
+  const to = explicitTo || (await getUserEmail(uid));
   if (!to) throw new functions.https.HttpsError('failed-precondition', 'No recipient email on file.');
 
   // Honest email delivery: real SendGrid call when configured. Without
@@ -394,7 +415,7 @@ exports.sendEmailNotification = functions.https.onCall(async (data, context) => 
     });
     return { success: true, status: 'sent', notificationId };
   } catch (err) {
-    throw new functions.https.HttpsError('internal', `Email send failed: ${err.message}`);
+    throw new functions.https.HttpsError('internal', 'Email send failed.');
   }
 });
 
@@ -590,6 +611,6 @@ exports.systemMetrics = functions.https.onRequest(async (req, res) => {
       version: process.env.npm_package_version || require('./package.json').version,
     });
   } catch (err) {
-    res.status(500).json({ status: 'error', message: err.message });
+    res.status(500).json({ status: 'error', message: 'Metrics unavailable' });
   }
 });

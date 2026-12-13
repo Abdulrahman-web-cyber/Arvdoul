@@ -51,12 +51,14 @@ const GlassCard = memo(({
     return sizeMap[size] || glass.medium;
   }, [size, materialLevel, glass, blurEnabled, tier, isDark]);
 
-  // Zero-glow physical elevation
+  // Physical liquid glass elevation + optical rim highlight
   const shadowClass = useMemo(() => {
     if (!blurEnabled || tier !== 'liquid') {
       return isDark ? 'shadow-md shadow-black/40' : 'shadow-sm shadow-slate-900/10';
     }
-    return isDark ? 'shadow-lg shadow-black/30' : 'shadow-sm shadow-slate-900/10';
+    return isDark
+      ? 'shadow-xl shadow-black/40 ring-1 ring-inset ring-white/[0.12]'
+      : 'shadow-md shadow-slate-900/12 ring-1 ring-inset ring-white/80';
   }, [isDark, blurEnabled, tier]);
 
   // Animation variants

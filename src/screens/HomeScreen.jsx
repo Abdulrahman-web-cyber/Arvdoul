@@ -139,6 +139,13 @@ function trimPostForCache(post) {
     id: post.id,
     type: post.type,
     content: post.content,
+    title: post.title || null,
+    description: post.description || null,
+    thumbnailUrl: post.thumbnailUrl || null,
+    videoUrl: post.videoUrl || null,
+    muxPlaybackId: post.muxPlaybackId || null,
+    playbackPolicy: post.playbackPolicy || null,
+    canonicalPostId: post.canonicalPostId || null,
     media: Array.isArray(post.media)
       ? post.media.slice(0, 4).map(m => ({
           type: m.type,
@@ -171,8 +178,28 @@ function trimPostForCache(post) {
     },
     poll: post.poll || null,
     question: post.question || null,
+    link: post.link || null,
+    event: post.event || null,
+    audio: post.audio || null,
+    hashtags: Array.isArray(post.hashtags) ? post.hashtags.slice(0, 12) : undefined,
+    location: post.location || null,
     repostData: post.repostData || null,
     quotedPost: post.quotedPost || null,
+    originalPostId: post.originalPostId || null,
+    originalAuthorId: post.originalAuthorId || null,
+    originalAuthorName: post.originalAuthorName || null,
+    originalContent: post.originalContent || null,
+    originalMedia: post.originalMedia || null,
+    commercialDisclosure: post.commercialDisclosure || null,
+    partnership: post.partnership || null,
+    safetyAccessibility: post.safetyAccessibility || null,
+    isSponsored: Boolean(post.isSponsored),
+    isAd: Boolean(post.isAd),
+    campaignId: post.campaignId || null,
+    adCampaignId: post.adCampaignId || null,
+    cta: post.cta || null,
+    ctaText: post.ctaText || null,
+    ctaLink: post.ctaLink || null,
     pinned: Boolean(post.pinned),
     pinnedCommentId: post.pinnedCommentId || null,
     engagementControls: post.engagementControls || null,
@@ -970,9 +997,21 @@ const HomeVirtuosoFooter = React.memo(({ context }) => {
   }
   if (context.isTrulyIdle) {
     return (
-      <p className="text-center text-gray-400 dark:text-gray-600 text-sm py-8">
-        You're all caught up
-      </p>
+      <div className="flex flex-col items-center gap-2 py-8 px-4 text-center">
+        <p className="text-gray-500 dark:text-gray-400 text-sm font-medium">
+          You're all caught up
+        </p>
+        {typeof context.onRefresh === 'function' && (
+          <button
+            type="button"
+            onClick={context.onRefresh}
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-arvdoul-purple dark:text-purple-300 bg-purple-500/10 hover:bg-purple-500/15 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Check for newer posts</span>
+          </button>
+        )}
+      </div>
     );
   }
   return null;
@@ -1051,6 +1090,7 @@ export default function HomeScreen() {
   const [error, setError] = useState(null);
   const [fallbackMode, setFallbackMode] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [initialNetworkSyncDone, setInitialNetworkSyncDone] = useState(false);
   const nextCursorRef = useRef(null);
 
   const preloadLockRef = useRef(false);
@@ -1466,7 +1506,8 @@ export default function HomeScreen() {
             return aid && !blockedIds.has(aid) && isPostVisibleForFeed(p, effectiveUserId, blockedIds);
           });
 
-          // Apply diversity & creator caps, topping up sparse feeds so single-creator pools stay populated
+          // Preserve diversity ordering at the head of the page without dropping
+          // valid overflow posts returned by feedService.
           const diverse = [];
           const overflow = [];
           for (const post of newPosts) {
@@ -1477,11 +1518,9 @@ export default function HomeScreen() {
               overflow.push(post);
             }
           }
-          if (diverse.length < Math.min(newPosts.length, 6)) {
-            for (const post of overflow) {
-              if (diverse.length >= Math.min(newPosts.length, tuning.feedPageSize)) break;
-              diverse.push(post);
-            }
+          for (const post of overflow) {
+            if (diverse.length >= Math.min(newPosts.length, tuning.feedPageSize)) break;
+            diverse.push(post);
           }
           newPosts = diverse;
 
@@ -1532,6 +1571,7 @@ export default function HomeScreen() {
             // hasMore: prioritise nextCursor
             const more = result.hasMore === true && Boolean(result.nextCursor);
             setHasMore(more);
+            setInitialNetworkSyncDone(true);
             nextCursorRef.current = result.nextCursor || null;
             if (!isPreload) setStatus(STATUS.SUCCESS);
             retryCountRef.current = 0;
@@ -1730,7 +1770,7 @@ export default function HomeScreen() {
   const showErrorState = !hasFeed && !!error && !fallbackMode;
   const hasPendingRealtime = pendingNewPostIdsRef.current.length > 0;
   const hasPendingPreload = preloadLockRef.current;
-  const isTrulyIdle = !hasMore && feed.length > 0 && !hasPendingRealtime && !hasPendingPreload && status === STATUS.SUCCESS;
+  const isTrulyIdle = initialNetworkSyncDone && !hasMore && !isLoadingRef.current && feed.length > 0 && !hasPendingRealtime && !hasPendingPreload && status === STATUS.SUCCESS;
 
   // Native pull-to-refresh on the Virtuoso scroller. `handleRefresh` already
   // guards re-entry (status === REFRESHING) and shows its own toast.
@@ -2023,6 +2063,7 @@ export default function HomeScreen() {
       prevTabRef.current = activeFeedTab;
       nextCursorRef.current = null;
       setHasMore(false);
+      setInitialNetworkSyncDone(false);
       sessionEngineRef.current.reset();
       feedRuntimeRef.current.insertedIds.clear();
       let swappedWarm = false;
@@ -2063,6 +2104,7 @@ export default function HomeScreen() {
       feedRuntimeRef.current.seenIds.clear();
       nextCursorRef.current = null;
       setHasMore(false);
+      setInitialNetworkSyncDone(false);
       pendingNewPostIdsRef.current = [];
       pendingNewPostsMapRef.current.clear();
       setNewPostsCount(0);
@@ -2290,6 +2332,7 @@ export default function HomeScreen() {
                   setActiveFeedTab,
                   status,
                   isTrulyIdle,
+                  onRefresh: handleRefresh,
                 }}
                 itemContent={(index, post) => (
                   <div className="px-4 pb-4">

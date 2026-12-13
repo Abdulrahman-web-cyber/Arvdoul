@@ -292,8 +292,23 @@ const SearchResults = memo(({
           })}
 
           {hasMore && (
-            <div ref={loadMoreRef} className="py-4 flex justify-center">
-              {loading && <LoadingSpinner size={32} color="primary" />}
+            <div ref={loadMoreRef} className="py-4 flex flex-col items-center gap-2">
+              {loading ? (
+                <LoadingSpinner size={32} color="primary" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onLoadMore?.()}
+                  className={cn(
+                    'min-h-[44px] px-5 py-2.5 rounded-full text-xs font-semibold border transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+                    isDark
+                      ? 'bg-white/[0.07] border-white/15 text-white hover:bg-white/[0.12]'
+                      : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
+                  )}
+                >
+                  Load more results
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -1,7 +1,7 @@
 // src/screens/PostDetails.jsx
 
 import { logger as __log } from '../utils/Logger.js';
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, useMotionValue } from 'framer-motion';
 import { toast } from 'sonner';
@@ -74,6 +74,10 @@ export default function PostDetails() {
     } else dragX.set(0);
   };
 
+  const sharedOnceRef = useRef(false);
+  useEffect(() => {
+    sharedOnceRef.current = false;
+  }, [postId]);
   const handleShare = useCallback(async () => {
     triggerHaptic('light');
     let shared = false;
@@ -98,7 +102,14 @@ export default function PostDetails() {
       shared = true;
     }
 
-    if (shared && post?.id && currentUser?.uid) {
+    if (
+      shared &&
+      post?.id &&
+      currentUser?.uid &&
+      !sharedOnceRef.current &&
+      !firestoreService.hasUserSharedPost?.(post.id, currentUser.uid)
+    ) {
+      sharedOnceRef.current = true;
       try {
         const res = await firestoreService.sharePost?.(post.id, currentUser.uid, {
           channel: typeof navigator.share === 'function' ? 'native' : 'copy',
@@ -123,6 +134,7 @@ export default function PostDetails() {
           }));
         }
       } catch (e) {
+        sharedOnceRef.current = false;
         __log.warn('[PostDetails] share not recorded', e?.message);
       }
     }
