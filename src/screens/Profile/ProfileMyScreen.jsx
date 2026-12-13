@@ -315,7 +315,7 @@ const PMS_CSS = `
     radial-gradient(60% 70% at -6% 120%,rgba(var(--v),var(--cv)) 0%,transparent 62%),
     linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01));
   position:relative;isolation:isolate;border:1px solid var(--rim-bd);border-radius:24px;
-  background:var(--layers),var(--base);background-origin:border-box;background-clip:padding-box;box-shadow:var(--shadow),var(--inset);
+  background:var(--layers),var(--base);background-origin:padding-box;background-clip:padding-box;box-shadow:var(--shadow),var(--inset);
   -webkit-backdrop-filter:blur(var(--blur)) saturate(180%);backdrop-filter:blur(var(--blur)) saturate(180%)}
 .pms-glass::after{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;height:56%;border-radius:inherit;pointer-events:none;
   background:radial-gradient(70% 100% at 50% 0%,rgba(255,255,255,var(--gloss)),rgba(255,255,255,0) 72%)}
@@ -324,10 +324,10 @@ const PMS_CSS = `
 .pms-glass[data-tier="deep"]{--blur:28px;--spec:.24;--cv:.16;--cb:.22;--gloss:.10}
 .pms[data-theme="light"] .pms-glass[data-tier="deep"]{--spec:.6;--cv:.10;--cb:.15;--gloss:.5}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .pms-glass,.pms-btn.pms-glass{background:var(--layers),var(--solid);background-origin:border-box}
+  .pms-glass,.pms-btn.pms-glass{background:var(--layers),var(--solid);background-origin:padding-box}
 }
 @media (prefers-reduced-transparency:reduce){
-  .pms-glass,.pms-btn.pms-glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--layers),var(--solid);background-origin:border-box}
+  .pms-glass,.pms-btn.pms-glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--layers),var(--solid);background-origin:padding-box}
 }
 .pms[data-lite="true"] .pms-glass,.pms[data-lite="true"] .pms-btn.pms-glass{-webkit-backdrop-filter:none;backdrop-filter:none;border-color:var(--lite-bd);background:var(--solid);box-shadow:0 4px 14px -6px rgba(0,0,0,.35)}
 .pms[data-lite="true"][data-theme="light"] .pms-glass,.pms[data-lite="true"][data-theme="light"] .pms-btn.pms-glass{box-shadow:0 4px 12px -4px rgba(15,23,42,.08)}
@@ -340,12 +340,12 @@ const PMS_CSS = `
     radial-gradient(130% 95% at 16% -28%,rgba(255,255,255,.55) 0%,rgba(255,255,255,.08) 36%,transparent 58%),
     radial-gradient(80% 70% at 102% 122%,rgba(var(--b),.5) 0%,transparent 62%),
     var(--pms-brand);
-  background-origin:border-box;background-clip:padding-box;
+  background-origin:padding-box;background-clip:padding-box;
   box-shadow:0 14px 24px -14px rgba(68,49,247,.65),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px -10px rgba(5,20,120,.55);
   transition:transform .15s,filter .15s}
 /* glass variant: restores the glass surface that the signature rule above would otherwise override */
 .pms-btn.pms-glass{color:var(--tx);border-color:var(--rim-bd);border-radius:14px;
-  background:var(--layers),var(--base);background-origin:border-box;box-shadow:var(--shadow),var(--inset)}
+  background:var(--layers),var(--base);background-origin:padding-box;box-shadow:var(--shadow),var(--inset)}
 .pms-btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .pms-btn:active:not(:disabled){transform:scale(.97)}
 .pms-btn:disabled{opacity:.55;cursor:not-allowed}

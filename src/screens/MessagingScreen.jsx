@@ -1575,13 +1575,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           {!hasTopAppBar && (
             <div className="flex items-center justify-between gap-3 mb-3">
               <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  aria-label="Open my profile"
-                  onClick={() => navigate('/profile')}
-                  className="relative shrink-0 rounded-full p-[2px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                  style={{ background: BRAND_GRADIENT }}
-                >
+                  <button
+                    type="button"
+                    aria-label="Open my profile"
+                    onClick={() => navigate('/profile')}
+                    className="relative shrink-0 rounded-full p-[2px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
                   <LazyImage
                     src={getSafeAvatarUrl(user?.photoURL, user?.displayName, user?.uid)}
                     alt="My Profile"
@@ -1618,7 +1618,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     aria-label="Mark all read"
                     title="Mark all conversations as read"
                     className={cn(
-                      'min-h-[44px] px-2.5 rounded-2xl text-xs font-semibold flex items-center gap-1 border transition-colors shrink-0 disabled:opacity-50',
+                      'min-h-[44px] px-2.5 rounded-2xl text-xs font-semibold flex items-center gap-1 border transition-colors shrink-0 disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'border-white/10 hover:bg-white/10 text-purple-300' : 'border-slate-200 hover:bg-slate-100 text-purple-700'
                     )}
                   >
@@ -1630,7 +1630,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   type="button"
                   aria-label="New message"
                   onClick={() => navigate('/messages/new')}
-                  className="min-h-[44px] min-w-[44px] px-3.5 rounded-2xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] min-w-[44px] px-3.5 rounded-2xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
@@ -1666,7 +1666,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     aria-label="Mark all read"
                     title="Mark all as read"
                     className={cn(
-                      'min-h-[44px] min-w-[44px] px-2 rounded-xl flex items-center justify-center border transition-colors disabled:opacity-50',
+                      'min-h-[44px] min-w-[44px] px-2 rounded-xl flex items-center justify-center border transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'border-white/10 hover:bg-white/10 text-purple-300' : 'border-slate-200 hover:bg-slate-100 text-purple-700'
                     )}
                   >
@@ -1677,7 +1677,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   type="button"
                   aria-label="New message"
                   onClick={() => navigate('/messages/new')}
-                  className="min-h-[44px] min-w-[44px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
@@ -1721,7 +1721,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
                   className={cn(
-                    'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
                   )}
                 >
@@ -1752,7 +1752,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   aria-selected={isActive}
                   onClick={() => setActiveFilter(tab.id)}
                   className={cn(
-                    'min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isActive
                       ? 'text-white border-transparent shadow-sm'
                       : isDark
@@ -2347,7 +2347,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                       onClick={() => setDismissedAdIds((prev) => ({ ...prev, [item.id]: true }))}
                       aria-label={`Hide sponsored item ${item.name}`}
                       className={cn(
-                        'min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                        'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         isDark ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
                       )}
                     >
@@ -2379,7 +2379,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   <button
                     type="button"
                     onClick={() => navigate(`/messages/${item.id}`)}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <div
                       className={cn('relative shrink-0 rounded-full', hasActiveVibe && 'p-[2px]')}
@@ -2553,7 +2553,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     aria-expanded={isMenuOpen}
                     onClick={() => setOpenMenuId(isMenuOpen ? null : item.id)}
                     className={cn(
-                      'min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      'min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark
                         ? 'text-slate-400 hover:bg-white/10 hover:text-white'
                         : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900'
@@ -2859,7 +2859,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     type="button"
                     onClick={() => navigate(`/messages/${contact.id}`)}
                     className={cn(
-                      'p-2.5 rounded-2xl border flex flex-col items-center gap-1.5 transition-colors',
+                      'min-h-[44px] p-2.5 rounded-2xl border flex flex-col items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'bg-white/[0.04] border-white/[0.08] hover:border-purple-500/40' : 'bg-slate-50 border-slate-200 hover:border-purple-400'
                     )}
                   >
@@ -2872,7 +2872,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             <button
               type="button"
               onClick={() => navigate('/messages/new')}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 rounded-2xl text-white text-sm font-bold shadow-sm hover:brightness-105 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 rounded-2xl text-white text-sm font-bold shadow-sm hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
@@ -2912,7 +2912,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 disabled={deletingConv}
                 onClick={() => setDeleteConvTarget(null)}
                 className={cn(
-                  'flex-1 min-h-[44px] rounded-2xl text-sm font-semibold transition-colors disabled:opacity-50',
+                  'flex-1 min-h-[44px] rounded-2xl text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'bg-white/10 hover:bg-white/15 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                 )}
               >
@@ -2922,7 +2922,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 type="button"
                 disabled={deletingConv}
                 onClick={handleConfirmDeleteConversation}
-                className="flex-1 min-h-[44px] rounded-2xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 transition-colors"
+                className="flex-1 min-h-[44px] rounded-2xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 {deletingConv ? 'Deleting…' : 'Delete chat'}
               </button>

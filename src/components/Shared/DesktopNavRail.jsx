@@ -127,7 +127,7 @@ export default function DesktopNavRail() {
           onPointerEnter={() => prefetchRoute('/home')}
           onFocus={() => prefetchRoute('/home')}
           aria-label="Go to Arvdoul Home"
-          className="flex items-center gap-2.5 text-left rounded-xl py-1 pr-2 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+          className="flex items-center gap-2.5 text-left rounded-xl min-h-[40px] pl-1 pr-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple cursor-pointer"
         >
           <ArvdoulEmblem size={30} showPlate />
           <ArvdoulWordmark variant={isDark ? 'gradient' : 'dark'} size="sm" />
@@ -240,7 +240,7 @@ export default function DesktopNavRail() {
             aria-label="Settings"
             title="Settings"
             className={cn(
-              'p-2 rounded-lg transition-colors shrink-0 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+              'min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
               isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
             )}
           >

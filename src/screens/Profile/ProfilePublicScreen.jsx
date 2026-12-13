@@ -1180,8 +1180,9 @@ export default function ProfilePublicScreen() {
 
               return (
                 <div className={cn(
-                  "rounded-[24px] p-8 sm:p-12 text-center border backdrop-blur-xl space-y-4 my-2",
-                  isDark ? "bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/90 shadow-sm"
+                  "rounded-[24px] p-8 sm:p-12 text-center border space-y-4 my-2",
+                  blurEnabled && "backdrop-blur-xl",
+                  isDark ? (blurEnabled ? "bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-[#0B1435] border-white/[0.12]") : "bg-white border-slate-200/90 shadow-sm"
                 )}>
                   <div className="w-14 h-14 mx-auto rounded-full bg-arvdoul-purple/10 text-arvdoul-purple flex items-center justify-center">
                     <Lock className="w-6 h-6" />
@@ -1466,9 +1467,10 @@ export default function ProfilePublicScreen() {
                       <div className={cn("min-w-0", hasStandingCard ? "lg:col-span-5" : "lg:col-span-12")}>
                         <div
                           className={cn(
-                            "h-full rounded-[24px] border backdrop-blur-xl px-4 py-4 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors",
+                            "h-full rounded-[24px] border px-4 py-4 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors",
+                            blurEnabled && "backdrop-blur-xl",
                             isDark
-                              ? "bg-white/[0.025] border-amber-400/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                              ? (blurEnabled ? "bg-white/[0.025] border-amber-400/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-[#0B1435] border-amber-400/25 text-white")
                               : "bg-white/85 border-amber-200/90 text-slate-900 shadow-xs"
                           )}
                         >

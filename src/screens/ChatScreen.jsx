@@ -3345,7 +3345,7 @@ export default function ChatScreen() {
                         type="button"
                         onClick={() => jumpToMessage(pid)}
                         className={cn(
-                          'w-full text-left p-3 rounded-xl text-xs border transition-colors',
+                          'w-full min-h-[44px] text-left p-3 rounded-xl text-xs border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                           isDark ? 'bg-white/5 border-white/10 hover:border-purple-500/50' : 'bg-slate-50 border-slate-200 hover:border-purple-400'
                         )}
                       >
@@ -3363,11 +3363,11 @@ export default function ChatScreen() {
                       navigate(`/messages/${conversationId}/info`);
                     }}
                     className={cn(
-                      'w-full mt-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors',
+                      'w-full min-h-[44px] mt-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'border-white/15 text-slate-200 hover:bg-white/10' : 'border-slate-200 text-slate-800 hover:bg-slate-100'
                     )}
                   >
-                    Group info & members
+                    Group info &amp; members
                   </button>
                 )}
                 <button
@@ -3376,7 +3376,7 @@ export default function ChatScreen() {
                     setShowInfoPanel(false);
                     navigate(`/messages/${conversationId}/settings`);
                   }}
-                  className="w-full mt-2 py-2.5 rounded-xl text-xs font-semibold border border-purple-500/40 text-arvdoul-purple dark:text-purple-400 hover:bg-purple-500/10 transition-colors"
+                  className="w-full min-h-[44px] mt-2 py-2.5 rounded-xl text-xs font-semibold border border-purple-500/40 text-arvdoul-purple dark:text-purple-400 hover:bg-purple-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Conversation settings
                 </button>
@@ -3726,7 +3726,7 @@ export default function ChatScreen() {
             type="button"
             onClick={() => setShowScheduledModal(true)}
             className={cn(
-              'w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors',
+              'w-full min-h-[40px] flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               isDark ? 'bg-[#090F2D] border-purple-500/30 text-purple-200 hover:bg-purple-500/15' : 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100'
             )}
           >
@@ -3757,7 +3757,7 @@ export default function ChatScreen() {
                 type="button"
                 disabled={selectedMessagesList.length === 0}
                 onClick={handleBulkCopy}
-                className={cn('min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40', isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')}
+                className={cn('min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')}
               >
                 <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                 Copy
@@ -3766,7 +3766,7 @@ export default function ChatScreen() {
                 type="button"
                 disabled={selectedMessagesList.length === 0}
                 onClick={handleBulkForward}
-                className={cn('min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40', isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')}
+                className={cn('min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')}
               >
                 <Forward className="w-3.5 h-3.5" aria-hidden="true" />
                 Forward
@@ -3775,7 +3775,7 @@ export default function ChatScreen() {
                 type="button"
                 disabled={selectedMessagesList.length === 0}
                 onClick={handleBulkDelete}
-                className="min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 text-red-500 hover:bg-red-500/10 disabled:opacity-40"
+                className="min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 text-red-500 hover:bg-red-500/10 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 Delete
@@ -3783,7 +3783,7 @@ export default function ChatScreen() {
               <button
                 type="button"
                 onClick={() => { setSelectionMode(false); setSelectedIds({}); }}
-                className={cn('min-h-[36px] px-2.5 rounded-xl text-xs font-semibold', isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900')}
+                className={cn('min-h-[40px] px-2.5 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900')}
               >
                 Cancel
               </button>
@@ -4219,7 +4219,7 @@ export default function ChatScreen() {
                   setLightboxMediaId(null);
                   jumpToMessage(id);
                 }}
-                className="min-h-[40px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
+                className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Jump to message
               </button>
@@ -4230,7 +4230,7 @@ export default function ChatScreen() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Download media"
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Download className="w-4 h-4" aria-hidden="true" />
                 </a>
@@ -4239,7 +4239,7 @@ export default function ChatScreen() {
                 type="button"
                 onClick={() => setLightboxMediaId(null)}
                 aria-label="Close lightbox"
-                className="min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center"
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -4252,7 +4252,7 @@ export default function ChatScreen() {
                 type="button"
                 onClick={() => setLightboxMediaId(galleryMedia[lightboxIndex - 1].id)}
                 aria-label="Previous media"
-                className="absolute left-2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center"
+                className="absolute left-2 z-10 min-w-[44px] min-h-[44px] rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <ChevronLeft className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -4277,7 +4277,7 @@ export default function ChatScreen() {
                 type="button"
                 onClick={() => setLightboxMediaId(galleryMedia[lightboxIndex + 1].id)}
                 aria-label="Next media"
-                className="absolute right-2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center"
+                className="absolute right-2 z-10 min-w-[44px] min-h-[44px] rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <ChevronRight className="w-5 h-5" aria-hidden="true" />
               </button>

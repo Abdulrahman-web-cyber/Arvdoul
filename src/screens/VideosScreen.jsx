@@ -271,7 +271,7 @@ const GridView = memo(({
               <button
                 type="button"
                 onClick={onSwitchToFeed}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
                     ? 'bg-[#080E27] border-white/10 text-white hover:bg-white/10'
                     : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
@@ -284,7 +284,7 @@ const GridView = memo(({
               <button
                 type="button"
                 onClick={onOpenReels}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
                     ? 'bg-pink-500/15 border-pink-500/30 text-pink-300 hover:bg-pink-500/25'
                     : 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100'
@@ -298,7 +298,7 @@ const GridView = memo(({
                 type="button"
                 onClick={onOpenSearch}
                 aria-label="Search Videos"
-                className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
+                className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center cursor-pointer transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
                     ? 'bg-[#080E27] border-white/10 text-white hover:bg-white/10'
                     : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
@@ -311,7 +311,7 @@ const GridView = memo(({
                 type="button"
                 onClick={onCreateVideo}
                 aria-label="Create Video"
-                className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:brightness-110 transition-all shrink-0"
+                className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-md hover:brightness-110 transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Camera className="w-4 h-4" />
                 <span className="hidden sm:inline">Create</span>
@@ -341,7 +341,7 @@ const GridView = memo(({
                 key={tab.id}
                 type="button"
                 onClick={() => onFeedTypeChange?.(tab.id)}
-                className={`min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                className={`min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   feedType === tab.id
                     ? 'bg-arvdoul-gradient text-white shadow-md'
                     : isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -362,7 +362,7 @@ const GridView = memo(({
                 key={fmt.id}
                 type="button"
                 onClick={() => setFormatFilter(fmt.id)}
-                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   active
                     ? isDark
                       ? 'bg-purple-500/20 border-purple-400/50 text-purple-200'

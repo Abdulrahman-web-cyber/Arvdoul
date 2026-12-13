@@ -864,7 +864,7 @@ export default function CreatorPayoutScreen() {
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-white/5">
+            <div className="divide-y divide-slate-100 dark:divide-white/5">
               {payouts.map((tx, idx) => (
                 <div key={tx.id || idx} className="py-3 flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -929,7 +929,7 @@ export default function CreatorPayoutScreen() {
                 onChange={(e) => setAffiliateForm((f) => ({ ...f, label: e.target.value }))}
                 placeholder="Product or partner label"
                 className={cn(
-                  "w-full px-3.5 py-2 rounded-xl border text-xs outline-none",
+                  "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
                 )}
               />
@@ -942,7 +942,7 @@ export default function CreatorPayoutScreen() {
                   onChange={(e) => setAffiliateForm((f) => ({ ...f, destinationUrl: e.target.value }))}
                   placeholder="https://partner.example.com/item"
                   className={cn(
-                    "flex-1 px-3.5 py-2 rounded-xl border text-xs outline-none",
+                    "flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
                   )}
                 />
@@ -954,7 +954,7 @@ export default function CreatorPayoutScreen() {
                   value={affiliateForm.commissionRatePct}
                   onChange={(e) => setAffiliateForm((f) => ({ ...f, commissionRatePct: e.target.value }))}
                   className={cn(
-                    "w-20 px-3 py-2 rounded-xl border text-xs outline-none tabular-nums",
+                    "w-20 min-h-[44px] px-3 py-2 rounded-xl border text-xs outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
                   )}
                 />

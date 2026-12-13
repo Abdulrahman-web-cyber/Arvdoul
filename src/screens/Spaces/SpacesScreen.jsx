@@ -15,8 +15,10 @@ import { useAppStore } from '../../store/appStore';
 import spacesService from '../../services/spacesService';
 import { createRealtimeRoomClient } from '../../services/realtimeRoomClient';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import ErrorState from '../../design-system/ErrorState.jsx';
 import { cn } from '../../lib/utils';
 import { readWarmSpaces, writeWarmSpaces } from '../../utils/localContentCache.js';
 
@@ -27,6 +29,7 @@ export default function SpacesScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const { currentUser, setAppState } = useAppStore();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark';
 
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -34,6 +37,7 @@ export default function SpacesScreen() {
   const [spaces, setSpaces] = useState(() => warmSpaces || []);
   const [activeSpace, setActiveSpace] = useState(() => warmSpaces?.[0] || null);
   const [loading, setLoading] = useState(() => !warmSpaces);
+  const [spacesError, setSpacesError] = useState(null);
 
   // In-room state
   const [isHandRaised, setIsHandRaised] = useState(false);
@@ -58,17 +62,21 @@ export default function SpacesScreen() {
 
   const loadSpaces = useCallback(async ({ hasWarm = false } = {}) => {
     setLoading(!hasWarm);
+    setSpacesError(null);
     try {
       const data = await spacesService.getActiveSpaces(selectedCategory, user?.uid);
       setSpaces(data);
       setActiveSpace((prev) => data.find((space) => space.id === prev?.id) || data[0] || null);
       writeWarmSpaces(user?.uid, selectedCategory, data);
-    } catch {
+    } catch (err) {
+      if (!hasWarm && spaces.length === 0) {
+        setSpacesError(err?.message || 'Unable to load active audio spaces.');
+      }
       toast.error(hasWarm ? 'Showing cached spaces; refresh failed.' : 'Failed to load spaces');
     } finally {
       setLoading(false);
     }
-  }, [selectedCategory, user?.uid]);
+  }, [selectedCategory, spaces.length, user?.uid]);
 
   useEffect(() => {
     const cached = readWarmSpaces(user?.uid, selectedCategory);
@@ -343,7 +351,7 @@ export default function SpacesScreen() {
         <button
           type="button"
           onClick={() => setIsCreateModalOpen(true)}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-arvdoul-gradient text-white font-semibold text-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+          className="min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-xl bg-arvdoul-gradient text-white font-semibold text-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
         >
           <Plus className="w-4 h-4" /> Start a Live Space
         </button>
@@ -357,7 +365,7 @@ export default function SpacesScreen() {
             key={cat}
             onClick={() => setSelectedCategory(cat)}
             className={cn(
-              'px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0',
+              'min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               selectedCategory === cat
                 ? 'bg-arvdoul-purple text-white'
                 : isDark
@@ -381,19 +389,21 @@ export default function SpacesScreen() {
               )}
             >
               {/* Floating Emojis */}
-              <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                {reactions.map((r) => (
-                  <motion.div
-                    key={r.id}
-                    initial={{ opacity: 1, y: 300, scale: 0.5, x: `${r.x}%` }}
-                    animate={{ opacity: 0, y: -50, scale: 1.8 }}
-                    transition={{ duration: 2.2, ease: 'easeOut' }}
-                    className="absolute text-4xl"
-                  >
-                    {r.emoji}
-                  </motion.div>
-                ))}
-              </div>
+              {motionEnabled && (
+                <div className="absolute inset-0 pointer-events-none overflow-hidden">
+                  {reactions.map((r) => (
+                    <motion.div
+                      key={r.id}
+                      initial={{ opacity: 1, y: 300, scale: 0.5, x: `${r.x}%` }}
+                      animate={{ opacity: 0, y: -50, scale: 1.8 }}
+                      transition={{ duration: 2.2, ease: 'easeOut' }}
+                      className="absolute text-4xl"
+                    >
+                      {r.emoji}
+                    </motion.div>
+                  ))}
+                </div>
+              )}
 
               {/* Room Top Bar */}
               <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-200 dark:border-white/10">
@@ -415,14 +425,14 @@ export default function SpacesScreen() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-500 text-xs font-semibold tabular-nums">
+                  <div className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-700 dark:text-amber-300 text-xs font-semibold tabular-nums">
                     <Coins className="w-4 h-4" /> {unknownNumber(activeSpace.tipsTotalCoins) ?? '—'} Tips
                   </div>
                   {activeSpace.host?.id === user?.uid && (
                     <button
                       type="button"
                       onClick={handleEndSpace}
-                      className="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-500 text-xs font-semibold hover:bg-rose-500/25 cursor-pointer"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-500/25 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       End Space
                     </button>
@@ -456,7 +466,7 @@ export default function SpacesScreen() {
                     <button
                       type="button"
                       onClick={() => setTipModalSpeaker(activeSpace.host)}
-                      className="mt-2 px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      className="mt-2 min-h-[36px] px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       <Coins className="w-3 h-3" /> Tip Coins
                     </button>
@@ -487,11 +497,11 @@ export default function SpacesScreen() {
                         )}
                       </div>
                       <span className="text-xs font-semibold truncate max-w-full">{sp.name}</span>
-                      <span className="text-[11px] text-slate-400 font-medium mt-0.5">Speaker</span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">Speaker</span>
                       <button
                         type="button"
                         onClick={() => setTipModalSpeaker(sp)}
-                        className="mt-2 px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                        className="mt-2 min-h-[36px] px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <Coins className="w-3 h-3" /> Tip Coins
                       </button>
@@ -527,7 +537,7 @@ export default function SpacesScreen() {
                     onClick={handleToggleMic}
                     disabled={micBusy}
                     className={cn(
-                      'flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors disabled:opacity-60 cursor-pointer',
+                      'min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isMicLive
                         ? 'bg-emerald-600 text-white'
                         : isDark
@@ -542,7 +552,7 @@ export default function SpacesScreen() {
                     type="button"
                     onClick={handleToggleHand}
                     className={cn(
-                      'flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors cursor-pointer',
+                      'min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isHandRaised
                         ? 'bg-amber-500 text-black'
                         : isDark
@@ -566,7 +576,7 @@ export default function SpacesScreen() {
                       key={emoji}
                       aria-label={`React with ${emoji}`}
                       onClick={() => handleSendReaction(emoji)}
-                      className="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-base hover:scale-110 transition-transform cursor-pointer"
+                      className="w-9 h-9 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-base hover:scale-110 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       {emoji}
                     </button>
@@ -604,6 +614,12 @@ export default function SpacesScreen() {
                 </div>
               ))}
             </div>
+          ) : spacesError && spaces.length === 0 ? (
+            <ErrorState
+              title="Could not load live spaces"
+              message={spacesError}
+              onRetry={() => loadSpaces()}
+            />
           ) : spaces.length === 0 ? (
             <div className={cn('p-6 rounded-xl border text-center text-xs text-slate-500', isDark ? 'border-white/10 bg-[#080F2E]' : 'border-slate-200 bg-white')}>
               No active lounges in {selectedCategory}. Start one above!
@@ -617,7 +633,7 @@ export default function SpacesScreen() {
                   key={sp.id}
                   onClick={() => handleJoinSpace(sp)}
                   className={cn(
-                    'w-full text-left p-4 rounded-xl border cursor-pointer transition-colors',
+                    'w-full min-h-[44px] text-left p-4 rounded-xl border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isCurrent
                       ? 'bg-arvdoul-purple/15 border-arvdoul-purple'
                       : isDark
@@ -649,15 +665,19 @@ export default function SpacesScreen() {
       <AnimatePresence>
         {tipModalSpeaker && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+            exit={motionEnabled ? { opacity: 0 } : undefined}
+            transition={motionEnabled ? undefined : { duration: 0 }}
+            className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-sm' : 'bg-black/80')}
           >
             <motion.div
-              initial={{ scale: 0.95 }}
+              initial={motionEnabled ? { scale: 0.95 } : false}
               animate={{ scale: 1 }}
-              exit={{ scale: 0.95 }}
+              exit={motionEnabled ? { scale: 0.95 } : undefined}
+              transition={motionEnabled ? undefined : { duration: 0 }}
+              role="dialog"
+              aria-modal="true"
               className={cn(
                 'w-full max-w-sm p-6 rounded-2xl border space-y-5',
                 isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -667,7 +687,12 @@ export default function SpacesScreen() {
                 <h3 className="text-base font-bold flex items-center gap-2">
                   <Coins className="w-5 h-5 text-amber-500" /> Tip {tipModalSpeaker.name}
                 </h3>
-                <button type="button" aria-label="Close tip modal" onClick={() => setTipModalSpeaker(null)} className="text-slate-400 hover:text-white cursor-pointer">
+                <button
+                  type="button"
+                  aria-label="Close tip modal"
+                  onClick={() => setTipModalSpeaker(null)}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -679,12 +704,12 @@ export default function SpacesScreen() {
                     key={amt}
                     onClick={() => setTipAmount(amt)}
                     className={cn(
-                      'py-2.5 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer',
+                      'min-h-[44px] py-2.5 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       tipAmount === amt
-                        ? 'border-amber-400 bg-amber-400/20 text-amber-400'
+                        ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
                         : isDark
-                        ? 'border-white/10 bg-[#03071B] text-slate-300'
-                        : 'border-slate-200 bg-slate-50 text-slate-800'
+                        ? 'border-white/10 bg-[#03071B] text-slate-300 hover:border-white/25'
+                        : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300'
                     )}
                   >
                     {amt} coins
@@ -695,7 +720,7 @@ export default function SpacesScreen() {
               <button
                 type="button"
                 onClick={handleSendTip}
-                className="w-full py-3 rounded-xl font-semibold bg-amber-500 hover:bg-amber-400 text-black flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-3 rounded-xl font-semibold bg-amber-500 hover:bg-amber-400 text-black flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Send {tipAmount} Coins
               </button>
@@ -708,15 +733,19 @@ export default function SpacesScreen() {
       <AnimatePresence>
         {isCreateModalOpen && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+            exit={motionEnabled ? { opacity: 0 } : undefined}
+            transition={motionEnabled ? undefined : { duration: 0 }}
+            className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-sm' : 'bg-black/80')}
           >
             <motion.div
-              initial={{ scale: 0.95 }}
+              initial={motionEnabled ? { scale: 0.95 } : false}
               animate={{ scale: 1 }}
-              exit={{ scale: 0.95 }}
+              exit={motionEnabled ? { scale: 0.95 } : undefined}
+              transition={motionEnabled ? undefined : { duration: 0 }}
+              role="dialog"
+              aria-modal="true"
               className={cn(
                 'w-full max-w-md p-6 rounded-2xl border space-y-4',
                 isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -726,7 +755,12 @@ export default function SpacesScreen() {
                 <h3 className="text-base font-bold flex items-center gap-2">
                   <Radio className="w-5 h-5 text-arvdoul-purple" /> Start Live Voice Lounge
                 </h3>
-                <button type="button" aria-label="Close create space modal" onClick={() => setIsCreateModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                <button
+                  type="button"
+                  aria-label="Close create space modal"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -744,7 +778,7 @@ export default function SpacesScreen() {
                     value={newSpaceTitle}
                     onChange={(e) => setNewSpaceTitle(e.target.value)}
                     className={cn(
-                      'w-full p-3 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none',
+                      'w-full min-h-[44px] p-3 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none',
                       isDark ? 'bg-[#03071B] border-white/10 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     )}
                   />
@@ -759,7 +793,7 @@ export default function SpacesScreen() {
                     value={newSpaceCategory}
                     onChange={(e) => setNewSpaceCategory(e.target.value)}
                     className={cn(
-                      'w-full p-3 rounded-xl text-xs border',
+                      'w-full min-h-[44px] p-3 rounded-xl text-xs border focus:ring-2 focus:ring-arvdoul-purple outline-none',
                       isDark ? 'bg-[#03071B] border-white/10 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     )}
                   >
@@ -785,7 +819,7 @@ export default function SpacesScreen() {
 
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer"
+                  className="w-full min-h-[44px] py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Go Live with Voice Space
                 </button>

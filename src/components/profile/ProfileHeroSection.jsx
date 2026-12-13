@@ -410,7 +410,7 @@ const PHS_CSS = `
   --r-gold-bg:linear-gradient(180deg,rgba(245,184,59,.18),rgba(245,184,59,.06));--r-gold-bd:rgba(245,184,59,.48);--r-gold:#F8DC95;
   --r-vio-bg:linear-gradient(180deg,${brandRgba(.22)},rgba(68,49,247,.09));--r-vio-bd:rgba(176,132,255,.46);--r-vio:#EBDDFF;
   --r-neu-bg:rgba(255,255,255,.06);--r-neu-bd:rgba(226,232,240,.28);--r-neu:#E2E8F0;
-  --ab:clamp(42px,11.4vw,46px);
+  --ab:clamp(44px,11.4vw,46px);
   position:relative;z-index:20;width:100%;padding-top:2px;color:var(--g-text);
   -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
 }
@@ -433,7 +433,7 @@ const PHS_CSS = `
 .phs-inner{width:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;align-items:center;text-align:center}
 .phs-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 
-/* ── liquid glass (crisp hairline border without subpixel mask cracking) ─── */
+/* ── liquid glass (crisp hairline border without subpixel seam cracking) ─── */
 .phs-lg{
   --lg-layers:
     radial-gradient(130% 95% at 16% -28%,rgba(255,255,255,var(--lg-spec)) 0%,rgba(255,255,255,var(--lg-spec2)) 34%,transparent 58%),
@@ -441,15 +441,15 @@ const PHS_CSS = `
     radial-gradient(75% 60% at -8% 118%,rgba(var(--v),var(--lg-v)) 0%,transparent 62%),
     linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.015));
   position:relative;isolation:isolate;border:1px solid var(--lg-bd);
-  background:var(--lg-layers),var(--lg-base);background-origin:border-box;background-clip:padding-box;
+  background:var(--lg-layers),var(--lg-base);background-origin:padding-box;background-clip:padding-box;
   box-shadow:var(--lg-shadow),var(--lg-inset);
   -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
-.phs-lg::after{content:"";position:absolute;z-index:-1;left:6%;right:6%;top:1px;height:44%;border-radius:inherit;pointer-events:none;
+.phs-lg::after{content:"";position:absolute;z-index:-1;left:6%;right:6%;top:0;height:44%;border-radius:inherit;pointer-events:none;
   background:linear-gradient(180deg,rgba(255,255,255,var(--lg-gloss)),rgba(255,255,255,0))}
 .phs-lg[data-tier="subtle"]{--lg-v:.12;--lg-b:.16;--lg-spec:.18}
 .phs[data-theme="light"] .phs-lg[data-tier="subtle"]{--lg-v:.12;--lg-b:.16;--lg-spec:.92}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .phs-lg{background:var(--lg-layers),var(--lg-solid);background-origin:border-box}
+  .phs-lg{background:var(--lg-layers),var(--lg-solid);background-origin:padding-box}
 }
 .phs[data-lite="true"] .phs-lg{-webkit-backdrop-filter:none;backdrop-filter:none;border-color:var(--lg-lite-bd);background:var(--lg-solid);box-shadow:0 4px 14px -6px rgba(0,0,0,.38)}
 .phs[data-lite="true"] .phs-lg::after,.phs[data-lite="true"] .phs-sig::after{display:none}
@@ -463,19 +463,19 @@ const PHS_CSS = `
     radial-gradient(80% 70% at 102% 122%,rgba(0,210,255,.5) 0%,transparent 62%),
     radial-gradient(70% 60% at -6% 122%,rgba(var(--v),.5) 0%,transparent 60%),
     linear-gradient(120deg,var(--arv-brand-violet) 0%,var(--arv-brand-indigo) 52%,var(--arv-brand-blue) 100%);
-  background-origin:border-box;background-clip:padding-box;
+  background-origin:padding-box;background-clip:padding-box;
   box-shadow:var(--sig-shadow),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px -10px rgba(5,20,120,.55)}
-.phs-sig::after{content:"";position:absolute;z-index:-1;left:6%;right:6%;top:1px;height:44%;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0))}
+.phs-sig::after{content:"";position:absolute;z-index:-1;left:6%;right:6%;top:0;height:44%;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0))}
 
-/* ── portrait + seamless concentric Vibes ring (no mask cutout) ─────── */
-.phs-portrait{position:relative;flex:none;border-radius:50%}
-.phs-photo{position:absolute;z-index:2;display:block;border-radius:50%;overflow:hidden;background:var(--photo-bg);padding:0;border:0;box-shadow:0 0 0 2.5px var(--edge)}
+/* ── portrait + seamless concentric Vibes ring (no subpixel seam) ─────── */
+.phs-portrait{position:relative;flex:none;width:104px;height:104px;border-radius:50%}
+.phs-photo{position:absolute;z-index:2;display:block;border-radius:50%;overflow:hidden;background:var(--photo-bg);padding:0;border:0;box-shadow:0 0 0 2.5px var(--edge);transform:translateZ(0)}
 button.phs-photo{cursor:pointer;transition:transform .15s}
 button.phs-photo:active{transform:scale(.98)}
 .phs-photo::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
 .phs-photo img{display:block;width:100%;height:100%;object-fit:cover}
 .phs-initials{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:34px;font-weight:700;color:var(--g-muted)}
-.phs-ring{position:absolute;z-index:1;inset:0;border-radius:50%;pointer-events:none;
+.phs-ring{position:absolute;z-index:1;inset:0;border-radius:50%;pointer-events:none;transform:translateZ(0);
   background:linear-gradient(135deg,var(--arv-brand-violet) 0%,var(--arv-brand-indigo) 50%,var(--arv-brand-blue) 100%)}
 .phs-ring[data-state="seen"]{background:rgba(148,163,184,.55);opacity:.72}
 .phs[data-theme="dark"] .phs-ring[data-state="seen"]{background:rgba(255,255,255,.26);opacity:.85}
@@ -524,9 +524,9 @@ button.phs-pill:active{transform:scale(.97)}
 .phs-mi>a:hover{text-decoration-color:currentColor}
 .phs-mi>button{padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;border-radius:4px}
 .phs-mi>button:hover{text-decoration:underline;text-underline-offset:2px}
-.phs-level{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:30px;padding:0 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:700;line-height:1;letter-spacing:.01em;color:var(--g-title);cursor:pointer;white-space:nowrap;
+.phs-level{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:32px;padding:0 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:700;line-height:1;letter-spacing:.01em;color:var(--g-title);cursor:pointer;white-space:nowrap;
   transition:transform .15s,filter .15s}
-.phs-level svg{flex:none;width:15px;height:15px;filter:drop-shadow(0 0 5px rgba(var(--b),.45))}
+.phs-level svg{flex:none;width:15px;height:15px}
 .phs-level:hover{filter:brightness(1.08)}
 .phs-level:active{transform:scale(.97)}
 .phs-prof{margin-top:4px;max-width:100%;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1.3;color:var(--g-muted)}
@@ -544,19 +544,19 @@ button.phs-pill:active{transform:scale(.97)}
 .phs-more svg{width:14px;height:14px;transition:transform .15s}
 .phs-more[aria-expanded="true"] svg{transform:rotate(180deg)}
 .phs-biolinks{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px}
-.phs-biolink{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;padding:2px 9px;border-radius:10px;border:1px solid rgba(var(--b),.22);background:var(--g-hover);color:var(--g-link);font-size:12px;font-weight:600;text-decoration:none;transition:background-color .15s,border-color .15s}
+.phs-biolink{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:36px;padding:4px 10px;border-radius:10px;border:1px solid rgba(var(--b),.22);background:var(--g-hover);color:var(--g-link);font-size:12px;font-weight:600;text-decoration:none;transition:background-color .15s,border-color .15s}
 .phs-biolink:hover{border-color:rgba(var(--b),.45);text-decoration:underline;text-underline-offset:2px}
 .phs-biolink svg{flex:none;width:12.5px;height:12.5px}
 .phs-biolink span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
-.phs-biolink-toggle{display:inline-flex;align-items:center;gap:3px;min-height:26px;padding:0 6px;border:0;border-radius:8px;background:none;font:inherit;font-size:11.5px;font-weight:650;color:var(--g-muted);cursor:pointer}
+.phs-biolink-toggle{display:inline-flex;align-items:center;gap:3px;min-height:36px;padding:0 8px;border:0;border-radius:8px;background:none;font:inherit;font-size:11.5px;font-weight:650;color:var(--g-muted);cursor:pointer}
 .phs-biolink-toggle:hover{color:var(--g-title);text-decoration:underline;text-underline-offset:2px}
-.phs-add{margin-top:6px;display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--g-link);cursor:pointer}
+.phs-add{margin-top:6px;display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:0 12px;border:0;border-radius:10px;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--g-link);cursor:pointer}
 .phs-add:hover{text-decoration:underline;text-underline-offset:2px}
 .phs-bio-edit{margin-top:8px;padding:12px;border-radius:16px;text-align:left}
 .phs-bio-field{width:100%;padding:8px 11px;border-radius:11px;border:1px solid rgba(var(--b),.25);background:var(--g-hover);color:var(--g-title);font:inherit;font-size:12.5px;line-height:1.4;resize:vertical}
 .phs-bio-field:focus{outline:2px solid var(--focus);outline-offset:1px}
 .phs-bio-row{margin-top:8px;display:flex;align-items:center;justify-content:flex-end;gap:8px}
-.phs-bio-btn{min-height:34px;padding:0 14px;border-radius:11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.phs-bio-btn{min-height:44px;padding:0 16px;border-radius:12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .phs-bio-btn:disabled{opacity:.5;cursor:not-allowed}
 
 /* ── action row: label button + icon-only controls ─────────── */
@@ -591,8 +591,8 @@ button.phs-pill:active{transform:scale(.97)}
 .phs-spin{animation:phs-spin .8s linear infinite}
 @keyframes phs-spin{to{transform:rotate(360deg)}}
 
-@media (min-width:480px){.phs-actions{gap:8px}.phs-name{margin-top:10px}.phs-meta{margin-top:10px}}
-@media (max-width:359px){.phs-meta{gap:5px 6px}.phs-mi{gap:3px}.phs-mi svg{width:12px;height:12px}.phs-level{padding:0 10px 0 7px}}
+@media (min-width:480px){.phs-portrait{width:120px;height:120px}.phs-actions{gap:8px}.phs-name{margin-top:10px}.phs-meta{margin-top:10px}}
+@media (max-width:359px){.phs-actions{gap:5px}.phs-meta{gap:5px 6px}.phs-mi{gap:3px}.phs-mi svg{width:12px;height:12px}.phs-level{padding:0 10px 0 8px}}
 @media (forced-colors:active){
   .phs-lg,.phs-sig,.phs-pill{border:1px solid CanvasText;forced-color-adjust:auto}
   .phs-lg::after,.phs-sig::after{display:none}
@@ -832,7 +832,6 @@ const PopMenu = ({ icon, label, items, disabled = false }) => {
   );
 };
 
-const PORTRAIT_SIZE = 'clamp(96px, 26vw, 128px)';
 const RING_INSET = 6;
 
 /** Main ProfileHeroSection */
@@ -1377,7 +1376,7 @@ export const ProfileHeroSection = memo(({
 
       <div className="phs-inner">
         {/* 1. Portrait. The ring exists only while the profile has active Vibes. */}
-        <div className="phs-portrait" style={{ width: PORTRAIT_SIZE, height: PORTRAIT_SIZE }}>
+        <div className="phs-portrait">
           {ringState && (
             <>
               <span aria-hidden="true" className="phs-ring" data-state={ringState} />
@@ -1626,7 +1625,7 @@ export const ProfileHeroSection = memo(({
                             setBioLinkDraft('');
                             setBioLinkLabelDraft('');
                           }}
-                          className="text-[11px] font-semibold text-rose-500 dark:text-rose-400 hover:underline cursor-pointer"
+                          className="min-h-[32px] px-2 -mr-2 text-[11px] font-semibold text-rose-500 dark:text-rose-400 hover:underline cursor-pointer"
                         >
                           Clear link
                         </button>

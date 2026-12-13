@@ -91,7 +91,7 @@ export default function LiveScreen() {
   const { user } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const { tier: materialTier } = useAdaptiveMaterial();
+  const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   const liveConfig = useMemo(() => {
     try {
@@ -1266,7 +1266,7 @@ export default function LiveScreen() {
                       <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                       LIVE · {fmtDuration(duration)}
                     </span>
-                    <span className="px-2.5 py-1 rounded-md bg-black/70 backdrop-blur-md border border-white/10 text-white text-xs font-medium flex items-center gap-1.5 tabular-nums">
+                    <span className={`px-2.5 py-1 rounded-md border border-white/10 text-white text-xs font-medium flex items-center gap-1.5 tabular-nums ${blurEnabled ? 'bg-black/70 backdrop-blur-md' : 'bg-[#080F2E]'}`}>
                       <Eye className="w-3.5 h-3.5" aria-hidden="true" /> {viewerCount ?? '—'} viewers
                     </span>
                   </div>
@@ -1275,10 +1275,11 @@ export default function LiveScreen() {
                   <AnimatePresence>
                     {hostCelebration && (
                       <motion.div
-                        initial={{ y: 20, opacity: 0 }}
+                        initial={motionEnabled ? { y: 20, opacity: 0 } : false}
                         animate={{ y: 0, opacity: 1 }}
-                        exit={{ y: -12, opacity: 0 }}
-                        className="absolute bottom-3 left-3 right-3 p-3 rounded-2xl bg-[#03071B]/90 backdrop-blur-xl border border-amber-400/40 flex items-center gap-3 shadow-xl"
+                        exit={motionEnabled ? { y: -12, opacity: 0 } : undefined}
+                        transition={motionEnabled ? undefined : { duration: 0 }}
+                        className={`absolute bottom-3 left-3 right-3 p-3 rounded-2xl border border-amber-400/40 flex items-center gap-3 shadow-xl ${blurEnabled ? 'bg-[#03071B]/90 backdrop-blur-xl' : 'bg-[#03071B]'}`}
                       >
                         <span className="text-2xl leading-none" aria-hidden="true">{hostCelebration.emoji}</span>
                         <div className="min-w-0 flex-1">
@@ -1424,7 +1425,7 @@ export default function LiveScreen() {
                           type="button"
                           onClick={() => handleHostPinComment(myStream.pinnedComment)}
                           aria-label="Unpin comment"
-                          className="p-1 text-amber-300 hover:text-white cursor-pointer"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-amber-300 hover:text-white hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <PinOff className="w-3.5 h-3.5" />
                         </button>
@@ -1466,7 +1467,7 @@ export default function LiveScreen() {
                                     type="button"
                                     onClick={() => handleHostPinComment(c)}
                                     aria-label={isPinned ? 'Unpin comment' : 'Pin comment'}
-                                    className={`p-1.5 rounded hover:bg-white/10 cursor-pointer ${isPinned ? 'text-amber-400' : 'text-slate-400 hover:text-white'}`}
+                                    className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isPinned ? 'text-amber-400' : 'text-slate-400 hover:text-white'}`}
                                   >
                                     <Pin className="w-3.5 h-3.5" />
                                   </button>
@@ -1474,7 +1475,7 @@ export default function LiveScreen() {
                                     type="button"
                                     onClick={() => handleHostDeleteComment(c.id)}
                                     aria-label="Delete message"
-                                    className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-white/10 cursor-pointer"
+                                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1513,7 +1514,7 @@ export default function LiveScreen() {
                       <button
                         type="button"
                         onClick={handleLoadHostViewers}
-                        className="flex items-center gap-1 hover:text-white cursor-pointer"
+                        className="min-h-[36px] px-2.5 rounded-lg flex items-center gap-1 hover:text-white hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <RefreshCw className={`w-3 h-3 ${loadingHostViewers ? 'animate-spin' : ''}`} /> Refresh
                       </button>
@@ -1564,13 +1565,14 @@ export default function LiveScreen() {
       <AnimatePresence>
         {watching && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            exit={motionEnabled ? { opacity: 0 } : undefined}
+            transition={motionEnabled ? undefined : { duration: 0 }}
             className="fixed inset-0 z-50 bg-black text-white flex flex-col"
           >
             {/* Top Theater Bar */}
-            <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-white/10 bg-black/75 backdrop-blur-xl">
+            <div className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b border-white/10 ${blurEnabled ? 'bg-black/75 backdrop-blur-xl' : 'bg-[#03071B]'}`}>
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
@@ -1602,7 +1604,7 @@ export default function LiveScreen() {
                     type="button"
                     onClick={handleToggleFollowHost}
                     disabled={watchFollowStatus.loading}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       watchFollowStatus.isFollowing
                         ? 'bg-white/15 text-white hover:bg-white/20'
                         : watchFollowStatus.requestStatus === 'pending'
@@ -1713,7 +1715,7 @@ export default function LiveScreen() {
               {/* Pinned Comment & Coin Goal Overlays */}
               <div className="absolute top-3 left-3 right-3 z-20 flex flex-col gap-2 pointer-events-none max-w-md">
                 {watching.pinnedComment && (
-                  <div className="px-3.5 py-2 rounded-2xl bg-black/75 backdrop-blur-xl border border-amber-400/35 text-xs flex items-center gap-2 shadow-lg">
+                  <div className={`px-3.5 py-2 rounded-2xl border border-amber-400/35 text-xs flex items-center gap-2 shadow-lg ${blurEnabled ? 'bg-black/75 backdrop-blur-xl' : 'bg-[#080F2E]'}`}>
                     <Pin className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
                     <p className="truncate text-white">
                       <span className="font-semibold text-amber-300">{watching.pinnedComment.displayName || 'Host'}: </span>
@@ -1723,7 +1725,7 @@ export default function LiveScreen() {
                 )}
 
                 {watchCoinGoal > 0 && (
-                  <div className="px-3.5 py-2 rounded-2xl bg-black/70 backdrop-blur-xl border border-white/15 text-[11px] shadow-lg">
+                  <div className={`px-3.5 py-2 rounded-2xl border border-white/15 text-[11px] shadow-lg ${blurEnabled ? 'bg-black/70 backdrop-blur-xl' : 'bg-[#080F2E]'}`}>
                     <div className="flex items-center justify-between text-slate-200 mb-1 tabular-nums">
                       <span className="flex items-center gap-1 font-medium">
                         <Target className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" /> Stream Goal
@@ -1741,10 +1743,11 @@ export default function LiveScreen() {
               <AnimatePresence>
                 {watchCelebration && (
                   <motion.div
-                    initial={{ y: 24, opacity: 0, scale: 0.96 }}
+                    initial={motionEnabled ? { y: 24, opacity: 0, scale: 0.96 } : false}
                     animate={{ y: 0, opacity: 1, scale: 1 }}
-                    exit={{ y: -12, opacity: 0 }}
-                    className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-20 p-3.5 rounded-2xl bg-[#080F2E]/95 backdrop-blur-xl border border-amber-400/45 flex items-center gap-3 shadow-2xl"
+                    exit={motionEnabled ? { y: -12, opacity: 0 } : undefined}
+                    transition={motionEnabled ? undefined : { duration: 0 }}
+                    className={`absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-20 p-3.5 rounded-2xl border border-amber-400/45 flex items-center gap-3 shadow-2xl ${blurEnabled ? 'bg-[#080F2E]/95 backdrop-blur-xl' : 'bg-[#080F2E]'}`}
                   >
                     <span className="text-3xl leading-none" aria-hidden="true">{watchCelebration.emoji}</span>
                     <div className="min-w-0 flex-1">
@@ -1761,21 +1764,23 @@ export default function LiveScreen() {
 
               {/* Floating Heart Reaction Pulses */}
               <div aria-hidden="true" className="absolute bottom-4 right-4 w-24 h-44 pointer-events-none overflow-hidden z-20">
-                <AnimatePresence>
-                  {floatingHearts.map((h) => (
-                    <motion.span
-                      key={h.id}
-                      initial={{ y: 0, opacity: 1, scale: 0.7 }}
-                      animate={{ y: -140, opacity: 0, scale: 1.25 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 1.4, ease: 'easeOut' }}
-                      style={{ left: `${h.leftOffset}%` }}
-                      className="absolute bottom-0 text-xl"
-                    >
-                      {h.emoji}
-                    </motion.span>
-                  ))}
-                </AnimatePresence>
+                {motionEnabled && (
+                  <AnimatePresence>
+                    {floatingHearts.map((h) => (
+                      <motion.span
+                        key={h.id}
+                        initial={{ y: 0, opacity: 1, scale: 0.7 }}
+                        animate={{ y: -140, opacity: 0, scale: 1.25 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 1.4, ease: 'easeOut' }}
+                        style={{ left: `${h.leftOffset}%` }}
+                        className="absolute bottom-0 text-xl"
+                      >
+                        {h.emoji}
+                      </motion.span>
+                    ))}
+                  </AnimatePresence>
+                )}
               </div>
             </div>
 
@@ -1812,7 +1817,7 @@ export default function LiveScreen() {
                           type="button"
                           onClick={() => handleDeleteLiveComment(c.id)}
                           aria-label="Delete live chat message"
-                          className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded text-slate-400 hover:text-red-400 opacity-70 hover:opacity-100 cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-white/10 opacity-75 hover:opacity-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1946,7 +1951,7 @@ export default function LiveScreen() {
                     type="button"
                     key={cat}
                     onClick={() => setSelectedCategory(cat)}
-                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                    className={`min-h-[44px] sm:min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       active
                         ? 'bg-rose-600 text-white shadow-sm'
                         : isDark
@@ -2103,7 +2108,7 @@ export default function LiveScreen() {
                     <button
                       type="button"
                       onClick={loadStudioOverview}
-                      className={isDark ? 'text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer' : 'text-xs text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer'}
+                      className={isDark ? 'min-h-[36px] px-2.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/10 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple' : 'min-h-[36px] px-2.5 rounded-lg text-xs text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'}
                     >
                       <RefreshCw className="w-3.5 h-3.5" /> Refresh
                     </button>
@@ -2204,16 +2209,18 @@ export default function LiveScreen() {
       <AnimatePresence>
         {endedSummary && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+            exit={motionEnabled ? { opacity: 0 } : undefined}
+            transition={motionEnabled ? undefined : { duration: 0 }}
+            className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/75 backdrop-blur-md' : 'bg-black/85'}`}
             onClick={() => setEndedSummary(null)}
           >
             <motion.div
-              initial={{ scale: 0.96, y: 12 }}
+              initial={motionEnabled ? { scale: 0.96, y: 12 } : false}
               animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.96, y: 12 }}
+              exit={motionEnabled ? { scale: 0.96, y: 12 } : undefined}
+              transition={motionEnabled ? undefined : { duration: 0 }}
               role="dialog"
               aria-modal="true"
               className={
@@ -2231,7 +2238,7 @@ export default function LiveScreen() {
                   type="button"
                   onClick={() => setEndedSummary(null)}
                   aria-label="Close summary"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
+                  className={isDark ? 'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple' : 'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'}
                 >
                   <X className="w-5 h-5" />
                 </button>

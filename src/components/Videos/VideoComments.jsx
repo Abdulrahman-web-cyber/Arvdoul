@@ -1152,7 +1152,7 @@ const CommentItem = memo(({
               disabled={savingEdit || !editDraft.trim()}
               onClick={() => submitEdit(comment.id, false)}
               aria-label="Save edited comment"
-              className="p-1.5 rounded-lg text-white disabled:opacity-50"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-white cursor-pointer disabled:opacity-50"
               style={{ background: BRAND_GRADIENT }}
             >
               <Check className="w-3.5 h-3.5" />
@@ -1161,7 +1161,7 @@ const CommentItem = memo(({
               type="button"
               onClick={() => setEditingId(null)}
               aria-label="Cancel edit"
-              className={`p-1.5 rounded-lg ${isDark ? 'bg-white/10 text-white/70' : 'bg-slate-200 text-slate-600'}`}
+              className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg cursor-pointer ${isDark ? 'bg-white/10 text-white/70' : 'bg-slate-200 text-slate-600'}`}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1176,7 +1176,7 @@ const CommentItem = memo(({
           <button
             type="button"
             onClick={() => onLike(comment.id, false, null)}
-            className={`flex items-center gap-1 transition-colors ${isDark ? 'text-white/50 hover:text-red-400' : 'text-slate-500 hover:text-red-500'}`}
+            className={`min-h-[32px] flex items-center gap-1 cursor-pointer transition-colors rounded px-1 -ml-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-white/50 hover:text-red-400' : 'text-slate-500 hover:text-red-500'}`}
           >
             <Heart
               className={`w-3.5 h-3.5 ${comment.isLiked ? 'fill-red-400 text-red-400 scale-110' : ''}`}
@@ -1194,7 +1194,7 @@ const CommentItem = memo(({
                 type="button"
                 onClick={() => onReact?.(comment.id, emoji, false, null)}
                 aria-label={`Toggle ${emoji} reaction (${count})`}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                className={`min-h-[32px] inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
                   isReacted
                     ? 'bg-purple-500/20 border-purple-400/50 text-purple-300'
                     : isDark
@@ -1215,7 +1215,7 @@ const CommentItem = memo(({
               aria-label="Choose reaction"
               aria-expanded={reactionPickerFor === comment.id}
               title="React"
-              className={`text-xs transition-transform hover:scale-110 ${
+              className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full cursor-pointer text-xs transition-transform hover:scale-110 ${
                 comment.userReaction ? 'opacity-100 text-purple-400' : 'opacity-60 hover:opacity-100'
               }`}
             >
@@ -1236,7 +1236,7 @@ const CommentItem = memo(({
                       onReact?.(comment.id, emoji, false, null);
                     }}
                     aria-label={`React ${emoji}`}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-sm hover:scale-125 transition-transform ${
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm cursor-pointer hover:scale-125 transition-transform ${
                       comment.userReaction === emoji ? 'bg-purple-500/20' : ''
                     }`}
                   >
@@ -1251,7 +1251,7 @@ const CommentItem = memo(({
             <button
               type="button"
               onClick={onReply}
-              className={`flex items-center gap-1 transition-colors text-xs font-semibold ${
+              className={`min-h-[32px] px-1 flex items-center gap-1 cursor-pointer transition-colors text-xs font-semibold rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 isDark ? 'text-white/50 hover:text-white' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -1261,12 +1261,12 @@ const CommentItem = memo(({
           )}
 
           {isCommentOwner ? (
-            <div className="flex items-center gap-3 ml-auto">
+            <div className="flex items-center gap-2 ml-auto">
               <button
                 type="button"
                 onClick={() => startEdit(comment)}
                 aria-label="Edit comment"
-                className={`flex items-center gap-1 transition-colors text-xs font-semibold ${
+                className={`min-h-[32px] px-1 flex items-center gap-1 cursor-pointer transition-colors text-xs font-semibold ${
                   isDark ? 'text-white/40 hover:text-white' : 'text-slate-400 hover:text-slate-800'
                 }`}
               >
@@ -1277,7 +1277,7 @@ const CommentItem = memo(({
                 type="button"
                 onClick={() => onDelete(comment.id, false, null)}
                 aria-label="Delete comment"
-                className={`flex items-center gap-1 transition-colors text-xs font-semibold ${
+                className={`min-h-[32px] px-1 flex items-center gap-1 cursor-pointer transition-colors text-xs font-semibold ${
                   isDark ? 'text-white/40 hover:text-red-400' : 'text-slate-400 hover:text-red-600'
                 }`}
               >
@@ -1290,7 +1290,7 @@ const CommentItem = memo(({
               type="button"
               onClick={() => setReportingId((prev) => (prev === comment.id ? null : comment.id))}
               aria-label="Report comment"
-              className={`flex items-center gap-1 transition-colors text-xs font-semibold ml-auto ${
+              className={`min-h-[32px] px-1 flex items-center gap-1 cursor-pointer transition-colors text-xs font-semibold ml-auto ${
                 isDark ? 'text-white/40 hover:text-amber-300' : 'text-slate-400 hover:text-amber-600'
               }`}
             >
@@ -1313,7 +1313,7 @@ const CommentItem = memo(({
                   await onReport(comment.id, r.id);
                   setReportingId(null);
                 }}
-                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
                   isDark ? 'bg-white/10 hover:bg-amber-500/20 text-white' : 'bg-slate-100 hover:bg-amber-50 text-slate-800'
                 }`}
               >
@@ -1327,7 +1327,7 @@ const CommentItem = memo(({
           <button
             type="button"
             onClick={toggleReplies}
-            className={`text-xs font-bold mt-2.5 flex items-center gap-1.5 ${
+            className={`min-h-[36px] text-xs font-bold mt-1.5 flex items-center gap-1.5 cursor-pointer rounded px-1 -ml-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               isDark ? 'text-purple-400 hover:text-purple-300' : 'text-purple-600 hover:text-purple-700'
             }`}
           >
@@ -1403,7 +1403,7 @@ const CommentItem = memo(({
                             disabled={savingEdit || !editDraft.trim()}
                             onClick={() => submitEdit(reply.id, true)}
                             aria-label="Save edited reply"
-                            className="p-1 rounded-md text-white disabled:opacity-50"
+                            className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-md text-white cursor-pointer disabled:opacity-50"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             <Check className="w-3 h-3" />
@@ -1412,7 +1412,7 @@ const CommentItem = memo(({
                             type="button"
                             onClick={() => setEditingId(null)}
                             aria-label="Cancel reply edit"
-                            className={`p-1 rounded-md ${isDark ? 'bg-white/10 text-white/70' : 'bg-slate-200 text-slate-600'}`}
+                            className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-md cursor-pointer ${isDark ? 'bg-white/10 text-white/70' : 'bg-slate-200 text-slate-600'}`}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1423,11 +1423,11 @@ const CommentItem = memo(({
                         </p>
                       )}
 
-                      <div className="flex flex-wrap items-center gap-3 mt-1">
+                      <div className="flex flex-wrap items-center gap-2.5 mt-1">
                         <button
                           type="button"
                           onClick={() => onLike(reply.id, true, comment.id)}
-                          className={`flex items-center gap-1 transition-colors ${
+                          className={`min-h-[28px] flex items-center gap-1 cursor-pointer transition-colors ${
                             isDark ? 'text-white/50 hover:text-red-400' : 'text-slate-500 hover:text-red-500'
                           }`}
                         >
@@ -1446,7 +1446,7 @@ const CommentItem = memo(({
                               type="button"
                               onClick={() => onReact?.(reply.id, emoji, true, comment.id)}
                               aria-label={`Toggle ${emoji} reaction (${count})`}
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                              className={`min-h-[28px] inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors ${
                                 isReacted
                                   ? 'bg-purple-500/20 border-purple-400/50 text-purple-300'
                                   : isDark
@@ -1466,7 +1466,7 @@ const CommentItem = memo(({
                             aria-label="Choose reaction for reply"
                             aria-expanded={reactionPickerFor === reply.id}
                             title="React"
-                            className={`text-xs transition-transform hover:scale-110 ${
+                            className={`min-w-[28px] min-h-[28px] flex items-center justify-center rounded-full cursor-pointer text-xs transition-transform hover:scale-110 ${
                               reply.userReaction ? 'opacity-100 text-purple-400' : 'opacity-60 hover:opacity-100'
                             }`}
                           >
@@ -1487,7 +1487,7 @@ const CommentItem = memo(({
                                     onReact?.(reply.id, emoji, true, comment.id);
                                   }}
                                   aria-label={`React ${emoji} to reply`}
-                                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs hover:scale-125 transition-transform ${
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-pointer hover:scale-125 transition-transform ${
                                     reply.userReaction === emoji ? 'bg-purple-500/20' : ''
                                   }`}
                                 >
@@ -1503,7 +1503,7 @@ const CommentItem = memo(({
                               type="button"
                               onClick={() => startEdit(reply)}
                               aria-label="Edit reply"
-                              className={`text-[10px] font-semibold transition-colors ${
+                              className={`min-h-[28px] px-1 text-[10px] font-semibold cursor-pointer transition-colors ${
                                 isDark ? 'text-white/40 hover:text-white' : 'text-slate-400 hover:text-slate-800'
                               }`}
                             >
@@ -1513,7 +1513,7 @@ const CommentItem = memo(({
                               type="button"
                               onClick={() => onDelete(reply.id, true, comment.id)}
                               aria-label="Delete reply"
-                              className={`text-[10px] font-semibold transition-colors ${
+                              className={`min-h-[28px] px-1 text-[10px] font-semibold cursor-pointer transition-colors ${
                                 isDark ? 'text-white/40 hover:text-red-400' : 'text-slate-400 hover:text-red-600'
                               }`}
                             >
@@ -1525,7 +1525,7 @@ const CommentItem = memo(({
                             type="button"
                             onClick={() => setReportingId((prev) => (prev === reply.id ? null : reply.id))}
                             aria-label="Report reply"
-                            className={`text-[10px] font-semibold transition-colors ${
+                            className={`min-h-[28px] px-1 text-[10px] font-semibold cursor-pointer transition-colors ${
                               isDark ? 'text-white/40 hover:text-amber-300' : 'text-slate-400 hover:text-amber-600'
                             }`}
                           >
@@ -1546,7 +1546,7 @@ const CommentItem = memo(({
                                 await onReport(reply.id, r.id);
                                 setReportingId(null);
                               }}
-                              className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              className={`min-h-[28px] px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
                                 isDark ? 'bg-white/10 hover:bg-amber-500/20 text-white' : 'bg-slate-100 hover:bg-amber-50 text-slate-800'
                               }`}
                             >
@@ -1571,7 +1571,7 @@ const CommentItem = memo(({
                 <button
                   type="button"
                   onClick={() => onLoadReplies?.(comment.id, { reset: replies.length === 0 })}
-                  className={`text-[11px] font-semibold ${
+                  className={`min-h-[36px] px-2 -ml-2 text-[11px] font-semibold cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     isDark ? 'text-purple-400 hover:text-purple-300' : 'text-purple-600 hover:text-purple-700'
                   }`}
                 >

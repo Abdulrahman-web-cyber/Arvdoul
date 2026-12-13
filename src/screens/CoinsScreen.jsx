@@ -694,9 +694,17 @@ export default function CoinsScreen() {
               return (
                 <div
                   key={pkg.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedPackage(pkg.id)}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                      e.preventDefault();
+                      setSelectedPackage(pkg.id);
+                    }
+                  }}
                   className={cn(
-                    "rounded-2xl p-5 cursor-pointer transition-all border flex flex-col justify-between",
+                    "rounded-2xl p-5 cursor-pointer transition-all border flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isSelected
                       ? "border-purple-500 shadow-lg ring-1 ring-purple-500/30"
                       : colors.border,

@@ -3657,6 +3657,20 @@
       ]
     },
     {
+      "collectionGroup": "creator_earnings_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "sourceType",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "sourceId",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "creator_payouts",
       "queryScope": "COLLECTION",
       "fields": [

@@ -516,7 +516,7 @@ const VideoFeed = memo(({
               type="button"
               whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={onRefresh}
-              className="flex items-center gap-2 px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-xl"
+              className="flex items-center gap-2 px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-xl cursor-pointer hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               <RefreshCw className="w-4 h-4" />
@@ -577,7 +577,7 @@ const EmptyState = memo(({ onRefresh, isDark, motionEnabled = true }) => (
       type="button"
       whileTap={motionEnabled ? { scale: 0.95 } : undefined}
       onClick={onRefresh}
-      className="px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-lg"
+      className="px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-lg cursor-pointer hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
       style={{ background: BRAND_GRADIENT }}
     >
       Refresh Feed

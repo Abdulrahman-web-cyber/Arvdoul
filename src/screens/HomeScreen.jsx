@@ -930,7 +930,7 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
                           setIsFilterShelfOpen(false);
                         }}
                         className={cn(
-                          "flex flex-col items-start p-2.5 rounded-xl text-left transition-all cursor-pointer",
+                          "min-h-[44px] flex flex-col items-start justify-center p-2.5 rounded-xl text-left transition-all cursor-pointer",
                           isSelected
                             ? "bg-arvdoul-gradient text-white shadow-md"
                             : "bg-gray-50 dark:bg-white/5 border border-gray-200/60 dark:border-white/5 text-gray-700 dark:text-gray-300 hover:bg-purple-500/10"
@@ -2204,7 +2204,7 @@ export default function HomeScreen() {
                   <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
                   <h3 className="text-xl font-bold mb-2 dark:text-white">Connection Error</h3>
                   <p className="text-gray-500 dark:text-gray-400 mb-6">{error}</p>
-                  <button type="button" onClick={handleRetry} className="px-6 py-3 rounded-xl bg-arvdoul-gradient text-white font-medium shadow-lg">Retry</button>
+                  <button type="button" onClick={handleRetry} className="min-h-[44px] px-6 py-3 rounded-xl bg-arvdoul-gradient text-white font-medium shadow-lg cursor-pointer hover:opacity-95 transition-opacity">Retry</button>
                 </div>
               </div>
             ) : showEmptyState ? (

@@ -50,6 +50,7 @@ import VibeArchiveModal from '../components/vibes/VibeArchiveModal.jsx';
 import { readWarmStories, writeWarmStories } from '../utils/localContentCache.js';
 import { StoriesSkeleton } from '../components/UI/Skeleton.jsx';
 import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities.js';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 
 const GRID_SCROLL_KEY = 'arvdoul_vibes_grid_scroll';
 
@@ -131,6 +132,7 @@ export default function StoriesScreen() {
   const { user } = useAuth();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const isDark = theme !== 'light';
 
   // Navigation / Filter / Feed State
@@ -1785,10 +1787,11 @@ export default function StoriesScreen() {
       {!hasTopAppBar && (
       <header
         className={cn(
-          'sticky top-0 z-30 px-4 pt-4 pb-3 flex items-center justify-between backdrop-blur-xl border-b transition-all',
+          'sticky top-0 z-30 px-4 pt-4 pb-3 flex items-center justify-between border-b transition-all',
+          blurEnabled && 'backdrop-blur-xl',
           isDark
-            ? 'bg-[#03071B]/90 border-white/10 shadow-2xl'
-            : 'bg-white/90 border-slate-200 shadow-sm'
+            ? (blurEnabled ? 'bg-[#03071B]/90 border-white/10 shadow-2xl' : 'bg-[#03071B] border-white/10 shadow-2xl')
+            : (blurEnabled ? 'bg-white/90 border-slate-200 shadow-sm' : 'bg-white border-slate-200 shadow-sm')
         )}
       >
         <div className="flex items-center gap-3">
@@ -1905,7 +1908,10 @@ export default function StoriesScreen() {
                   type="button"
                   aria-label="Clear search"
                   onClick={() => setSearchQuery('')}
-                  className="text-slate-400 hover:text-white cursor-pointer"
+                  className={cn(
+                    'min-w-[40px] min-h-[40px] -mr-2 rounded-full flex items-center justify-center cursor-pointer transition-colors',
+                    isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                  )}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1962,8 +1968,8 @@ export default function StoriesScreen() {
         {/* CREATE VIBE CARD */}
         <motion.button
           type="button"
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.97 }}
+          whileHover={motionEnabled ? { scale: 1.02 } : undefined}
+          whileTap={motionEnabled ? { scale: 0.97 } : undefined}
           onClick={() => navigate('/create-story')}
           className={cn(
             'relative aspect-[3/4.5] rounded-3xl p-4 flex flex-col items-center justify-center cursor-pointer transition-all group overflow-hidden border-2 border-dashed text-center',
@@ -2024,8 +2030,8 @@ export default function StoriesScreen() {
             role="button"
             tabIndex={0}
             aria-label={`Open Vibe by ${story.user.name}`}
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.97 }}
+            whileHover={motionEnabled ? { scale: 1.02 } : undefined}
+            whileTap={motionEnabled ? { scale: 0.97 } : undefined}
             onClick={() => handleOpenStory(index)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -2124,7 +2130,10 @@ export default function StoriesScreen() {
               </div>
 
               {story.isSponsored && (
-                <div className="px-2 py-0.5 rounded-lg bg-black/65 backdrop-blur-md border border-amber-400/50 text-[10px] font-bold tracking-wide text-amber-300 shrink-0">
+                <div className={cn(
+                  'px-2 py-0.5 rounded-lg border border-amber-400/50 text-[10px] font-bold tracking-wide text-amber-300 shrink-0',
+                  blurEnabled ? 'bg-black/65 backdrop-blur-md' : 'bg-[#03071B]/90'
+                )}>
                   Sponsored
                 </div>
               )}
@@ -2141,7 +2150,10 @@ export default function StoriesScreen() {
                   <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                 </div>
               ) : (
-                <div className="w-7 h-7 rounded-xl bg-black/50 backdrop-blur-md border border-white/15 flex items-center justify-center text-white/90">
+                <div className={cn(
+                  'w-7 h-7 rounded-xl border border-white/15 flex items-center justify-center text-white/90',
+                  blurEnabled ? 'bg-black/50 backdrop-blur-md' : 'bg-[#03071B]/85'
+                )}>
                   {story.badgeType === 'video' && <Video className="w-3.5 h-3.5" aria-hidden="true" />}
                   {story.badgeType === 'image' && <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
                   {story.badgeType === 'audio' && <Music className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -2151,7 +2163,10 @@ export default function StoriesScreen() {
               )}
 
               {story.itemsCount > 1 && (
-                <div className="flex items-center gap-1 bg-black/50 backdrop-blur-md px-2 py-1 rounded-full border border-white/15">
+                <div className={cn(
+                  'flex items-center gap-1 px-2 py-1 rounded-full border border-white/15',
+                  blurEnabled ? 'bg-black/50 backdrop-blur-md' : 'bg-[#03071B]/85'
+                )}>
                   {Array.from({ length: Math.min(story.itemsCount, 6) }).map((_, i) => (
                     <div
                       key={i}
@@ -3227,7 +3242,10 @@ export default function StoriesScreen() {
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
                     transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                    className="absolute inset-x-0 bottom-0 z-50 max-h-[72vh] rounded-t-3xl bg-[#0A102D]/98 backdrop-blur-xl border-t border-white/10 flex flex-col"
+                    className={cn(
+                      'absolute inset-x-0 bottom-0 z-50 max-h-[72vh] rounded-t-3xl border-t border-white/10 flex flex-col',
+                      blurEnabled ? 'bg-[#0A102D]/98 backdrop-blur-xl' : 'bg-[#0A102D]'
+                    )}
                     role="dialog"
                     aria-label="Share Vibe"
                   >
@@ -3279,7 +3297,7 @@ export default function StoriesScreen() {
                           onChange={(e) => setShareSearch(e.target.value)}
                           placeholder="Search direct chats..."
                           aria-label="Search chats to share Vibe"
-                          className="w-full bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
+                          className="w-full min-h-[44px] bg-white/10 border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
                         />
                         {loadingShareContacts ? (
                           <div className="flex items-center justify-center py-6 text-white/60 gap-2 text-xs">
@@ -3358,7 +3376,10 @@ export default function StoriesScreen() {
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
                     transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                    className="absolute inset-x-0 bottom-0 z-50 max-h-[70vh] rounded-t-3xl bg-[#0A102D]/98 backdrop-blur-xl border-t border-white/10 flex flex-col"
+                    className={cn(
+                      'absolute inset-x-0 bottom-0 z-50 max-h-[70vh] rounded-t-3xl border-t border-white/10 flex flex-col',
+                      blurEnabled ? 'bg-[#0A102D]/98 backdrop-blur-xl' : 'bg-[#0A102D]'
+                    )}
                     role="dialog"
                     aria-label="Save Vibe to Highlight"
                   >
@@ -3385,7 +3406,7 @@ export default function StoriesScreen() {
                           value={newHighlightTitle}
                           onChange={(e) => setNewHighlightTitle(e.target.value)}
                           placeholder="New highlight title..."
-                          className="flex-1 bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-sm text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
+                          className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3.5 py-2 text-sm text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
                         />
                         <button
                           type="submit"

@@ -912,7 +912,7 @@ export const TopAppBar = ({
                         }}
                         placeholder="Search notifications, people, gifts..."
                         autoFocus
-                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-9 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-10 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         style={{
                           background: tokens.surface,
                           border: `1px solid ${tokens.border}`,
@@ -928,7 +928,7 @@ export const TopAppBar = ({
                             window.dispatchEvent(new CustomEvent("arvdoul:notifications_search_query", { detail: "" }));
                             notificationsSearchInputRef.current?.focus?.();
                           }}
-                          className="absolute right-2.5 p-1 rounded-full opacity-75 hover:opacity-100"
+                          className="absolute right-1 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full opacity-75 hover:opacity-100 cursor-pointer"
                           style={{ color: tokens.iconSecondary }}
                         >
                           <X className="w-3.5 h-3.5" />
@@ -1058,7 +1058,7 @@ export const TopAppBar = ({
                         }}
                         placeholder="Search citizens by name or handle..."
                         autoFocus
-                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-9 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-10 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         style={{
                           background: tokens.surface,
                           border: `1px solid ${tokens.border}`,
@@ -1074,7 +1074,7 @@ export const TopAppBar = ({
                             window.dispatchEvent(new CustomEvent("arvdoul:network_search_query", { detail: "" }));
                             networkSearchInputRef.current?.focus?.();
                           }}
-                          className="absolute right-2.5 p-1 rounded-full opacity-75 hover:opacity-100"
+                          className="absolute right-1 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full opacity-75 hover:opacity-100 cursor-pointer"
                           style={{ color: tokens.iconSecondary }}
                         >
                           <X className="w-3.5 h-3.5" />
@@ -1189,7 +1189,7 @@ export const TopAppBar = ({
                         }}
                         placeholder="Search conversations, people, groups..."
                         autoFocus
-                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-9 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-10 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         style={{
                           background: tokens.surface,
                           border: `1px solid ${tokens.border}`,
@@ -1205,7 +1205,7 @@ export const TopAppBar = ({
                             window.dispatchEvent(new CustomEvent("arvdoul:inbox_search_query", { detail: "" }));
                             inboxSearchInputRef.current?.focus?.();
                           }}
-                          className="absolute right-2.5 p-1 rounded-full opacity-75 hover:opacity-100"
+                          className="absolute right-1 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full opacity-75 hover:opacity-100 cursor-pointer"
                           style={{ color: tokens.iconSecondary }}
                         >
                           <X className="w-3.5 h-3.5" />
@@ -1308,7 +1308,7 @@ export const TopAppBar = ({
                         }}
                         placeholder="Search creators, vibes, or moments..."
                         autoFocus
-                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-9 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="w-full h-10 sm:h-11 rounded-full pl-9 pr-10 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         style={{
                           background: tokens.surface,
                           border: `1px solid ${tokens.border}`,
@@ -1324,7 +1324,7 @@ export const TopAppBar = ({
                             window.dispatchEvent(new CustomEvent("arvdoul:vibes_search_query", { detail: "" }));
                             storiesSearchInputRef.current?.focus?.();
                           }}
-                          className="absolute right-2.5 p-1 rounded-full opacity-75 hover:opacity-100"
+                          className="absolute right-1 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full opacity-75 hover:opacity-100 cursor-pointer"
                           style={{ color: tokens.iconSecondary }}
                         >
                           <X className="w-3.5 h-3.5" />
@@ -1453,7 +1453,7 @@ export const TopAppBar = ({
                             );
                           }}
                           className={cn(
-                            "relative min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 text-xs font-extrabold tracking-wide whitespace-nowrap shrink-0 rounded-full flex items-center gap-1 transition-all",
+                            "relative min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs font-extrabold tracking-wide whitespace-nowrap shrink-0 rounded-full flex items-center gap-1 transition-all cursor-pointer",
                             isActive
                               ? isDark ? "text-white" : "text-slate-950"
                               : isDark ? "text-white/60 hover:text-white/95" : "text-slate-600 hover:text-slate-950"
@@ -1477,7 +1477,6 @@ export const TopAppBar = ({
                               className="absolute bottom-0.5 left-2 right-2 h-0.5 rounded-full"
                               style={{
                                 background: BRAND_GRADIENT,
-                                boxShadow: `0 0 8px ${brandRgba(0.65)}`,
                               }}
                               transition={{ type: "spring", stiffness: 450, damping: 32 }}
                             />
@@ -1914,7 +1913,7 @@ export const TopAppBar = ({
                       placeholder="Search Arvdoul posts, creators, tags..."
                       autoFocus={false}
                       className={cn(
-                        "w-full pl-9 pr-9 py-1.5 rounded-full text-sm outline-none transition-all",
+                        "w-full h-10 sm:h-11 pl-9 pr-10 py-1.5 rounded-full text-sm outline-none transition-all",
                         isDark
                           ? "bg-white/[0.08] text-white placeholder-white/40 focus:bg-white/[0.12]"
                           : "bg-black/[0.05] text-gray-900 placeholder-black/40 focus:bg-black/[0.08]"
@@ -1929,7 +1928,7 @@ export const TopAppBar = ({
                           onSearch?.("");
                           window.dispatchEvent(new CustomEvent("arvdoul:search_query", { detail: "" }));
                         }}
-                        className="absolute right-2.5 p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                        className="absolute right-1 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
                         style={{ color: tokens.iconSecondary }}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -2101,7 +2100,7 @@ export const TopAppBar = ({
                       onClick={handleTopBarSync}
                       disabled={isSyncing}
                       className={cn(
-                        "px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition shrink-0 cursor-pointer",
+                        "min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold transition shrink-0 cursor-pointer",
                         isDark
                           ? "bg-purple-500/30 hover:bg-purple-500/45 border border-purple-400/40 text-white"
                           : "bg-purple-600/10 hover:bg-purple-600/20 border border-purple-600/30 text-purple-900"

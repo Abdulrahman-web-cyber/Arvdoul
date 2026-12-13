@@ -1856,7 +1856,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           aria-label="Connection lists"
           className={cn(
             "p-1 rounded-2xl border flex items-center gap-1 overflow-x-auto no-scrollbar",
-            isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08]" : "bg-slate-200/60 border-slate-200/80"
+            isDark ? cn("border-white/[0.08]", blurEnabled ? "bg-white/[0.025] backdrop-blur-2xl" : "bg-[#0B1435]") : "bg-slate-200/60 border-slate-200/80"
           )}
         >
           {tabs.map((tab) => {
@@ -1910,7 +1910,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         <div className={cn(
           "px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 text-xs",
           isDark
-            ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] text-slate-300"
+            ? cn("border-white/[0.08] text-slate-300", blurEnabled ? "bg-white/[0.025] backdrop-blur-2xl" : "bg-[#0B1435]")
             : "bg-white border-slate-200/80 text-slate-700 shadow-[0_1px_6px_rgba(15,23,42,0.03)]"
         )}>
           <div className="min-w-0">
@@ -1944,7 +1944,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           <div className={cn(
             "flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-2xl border transition-colors",
             isDark
-              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] focus-within:border-arvdoul-purple/60"
+              ? cn("border-white/[0.08] focus-within:border-arvdoul-purple/60", blurEnabled ? "bg-white/[0.025] backdrop-blur-2xl" : "bg-[#0B1435]")
               : "bg-white border-slate-200 focus-within:border-purple-400"
           )}>
             <Search className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
@@ -1980,7 +1980,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         ) : searchQuery.trim() ? (
           <div className={cn(
             "px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs",
-            isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] text-slate-300" : "bg-white border-slate-200 text-slate-700"
+            isDark ? cn("border-white/[0.08] text-slate-300", blurEnabled ? "bg-white/[0.025] backdrop-blur-2xl" : "bg-[#0B1435]") : "bg-white border-slate-200 text-slate-700"
           )}>
             <div className="flex items-center gap-2 min-w-0">
               <Search className="w-3.5 h-3.5 text-arvdoul-purple shrink-0" aria-hidden="true" />
@@ -1992,7 +1992,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Clear connection filter"
-              className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -2003,7 +2003,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         {!loading && loadingTab !== activeTab && !permissionDenied && !loadError && !isOwner && activeTab === 'friends' && !searchQuery.trim() && viewerMutuals.length > 0 && (
           <div className={cn(
             "p-3.5 rounded-2xl border space-y-2.5",
-            isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08]" : "bg-white border-slate-200/80 shadow-sm"
+            isDark ? cn("border-white/[0.08]", blurEnabled ? "bg-white/[0.025] backdrop-blur-2xl" : "bg-[#0B1435]") : "bg-white border-slate-200/80 shadow-sm"
           )}>
             <div className="flex items-center justify-between gap-2 px-0.5">
               <span className={cn("text-xs font-bold uppercase tracking-wider", isDark ? "text-slate-300" : "text-slate-700")}>
@@ -2418,14 +2418,14 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                 <Fragment key={rowId}>
                 <div
                   className={cn(
-                    "p-3.5 sm:p-4 rounded-2xl border transition-colors flex items-center justify-between gap-3",
+                    "p-3.5 sm:p-4 rounded-2xl border transition-colors flex flex-wrap sm:flex-nowrap items-center justify-between gap-3",
                     isDark
                       ? "bg-[#0B1435]/85 hover:bg-white/[0.06] border-white/[0.08] hover:border-white/15"
                       : "bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300"
                   )}
                 >
                   {/* Left: Avatar (with active Vibe Ring when available) + Identity */}
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-center gap-3 min-w-[200px] flex-1">
                     <ProfileAvatar
                       src={safeAvatar}
                       name={rowName}
@@ -2503,7 +2503,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                   </div>
 
                   {/* Right Actions */}
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 ml-auto">
                     {!isSelf && (activeTab === 'discover' || !rowFollowersUnlocked) && activeTab !== 'friends' && (
                       <button
                         type="button"

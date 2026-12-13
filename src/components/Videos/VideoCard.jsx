@@ -16,7 +16,7 @@ import { useVideoStore } from '../../store/videoStore';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { formatDuration, formatViewCount } from '../../utils/videoUtils';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import useDoubleTap from '../../hooks/useDoubleTap.js';
 import useHlsVideo from '../../hooks/useHlsVideo.js';
 import { toggleSparkCreatorFollow } from '../../hooks/useSparkInteractions.js';
@@ -1106,16 +1106,16 @@ const VideoCard = memo(({
                         ? video.description
                         : (video.description.slice(0, 75) + (video.description.length > 75 ? '...' : ''))}
                       onNavigate={navigate}
-                      mentionClassName="text-purple-300 font-semibold hover:underline"
-                      hashtagClassName="text-sky-300 font-semibold hover:underline"
-                      linkClassName="text-sky-300 underline break-all"
+                      mentionClassName={isDark ? 'text-purple-300 font-semibold hover:underline' : 'text-arvdoul-purple font-semibold hover:underline'}
+                      hashtagClassName={isDark ? 'text-sky-300 font-semibold hover:underline' : 'text-arvdoul-blue font-semibold hover:underline'}
+                      linkClassName={isDark ? 'text-sky-300 underline break-all' : 'text-arvdoul-blue underline break-all'}
                       stopPropagation
                     />
                     {video.description.length > 75 && (
                       <button
                         type="button"
                         onClick={() => setIsCaptionExpanded(!isCaptionExpanded)}
-                        className={`font-bold ml-1 text-xs hover:underline ${
+                        className={`font-bold ml-1 px-1 min-h-[28px] text-xs cursor-pointer hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                           isDark ? 'text-purple-300' : 'text-arvdoul-purple'
                         }`}
                       >
@@ -1134,7 +1134,7 @@ const VideoCard = memo(({
                           key={clean}
                           type="button"
                           onClick={() => navigate(`/search?q=${encodeURIComponent(clean.replace(/^#/, ''))}`)}
-                          className={`font-bold text-xs cursor-pointer transition-colors rounded px-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                          className={`font-bold text-xs min-h-[28px] cursor-pointer transition-colors rounded px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                             isDark ? 'text-purple-300 hover:text-purple-200' : 'text-arvdoul-blue hover:text-arvdoul-purple'
                           }`}
                         >
@@ -1156,7 +1156,7 @@ const VideoCard = memo(({
                         key={`${sec}-${idx}`}
                         type="button"
                         onClick={(e) => handleChapterJump(sec, e)}
-                        className={`px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        className={`min-h-[36px] px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                           isDark
                             ? 'bg-white/10 hover:bg-white/20 border-white/15 text-white/90'
                             : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
@@ -1242,36 +1242,38 @@ const VideoCard = memo(({
                     setProgress((nextTime / duration) * 100);
                   }
                 }}
-                className="relative flex-1 h-1.5 hover:h-2.5 transition-all bg-white/20 rounded-full cursor-pointer overflow-visible group"
+                className="relative flex-1 min-h-[36px] flex items-center cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-full"
                 onClick={handleProgressClick}
               >
-                <div
-                  className="absolute top-0 bottom-0 left-0 bg-white/30 rounded-full transition-all"
-                  style={{ width: `${buffered}%` }}
-                />
-                <div
-                  className="absolute top-0 bottom-0 left-0 rounded-full"
-                  style={{
-                    width: `${progress}%`,
-                    background: BRAND_GRADIENT,
-                  }}
-                />
-                {duration > 0 && chapters.map((ch, idx) => {
-                  const t = Number(ch?.time ?? ch?.startTime ?? 0);
-                  if (!Number.isFinite(t) || t <= 0 || t >= duration) return null;
-                  return (
-                    <div
-                      key={`${t}-${idx}`}
-                      title={ch?.title || `Chapter ${idx + 1}`}
-                      className="absolute top-0 bottom-0 w-0.5 bg-white/90 z-10 pointer-events-none"
-                      style={{ left: `${(t / duration) * 100}%` }}
-                    />
-                  );
-                })}
-                <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white ring-2 ring-arvdoul-purple transition-transform group-hover:scale-125"
-                  style={{ left: `${progress}%`, boxShadow: `0 0 10px ${brandRgba(0.85)}` }}
-                />
+                <div className="relative w-full h-1.5 group-hover:h-2.5 transition-all bg-white/25 rounded-full overflow-visible">
+                  <div
+                    className="absolute top-0 bottom-0 left-0 bg-white/35 rounded-full transition-all"
+                    style={{ width: `${buffered}%` }}
+                  />
+                  <div
+                    className="absolute top-0 bottom-0 left-0 rounded-full"
+                    style={{
+                      width: `${progress}%`,
+                      background: BRAND_GRADIENT,
+                    }}
+                  />
+                  {duration > 0 && chapters.map((ch, idx) => {
+                    const t = Number(ch?.time ?? ch?.startTime ?? 0);
+                    if (!Number.isFinite(t) || t <= 0 || t >= duration) return null;
+                    return (
+                      <div
+                        key={`${t}-${idx}`}
+                        title={ch?.title || `Chapter ${idx + 1}`}
+                        className="absolute top-0 bottom-0 w-0.5 bg-white/90 z-10 pointer-events-none"
+                        style={{ left: `${(t / duration) * 100}%` }}
+                      />
+                    );
+                  })}
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white ring-2 ring-arvdoul-purple shadow-md transition-transform group-hover:scale-125"
+                    style={{ left: `${progress}%` }}
+                  />
+                </div>
               </div>
 
               <span className="text-white/90 text-xs font-mono font-bold tabular-nums shrink-0">
@@ -1281,7 +1283,7 @@ const VideoCard = memo(({
               <button
                 type="button"
                 onClick={toggleMute}
-                className={`min-w-[44px] min-h-[44px] rounded-full border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-all shrink-0 ${
+                className={`min-w-[44px] min-h-[44px] rounded-full border border-white/20 text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   blurEnabled ? 'bg-black/45 backdrop-blur-md' : 'bg-[#03071B]/80'
                 }`}
                 title={isMuted ? 'Unmute' : 'Mute'}

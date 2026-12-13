@@ -976,7 +976,7 @@ export default function ReelsScreen() {
             type="button"
             onClick={handleLike}
             aria-label={currentReel.isLiked ? 'Unlike reel' : 'Like reel'}
-            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+            className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn(
               "w-11 h-11 rounded-full border flex items-center justify-center transition-colors",
@@ -994,7 +994,7 @@ export default function ReelsScreen() {
             type="button"
             onClick={() => setSheetView('comments')}
             aria-label={commentsDisabled ? 'Comments (turned off)' : 'Comments'}
-            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+            className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn("relative w-11 h-11 rounded-full border flex items-center justify-center transition-colors", railPillClass)}>
               <MessageCircle className="w-5 h-5" aria-hidden="true" />
@@ -1014,7 +1014,7 @@ export default function ReelsScreen() {
             type="button"
             onClick={handleShare}
             aria-label="Share reel"
-            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+            className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn("w-11 h-11 rounded-full border flex items-center justify-center transition-colors", railPillClass)}>
               <Share2 className="w-5 h-5" aria-hidden="true" />
@@ -1029,7 +1029,7 @@ export default function ReelsScreen() {
             type="button"
             onClick={handleSave}
             aria-label={currentReel.isSaved ? 'Unsave reel' : 'Save reel'}
-            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+            className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn(
               "w-11 h-11 rounded-full border flex items-center justify-center transition-colors",
@@ -1048,7 +1048,7 @@ export default function ReelsScreen() {
               type="button"
               onClick={() => setGiftModal(true)}
               aria-label="Send a coin gift"
-              className="flex flex-col items-center gap-1 group active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+              className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
             >
               <div className={cn(
                 "w-11 h-11 rounded-full border flex items-center justify-center shadow-md transition-colors",
@@ -1071,7 +1071,7 @@ export default function ReelsScreen() {
             onClick={() => setSheetView('report')}
             aria-label="More options"
             className={cn(
-              "min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+              "min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               railPillClass
             )}
           >
@@ -1151,7 +1151,7 @@ export default function ReelsScreen() {
                 <button
                   type="button"
                   onClick={() => setCaptionExpanded((v) => !v)}
-                  className="text-[11px] font-bold text-white/75 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="min-h-[28px] px-1 -ml-1 text-[11px] font-bold text-white/75 hover:text-white cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   {captionExpanded ? 'Show less' : 'More'}
                 </button>
@@ -1171,7 +1171,7 @@ export default function ReelsScreen() {
                     type="button"
                     onClick={() => navigate(`/search?q=${encodeURIComponent(`#${cleanTag}`)}`)}
                     className={cn(
-                      "px-2 py-0.5 rounded-lg text-[11px] font-bold text-white/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                      "min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold text-white/90 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                       blurEnabled ? "bg-white/10 hover:bg-white/20 backdrop-blur-md" : "bg-[#0B1435]/85 hover:bg-[#0B1435] border border-white/15"
                     )}
                   >
@@ -1201,8 +1201,8 @@ export default function ReelsScreen() {
           {/* Scrubbable Playback Progress */}
           <div className="flex items-center gap-2.5 text-[11px] text-white/85 font-bold pt-0.5 tabular-nums">
             <span>{formatDuration(playback.currentTime)}</span>
-            <div className="relative flex-1 h-6 flex items-center group/scrub">
-              <div className="w-full h-1 group-hover/scrub:h-1.5 transition-all rounded-full bg-white/25 overflow-hidden">
+            <div className="relative flex-1 min-h-[36px] flex items-center group/scrub">
+              <div className="w-full h-1.5 group-hover/scrub:h-2 transition-all rounded-full bg-white/25 overflow-hidden">
                 <div
                   style={{ width: `${playback.progress}%`, background: BRAND_GRADIENT }}
                   className="h-full rounded-full"
@@ -1225,7 +1225,7 @@ export default function ReelsScreen() {
               type="button"
               onClick={() => setIsMuted(!isMuted)}
               aria-label={isMuted ? 'Unmute' : 'Mute'}
-              className="min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center hover:bg-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center cursor-pointer hover:bg-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               {isMuted ? <VolumeX className="w-4 h-4" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
             </button>

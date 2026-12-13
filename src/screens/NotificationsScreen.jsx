@@ -93,7 +93,7 @@ export default function NotificationsScreen() {
   const { user, loading: authLoading } = useAuth();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
-  const { blurEnabled } = useAdaptiveMaterial();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const isDark = theme !== 'light';
 
   const [mainTab, setMainTab] = useState(() => {
@@ -1599,11 +1599,19 @@ export default function NotificationsScreen() {
       {/* Navigation & Filter Bar (standalone header omitted when TopAppBar is active) */}
       <div className={cn(
         "border-b transition-colors",
-        !hasTopAppBar && "sticky top-0 z-30 backdrop-blur-xl px-4 pt-3",
+        !hasTopAppBar && cn("sticky top-0 z-30 px-4 pt-3", blurEnabled && "backdrop-blur-xl"),
         hasTopAppBar && "px-3 sm:px-4 pt-2",
         isDark
-          ? hasTopAppBar ? "bg-transparent border-white/[0.08]" : "bg-[#03071B]/90 border-white/[0.08]"
-          : hasTopAppBar ? "bg-transparent border-slate-200/80" : "bg-[#F6F8FC]/90 border-slate-200"
+          ? hasTopAppBar
+            ? "bg-transparent border-white/[0.08]"
+            : blurEnabled
+              ? "bg-[#03071B]/90 border-white/[0.08]"
+              : "bg-[#03071B] border-white/[0.08]"
+          : hasTopAppBar
+            ? "bg-transparent border-slate-200/80"
+            : blurEnabled
+              ? "bg-[#F6F8FC]/90 border-slate-200"
+              : "bg-[#F6F8FC] border-slate-200"
       )}>
         <div className="max-w-2xl mx-auto">
           {!hasTopAppBar && (
@@ -1684,9 +1692,10 @@ export default function NotificationsScreen() {
           <AnimatePresence>
             {showFilterDropdown && (
               <motion.div
-                initial={{ height: 0, opacity: 0 }}
+                initial={motionEnabled ? { height: 0, opacity: 0 } : false}
                 animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
+                exit={motionEnabled ? { height: 0, opacity: 0 } : undefined}
+                transition={motionEnabled ? undefined : { duration: 0 }}
                 className="overflow-hidden pb-2.5"
               >
                 <div className={cn(
@@ -1746,7 +1755,11 @@ export default function NotificationsScreen() {
             aria-label="Notification sections"
             className={cn(
               "p-1 rounded-2xl border flex items-center gap-1",
-              isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-slate-200/60 border-slate-200/80"
+              isDark
+                ? blurEnabled
+                  ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                  : "bg-[#0B1435] border-white/[0.08]"
+                : "bg-slate-200/60 border-slate-200/80"
             )}
           >
             <button
@@ -1813,14 +1826,19 @@ export default function NotificationsScreen() {
             <AnimatePresence>
               {showSearch && (
                 <motion.div
-                  initial={{ height: 0, opacity: 0 }}
+                  initial={motionEnabled ? { height: 0, opacity: 0 } : false}
                   animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
+                  exit={motionEnabled ? { height: 0, opacity: 0 } : undefined}
+                  transition={motionEnabled ? undefined : { duration: 0 }}
                   className="pt-3 overflow-hidden"
                 >
                   <div className={cn(
                     "flex items-center gap-2 px-3.5 min-h-[44px] rounded-xl border",
-                    isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08]" : "bg-white border-slate-200"
+                    isDark
+                      ? blurEnabled
+                        ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08]"
+                        : "bg-[#0B1435] border-white/[0.08]"
+                      : "bg-white border-slate-200"
                   )}>
                     <Search className="w-4 h-4 text-slate-400 shrink-0" />
                     <input
@@ -1837,7 +1855,7 @@ export default function NotificationsScreen() {
                         type="button"
                         onClick={() => setSearchQuery('')}
                         aria-label="Clear search"
-                        className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                        className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -1997,7 +2015,11 @@ export default function NotificationsScreen() {
                         key={reqId}
                         className={cn(
                           "p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors",
-                          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
+                          isDark
+                            ? blurEnabled
+                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                              : "bg-[#0B1435] border-white/[0.08]"
+                            : "bg-white border-slate-200/80"
                         )}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2074,7 +2096,11 @@ export default function NotificationsScreen() {
                         key={req.id}
                         className={cn(
                           "p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors",
-                          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
+                          isDark
+                            ? blurEnabled
+                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                              : "bg-[#0B1435] border-white/[0.08]"
+                            : "bg-white border-slate-200/80"
                         )}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2147,7 +2173,11 @@ export default function NotificationsScreen() {
                         key={fId}
                         className={cn(
                           "p-3.5 rounded-2xl border flex items-center justify-between gap-3",
-                          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
+                          isDark
+                            ? blurEnabled
+                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                              : "bg-[#0B1435] border-white/[0.08]"
+                            : "bg-white border-slate-200/80"
                         )}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2232,7 +2262,11 @@ export default function NotificationsScreen() {
                         key={gId}
                         className={cn(
                           "p-3.5 rounded-2xl border flex items-center justify-between gap-3",
-                          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
+                          isDark
+                            ? blurEnabled
+                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                              : "bg-[#0B1435] border-white/[0.08]"
+                            : "bg-white border-slate-200/80"
                         )}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2302,7 +2336,11 @@ export default function NotificationsScreen() {
                       key={rId}
                       className={cn(
                         "p-3.5 rounded-2xl border flex items-center justify-between gap-3",
-                        isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
+                        isDark
+                          ? blurEnabled
+                            ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                            : "bg-[#0B1435] border-white/[0.08]"
+                          : "bg-white border-slate-200/80"
                       )}
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2464,17 +2502,26 @@ export default function NotificationsScreen() {
                   <AnimatePresence>
                     {isExpanded && (
                       <motion.div
-                        initial={{ height: 0, opacity: 0 }}
+                        initial={motionEnabled ? { height: 0, opacity: 0 } : false}
                         animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
+                        exit={motionEnabled ? { height: 0, opacity: 0 } : undefined}
+                        transition={motionEnabled ? undefined : { duration: 0 }}
                         className="space-y-2"
                       >
                         {items.map((item) => (
                           <div
                             key={item.id}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => handleNotificationClick(item)}
+                            onKeyDown={(e) => {
+                              if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                                e.preventDefault();
+                                handleNotificationClick(item);
+                              }
+                            }}
                             className={cn(
-                              "relative group rounded-2xl p-3.5 transition-colors border flex items-center justify-between gap-3 cursor-pointer",
+                              "relative group rounded-2xl p-3.5 transition-colors border flex items-center justify-between gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                               item.unread
                                 ? isDark
                                   ? "bg-[#0E1844]/90 border-purple-500/30 hover:border-purple-400/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
@@ -2735,7 +2782,9 @@ export default function NotificationsScreen() {
                               )}
 
                               {item.thumbnail && (
-                                <div
+                                <button
+                                  type="button"
+                                  aria-label={item.type === 'coin_gift' ? 'Open coin gift details' : 'Open notification preview'}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (item.type === 'coin_gift') setGiftModal(item);
@@ -2751,7 +2800,7 @@ export default function NotificationsScreen() {
                                       navigate('/sparks');
                                     }
                                   }}
-                                  className="w-12 h-12 rounded-xl overflow-hidden ring-1 ring-white/10 cursor-pointer shrink-0 relative group/thumb"
+                                  className="w-12 h-12 rounded-xl overflow-hidden ring-1 ring-white/10 cursor-pointer shrink-0 relative group/thumb focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                                 >
                                   <LazyImage
                                     src={item.thumbnail}
@@ -2764,7 +2813,7 @@ export default function NotificationsScreen() {
                                       <Gift className="w-5 h-5 text-amber-300" />
                                     </div>
                                   )}
-                                </div>
+                                </button>
                               )}
 
                               {item.unread && (

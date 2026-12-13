@@ -1443,7 +1443,11 @@ const CommentItem = memo(({
   if (depth >= MAX_REPLY_DEPTH && comment.repliesCount > 0) {
     return (
       <div className={`relative ${depth > 0 ? 'pl-4 border-l-2 border-purple-500/30' : ''}`} style={{ marginLeft: `${indent}px` }}>
-        <button onClick={() => onLoadReplies(commentId)} className="mt-2 text-xs text-purple-400 flex items-center gap-1 hover:text-purple-600 transition-colors">
+        <button
+          type="button"
+          onClick={() => onLoadReplies(commentId)}
+          className="mt-2 min-h-[36px] px-2 -ml-2 rounded-lg text-xs text-purple-500 dark:text-purple-400 flex items-center gap-1 hover:text-purple-600 transition-colors cursor-pointer"
+        >
           <ChevronsDown className="w-3 h-3" /> View more replies
         </button>
       </div>
@@ -1496,7 +1500,7 @@ const CommentItem = memo(({
                 <button
                   type="button"
                   onClick={() => onToggleHistory(comment)}
-                  className="text-[11px] text-purple-500 dark:text-purple-400 underline hover:opacity-80 transition-opacity"
+                  className="min-h-[28px] px-1 text-[11px] text-purple-500 dark:text-purple-400 underline hover:opacity-80 transition-opacity cursor-pointer"
                 >
                   edited
                 </button>
@@ -2995,7 +2999,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   <button
                     type="button"
                     onClick={() => setShowSearch(true)}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg font-semibold ${
+                    className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold cursor-pointer ${
                       isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-white text-purple-700'
                     }`}
                   >
@@ -3008,7 +3012,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                       setActiveSearchFilter(null);
                       setShowSearch(false);
                     }}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg font-semibold ${
+                    className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold cursor-pointer ${
                       isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-900'
                     }`}
                   >
@@ -3047,7 +3051,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                         <button
                           type="button"
                           onClick={() => { initialLoadLockRef.current = false; loadComments(true); }}
-                          className="min-h-[44px] px-5 py-2 rounded-full bg-arvdoul-gradient text-white text-xs font-semibold shadow-sm"
+                          className="min-h-[44px] px-5 py-2 rounded-full bg-arvdoul-gradient text-white text-xs font-semibold shadow-sm cursor-pointer hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                         >
                           Refresh comments
                         </button>
