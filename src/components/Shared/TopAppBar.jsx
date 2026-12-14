@@ -7,7 +7,7 @@ import { useSound } from "../../hooks/useSound.js";
 import { useAnalytics } from "../../hooks/useAnalytics.js";
 import { useTheme } from "../../context/ThemeContext";
 import { cn } from "../../lib/utils.js";
-import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, Share2, MoreVertical, Plus, Phone, Video, Gift, Info, CheckCircle2, Camera, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check, Eye } from "lucide-react";
+import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, Share2, MoreVertical, Phone, Video, Gift, Info, CheckCircle2, Camera, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check, Eye } from "lucide-react";
 import { resolveActorName } from "../../services/profileReadModel.js";
 import { ArvdoulEmblem, ArvdoulWordmark } from "./ArvdoulLogo";
 import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-system/tokens.js';
@@ -1213,13 +1213,6 @@ export const TopAppBar = ({
                         </button>
                       )}
                     </div>
-                    <CircularButton
-                      icon={Plus}
-                      label="New conversation"
-                      theme={theme}
-                      active
-                      onClick={() => navigate("/messages/new")}
-                    />
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2.5">
@@ -1250,13 +1243,6 @@ export const TopAppBar = ({
                           setInboxSearchOpen(true);
                           requestAnimationFrame(() => inboxSearchInputRef.current?.focus?.());
                         }}
-                      />
-                      <CircularButton
-                        icon={Plus}
-                        label="New conversation"
-                        theme={theme}
-                        active
-                        onClick={() => navigate("/messages/new")}
                       />
                       <CircularButton
                         icon={Menu}

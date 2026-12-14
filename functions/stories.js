@@ -303,36 +303,92 @@ async function processFanoutTaskInternal(taskRef, taskId, taskData) {
   let lastDoc = null;
   const followsRef = db.collection('follows');
 
-  try {
-    while (true) {
-      let q = followsRef
-        .where('followingId', '==', ownerId)
-        .orderBy('followerId')
-        .limit(FOLLOWER_PAGE_SIZE);
-      if (lastDoc) q = q.startAfter(lastDoc);
+  if (visibility === 'connections') {
+    const connectionIds = new Set();
+    try {
+      const pairSnap = await db.collection('friend_pairs')
+        .where('participants', 'array-contains', ownerId)
+        .limit(500)
+        .get();
+      pairSnap.docs.forEach((d) => {
+        const parts = d.data()?.participants;
+        if (Array.isArray(parts)) {
+          parts.forEach((p) => {
+            if (p && p !== ownerId) connectionIds.add(p);
+          });
+        }
+      });
+    } catch (err) {
+      log('warn', 'friend_pairs lookup skipped in story fanout', { ownerId, error: err.message });
+    }
 
-      const followerSnap = await q.get();
-      if (followerSnap.empty) break;
+    try {
+      while (true) {
+        let q = followsRef
+          .where('followingId', '==', ownerId)
+          .orderBy('followerId')
+          .limit(FOLLOWER_PAGE_SIZE);
+        if (lastDoc) q = q.startAfter(lastDoc);
 
-      let candidateIds = followerSnap.docs.map((d) => d.data().followerId);
-      lastDoc = followerSnap.docs[followerSnap.docs.length - 1];
+        const followerSnap = await q.get();
+        if (followerSnap.empty) break;
 
-      if (visibility === 'connections' && candidateIds.length > 0) {
-        const mutualSet = new Set();
-        for (let i = 0; i < candidateIds.length; i += 30) {
-          const chunk = candidateIds.slice(i, i + 30);
+        const pageFollowers = followerSnap.docs.map((d) => d.data().followerId).filter(Boolean);
+        lastDoc = followerSnap.docs[followerSnap.docs.length - 1];
+
+        for (let i = 0; i < pageFollowers.length; i += 30) {
+          const chunk = pageFollowers.slice(i, i + 30);
           const mutualRefs = chunk.map((fid) => db.collection('follows').doc(`${ownerId}_${fid}`));
           const mutualSnaps = await db.getAll(...mutualRefs);
           mutualSnaps.forEach((s, idx) => {
-            if (s.exists) mutualSet.add(chunk[idx]);
+            if (s.exists) connectionIds.add(chunk[idx]);
           });
         }
-        candidateIds = candidateIds.filter((fid) => mutualSet.has(fid));
+        if (followerSnap.size < FOLLOWER_PAGE_SIZE) break;
       }
 
-      totalFollowers += await writeRecipientBatch(candidateIds);
-      if (followerSnap.size < FOLLOWER_PAGE_SIZE) break;
+      totalFollowers += await writeRecipientBatch([...connectionIds]);
+    } catch (error) {
+      log('error', 'Connections fan‑out failed', { taskId, storyId, error: error.message });
+      await taskRef.update({
+        status: 'failed',
+        error: error.message.substring(0, 500),
+        failedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return;
     }
+  } else {
+    try {
+      while (true) {
+        let q = followsRef
+          .where('followingId', '==', ownerId)
+          .orderBy('followerId')
+          .limit(FOLLOWER_PAGE_SIZE);
+        if (lastDoc) q = q.startAfter(lastDoc);
+
+        const followerSnap = await q.get();
+        if (followerSnap.empty) break;
+
+        const candidateIds = followerSnap.docs.map((d) => d.data().followerId);
+        lastDoc = followerSnap.docs[followerSnap.docs.length - 1];
+
+        totalFollowers += await writeRecipientBatch(candidateIds);
+        if (followerSnap.size < FOLLOWER_PAGE_SIZE) break;
+      }
+    } catch (error) {
+      log('error', 'Fan‑out failed', { taskId, storyId, error: error.message });
+      await taskRef.update({
+        status: 'failed',
+        error: error.message.substring(0, 500),
+        failedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return;
+    }
+  }
+
+  try {
 
     await taskRef.update({
       status: 'completed',
@@ -612,12 +668,31 @@ exports.processVideoModeration = functions.https.onRequest(async (req, res) => {
         moderationScore: 1.0,
       });
     } else {
+      const storyData = storySnap.data() || {};
       await storyRef.update({
         moderationStatus: 'approved',
         moderationScore: 0.0,
         moderatedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
+      if (storyData.visibility && storyData.visibility !== 'private' && storyData.userId) {
+        db.collection('fanout_tasks').doc(`story_${storyId}`).create({
+          storyId,
+          ownerId: storyData.userId,
+          snapshot: {
+            id: storyId,
+            userId: storyData.userId,
+            type: storyData.type || 'video',
+            visibility: storyData.visibility,
+            createdAt: storyData.createdAt || FieldValue.serverTimestamp(),
+            expiresAt: storyData.expiresAt || Timestamp.fromMillis(Date.now() + 24 * 3600000),
+          },
+          status: 'pending',
+          retries: 0,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        }).catch(() => {});
+      }
     }
     res.status(200).json({ status: 'completed' });
   } catch (error) {
@@ -959,14 +1034,15 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     throw err;
   }
 
-  // Followed users (bounded)
+  // Followed & mutual connection users (bounded)
   const followedUserIds = [];
   const followedSet = new Set();
   const mutualSet = new Set();
   try {
-    const [followsSnap, followersSnap] = await Promise.all([
+    const [followsSnap, followersSnap, pairSnap] = await Promise.all([
       db.collection('follows').where('followerId', '==', userId).select('followingId').limit(300).get(),
       db.collection('follows').where('followingId', '==', userId).select('followerId').limit(300).get(),
+      db.collection('friend_pairs').where('participants', 'array-contains', userId).limit(300).get().catch(() => ({ docs: [] })),
     ]);
     const followerSet = new Set(followersSnap.docs.map((d) => d.data().followerId));
     followsSnap.docs.forEach((d) => {
@@ -975,6 +1051,18 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
       followedUserIds.push(targetId);
       followedSet.add(targetId);
       if (followerSet.has(targetId)) mutualSet.add(targetId);
+    });
+    pairSnap.docs.forEach((d) => {
+      const parts = d.data()?.participants;
+      if (!Array.isArray(parts)) return;
+      parts.forEach((peerId) => {
+        if (!peerId || peerId === userId) return;
+        mutualSet.add(peerId);
+        if (!followedSet.has(peerId)) {
+          followedSet.add(peerId);
+          followedUserIds.push(peerId);
+        }
+      });
     });
   } catch (err) {
     log('error', 'Failed to load follows', { userId, error: err.message });
@@ -1776,11 +1864,13 @@ async function satisfiesVibeScope(ownerId, viewerId, scope, storyData = {}) {
     return f.exists;
   }
   if (s === 'connections') {
-    const [f1, f2] = await db.getAll(
+    const pairId = viewerId < ownerId ? `${viewerId}_${ownerId}` : `${ownerId}_${viewerId}`;
+    const [f1, f2, pairSnap] = await db.getAll(
       db.doc(`follows/${viewerId}_${ownerId}`),
       db.doc(`follows/${ownerId}_${viewerId}`),
+      db.doc(`friend_pairs/${pairId}`),
     );
-    return f1.exists && f2.exists;
+    return (f1.exists && f2.exists) || pairSnap.exists;
   }
   if (s === 'close_circle') {
     const cc = await db.doc(`users/${ownerId}/close_circle/${viewerId}`).get();

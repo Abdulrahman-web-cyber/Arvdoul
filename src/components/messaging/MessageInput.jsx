@@ -69,6 +69,7 @@ const MessageInput = React.memo(
     mentionCandidates = [],
     keyboardOpen = false,
     theme,
+    hasCustomBackdrop = false,
     disabled = false,
     placeholder = 'Message...',
     maxHeight = '120px',
@@ -642,12 +643,14 @@ const MessageInput = React.memo(
       <div
         data-material-tier={tier}
         className={cn(
-          'border-t px-3 sm:px-4 pt-2.5 space-y-2.5',
+          'border-t px-3 sm:px-4 pt-2.5 space-y-2.5 transition-colors duration-200',
           keyboardOpen ? 'pb-2' : 'pb-[max(0.625rem,env(safe-area-inset-bottom))]',
-          blurEnabled ? 'backdrop-blur-2xl' : '',
-          isDark
-            ? (blurEnabled ? 'border-white/[0.08] bg-[#03071B]/95' : 'border-white/[0.08] bg-[#03071B]')
-            : (blurEnabled ? 'border-slate-200/80 bg-[#F6F8FC]/95' : 'border-slate-200/80 bg-[#F6F8FC]')
+          (blurEnabled || hasCustomBackdrop) ? 'backdrop-blur-2xl' : '',
+          hasCustomBackdrop
+            ? (isDark ? 'border-white/[0.12] bg-[#03071B]/68' : 'border-slate-200/75 bg-[#F6F8FC]/78')
+            : isDark
+              ? (blurEnabled ? 'border-white/[0.08] bg-[#03071B]/95' : 'border-white/[0.08] bg-[#03071B]')
+              : (blurEnabled ? 'border-slate-200/80 bg-[#F6F8FC]/95' : 'border-slate-200/80 bg-[#F6F8FC]')
         )}
       >
         {/* Inline Edit Banner */}
@@ -1069,9 +1072,13 @@ const MessageInput = React.memo(
                 'min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 showAttachments
                   ? 'bg-arvdoul-purple/20 border-arvdoul-purple/40 text-purple-400'
-                  : isDark
-                    ? 'bg-[#090F2D] border-white/10 hover:bg-white/10 text-slate-300 hover:text-white disabled:opacity-40'
-                    : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-600 hover:text-slate-900 disabled:opacity-40 shadow-xs'
+                  : hasCustomBackdrop
+                    ? (isDark
+                      ? 'bg-[#090F2D]/75 border-white/15 hover:bg-white/15 text-slate-200 hover:text-white disabled:opacity-40 backdrop-blur-md'
+                      : 'bg-white/85 border-slate-200/90 hover:bg-white text-slate-700 hover:text-slate-900 disabled:opacity-40 shadow-xs backdrop-blur-md')
+                    : isDark
+                      ? 'bg-[#090F2D] border-white/10 hover:bg-white/10 text-slate-300 hover:text-white disabled:opacity-40'
+                      : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-600 hover:text-slate-900 disabled:opacity-40 shadow-xs'
               )}
               aria-label="Attach media"
               title="Attach media"
@@ -1083,10 +1090,12 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'flex-1 flex items-end rounded-[24px] border transition-colors focus-within:ring-2 focus-within:ring-arvdoul-purple/60 min-w-0',
-              blurEnabled && 'backdrop-blur-md',
-              isDark
-                ? 'bg-[#090F2D]/90 border-white/10'
-                : 'bg-white/95 border-slate-200/90 shadow-xs'
+              (blurEnabled || hasCustomBackdrop) && 'backdrop-blur-md',
+              hasCustomBackdrop
+                ? (isDark ? 'bg-[#090F2D]/78 border-white/15' : 'bg-white/88 border-slate-200/90 shadow-xs')
+                : isDark
+                  ? 'bg-[#090F2D]/90 border-white/10'
+                  : 'bg-white/95 border-slate-200/90 shadow-xs'
             )}
           >
             <textarea

@@ -1,10 +1,11 @@
 // src/screens/ConversationSettingsScreen.jsx
 //
-// Full conversation management: Group Info, Add Members, Wallpaper Theme,
-// Safety Code Verification, Export Transcript, Pin/Mute/Archive, Disappearing
-// Messages, Read Receipts, Clear/Delete Chat, Leave Group, and Block Peer.
+// Full conversation management: Group Info, Add Members, Full-Bleed Theme &
+// Custom Device Wallpaper Upload, Dim/Blur Controls, Pin/Mute/Archive,
+// Disappearing Messages, Read Receipts, Export Transcript, Clear/Delete Chat,
+// Leave Group, and Block Peer.
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -15,6 +16,13 @@ import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import storageService from '../services/storageService.js';
+import {
+  isSupportedImageFile,
+  normalizeImageFile,
+  getFileExtensionForMime,
+  extractUploadedUrl,
+} from '../utils/imageUploadUtils.js';
 import {
   Settings,
   Bell,
@@ -36,6 +44,10 @@ import {
   Trash2,
   Ban,
   Check,
+  ImagePlus,
+  Sparkles,
+  SunMedium,
+  X,
 } from 'lucide-react';
 import ErrorState from '../design-system/ErrorState.jsx';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
@@ -43,8 +55,14 @@ import { LazyImage } from '../components/Shared/LazyImage.jsx';
 import AddGroupMembersModal from '../components/messaging/AddGroupMembersModal.jsx';
 import {
   CHAT_THEMES,
-  getConversationThemeId,
+  CHAT_THEME_EVENT,
+  getChatThemePreset,
+  getConversationThemeConfig,
   setConversationThemeId,
+  setConversationCustomWallpaper,
+  updateConversationWallpaperOptions,
+  clearConversationCustomWallpaper,
+  syncConversationThemeFromCloud,
 } from '../utils/chatThemes.js';
 import { asArray } from '../utils/collectionShape.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -55,6 +73,58 @@ import {
   removeWarmThread,
 } from '../utils/localContentCache.js';
 
+async function compressWallpaperFile(file) {
+  if (!file || typeof document === 'undefined' || String(file.type || '').includes('gif')) {
+    return file;
+  }
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 1920;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round((img.width || 1) * scale));
+        const targetH = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const targetMime = file.type === 'image/png' && scale === 1 && file.size < 1.5 * 1024 * 1024
+          ? 'image/png'
+          : 'image/jpeg';
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objectUrl);
+            if (!blob || blob.size >= file.size * 0.98 && scale === 1) {
+              resolve(file);
+              return;
+            }
+            const ext = targetMime === 'image/png' ? 'png' : 'jpg';
+            resolve(new File([blob], `wallpaper.${ext}`, { type: targetMime, lastModified: Date.now() }));
+          },
+          targetMime,
+          0.86
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
 export default function ConversationSettingsScreen() {
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -64,6 +134,8 @@ export default function ConversationSettingsScreen() {
   const isDark = theme === 'dark';
   const { tier } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();
+
+  const wallpaperInputRef = useRef(null);
 
   const warmSeed = useMemo(() => {
     if (!user?.uid || !conversationId) return null;
@@ -83,18 +155,40 @@ export default function ConversationSettingsScreen() {
   const [disableReceipts, setDisableReceipts] = useState(() => Boolean(warmSeed?.disableReadReceipts));
   const [acting, setActing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
 
-  const [selectedTheme, setSelectedTheme] = useState(() => (
-    user?.uid && conversationId ? getConversationThemeId(user.uid, conversationId) : 'default'
+  const [themeConfig, setThemeConfig] = useState(() => (
+    user?.uid && conversationId
+      ? getConversationThemeConfig(user.uid, conversationId)
+      : getConversationThemeConfig(null, conversationId)
   ));
   const [showAddMembers, setShowAddMembers] = useState(false);
 
   const colors = {
     bg: isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]',
-    card: isDark ? 'bg-[#090F2D] border border-white/[0.08]' : 'bg-white border border-slate-200/90',
+    card: isDark ? 'bg-[#090F2D] border border-white/[0.08]' : 'bg-white border border-slate-200/90 shadow-xs',
     text: isDark ? 'text-white' : 'text-slate-900',
     secondary: isDark ? 'text-slate-400' : 'text-slate-600',
+    sectionLabel: isDark ? 'text-slate-400' : 'text-slate-500',
   };
+
+  useEffect(() => {
+    if (!conversationId) return undefined;
+    const refresh = () => {
+      setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
+    };
+    refresh();
+    if (user?.uid) {
+      void syncConversationThemeFromCloud(user.uid, conversationId);
+    }
+    const handleThemeEvent = (ev) => {
+      if (ev?.detail?.conversationId === conversationId) {
+        refresh();
+      }
+    };
+    window.addEventListener(CHAT_THEME_EVENT, handleThemeEvent);
+    return () => window.removeEventListener(CHAT_THEME_EVENT, handleThemeEvent);
+  }, [user?.uid, conversationId]);
 
   useEffect(() => {
     if (!warmSeed) return;
@@ -104,7 +198,7 @@ export default function ConversationSettingsScreen() {
     setArchived(Boolean(warmSeed.isArchived ?? warmSeed.archivedBy?.includes(user?.uid) ?? warmSeed.category === 'archived'));
     setDisappearAfter(warmSeed.ephemeral ? Number(warmSeed.disappearAfter || 0) : 0);
     setDisableReceipts(Boolean(warmSeed.disableReadReceipts));
-    setSelectedTheme(getConversationThemeId(user?.uid, conversationId));
+    setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
     setLoading(false);
   }, [warmSeed, user?.uid, conversationId]);
 
@@ -136,7 +230,7 @@ export default function ConversationSettingsScreen() {
         setArchived(res.conversation.archivedBy?.includes(user.uid) || false);
         setDisappearAfter(res.conversation.ephemeral ? Number(res.conversation.disappearAfter || 0) : 0);
         setDisableReceipts(Boolean(res.conversation.disableReadReceipts));
-        setSelectedTheme(getConversationThemeId(user.uid, conversationId));
+        setThemeConfig(getConversationThemeConfig(user.uid, conversationId));
         patchWarmConversationMeta(user.uid, conversationId, res.conversation);
       } else {
         removeWarmThread(user.uid, conversationId);
@@ -203,7 +297,7 @@ export default function ConversationSettingsScreen() {
       patchWarmConversationMeta(user.uid, conversationId, { pinned: nextPinned, isPinned: nextPinned, pinnedBy: nextPinnedBy });
       window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
-      toast.success(pinned ? 'Conversation unpinned.' : 'Conversation pinned');
+      toast.success(pinned ? 'Conversation unpinned.' : 'Conversation pinned.');
     } catch (err) {
       toast.error(err?.message || 'Could not update pin setting.');
     } finally {
@@ -286,10 +380,93 @@ export default function ConversationSettingsScreen() {
 
   const handleSelectTheme = (themeId) => {
     const applied = setConversationThemeId(user?.uid, conversationId, themeId);
-    setSelectedTheme(applied);
+    setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
     window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId, themeId: applied } }));
-    const label = CHAT_THEMES.find((t) => t.id === applied)?.name || 'Default';
-    toast.success(`Chat theme set to ${label}`);
+    const label = CHAT_THEMES.find((t) => t.id === applied)?.name || 'Adaptive Default';
+    toast.success(`Chat theme set to ${label}.`);
+  };
+
+  const handleWallpaperSelect = async (e) => {
+    const rawFile = e.target.files?.[0];
+    e.target.value = '';
+    if (!rawFile || uploadingWallpaper) return;
+    if (!user?.uid) {
+      toast.error('Please sign in to upload a custom wallpaper.');
+      return;
+    }
+    if (!isSupportedImageFile(rawFile)) {
+      toast.error('Please choose a JPEG, PNG, WebP, or GIF image.');
+      return;
+    }
+    if (rawFile.size > 20 * 1024 * 1024) {
+      toast.error('Image must be under 20 MB.');
+      return;
+    }
+
+    setUploadingWallpaper(true);
+    const previousStoragePath = themeConfig.customWallpaper?.storagePath || null;
+    try {
+      const normalized = normalizeImageFile(rawFile);
+      const optimized = await compressWallpaperFile(normalized);
+      const ext = getFileExtensionForMime(optimized.type, 'jpg');
+      const safePath = `users/${user.uid}/chat_wallpapers/${conversationId}/wallpaper_${Date.now()}.${ext}`;
+      const uploaded = await storageService.uploadFile(optimized, safePath, {
+        userId: user.uid,
+        allowedTypes: 'IMAGES',
+        maxSize: 15 * 1024 * 1024,
+      });
+      const imageUrl = extractUploadedUrl(uploaded);
+      if (!imageUrl) {
+        throw new Error('Could not obtain uploaded wallpaper URL.');
+      }
+
+      setConversationCustomWallpaper(user.uid, conversationId, {
+        imageUrl,
+        storagePath: safePath,
+        dimOpacity: themeConfig.customWallpaper?.dimOpacity ?? (isDark ? 0.38 : 0.25),
+        blurPx: themeConfig.customWallpaper?.blurPx ?? 0,
+        name: rawFile.name || 'Custom Wallpaper',
+      });
+      setThemeConfig(getConversationThemeConfig(user.uid, conversationId));
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
+
+      if (previousStoragePath && previousStoragePath !== safePath && previousStoragePath.startsWith(`users/${user.uid}/`)) {
+        storageService.deleteFile(previousStoragePath).catch(() => {});
+      }
+      toast.success('Custom wallpaper applied.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not upload wallpaper image.');
+    } finally {
+      setUploadingWallpaper(false);
+    }
+  };
+
+  const handleActivateUploadedWallpaper = () => {
+    if (!themeConfig.customWallpaper?.imageUrl) return;
+    updateConversationWallpaperOptions(user?.uid, conversationId, { active: true });
+    setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
+    toast.success('Custom wallpaper activated.');
+  };
+
+  const handleDimChange = (value) => {
+    const dimOpacity = Math.min(0.75, Math.max(0, Number(value) || 0));
+    updateConversationWallpaperOptions(user?.uid, conversationId, { dimOpacity, active: true });
+    setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
+  };
+
+  const handleBlurChange = (blurPx) => {
+    updateConversationWallpaperOptions(user?.uid, conversationId, { blurPx, active: true });
+    setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
+  };
+
+  const handleRemoveWallpaper = async () => {
+    const oldPath = clearConversationCustomWallpaper(user?.uid, conversationId);
+    setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
+    window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
+    if (oldPath && user?.uid && oldPath.startsWith(`users/${user.uid}/`)) {
+      storageService.deleteFile(oldPath).catch(() => {});
+    }
+    toast.success('Custom wallpaper removed.');
   };
 
   const handleExportChat = async () => {
@@ -298,9 +475,9 @@ export default function ConversationSettingsScreen() {
     try {
       const { getMessagingService } = await import('../services/messagesService.js');
       const res = await getMessagingService().exportConversationText(conversationId, user.uid);
-      toast.success(`Exported ${res.messageCount} messages (${res.filename})`);
+      toast.success(`Exported ${res.messageCount} messages (${res.filename}).`);
     } catch (err) {
-      toast.error(err?.message || 'Could not export conversation transcript');
+      toast.error(err?.message || 'Could not export conversation transcript.');
     } finally {
       setExporting(false);
     }
@@ -320,9 +497,9 @@ export default function ConversationSettingsScreen() {
       const { getMessagingService } = await import('../services/messagesService.js');
       await getMessagingService().clearConversationHistory(conversationId, user.uid);
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
-      toast.success('Chat history cleared');
+      toast.success('Chat history cleared.');
     } catch (err) {
-      toast.error(err?.message || 'Could not clear chat history');
+      toast.error(err?.message || 'Could not clear chat history.');
     } finally {
       setActing(false);
     }
@@ -342,10 +519,10 @@ export default function ConversationSettingsScreen() {
       const { getMessagingService } = await import('../services/messagesService.js');
       await getMessagingService().deleteConversation(conversationId, user.uid);
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
-      toast.success('Conversation deleted');
+      toast.success('Conversation deleted.');
       navigate('/messages');
     } catch (err) {
-      toast.error(err?.message || 'Could not delete conversation');
+      toast.error(err?.message || 'Could not delete conversation.');
       setActing(false);
     }
   };
@@ -397,10 +574,10 @@ export default function ConversationSettingsScreen() {
     try {
       const { getUserService } = await import('../services/userService.js');
       await getUserService().blockUser(user.uid, directPeerId);
-      toast.success(`${peerLabel} blocked`);
+      toast.success(`${peerLabel} blocked.`);
       navigate('/messages');
     } catch (err) {
-      toast.error(err?.message || 'Could not block user');
+      toast.error(err?.message || 'Could not block user.');
       setActing(false);
     }
   };
@@ -423,16 +600,32 @@ export default function ConversationSettingsScreen() {
   );
   const invitePolicy = conv?.settings?.whoCanInvite === 'all' ? 'everyone' : (conv?.settings?.whoCanInvite || 'moderators');
   const canInviteMembers = Boolean(
-    conv?.type === 'group' && (
+    (conv?.type === 'group' || conv?.type === 'channel') && (
       isAdmin ||
       (invitePolicy === 'everyone' && conv?.participants?.includes(user?.uid)) ||
       (invitePolicy === 'moderators' && isMod)
     )
   );
-  const canManageGroupPrefs = Boolean(conv?.type !== 'group' || isAdmin);
+  const canManageGroupPrefs = Boolean((conv?.type !== 'group' && conv?.type !== 'channel') || isAdmin);
 
   const heroTitle = conv?.title || conv?.name || directPeerProfile?.displayName || directPeerProfile?.name || 'Conversation';
   const heroAvatar = conv?.photoURL || directPeerProfile?.photoURL || directPeerProfile?.avatar || null;
+
+  const activePreset = getChatThemePreset(themeConfig.themeId);
+  const previewBackdropStyle = useMemo(() => {
+    if (themeConfig.hasCustomWallpaper && themeConfig.customWallpaper?.imageUrl) {
+      return {
+        backgroundImage: `url("${themeConfig.customWallpaper.imageUrl}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      };
+    }
+    const surface = isDark ? activePreset.darkSurface : activePreset.lightSurface;
+    if (surface) {
+      return { backgroundImage: surface };
+    }
+    return { backgroundColor: isDark ? '#03071B' : '#F6F8FC' };
+  }, [themeConfig.hasCustomWallpaper, themeConfig.customWallpaper?.imageUrl, isDark, activePreset]);
 
   return (
     <div data-material-tier={tier} className={cn('flex-1 min-h-0 h-full overflow-y-auto', colors.bg)}>
@@ -440,7 +633,7 @@ export default function ConversationSettingsScreen() {
         <ScreenHeader title="Conversation Settings" onBack={() => navigate(-1)} />
       )}
 
-      <main className="max-w-md mx-auto px-4 py-6 space-y-4 pb-12">
+      <main className="max-w-xl mx-auto px-4 py-6 space-y-5 pb-14">
         {loading ? (
           <div className="flex justify-center py-12">
             <Loader2 className="w-6 h-6 text-arvdoul-purple animate-spin" aria-hidden="true" />
@@ -449,10 +642,10 @@ export default function ConversationSettingsScreen() {
           <ErrorState title="Unable to load conversation" message={loadError} onRetry={load} />
         ) : (
           <>
-            {/* Info card */}
-            <div className={cn('rounded-2xl p-5 text-center', colors.card)}>
+            {/* Conversation Summary Hero Card */}
+            <section className={cn('rounded-2xl p-5 flex flex-col items-center text-center', colors.card)}>
               {heroAvatar ? (
-                <div className="w-16 h-16 mx-auto mb-3 rounded-2xl p-[2px]" style={{ background: BRAND_GRADIENT }}>
+                <div className="w-16 h-16 mb-3 rounded-2xl p-[2px]" style={{ background: BRAND_GRADIENT }}>
                   <LazyImage
                     src={getSafeAvatarUrl(heroAvatar, heroTitle, directPeerId || conversationId)}
                     alt={heroTitle}
@@ -460,34 +653,57 @@ export default function ConversationSettingsScreen() {
                   />
                 </div>
               ) : (
-                <div className="w-16 h-16 mx-auto mb-3 rounded-2xl bg-arvdoul-purple/15 flex items-center justify-center">
+                <div className="w-16 h-16 mb-3 rounded-2xl bg-arvdoul-purple/15 flex items-center justify-center">
                   <Users className="w-8 h-8 text-arvdoul-purple" aria-hidden="true" />
                 </div>
               )}
-              <h2 className={cn('font-bold text-lg', colors.text)}>{heroTitle}</h2>
+              <h2 className={cn('font-bold text-lg leading-tight', colors.text)}>{heroTitle}</h2>
               <p className={cn('text-sm mt-1 tabular-nums', colors.secondary)}>
-                {memberCount === null ? 'Member count unavailable' : `${memberCount} members`}
+                {memberCount === null ? 'Member count unavailable' : `${memberCount} ${memberCount === 1 ? 'member' : 'members'}`}
                 {memberNames ? ` · ${memberNames}` : ''}
               </p>
-            </div>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                {directPeerId && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/profile/${directPeerId}`)}
+                    className={cn(
+                      'min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                    )}
+                  >
+                    View Profile
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate(`/messages/${conversationId}`)}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Open Conversation
+                </button>
+              </div>
+            </section>
 
             {/* Group Quick Management */}
-            {conv?.type === 'group' && (
-              <div className="space-y-2.5">
+            {(conv?.type === 'group' || conv?.type === 'channel') && (
+              <section className="space-y-2.5">
+                <h3 className={cn('text-[11px] font-semibold uppercase tracking-wider px-1', colors.sectionLabel)}>
+                  {conv?.type === 'channel' ? 'Channel Administration' : 'Group Administration'}
+                </h3>
                 {canInviteMembers && (
                   <button
                     type="button"
                     onClick={() => setShowAddMembers(true)}
-                    className={cn(
-                      'w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-95 text-white shadow-sm',
-                    )}
+                    className="w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-95 text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
                     style={{ background: BRAND_GRADIENT }}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
+                    <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                       <UserPlus className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="flex-1 text-left">
-                      <p className="font-semibold text-sm">Add Group Members</p>
+                      <p className="font-semibold text-sm">Add Members</p>
                       <p className="text-xs text-white/80">Invite friends or search anyone on Arvdoul</p>
                     </div>
                   </button>
@@ -496,206 +712,447 @@ export default function ConversationSettingsScreen() {
                 <button
                   type="button"
                   onClick={() => navigate(`/messages/${conversationId}/info`)}
-                  className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                  className={cn(
+                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    colors.card
+                  )}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center shrink-0">
                     <Info className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="flex-1 text-left">
                     <p className={cn('font-medium text-sm', colors.text)}>Group Information & Permissions</p>
-                    <p className={cn('text-xs', colors.secondary)}>Edit photo, roles, invite links, and broadcast controls</p>
+                    <p className={cn('text-xs', colors.secondary)}>Edit photo, roles, invite links, and moderation controls</p>
                   </div>
                 </button>
-              </div>
+              </section>
             )}
 
-            {/* Pin / Mute / Archive */}
-            <button
-              type="button"
-              onClick={togglePin}
-              disabled={acting}
-              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
-            >
-              <div className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center">
-                <Pin className={cn('w-5 h-5', pinned && 'rotate-45 text-arvdoul-purple')} aria-hidden="true" />
-              </div>
-              <div className="flex-1 text-left">
-                <p className={cn('font-medium text-sm', colors.text)}>{pinned ? 'Unpin Conversation' : 'Pin Conversation'}</p>
-                <p className={cn('text-xs', colors.secondary)}>{pinned ? 'Remove from top of message list' : 'Keep at the top of your messages'}</p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleMute}
-              disabled={acting}
-              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
-            >
-              <div className="w-10 h-10 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center">
-                {muted ? <BellOff className="w-5 h-5" aria-hidden="true" /> : <Bell className="w-5 h-5" aria-hidden="true" />}
-              </div>
-              <div className="flex-1 text-left">
-                <p className={cn('font-medium text-sm', colors.text)}>{muted ? 'Unmute Conversation' : 'Mute Conversation'}</p>
-                <p className={cn('text-xs', colors.secondary)}>{muted ? 'You will receive notifications again' : 'Stop receiving notifications'}</p>
-              </div>
-              {acting && <Loader2 className="w-4 h-4 animate-spin text-arvdoul-purple" aria-hidden="true" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleArchive}
-              disabled={acting}
-              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
-            >
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
-                {archived ? <ArchiveRestore className="w-5 h-5" aria-hidden="true" /> : <Archive className="w-5 h-5" aria-hidden="true" />}
-              </div>
-              <div className="flex-1 text-left">
-                <p className={cn('font-medium text-sm', colors.text)}>{archived ? 'Unarchive Conversation' : 'Archive Conversation'}</p>
-                <p className={cn('text-xs', colors.secondary)}>{archived ? 'Move back to your main inbox' : 'Move to the Archived folder'}</p>
-              </div>
-              {acting && <Loader2 className="w-4 h-4 animate-spin text-amber-500" aria-hidden="true" />}
-            </button>
-
-            {/* Chat Wallpaper & Theme */}
-            <div className={cn('p-4 rounded-xl space-y-3', colors.card)}>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
-                  <Palette className="w-5 h-5" aria-hidden="true" />
+            {/* Appearance & Full-Bleed Wallpaper */}
+            <section className="space-y-2.5">
+              <h3 className={cn('text-[11px] font-semibold uppercase tracking-wider px-1', colors.sectionLabel)}>
+                Appearance & Full-Bleed Wallpaper
+              </h3>
+              <div className={cn('p-4 rounded-2xl space-y-4', colors.card)}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
+                      <Palette className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className={cn('font-semibold text-sm truncate', colors.text)}>Chat Theme & Custom Background</p>
+                      <p className={cn('text-xs truncate', colors.secondary)}>
+                        {themeConfig.hasCustomWallpaper
+                          ? `Using custom photo: ${themeConfig.customWallpaper?.name || 'Uploaded image'}`
+                          : `Active preset: ${activePreset.name}`}
+                      </p>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex-1 text-left">
-                  <p className={cn('font-medium text-sm', colors.text)}>Chat Theme & Wallpaper</p>
-                  <p className={cn('text-xs', colors.secondary)}>Personalize the visual backdrop of this thread</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {CHAT_THEMES.map((preset) => {
-                  const active = selectedTheme === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSelectTheme(preset.id)}
-                      className={cn(
-                        'p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5',
-                        active
-                          ? 'border-purple-500 ring-2 ring-purple-500/30'
-                          : isDark
-                            ? 'border-white/10 hover:bg-white/5'
-                            : 'border-slate-200 hover:bg-slate-50'
-                      )}
-                    >
-                      <div
-                        className="h-8 w-full rounded-lg flex items-center justify-center"
-                        style={{ background: preset.previewGradient }}
+
+                {/* Live Dual-Bubble Backdrop Preview */}
+                <div
+                  className={cn(
+                    'relative h-36 w-full rounded-2xl overflow-hidden border',
+                    isDark ? 'border-white/10' : 'border-slate-200/90'
+                  )}
+                >
+                  <div
+                    className="absolute inset-0 transition-all duration-300"
+                    style={{
+                      ...previewBackdropStyle,
+                      filter: themeConfig.hasCustomWallpaper && themeConfig.blurPx > 0
+                        ? `blur(${themeConfig.blurPx}px)`
+                        : undefined,
+                      transform: themeConfig.hasCustomWallpaper && themeConfig.blurPx > 0 ? 'scale(1.06)' : undefined,
+                    }}
+                  />
+                  {themeConfig.hasCustomWallpaper && (
+                    <div
+                      className="absolute inset-0 transition-opacity duration-200"
+                      style={{
+                        backgroundColor: isDark
+                          ? `rgba(3, 7, 27, ${themeConfig.dimOpacity})`
+                          : `rgba(246, 248, 252, ${themeConfig.dimOpacity})`,
+                      }}
+                    />
+                  )}
+                  <div className="relative z-10 h-full px-3.5 py-3 flex flex-col justify-between">
+                    <div className="flex items-center justify-between text-[10px] font-semibold">
+                      <span
+                        className={cn(
+                          'px-2 py-0.5 rounded-lg backdrop-blur-md',
+                          isDark ? 'bg-black/35 text-slate-200' : 'bg-white/75 text-slate-700'
+                        )}
                       >
-                        {active && <Check className="w-4 h-4 text-white drop-shadow" aria-hidden="true" />}
-                      </div>
-                      <span className={cn('text-[11px] font-semibold truncate block', colors.text)}>
-                        {preset.name}
+                        Full-Screen Backdrop Preview
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                      <span
+                        className={cn(
+                          'px-2 py-0.5 rounded-lg backdrop-blur-md',
+                          isDark ? 'bg-black/35 text-slate-300' : 'bg-white/75 text-slate-700'
+                        )}
+                      >
+                        {isDark ? 'Dark' : 'Light'}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex justify-start">
+                        <div
+                          className={cn(
+                            'px-3 py-1.5 rounded-2xl rounded-bl-md text-xs max-w-[75%] backdrop-blur-md border',
+                            isDark
+                              ? 'bg-[#0E1638]/85 text-slate-100 border-white/12'
+                              : 'bg-white/92 text-slate-900 border-slate-200/80 shadow-xs'
+                          )}
+                        >
+                          Looks crisp across the entire chat!
+                        </div>
+                      </div>
+                      <div className="flex justify-end">
+                        <div
+                          className="px-3 py-1.5 rounded-2xl rounded-br-md text-xs text-white max-w-[75%] shadow-sm"
+                          style={{ background: BRAND_GRADIENT }}
+                        >
+                          Matches Light & Dark modes smoothly
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
-            {/* Disappearing Messages */}
-            <div className={cn('p-4 rounded-xl space-y-2.5', colors.card)}>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
-                  <Timer className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <div className="flex-1 text-left">
-                  <p className={cn('font-medium text-sm', colors.text)}>Disappearing Messages</p>
-                  <p className={cn('text-xs', colors.secondary)}>
-                    {canManageGroupPrefs
-                      ? 'New messages expire automatically after the selected window'
-                      : 'Only group admins can change disappearing message timers'}
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-5 gap-1.5 pt-1">
-                {[
-                  { label: 'Off', value: 0 },
-                  { label: '1h', value: 3600 },
-                  { label: '24h', value: 86400 },
-                  { label: '7d', value: 604800 },
-                  { label: '30d', value: 2592000 },
-                ].map((opt) => (
+                {/* Device Image Upload Controls */}
+                <input
+                  ref={wallpaperInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
+                  onChange={handleWallpaperSelect}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={opt.value}
                     type="button"
-                    disabled={acting || !canManageGroupPrefs}
-                    onClick={() => handleDisappearChange(opt.value)}
+                    onClick={() => wallpaperInputRef.current?.click()}
+                    disabled={uploadingWallpaper}
                     className={cn(
-                      'min-h-[38px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50',
-                      disappearAfter === opt.value
-                        ? 'bg-arvdoul-purple text-white'
-                        : isDark
-                          ? 'bg-white/5 hover:bg-white/10 text-slate-300'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      'flex-1 min-w-[180px] min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 disabled:opacity-60',
+                      isDark
+                        ? 'bg-white/[0.06] hover:bg-white/[0.11] border-white/12 text-white'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
                     )}
                   >
-                    {opt.label}
+                    {uploadingWallpaper ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-arvdoul-purple" aria-hidden="true" />
+                        <span>Uploading Wallpaper...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
+                        <span>{themeConfig.customWallpaper?.imageUrl ? 'Replace Photo from Device' : 'Upload Photo from Device'}</span>
+                      </>
+                    )}
                   </button>
-                ))}
-              </div>
-            </div>
 
-            {/* Read Receipts */}
-            <button
-              type="button"
-              onClick={toggleReadReceipts}
-              disabled={acting || !canManageGroupPrefs}
-              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90 disabled:opacity-60', colors.card)}
-            >
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
-                {disableReceipts ? <EyeOff className="w-5 h-5" aria-hidden="true" /> : <Eye className="w-5 h-5" aria-hidden="true" />}
-              </div>
-              <div className="flex-1 text-left">
-                <p className={cn('font-medium text-sm', colors.text)}>
-                  {disableReceipts ? 'Read Receipts Off' : 'Read Receipts On'}
-                </p>
-                <p className={cn('text-xs', colors.secondary)}>
-                  {!canManageGroupPrefs
-                    ? 'Only group admins can change read receipt settings'
-                    : disableReceipts
-                      ? 'Others cannot see when you read their messages'
-                      : 'Show read status to participants'}
-                </p>
-              </div>
-            </button>
+                  {themeConfig.customWallpaper?.imageUrl && !themeConfig.hasCustomWallpaper && (
+                    <button
+                      type="button"
+                      onClick={handleActivateUploadedWallpaper}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      style={{ background: BRAND_GRADIENT }}
+                    >
+                      Use Uploaded Photo
+                    </button>
+                  )}
 
-            {/* Export Chat Transcript */}
-            <button
-              type="button"
-              onClick={handleExportChat}
-              disabled={exporting}
-              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
-            >
-              <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center">
-                {exporting ? (
-                  <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="w-5 h-5" aria-hidden="true" />
+                  {themeConfig.customWallpaper?.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveWallpaper}
+                      className={cn(
+                        'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500',
+                        isDark
+                          ? 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                          : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                      )}
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Custom Wallpaper Contrast & Blur Tuning */}
+                {themeConfig.hasCustomWallpaper && (
+                  <div
+                    className={cn(
+                      'rounded-xl p-3 space-y-3 border',
+                      isDark ? 'bg-white/[0.03] border-white/[0.08]' : 'bg-slate-50/90 border-slate-200/80'
+                    )}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className={cn('font-medium flex items-center gap-1.5', colors.text)}>
+                          <SunMedium className="w-3.5 h-3.5 text-arvdoul-purple" aria-hidden="true" />
+                          Contrast Dim Overlay
+                        </span>
+                        <span className={cn('tabular-nums font-semibold', colors.secondary)}>
+                          {Math.round((themeConfig.dimOpacity || 0) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={0.75}
+                        step={0.05}
+                        value={themeConfig.dimOpacity}
+                        onChange={(e) => handleDimChange(e.target.value)}
+                        aria-label="Wallpaper contrast dim overlay"
+                        className="w-full accent-purple-600 cursor-pointer"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={cn('text-xs font-medium flex items-center gap-1.5', colors.text)}>
+                        <Sparkles className="w-3.5 h-3.5 text-arvdoul-purple" aria-hidden="true" />
+                        Soft Focus Blur
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {[
+                          { label: 'Sharp', val: 0 },
+                          { label: 'Subtle', val: 4 },
+                          { label: 'Frosted', val: 10 },
+                        ].map((opt) => (
+                          <button
+                            key={opt.val}
+                            type="button"
+                            onClick={() => handleBlurChange(opt.val)}
+                            className={cn(
+                              'min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                              themeConfig.blurPx === opt.val
+                                ? 'bg-arvdoul-purple text-white'
+                                : isDark
+                                  ? 'bg-white/[0.07] text-slate-300 hover:bg-white/[0.12]'
+                                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </div>
-              <div className="flex-1 text-left">
-                <p className={cn('font-medium text-sm', colors.text)}>Export Chat Transcript</p>
-                <p className={cn('text-xs', colors.secondary)}>Download recent messages as a readable .txt file</p>
-              </div>
-            </button>
 
-            {/* Clear / Delete / Leave / Block */}
-            <div className="space-y-2.5 pt-1">
+                {/* Curated Preset Swatches */}
+                <div className="space-y-2">
+                  <p className={cn('text-xs font-medium', colors.secondary)}>Curated Full-Bleed Themes</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {CHAT_THEMES.map((preset) => {
+                      const active = !themeConfig.hasCustomWallpaper && themeConfig.themeId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => handleSelectTheme(preset.id)}
+                          className={cn(
+                            'p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                            active
+                              ? 'border-arvdoul-purple ring-2 ring-arvdoul-purple/25'
+                              : isDark
+                                ? 'border-white/10 hover:bg-white/5'
+                                : 'border-slate-200 hover:bg-slate-50'
+                          )}
+                        >
+                          <div
+                            className="h-9 w-full rounded-lg flex items-center justify-center relative overflow-hidden"
+                            style={{ background: preset.previewGradient }}
+                          >
+                            {active && <Check className="w-4 h-4 text-white drop-shadow" aria-hidden="true" />}
+                          </div>
+                          <span className={cn('text-[11px] font-semibold truncate block', colors.text)}>
+                            {preset.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Notifications & Inbox */}
+            <section className="space-y-2.5">
+              <h3 className={cn('text-[11px] font-semibold uppercase tracking-wider px-1', colors.sectionLabel)}>
+                Notifications & Inbox
+              </h3>
+              <button
+                type="button"
+                onClick={togglePin}
+                disabled={acting}
+                className={cn(
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  colors.card
+                )}
+              >
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center shrink-0">
+                  <Pin className={cn('w-5 h-5', pinned && 'rotate-45 text-arvdoul-purple')} aria-hidden="true" />
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn('font-medium text-sm', colors.text)}>{pinned ? 'Unpin Conversation' : 'Pin Conversation'}</p>
+                  <p className={cn('text-xs', colors.secondary)}>{pinned ? 'Remove from top of message list' : 'Keep at the top of your messages'}</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleMute}
+                disabled={acting}
+                className={cn(
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  colors.card
+                )}
+              >
+                <div className="w-10 h-10 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center shrink-0">
+                  {muted ? <BellOff className="w-5 h-5" aria-hidden="true" /> : <Bell className="w-5 h-5" aria-hidden="true" />}
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn('font-medium text-sm', colors.text)}>{muted ? 'Unmute Conversation' : 'Mute Conversation'}</p>
+                  <p className={cn('text-xs', colors.secondary)}>{muted ? 'You will receive notifications again' : 'Stop receiving notifications'}</p>
+                </div>
+                {acting && <Loader2 className="w-4 h-4 animate-spin text-arvdoul-purple" aria-hidden="true" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleArchive}
+                disabled={acting}
+                className={cn(
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  colors.card
+                )}
+              >
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                  {archived ? <ArchiveRestore className="w-5 h-5" aria-hidden="true" /> : <Archive className="w-5 h-5" aria-hidden="true" />}
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn('font-medium text-sm', colors.text)}>{archived ? 'Unarchive Conversation' : 'Archive Conversation'}</p>
+                  <p className={cn('text-xs', colors.secondary)}>{archived ? 'Move back to your main inbox' : 'Move to the Archived folder'}</p>
+                </div>
+                {acting && <Loader2 className="w-4 h-4 animate-spin text-amber-500" aria-hidden="true" />}
+              </button>
+            </section>
+
+            {/* Privacy & Retention */}
+            <section className="space-y-2.5">
+              <h3 className={cn('text-[11px] font-semibold uppercase tracking-wider px-1', colors.sectionLabel)}>
+                Privacy & Retention
+              </h3>
+              <div className={cn('p-4 rounded-2xl space-y-2.5', colors.card)}>
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                    <Timer className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1 text-left">
+                    <p className={cn('font-medium text-sm', colors.text)}>Disappearing Messages</p>
+                    <p className={cn('text-xs', colors.secondary)}>
+                      {canManageGroupPrefs
+                        ? 'New messages expire automatically after the selected window'
+                        : 'Only group admins can change disappearing message timers'}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5 pt-1">
+                  {[
+                    { label: 'Off', value: 0 },
+                    { label: '1h', value: 3600 },
+                    { label: '24h', value: 86400 },
+                    { label: '7d', value: 604800 },
+                    { label: '30d', value: 2592000 },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={acting || !canManageGroupPrefs}
+                      onClick={() => handleDisappearChange(opt.value)}
+                      className={cn(
+                        'min-h-[44px] rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        disappearAfter === opt.value
+                          ? 'bg-arvdoul-purple text-white'
+                          : isDark
+                            ? 'bg-white/5 hover:bg-white/10 text-slate-300'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={toggleReadReceipts}
+                disabled={acting || !canManageGroupPrefs}
+                className={cn(
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  colors.card
+                )}
+              >
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                  {disableReceipts ? <EyeOff className="w-5 h-5" aria-hidden="true" /> : <Eye className="w-5 h-5" aria-hidden="true" />}
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn('font-medium text-sm', colors.text)}>
+                    {disableReceipts ? 'Read Receipts Off' : 'Read Receipts On'}
+                  </p>
+                  <p className={cn('text-xs', colors.secondary)}>
+                    {!canManageGroupPrefs
+                      ? 'Only group admins can change read receipt settings'
+                      : disableReceipts
+                        ? 'Others cannot see when you read their messages'
+                        : 'Show read status to participants'}
+                  </p>
+                </div>
+              </button>
+            </section>
+
+            {/* Data & Actions */}
+            <section className="space-y-2.5">
+              <h3 className={cn('text-[11px] font-semibold uppercase tracking-wider px-1', colors.sectionLabel)}>
+                Data & Safety
+              </h3>
+              <button
+                type="button"
+                onClick={handleExportChat}
+                disabled={exporting}
+                className={cn(
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  colors.card
+                )}
+              >
+                <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                  {exporting ? (
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="w-5 h-5" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn('font-medium text-sm', colors.text)}>Export Chat Transcript</p>
+                  <p className={cn('text-xs', colors.secondary)}>Download recent messages as a readable .txt file</p>
+                </div>
+              </button>
+
               <button
                 type="button"
                 onClick={handleClearChat}
                 disabled={acting}
-                className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                className={cn(
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  colors.card
+                )}
               >
-                <div className="w-10 h-10 rounded-xl bg-slate-500/15 text-slate-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-slate-500/15 text-slate-400 flex items-center justify-center shrink-0">
                   <Clock className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="flex-1 text-left">
@@ -708,9 +1165,12 @@ export default function ConversationSettingsScreen() {
                 type="button"
                 onClick={handleDeleteChat}
                 disabled={acting}
-                className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                className={cn(
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500',
+                  colors.card
+                )}
               >
-                <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="flex-1 text-left">
@@ -719,18 +1179,21 @@ export default function ConversationSettingsScreen() {
                 </div>
               </button>
 
-              {conv?.type === 'group' && (
+              {(conv?.type === 'group' || conv?.type === 'channel') && (
                 <button
                   type="button"
                   onClick={handleLeave}
                   disabled={acting}
-                  className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                  className={cn(
+                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500',
+                    colors.card
+                  )}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center shrink-0">
                     <LogOut className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="flex-1 text-left">
-                    <p className="text-sm font-medium text-red-500">Leave Group</p>
+                    <p className="text-sm font-medium text-red-500">Leave {conv?.type === 'channel' ? 'Channel' : 'Group'}</p>
                     <p className={cn('text-xs', colors.secondary)}>You will no longer see messages</p>
                   </div>
                 </button>
@@ -741,9 +1204,12 @@ export default function ConversationSettingsScreen() {
                   type="button"
                   onClick={handleBlockPeer}
                   disabled={acting}
-                  className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                  className={cn(
+                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500',
+                    colors.card
+                  )}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center shrink-0">
                     <Ban className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="flex-1 text-left">
@@ -754,7 +1220,7 @@ export default function ConversationSettingsScreen() {
                   </div>
                 </button>
               )}
-            </div>
+            </section>
 
             <div className="flex items-center justify-center gap-2 pt-2">
               <Settings className="w-4 h-4 text-gray-400" aria-hidden="true" />
@@ -797,7 +1263,6 @@ export default function ConversationSettingsScreen() {
           });
         }}
       />
-
     </div>
   );
 }

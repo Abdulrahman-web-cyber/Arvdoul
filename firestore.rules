@@ -179,9 +179,13 @@ service cloud.firestore {
         ? userData.get('settings', {}).get('privacy', {}).get('allowDMs', 'everyone')
         : 'everyone';
       return pref == null || pref == 'everyone' ||
-        ((pref == 'friends' || pref == 'friends_only') &&
-          followEdgeExists(senderUid, recipientUid) &&
-          followEdgeExists(recipientUid, senderUid));
+        ((pref == 'friends' || pref == 'friends_only') && (
+          (senderUid < recipientUid
+            ? exists(/databases/$(database)/documents/friend_pairs/$(senderUid + '_' + recipientUid))
+            : exists(/databases/$(database)/documents/friend_pairs/$(recipientUid + '_' + senderUid))) ||
+          (followEdgeExists(senderUid, recipientUid) &&
+           followEdgeExists(recipientUid, senderUid))
+        ));
     }
     // The recipient explicitly consenting (accepting a pending request) overrides
     // their own allowDMs preference — otherwise a 'none' user could never accept.
@@ -1259,35 +1263,41 @@ service cloud.firestore {
       }
       function vibeIsActive(s) {
         return s != null &&
-          s.isDeleted == false &&
-          s.status != 'expired' &&
-          s.status != 'removed' &&
-          s.moderationStatus != 'rejected' &&
-          s.moderationStatus != 'removed' &&
-          s.expiresAt > request.time;
+          s.get('isDeleted', false) == false &&
+          s.get('status', 'published') != 'expired' &&
+          s.get('status', 'published') != 'removed' &&
+          s.get('moderationStatus', 'approved') != 'rejected' &&
+          s.get('moderationStatus', 'approved') != 'removed' &&
+          (s.get('expiresAt', null) == null || s.get('expiresAt', request.time) > request.time);
       }
       function vibeVisibleToViewer(s, viewerId) {
+        let vis = s.get('visibility', 'public');
+        let ownerId = s.get('userId', '');
         return s != null && (
-          s.userId == viewerId ||
-          s.visibility == 'public' ||
-          (s.visibility == 'followers' &&
-            exists(/databases/$(database)/documents/follows/$(viewerId + '_' + s.userId))) ||
-          (s.visibility == 'connections' &&
-            exists(/databases/$(database)/documents/follows/$(viewerId + '_' + s.userId)) &&
-            exists(/databases/$(database)/documents/follows/$(s.userId + '_' + viewerId))) ||
-          (s.visibility == 'close_circle' &&
-            exists(/databases/$(database)/documents/users/$(s.userId)/close_circle/$(viewerId))) ||
-          (s.visibility == 'selected' &&
-            viewerId in s.get('selectedUserIds', [])) ||
-          (s.visibility == 'private' && s.userId == viewerId)
+          ownerId == viewerId ||
+          vis == 'public' ||
+          (vis == 'followers' &&
+            exists(/databases/$(database)/documents/follows/$(viewerId + '_' + ownerId))) ||
+          (vis == 'connections' && (
+            (viewerId < ownerId
+              ? exists(/databases/$(database)/documents/friend_pairs/$(viewerId + '_' + ownerId))
+              : exists(/databases/$(database)/documents/friend_pairs/$(ownerId + '_' + viewerId))) ||
+            (exists(/databases/$(database)/documents/follows/$(viewerId + '_' + ownerId)) &&
+             exists(/databases/$(database)/documents/follows/$(ownerId + '_' + viewerId)))
+          )) ||
+          (vis == 'close_circle' &&
+            exists(/databases/$(database)/documents/users/$(ownerId)/close_circle/$(viewerId))) ||
+          (vis == 'selected' &&
+            viewerId in s.get('selectedUserIds', []))
         );
       }
       function vibeNotBlocked(s, viewerId) {
+        let ownerId = s.get('userId', '');
         return s != null &&
-          (s.userId == viewerId || (
-            !exists(/databases/$(database)/documents/blocks/$(viewerId + '_' + s.userId)) &&
-            !exists(/databases/$(database)/documents/blocks/$(s.userId + '_' + viewerId)) &&
-            !exists(/databases/$(database)/documents/restricts/$(s.userId + '_' + viewerId))
+          (ownerId == viewerId || (
+            !exists(/databases/$(database)/documents/blocks/$(viewerId + '_' + ownerId)) &&
+            !exists(/databases/$(database)/documents/blocks/$(ownerId + '_' + viewerId)) &&
+            !exists(/databases/$(database)/documents/restricts/$(ownerId + '_' + viewerId))
           ));
       }
       // Shard writes are BOUNDED AGGREGATION COUNTERS. A rule can see the
@@ -1365,7 +1375,19 @@ service cloud.firestore {
       // constraint is denied on purpose (the client must ask for public).
       allow list: if isSignedIn() && (
         resource.data.userId == uid() ||
-        (resource.data.visibility == 'public' && resource.data.isDeleted == false)
+        (resource.data.visibility == 'public' && resource.data.isDeleted == false) ||
+        (resource.data.visibility == 'selected' && resource.data.isDeleted == false &&
+          uid() in resource.data.get('selectedUserIds', [])) ||
+        (resource.data.visibility == 'followers' && resource.data.isDeleted == false &&
+          followEdgeExists(uid(), resource.data.userId)) ||
+        (resource.data.visibility == 'connections' && resource.data.isDeleted == false && (
+          (uid() < resource.data.userId
+            ? exists(/databases/$(database)/documents/friend_pairs/$(uid() + '_' + resource.data.userId))
+            : exists(/databases/$(database)/documents/friend_pairs/$(resource.data.userId + '_' + uid()))) ||
+          (followEdgeExists(uid(), resource.data.userId) && followEdgeExists(resource.data.userId, uid()))
+        )) ||
+        (resource.data.visibility == 'close_circle' && resource.data.isDeleted == false &&
+          exists(/databases/$(database)/documents/users/$(resource.data.userId)/close_circle/$(uid())))
       );
       allow create: if isSignedIn() && authoredBy('userId') &&
         request.resource.data.status == 'published' &&
@@ -1478,7 +1500,7 @@ service cloud.firestore {
           vibeVisibleToViewer(vibeData(), uid()) &&
           vibeNotBlocked(vibeData(), uid());
         allow write: if isSignedIn() && reactorId == uid() &&
-          vibeData().allowReactions == true &&
+          vibeData().get('allowReactions', true) == true &&
           vibeIsActive(vibeData()) &&
           vibeVisibleToViewer(vibeData(), uid());
       }
@@ -1492,7 +1514,7 @@ service cloud.firestore {
           vibeVisibleToViewer(vibeData(), uid()) &&
           vibeNotBlocked(vibeData(), uid());
         allow create: if isSignedIn() && authoredBy('userId') &&
-          vibeData().allowComments == true &&
+          vibeData().get('allowComments', true) == true &&
           vibeIsActive(vibeData()) &&
           vibeVisibleToViewer(vibeData(), uid());
         allow update, delete: if isSignedIn() && resource.data.userId == uid();
@@ -1599,13 +1621,21 @@ service cloud.firestore {
       }
       function isConvAdmin() {
         let convPath = /databases/$(database)/documents/conversations/$(conversationId);
-        return isSignedIn() && exists(convPath) &&
-          uid() in get(convPath).data.get('admins', []);
+        let c = exists(convPath) ? get(convPath).data : {};
+        return isSignedIn() && exists(convPath) && (
+          uid() in c.get('admins', []) ||
+          c.get('ownerId', '') == uid() ||
+          c.get('createdBy', '') == uid() ||
+          c.get('roles', {}).get(uid(), '') in ['owner', 'admin']
+        );
       }
       function isConvModerator() {
         let convPath = /databases/$(database)/documents/conversations/$(conversationId);
-        return isConvAdmin() || (isSignedIn() && exists(convPath) &&
-          uid() in get(convPath).data.get('moderators', []));
+        let c = exists(convPath) ? get(convPath).data : {};
+        return isConvAdmin() || (isSignedIn() && exists(convPath) && (
+          uid() in c.get('moderators', []) ||
+          c.get('roles', {}).get(uid(), '') == 'moderator'
+        ));
       }
       allow get: if isSignedIn() && (
         (resource == null && (
@@ -1639,6 +1669,8 @@ service cloud.firestore {
           // lastRead (hide their unread) or clear their chat.
           request.resource.data.get('lastRead', {}).diff(resource.data.get('lastRead', {}))
             .affectedKeys().hasOnly([uid()]) &&
+          request.resource.data.get('lastDelivered', {}).diff(resource.data.get('lastDelivered', {}))
+            .affectedKeys().hasOnly([uid()]) &&
           request.resource.data.get('clearedAt', {}).diff(resource.data.get('clearedAt', {}))
             .affectedKeys().hasOnly([uid()]) &&
           // The preview is a convenience copy of a message the caller just
@@ -1663,12 +1695,16 @@ service cloud.firestore {
           request.resource.data.get('moderators', []) == resource.data.get('moderators', []) &&
           request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null) &&
           request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null) &&
-          // Group-wide retention/receipt policy is admin-only (the settings
-          // screen already gates it). A plain member could otherwise make the
-          // whole group's messages disappear or disable everyone's receipts.
-          request.resource.data.get('ephemeral', false) == resource.data.get('ephemeral', false) &&
-          request.resource.data.get('disappearAfter', null) == resource.data.get('disappearAfter', null) &&
-          request.resource.data.get('disableReadReceipts', false) == resource.data.get('disableReadReceipts', false) &&
+          // Group/channel retention & receipt policy is admin-only; 1:1 direct
+          // participants may toggle ephemeral timer and read receipts.
+          (
+            resource.data.get('type', 'direct') == 'direct' ||
+            (
+              request.resource.data.get('ephemeral', false) == resource.data.get('ephemeral', false) &&
+              request.resource.data.get('disappearAfter', null) == resource.data.get('disappearAfter', null) &&
+              request.resource.data.get('disableReadReceipts', false) == resource.data.get('disableReadReceipts', false)
+            )
+          ) &&
           // `isActive` may only be revived (false -> true), never switched off
           // by a member. The service uses the revive path when reopening a DM.
           (
@@ -1866,36 +1902,33 @@ service cloud.firestore {
     // deny-all catch-all, so "create invite link" silently failed. Admin
     // authority is resolved from the invite's own `conversationId` field.
     match /group_invites/{inviteId} {
-      // Single-document reads only. `allow get` (not `list`) means a signed-in
-      // user may fetch one invite by its unguessable id — the bearer token in
-      // the join link — but cannot run a `list` query to enumerate every
-      // invite in the collection. The doc carries no secrets (conversationId,
-      // createdBy, uses), so a point read is the intended access shape.
+      function isInviteAdmin(convId) {
+        let convPath = /databases/$(database)/documents/conversations/$(convId);
+        let c = exists(convPath) ? get(convPath).data : {};
+        return exists(convPath) && (
+          uid() in c.get('admins', []) ||
+          c.get('ownerId', '') == uid() ||
+          c.get('createdBy', '') == uid() ||
+          c.get('roles', {}).get(uid(), '') in ['owner', 'admin']
+        );
+      }
+      function isInviteReviewer(convId) {
+        let convPath = /databases/$(database)/documents/conversations/$(convId);
+        let c = exists(convPath) ? get(convPath).data : {};
+        return isInviteAdmin(convId) || (exists(convPath) && (
+          uid() in c.get('moderators', []) ||
+          c.get('roles', {}).get(uid(), '') == 'moderator'
+        ));
+      }
+      // Single-document reads only for bearer join link token.
       allow get: if isSignedIn();
-      // An admin may also LIST the invites of a conversation they administer
-      // (the `listInviteLinks` management view). Authorize on each returned
-      // document's own `conversationId` — Firestore evaluates a `list` rule
-      // per candidate document, so only invites of conversations the caller
-      // administers are returned and the collection still cannot be
-      // enumerated. (`request.query.get()` cannot read a `where()` filter, so
-      // the query clause itself is not a usable authorization input.)
-      allow list: if isSignedIn() &&
-        exists(/databases/$(database)/documents/conversations/$(resource.data.conversationId)) &&
-        'admins' in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data &&
-        uid() in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data.admins;
-      // Only a conversation admin may mint an invite, and the create must
-      // stamp the caller as `createdBy`.
+      // Reviewers (admins & moderators) may list invites of a conversation they manage.
+      allow list: if isSignedIn() && isInviteReviewer(resource.data.conversationId);
+      // Only a conversation admin/owner may mint or mutate an invite directly.
       allow create: if isSignedIn() &&
         request.resource.data.createdBy == uid() &&
-        exists(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)) &&
-        'admins' in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data &&
-        uid() in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data.admins;
-      // Revoke (delete) and use-count bump (update) are admin-only. A joiner's
-      // `uses` increment is performed by the server-side join path, not here.
-      allow update, delete: if isSignedIn() &&
-        exists(/databases/$(database)/documents/conversations/$(resource.data.conversationId)) &&
-        'admins' in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data &&
-        uid() in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data.admins;
+        isInviteAdmin(request.resource.data.conversationId);
+      allow update, delete: if isSignedIn() && isInviteAdmin(resource.data.conversationId);
     }
     match /message_dedupe/{key} {
       // Opaque idempotency keys. The client writes its own record and reads it

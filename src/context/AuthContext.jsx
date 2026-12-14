@@ -30,9 +30,59 @@ import { useMessagingStore } from "../store/messagingStore";
 import { useSearchStore } from "../store/searchStore";
 import { useVideoStore } from "../store/videoStore";
 import { purgeQueueForOwner } from "../offline/syncEngine.js";
+import { countersManager } from "../utils/CountersManager.js";
 
 const _attemptedDailyLogin = new Set();
 const _attemptedDeviceReg = new Set();
+
+function hydrateAndPreserveProfileCounts(incomingProfile, uid, storeSnapshot = null) {
+  if (!incomingProfile || typeof incomingProfile !== 'object') return incomingProfile;
+  const next = { ...incomingProfile, id: incomingProfile.id || uid, uid: incomingProfile.uid || uid };
+  try {
+    countersManager.hydrateFromCache({
+      items: [next],
+      collection: 'users',
+      fields: ['followerCount', 'followingCount'],
+      scope: 'top',
+    });
+  } catch {
+    /* counter cache unavailable */
+  }
+  const existingProfile =
+    storeSnapshot?.profile && (storeSnapshot.profile.uid === uid || storeSnapshot.profile.id === uid)
+      ? storeSnapshot.profile
+      : null;
+  if (existingProfile) {
+    for (const key of ['followerCount', 'followingCount', 'friendCount', 'postCount', 'postsCount', 'likesReceived', 'postsLikesCount']) {
+      const prevNum = Number(existingProfile[key]);
+      const nextNum = Number(next[key]);
+      if (Number.isFinite(prevNum) && prevNum > 0 && (!Number.isFinite(nextNum) || nextNum === 0)) {
+        next[key] = existingProfile[key];
+      }
+    }
+  }
+  if (storeSnapshot && (existingProfile || storeSnapshot.isOwner)) {
+    if (typeof storeSnapshot.postsCount === 'number' && Number.isFinite(storeSnapshot.postsCount)) {
+      const curPost = Number(next.postCount);
+      if (!Number.isFinite(curPost) || storeSnapshot.postsCount > curPost) {
+        next.postCount = storeSnapshot.postsCount;
+      }
+    }
+    if (typeof storeSnapshot.postsLikesCount === 'number' && Number.isFinite(storeSnapshot.postsLikesCount)) {
+      const curLikes = Number(next.likesReceived);
+      if (!Number.isFinite(curLikes) || storeSnapshot.postsLikesCount > curLikes) {
+        next.likesReceived = storeSnapshot.postsLikesCount;
+      }
+    }
+    if (typeof storeSnapshot.friendCount === 'number' && Number.isFinite(storeSnapshot.friendCount) && storeSnapshot.friendCount > 0) {
+      const curFriends = Number(next.friendCount);
+      if (!Number.isFinite(curFriends) || curFriends === 0) {
+        next.friendCount = storeSnapshot.friendCount;
+      }
+    }
+  }
+  return next;
+}
 
 function getOrCreateDeviceId() {
   try {
@@ -750,16 +800,23 @@ export function AuthProvider({ children }) {
             );
 
             if (changed) {
-              prevProfileRef.current = profile;
-              setUserProfile(profile);
-              syncUserWithAppStore(firebaseUser, profile, setCurrentUserRef.current);
-              const nextRawXp = profile.experience ?? profile.xp;
+              const storeSnapBefore = useProfileStore.getState();
+              const hydratedSnapshotProfile = hydrateAndPreserveProfileCounts(profile, uid, storeSnapBefore);
+              prevProfileRef.current = hydratedSnapshotProfile;
+              setUserProfile(hydratedSnapshotProfile);
+              syncUserWithAppStore(firebaseUser, hydratedSnapshotProfile, setCurrentUserRef.current);
+              const nextRawXp = hydratedSnapshotProfile.experience ?? hydratedSnapshotProfile.xp;
               const nextXp = nextRawXp !== undefined && nextRawXp !== null && Number.isFinite(Number(nextRawXp)) ? Number(nextRawXp) : null;
-              const nextLevel = profile.level !== undefined && profile.level !== null && Number.isFinite(Number(profile.level)) ? Number(profile.level) : null;
+              const nextLevel = hydratedSnapshotProfile.level !== undefined && hydratedSnapshotProfile.level !== null && Number.isFinite(Number(hydratedSnapshotProfile.level)) ? Number(hydratedSnapshotProfile.level) : null;
               const nextLevelInfo = nextXp !== null ? getLevelInfo(nextXp) : null;
               useProfileStore.setState((s) => {
                 if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
-                  const nextState = { profile: { ...s.profile, ...profile } };
+                  const reconciled = hydrateAndPreserveProfileCounts(
+                    { ...s.profile, ...hydratedSnapshotProfile },
+                    uid,
+                    s
+                  );
+                  const nextState = { profile: reconciled };
                   if (nextXp !== null) nextState.experience = nextXp;
                   if (nextLevel !== null) nextState.level = nextLevel;
                   if (nextLevelInfo) nextState.levelInfo = nextLevelInfo;
@@ -771,16 +828,16 @@ export function AuthProvider({ children }) {
                 patchCachedProfile(uid, {
                   ...(nextXp !== null ? { experience: nextXp } : {}),
                   ...(nextLevel !== null ? { level: nextLevel } : {}),
-                  ...(profile.activeStreak != null ? { activeStreak: profile.activeStreak } : {}),
-                  ...(profile.activeDaysCount != null ? { activeDaysCount: profile.activeDaysCount } : {}),
-                  ...(profile.lastActiveDay ? { lastActiveDay: profile.lastActiveDay } : {}),
+                  ...(hydratedSnapshotProfile.activeStreak != null ? { activeStreak: hydratedSnapshotProfile.activeStreak } : {}),
+                  ...(hydratedSnapshotProfile.activeDaysCount != null ? { activeDaysCount: hydratedSnapshotProfile.activeDaysCount } : {}),
+                  ...(hydratedSnapshotProfile.lastActiveDay ? { lastActiveDay: hydratedSnapshotProfile.lastActiveDay } : {}),
                 });
                 import('../services/levelSystemService.js')
                   .then(({ levelSystemService }) => levelSystemService.invalidate?.(uid))
                   .catch(logIgnored('AuthContext.jsx:722 level cache invalidation'));
               }
-              if (profile.isProfileComplete === true || profile.profileCompletedAt) {
-                writeWarmProfile(uid, profile);
+              if (hydratedSnapshotProfile.isProfileComplete === true || hydratedSnapshotProfile.profileCompletedAt) {
+                writeWarmProfile(uid, hydratedSnapshotProfile);
               }
               // Contact/PII fields live on users_private (owner-only) and extended
               // identity fields (bio, tagline, website, links, location, etc.) are
@@ -793,7 +850,7 @@ export function AuthProvider({ children }) {
               ]).then(([privateData, identityData]) => {
                 if (generation !== profileListenerGenerationRef.current) return;
                 if (!privateData && !identityData) return;
-                const merged = { ...profile };
+                const merged = { ...(prevProfileRef.current || hydratedSnapshotProfile) };
                 if (privateData) {
                   for (const key of PRIVATE_PROFILE_FIELDS) {
                     if (privateData[key] !== undefined) merged[key] = privateData[key];
@@ -804,12 +861,18 @@ export function AuthProvider({ children }) {
                     if (identityData[key] !== undefined) merged[key] = identityData[key];
                   }
                 }
-                prevProfileRef.current = merged;
-                setUserProfile(merged);
-                syncUserWithAppStore(firebaseUser, merged, setCurrentUserRef.current);
+                const reconciledMerged = hydrateAndPreserveProfileCounts(merged, uid, useProfileStore.getState());
+                prevProfileRef.current = reconciledMerged;
+                setUserProfile(reconciledMerged);
+                syncUserWithAppStore(firebaseUser, reconciledMerged, setCurrentUserRef.current);
                 useProfileStore.setState((s) => {
                   if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
-                    const nextState = { profile: { ...s.profile, ...merged } };
+                    const nextProfile = hydrateAndPreserveProfileCounts(
+                      { ...s.profile, ...reconciledMerged },
+                      uid,
+                      s
+                    );
+                    const nextState = { profile: nextProfile };
                     if (nextXp !== null) nextState.experience = nextXp;
                     if (nextLevel !== null) nextState.level = nextLevel;
                     if (nextLevelInfo) nextState.levelInfo = nextLevelInfo;
@@ -817,8 +880,8 @@ export function AuthProvider({ children }) {
                   }
                   return s;
                 });
-                if (merged.isProfileComplete === true || merged.profileCompletedAt) {
-                  writeWarmProfile(uid, merged);
+                if (reconciledMerged.isProfileComplete === true || reconciledMerged.profileCompletedAt) {
+                  writeWarmProfile(uid, reconciledMerged);
                 }
               }).catch(logIgnored('src/context/AuthContext.jsx:792 private/identity merge'));
             }

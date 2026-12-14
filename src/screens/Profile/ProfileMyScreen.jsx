@@ -670,7 +670,9 @@ export default function ProfileMyScreen() {
     const viewer = currentUser || {};
     const ownerFallback = isOwnerView ? viewer : {};
 
-    const lifetimePosts = postsReady ? toCount(postsCount) : null;
+    const lifetimePosts = isOwnerView
+      ? firstKnown(toCount, [postsCount, base.postCount])
+      : (postsReady ? toCount(postsCount) : null);
     const identity = deriveProfileIdentity(base, {
       viewer,
       handleCandidates: [base.username, viewer.username],
@@ -681,24 +683,28 @@ export default function ProfileMyScreen() {
       followerCandidates: [base.followerCount, base.followersCount, ownerFallback.followerCount],
       followingCandidates: [base.followingCount, ownerFallback.followingCount],
       postCandidates: [lifetimePosts, toCount(base.postCount)],
-      levelCandidates: [levelReady ? toCount(level) : null, toCount(base.level), toCount(ownerFallback.level)],
+      levelCandidates: [
+        (isOwnerView || levelReady) ? toCount(level) : null,
+        toCount(base.level),
+        toCount(ownerFallback.level),
+      ],
       withCoins: false,
       userId: currentUserId,
     });
 
     const resolvedExperience = firstKnown(toAmount, [
-      levelReady && toCount(level) !== null ? experience : null,
+      (isOwnerView || levelReady) && toCount(level) !== null ? experience : null,
       base.experience,
       base.xp,
       ownerFallback.experience,
       ownerFallback.xp,
     ]);
     const resolvedCoins = firstKnown(toAmount, [
-      balanceReady ? balance : null,
+      (isOwnerView || balanceReady) ? balance : null,
       base.coins,
       base.coinBalance,
     ]);
-    const liveLikesReady = postsReady && typeof postsLikesCount === 'number' && Number.isFinite(postsLikesCount) && postsLikesCount >= 0;
+    const liveLikesReady = (isOwnerView || postsReady) && typeof postsLikesCount === 'number' && Number.isFinite(postsLikesCount) && postsLikesCount >= 0;
     const likeCandidates = [
       base.likesReceived,
       base.postsLikesCount,
@@ -913,19 +919,20 @@ export default function ProfileMyScreen() {
       hasRealProfileFields(snap.profile)
     );
     if (hasWarmOwnerStore) {
-      setLoadState({
+      setLoadState((prev) => ({
         key,
         slices: {
+          ...(prev.key === key ? prev.slices : {}),
           profile: 'ok',
           ...(snap.postsCount !== null || (Array.isArray(snap.posts) && snap.posts.length > 0) ? { posts: 'ok' } : {}),
-          ...(Array.isArray(snap.taggedPosts) ? { tagged: 'ok' } : {}),
+          ...(Array.isArray(snap.taggedPosts) && snap.taggedPosts.length > 0 ? { tagged: 'ok' } : {}),
           ...(Array.isArray(snap.highlights) ? { highlights: 'ok' } : {}),
           ...(Array.isArray(snap.stories) ? { stories: 'ok' } : {}),
           ...(snap.level !== null || snap.profile?.level != null ? { level: 'ok' } : {}),
           ...(snap.balance !== null || snap.profile?.coins != null ? { balance: 'ok' } : {}),
           ...(snap.position !== null ? { position: 'ok' } : {}),
         },
-      });
+      }));
       loadContext(currentUserId, viewAs, gen, { quiet: true });
       return;
     }
@@ -944,17 +951,20 @@ export default function ProfileMyScreen() {
       snap.hydrateOwnerSnapshot?.(currentUserId, latestAuthProfile)
     );
     if (authProfileMatchesOwner) {
-      setLoadState({
+      setLoadState((prev) => ({
         key,
         slices: {
+          ...(prev.key === key ? prev.slices : {}),
           profile: 'ok',
+          ...(latestAuthProfile.postCount != null || latestAuthProfile.postsCount != null ? { posts: 'ok' } : {}),
           ...(typeof latestAuthProfile.level === 'number' ? { level: 'ok' } : {}),
+          ...(typeof latestAuthProfile.coins === 'number' || typeof latestAuthProfile.coinBalance === 'number' ? { balance: 'ok' } : {}),
         },
-      });
+      }));
       loadContext(currentUserId, viewAs, gen, { quiet: true });
       return;
     }
-    setLoadState({ key, slices: EMPTY_SLICES });
+    setLoadState((prev) => (prev.key === key ? prev : { key, slices: EMPTY_SLICES }));
     loadContext(currentUserId, viewAs, gen);
   }, [currentUserId, viewAs, authUserProfileKey, loadContext]);
 
@@ -1407,7 +1417,7 @@ export default function ProfileMyScreen() {
 
   // --- Treasury: owner uses the economy-backed balance; visitors only a projected, permitted value ---
   const treasuryBalance = isOwnerView
-    ? firstKnown(toAmount, [balanceReady ? balance : null, ownedProfile?.coins, ownedProfile?.coinBalance])
+    ? firstKnown(toAmount, [balance, ownedProfile?.coins, ownedProfile?.coinBalance])
     : (capabilities?.canViewEconomicStatus === true ? toAmount(displayedProfile?.coins) : null);
   const treasuryLoading = isOwnerView && treasuryBalance === null && sliceMap.balance !== 'error' && sliceMap.balance !== 'ok';
   const canShowTreasury = isOwnerView || treasuryBalance !== null;
@@ -1728,7 +1738,7 @@ export default function ProfileMyScreen() {
                           <span>{treasuryBalance === 1 ? 'Coin' : 'Coins'}</span>
                         </>
                       ) : treasuryLoading ? (
-                        <span className="pms-bar pms-pulse" aria-hidden="true" />
+                        <span className="pms-bar" aria-hidden="true" />
                       ) : (
                         <em>Balance unavailable</em>
                       )}

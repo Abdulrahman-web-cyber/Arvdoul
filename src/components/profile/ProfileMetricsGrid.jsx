@@ -213,7 +213,7 @@ button.pmg-tile{cursor:pointer;touch-action:manipulation;user-select:none;-webki
   font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
   white-space:nowrap;color:var(--pmg-value);
 }
-.pmg-num[data-known="false"]{opacity:.7}
+.pmg-num[data-known="false"]{opacity:.85}
 .pmg-label{
   display:block;max-width:100%;
   font-size:var(--pmg-lbl);line-height:1.15;font-weight:600;letter-spacing:0.01em;
@@ -387,7 +387,16 @@ const resolveGate = (raw) => {
   return n !== null && Number.isFinite(n) && Number.isInteger(n) && n > 0 ? n : null;
 };
 
-const STYLE_MARKUP = { __html: STYLES };
+const ensurePmgStyles = () => {
+  if (typeof document === 'undefined') return;
+  const id = 'arvdoul-pmg-styles';
+  if (!document.getElementById(id)) {
+    const el = document.createElement('style');
+    el.id = id;
+    el.textContent = STYLES;
+    document.head.appendChild(el);
+  }
+};
 
 const ProfileMetricsGrid = memo(({
   theme = 'light',
@@ -455,6 +464,7 @@ const ProfileMetricsGrid = memo(({
   ].filter(Boolean);
 
   const hasTrend = metrics.some((m) => m.trend);
+  ensurePmgStyles();
 
   return (
     <div
@@ -463,8 +473,6 @@ const ProfileMetricsGrid = memo(({
       data-theme={themeName}
       className={cn("pmg-root", hasTrend && "pmg-has-trend")}
     >
-      <style dangerouslySetInnerHTML={STYLE_MARKUP} />
-
       <div className="pmg-grid" style={{ '--pmg-cols': Math.max(metrics.length, 1) }}>
         {metrics.map((item) => {
           const { label, icon: Icon } = METRIC_DEFS[item.key];

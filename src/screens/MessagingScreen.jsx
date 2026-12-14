@@ -2303,11 +2303,22 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 <MessageSquare className="w-8 h-8 mx-auto opacity-40" aria-hidden="true" />
                 <p>
                   {conversations.length === 0
-                    ? 'No conversations yet — start one with the + button.'
+                    ? 'No conversations yet — start a new chat anytime.'
                     : searchQuery.trim()
                       ? `No conversations match “${searchQuery.trim()}”.`
                       : 'No conversations in this view.'}
                 </p>
+                {conversations.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/messages/new')}
+                    style={{ background: BRAND_GRADIENT }}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 rounded-2xl text-white text-xs font-bold shadow-sm hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>New Conversation</span>
+                  </button>
+                )}
                 {conversations.length > 0 && (searchQuery.trim() || pinnedOnly || activeFilter !== 'all') && (
                   <button
                     type="button"
@@ -2975,6 +2986,18 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             </div>
           </div>
         </div>
+      )}
+      {!sidebarMode && hasTopAppBar && (
+        <button
+          type="button"
+          onClick={() => navigate('/messages/new')}
+          aria-label="Start new conversation"
+          style={{ background: BRAND_GRADIENT }}
+          className="lg:hidden fixed bottom-24 right-4 z-30 min-w-[52px] min-h-[52px] px-4 rounded-2xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xl hover:brightness-105 active:scale-95 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+        >
+          <Plus className="w-5 h-5" aria-hidden="true" />
+          <span>New</span>
+        </button>
       )}
     </div>
   );

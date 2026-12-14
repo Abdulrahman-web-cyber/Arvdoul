@@ -86,22 +86,28 @@ service firebase.storage {
         return isOwner(userId) || (
           isVerifiedSession() &&
           firestore.exists(/databases/(default)/documents/stories/$(storyId)) &&
-          storyDoc().isDeleted == false &&
-          storyDoc().status != 'expired' &&
-          storyDoc().status != 'removed' &&
-          storyDoc().expiresAt > request.time &&
+          storyDoc().get('isDeleted', false) == false &&
+          storyDoc().get('status', 'published') != 'expired' &&
+          storyDoc().get('status', 'published') != 'removed' &&
+          storyDoc().get('moderationStatus', 'approved') != 'rejected' &&
+          storyDoc().get('moderationStatus', 'approved') != 'removed' &&
+          (storyDoc().get('expiresAt', null) == null || storyDoc().get('expiresAt', request.time) > request.time) &&
           !firestore.exists(/databases/(default)/documents/blocks/$(request.auth.uid + '_' + userId)) &&
           !firestore.exists(/databases/(default)/documents/blocks/$(userId + '_' + request.auth.uid)) &&
           (
-            storyDoc().visibility == 'public' ||
-            (storyDoc().visibility == 'followers' &&
+            storyDoc().get('visibility', 'public') == 'public' ||
+            (storyDoc().get('visibility', 'public') == 'followers' &&
               firestore.exists(/databases/(default)/documents/follows/$(request.auth.uid + '_' + userId))) ||
-            (storyDoc().visibility == 'connections' &&
-              firestore.exists(/databases/(default)/documents/follows/$(request.auth.uid + '_' + userId)) &&
-              firestore.exists(/databases/(default)/documents/follows/$(userId + '_' + request.auth.uid))) ||
-            (storyDoc().visibility == 'close_circle' &&
+            (storyDoc().get('visibility', 'public') == 'connections' && (
+              (request.auth.uid < userId
+                ? firestore.exists(/databases/(default)/documents/friend_pairs/$(request.auth.uid + '_' + userId))
+                : firestore.exists(/databases/(default)/documents/friend_pairs/$(userId + '_' + request.auth.uid))) ||
+              (firestore.exists(/databases/(default)/documents/follows/$(request.auth.uid + '_' + userId)) &&
+               firestore.exists(/databases/(default)/documents/follows/$(userId + '_' + request.auth.uid)))
+            )) ||
+            (storyDoc().get('visibility', 'public') == 'close_circle' &&
               firestore.exists(/databases/(default)/documents/users/$(userId)/close_circle/$(request.auth.uid))) ||
-            (storyDoc().visibility == 'selected' &&
+            (storyDoc().get('visibility', 'public') == 'selected' &&
               request.auth.uid in storyDoc().get('selectedUserIds', []))
           )
         );

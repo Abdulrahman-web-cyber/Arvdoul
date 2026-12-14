@@ -496,21 +496,50 @@ export const useProfileStore = create(
           fields: ['followerCount', 'followingCount'],
           scope: 'top',
         });
+        for (const countKey of ['followerCount', 'followingCount', 'friendCount', 'postCount', 'postsCount', 'likesReceived', 'postsLikesCount']) {
+          const prevNum = Number(current.profile?.[countKey]);
+          const nextNum = Number(mergedNext[countKey]);
+          if (Number.isFinite(prevNum) && prevNum > 0 && (!Number.isFinite(nextNum) || nextNum === 0)) {
+            mergedNext[countKey] = current.profile[countKey];
+          }
+        }
+        if (typeof current.postsCount === 'number' && Number.isFinite(current.postsCount)) {
+          const curPost = Number(mergedNext.postCount);
+          if (!Number.isFinite(curPost) || current.postsCount > curPost) {
+            mergedNext.postCount = current.postsCount;
+          }
+        }
+        if (typeof current.postsLikesCount === 'number' && Number.isFinite(current.postsLikesCount)) {
+          const curLikes = Number(mergedNext.likesReceived);
+          if (!Number.isFinite(curLikes) || current.postsLikesCount > curLikes) {
+            mergedNext.likesReceived = current.postsLikesCount;
+          }
+        }
+        if (typeof current.friendCount === 'number' && Number.isFinite(current.friendCount) && current.friendCount > 0) {
+          const curFriends = Number(mergedNext.friendCount);
+          if (!Number.isFinite(curFriends) || curFriends === 0) {
+            mergedNext.friendCount = current.friendCount;
+          }
+        }
         const rawHydratedXp = authProfile.experience ?? authProfile.xp;
-        const rawHydratedPosts = authProfile.postCount ?? authProfile.postsCount;
-        const rawHydratedLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.likesCount ?? authProfile.metrics?.totalLikes;
+        const rawHydratedPosts = mergedNext.postCount ?? mergedNext.postsCount;
+        const rawHydratedLikes = mergedNext.likesReceived ?? mergedNext.postsLikesCount ?? mergedNext.metrics?.likesCount ?? mergedNext.metrics?.totalLikes;
+        const rawHydratedCoins = mergedNext.coins ?? mergedNext.coinBalance;
         set((state) => {
           state.profile = mergedNext;
-          if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
-            state.friendCount = (state.friendCount !== null && state.friendCount > 0 && authProfile.friendCount === 0)
+          if (typeof mergedNext.friendCount === 'number' && Number.isFinite(mergedNext.friendCount)) {
+            state.friendCount = (state.friendCount !== null && state.friendCount > 0 && mergedNext.friendCount === 0)
               ? state.friendCount
-              : authProfile.friendCount;
+              : mergedNext.friendCount;
           }
           if (rawHydratedPosts !== undefined && rawHydratedPosts !== null && Number.isFinite(Number(rawHydratedPosts))) {
             state.postsCount = state.postsCount != null ? Math.max(state.postsCount, Number(rawHydratedPosts)) : Number(rawHydratedPosts);
           }
           if (rawHydratedLikes !== undefined && rawHydratedLikes !== null && Number.isFinite(Number(rawHydratedLikes))) {
             state.postsLikesCount = state.postsLikesCount != null ? Math.max(state.postsLikesCount, Number(rawHydratedLikes)) : Number(rawHydratedLikes);
+          }
+          if (rawHydratedCoins !== undefined && rawHydratedCoins !== null && Number.isFinite(Number(rawHydratedCoins))) {
+            state.balance = Number(rawHydratedCoins);
           }
           if (typeof authProfile.level === 'number' && Number.isFinite(authProfile.level)) {
             state.level = authProfile.level;
@@ -524,9 +553,6 @@ export const useProfileStore = create(
       }
       const warmOwner = readWarmProfile(userId);
       const rawInitXp = authProfile.experience ?? authProfile.xp ?? warmOwner?.experience ?? warmOwner?.xp;
-      const rawInitPosts = authProfile.postCount ?? authProfile.postsCount ?? warmOwner?.postCount ?? warmOwner?.postsCount;
-      const rawInitLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.likesCount ?? authProfile.metrics?.totalLikes ?? warmOwner?.likesReceived ?? warmOwner?.postsLikesCount ?? warmOwner?.metrics?.likesCount;
-      const rawInitFriends = authProfile.friendCount ?? authProfile.friendsCount ?? warmOwner?.friendCount;
       const hydratedOwner = { ...(warmOwner || {}), ...authProfile, id: userId, uid: userId };
       countersManager.hydrateFromCache({
         items: [hydratedOwner],
@@ -534,6 +560,19 @@ export const useProfileStore = create(
         fields: ['followerCount', 'followingCount'],
         scope: 'top',
       });
+      if (warmOwner) {
+        for (const countKey of ['followerCount', 'followingCount', 'friendCount', 'postCount', 'postsCount', 'likesReceived', 'postsLikesCount']) {
+          const warmNum = Number(warmOwner[countKey]);
+          const nextNum = Number(hydratedOwner[countKey]);
+          if (Number.isFinite(warmNum) && warmNum > 0 && (!Number.isFinite(nextNum) || nextNum === 0)) {
+            hydratedOwner[countKey] = warmOwner[countKey];
+          }
+        }
+      }
+      const rawInitPosts = hydratedOwner.postCount ?? hydratedOwner.postsCount;
+      const rawInitLikes = hydratedOwner.likesReceived ?? hydratedOwner.postsLikesCount ?? hydratedOwner.metrics?.likesCount ?? hydratedOwner.metrics?.totalLikes;
+      const rawInitFriends = hydratedOwner.friendCount ?? hydratedOwner.friendsCount;
+      const rawInitCoins = hydratedOwner.coins ?? hydratedOwner.coinBalance ?? warmOwner?.coins ?? warmOwner?.coinBalance;
       set((state) => {
         state.profile = hydratedOwner;
         state.viewerUid = userId;
@@ -556,6 +595,9 @@ export const useProfileStore = create(
         }
         if (rawInitLikes !== undefined && rawInitLikes !== null && Number.isFinite(Number(rawInitLikes))) {
           state.postsLikesCount = Number(rawInitLikes);
+        }
+        if (rawInitCoins !== undefined && rawInitCoins !== null && Number.isFinite(Number(rawInitCoins))) {
+          state.balance = Number(rawInitCoins);
         }
       });
       return true;
@@ -780,9 +822,43 @@ export const useProfileStore = create(
           canViewFriendsList: false,
         };
 
-        const existingLikesCount = get().postsLikesCount;
-        if (typeof existingLikesCount === 'number' && (baseResolvedProfile.id === userId || baseResolvedProfile.uid === userId)) {
-          baseResolvedProfile.likesReceived = existingLikesCount;
+        try {
+          countersManager.hydrateFromCache({
+            items: [baseResolvedProfile],
+            collection: 'users',
+            fields: ['followerCount', 'followingCount'],
+            scope: 'top',
+          });
+        } catch { /* ignore */ }
+
+        const currentSnap = get();
+        const sameTargetSnap =
+          currentSnap.profile &&
+          (currentSnap.profile.id === resolvedUid ||
+            currentSnap.profile.uid === resolvedUid ||
+            currentSnap.profile.id === userId ||
+            currentSnap.profile.uid === userId);
+        if (sameTargetSnap) {
+          for (const countKey of ['followerCount', 'followingCount', 'friendCount', 'postCount', 'postsCount', 'likesReceived', 'postsLikesCount']) {
+            const prevNum = Number(currentSnap.profile[countKey]);
+            const nextNum = Number(baseResolvedProfile[countKey]);
+            if (Number.isFinite(prevNum) && prevNum > 0 && (!Number.isFinite(nextNum) || nextNum === 0)) {
+              baseResolvedProfile[countKey] = currentSnap.profile[countKey];
+            }
+          }
+          if (typeof currentSnap.postsCount === 'number' && Number.isFinite(currentSnap.postsCount)) {
+            const curP = Number(baseResolvedProfile.postCount);
+            if (!Number.isFinite(curP) || currentSnap.postsCount > curP) {
+              baseResolvedProfile.postCount = currentSnap.postsCount;
+            }
+          }
+        }
+        const existingLikesCount = sameTargetSnap ? currentSnap.postsLikesCount : null;
+        if (typeof existingLikesCount === 'number' && Number.isFinite(existingLikesCount)) {
+          const curL = Number(baseResolvedProfile.likesReceived);
+          if (!Number.isFinite(curL) || existingLikesCount > curL) {
+            baseResolvedProfile.likesReceived = existingLikesCount;
+          }
         }
 
         const canReadFriendsCount =
@@ -792,7 +868,7 @@ export const useProfileStore = create(
 
         const initialBalance = isOwner && typeof baseResolvedProfile.coins === 'number' && Number.isFinite(baseResolvedProfile.coins)
           ? baseResolvedProfile.coins
-          : null;
+          : (isOwner && sameTargetSnap && typeof currentSnap.balance === 'number' ? currentSnap.balance : null);
         const rawBaseXp = baseResolvedProfile.experience ?? baseResolvedProfile.xp ?? null;
         const warmFriendsCount = (isOwner && canReadFriendsCount && resolvedUid)
           ? (() => {
@@ -801,9 +877,10 @@ export const useProfileStore = create(
             })()
           : null;
         const initialFriendCount = canReadFriendsCount
-          ? (typeof baseResolvedProfile.friendCount === 'number' && Number.isFinite(baseResolvedProfile.friendCount)
+          ? (typeof baseResolvedProfile.friendCount === 'number' && Number.isFinite(baseResolvedProfile.friendCount) &&
+              !(baseResolvedProfile.friendCount === 0 && ((sameTargetSnap && currentSnap.friendCount > 0) || (warmFriendsCount && warmFriendsCount > 0)))
               ? baseResolvedProfile.friendCount
-              : warmFriendsCount)
+              : (sameTargetSnap && typeof currentSnap.friendCount === 'number' ? currentSnap.friendCount : warmFriendsCount))
           : null;
 
         set((state) => {
@@ -950,33 +1027,62 @@ export const useProfileStore = create(
             mutualFriendsResolved = true;
           }
 
-          const friendCount =
+          const settledFriendNum =
             friendCountSettled.status === 'fulfilled' && typeof friendCountSettled.value === 'number'
               ? friendCountSettled.value
-              : initialFriendCount;
+              : null;
+          const liveBeforeBg = get();
+          const existingStoreFriend =
+            liveBeforeBg.profile && (liveBeforeBg.profile.id === resolvedUid || liveBeforeBg.profile.uid === resolvedUid)
+              ? liveBeforeBg.friendCount
+              : null;
+          const friendCount = settledFriendNum !== null
+            ? settledFriendNum
+            : (existingStoreFriend !== null ? existingStoreFriend : initialFriendCount);
 
           const balanceResult = isOwner
             ? (balanceSettled.status === 'fulfilled' && typeof balanceSettled.value === 'number'
                 ? balanceSettled.value
-                : initialBalance)
+                : (typeof liveBeforeBg.balance === 'number' ? liveBeforeBg.balance : initialBalance))
             : null;
           const balance = typeof balanceResult === 'number' ? balanceResult : null;
 
           const position = positionSettled.status === 'fulfilled' ? positionSettled.value : null;
 
-          const resolvedProfile = profile ? {
-            ...baseResolvedProfile,
-            ...(friendCount !== null && canReadFriendsCount ? { friendCount } : {}),
-          } : baseResolvedProfile;
-
+          let committedProfile = baseResolvedProfile;
           set((state) => {
-            state.profile = resolvedProfile;
+            const live =
+              state.profile && (state.profile.id === resolvedUid || state.profile.uid === resolvedUid)
+                ? state.profile
+                : null;
+            const merged = profile
+              ? {
+                  ...baseResolvedProfile,
+                  ...(live ? {
+                    // Preserve any live post/like/follower/following counts updated by concurrent loadPosts or follow mutations
+                    followerCount: live.followerCount ?? baseResolvedProfile.followerCount,
+                    followingCount: live.followingCount ?? baseResolvedProfile.followingCount,
+                    postCount:
+                      typeof state.postsCount === 'number'
+                        ? Math.max(state.postsCount, Number(live.postCount ?? baseResolvedProfile.postCount ?? 0))
+                        : (live.postCount ?? baseResolvedProfile.postCount),
+                    likesReceived:
+                      typeof state.postsLikesCount === 'number'
+                        ? Math.max(state.postsLikesCount, Number(live.likesReceived ?? baseResolvedProfile.likesReceived ?? 0))
+                        : (live.likesReceived ?? baseResolvedProfile.likesReceived),
+                  } : {}),
+                  ...(friendCount !== null && canReadFriendsCount ? { friendCount } : {}),
+                }
+              : (live || baseResolvedProfile);
+            committedProfile = merged;
+            state.profile = merged;
             state.mutualFriends = mutualFriends;
             state.mutualFriendsResolved = mutualFriendsResolved;
-            state.friendCount = friendCount;
+            if (friendCount !== null) state.friendCount = friendCount;
             if (balance !== null) state.balance = balance;
             if (position !== null) state.position = position;
           });
+          const resolvedProfile = committedProfile;
 
           const enrichedPayload = {
             ...baseSwrPayload,
@@ -1184,6 +1290,14 @@ export const useProfileStore = create(
           })
         : null;
       set((state) => {
+        const sameTargetPostsAlreadyLoaded = Boolean(
+          !options.force &&
+          !options.viewAs &&
+          state.profile &&
+          (state.profile.id === userId || state.profile.uid === userId) &&
+          Array.isArray(state.posts) &&
+          state.posts.length > 0
+        );
         if (hasWarmPosts && (!Array.isArray(state.posts) || state.posts.length === 0)) {
           state.posts = warmPostsHydrated;
           if (warmPostsSnapshot.postsCount !== null && warmPostsSnapshot.postsCount !== undefined) {
@@ -1195,7 +1309,7 @@ export const useProfileStore = create(
           state.postsHasMore = Boolean(warmPostsSnapshot.hasMore);
           state.postsCursor = warmPostsSnapshot.nextCursor || null;
           state.postsLoading = false;
-        } else {
+        } else if (!sameTargetPostsAlreadyLoaded) {
           state.postsLoading = true;
         }
         state.postsError = null;

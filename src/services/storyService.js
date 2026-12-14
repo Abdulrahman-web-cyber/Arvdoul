@@ -1141,13 +1141,14 @@ class UltimateStoryService {
       }
     };
 
-    // These four reads are independent; awaiting them in series added three
+    // These reads are independent; awaiting them in series added multiple
     // round trips to every first Vibe paint.
-    const [hiddenAuthors, feedSnap, ownStories, pulled] = await Promise.all([
+    const [hiddenAuthors, feedSnap, ownStories, pulled, peerVibes] = await Promise.all([
       this._getHiddenAuthors(effectiveUid),
       loadFeedPage(),
       !lastDocId ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
       !lastDocId ? this._fetchPersonalizedVibes(effectiveUid, feedLimit) : Promise.resolve([]),
+      !lastDocId ? this._fetchPeerAudienceVibesFallback(effectiveUid, { pageSize: feedLimit }).catch(() => []) : Promise.resolve([]),
     ]);
     const feedEntries = feedSnap.docs
       .map(d => ({ id: d.id, ...d.data() }))
@@ -1168,7 +1169,7 @@ class UltimateStoryService {
       }
     });
 
-    const batchedStories = await this._fetchStoriesBatch(storyIds, userId);
+    const batchedStories = await this._fetchStoriesBatch(storyIds, effectiveUid);
     for (const s of batchedStories) {
       if (s?.id && !seenStoryIds.has(s.id)) {
         seenStoryIds.add(s.id);
@@ -1176,21 +1177,18 @@ class UltimateStoryService {
       }
     }
 
-    // Accounts above the fan-out threshold are deliberately skipped by the
-    // write-side fan-out (the pull model). Merge the server's pull result so
-    // their stories are not invisible to every follower. Bounded to page 1;
-    // duplicate ids are dropped by `seenStoryIds`.
-    for (const s of pulled) {
+    // Merge server pull-model Vibes + direct authorized peer Vibes (friends/following/selected).
+    for (const s of [...peerVibes, ...pulled]) {
       if (!s?.id || seenStoryIds.has(s.id) || hiddenAuthors.has(s.userId)) continue;
-      if (s.isDeleted || this._isStoryExpired(s)) continue;
+      if (s.isDeleted || s.status === 'expired' || s.status === 'removed' || s.moderationStatus === 'rejected' || s.moderationStatus === 'removed' || this._isStoryExpired(s)) continue;
       seenStoryIds.add(s.id);
       stories.push(s);
     }
 
-    const scored = await this._applyFeedScoring(stories, userId);
-    const withAds = await this._insertSponsoredStories(scored, userId);
+    const scored = await this._applyFeedScoring(stories, effectiveUid);
+    const withAds = await this._insertSponsoredStories(scored, effectiveUid);
     const grouped = this._groupStoriesByUser(withAds);
-    const seenStatus = await this._getSeenStatus(userId, withAds.map(s => s.id));
+    const seenStatus = await this._getSeenStatus(effectiveUid, withAds.map(s => s.id));
     const groupsWithSeen = grouped.map(g => ({
       userId: g.userId,
       stories: g.stories.map(s => ({ ...s, seen: seenStatus[s.id] || false })),
@@ -1228,14 +1226,181 @@ class UltimateStoryService {
         return feed;
       }
     } catch (err) {
-      // The fan-out feed still works for regular accounts; a missing pull leg
-      // only hides celebrity/public stories, so log and continue rather than
-      // failing the whole strip.
+      // The fan-out feed still works for regular accounts; log and continue with
+      // bounded authorized client queries so public & friend Vibes stay visible.
       logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
     }
-    const fallback = await this._fetchPublicVibesFallback(userId, pageSize);
-    this.feedCache.set(cacheKey, { data: fallback, timestamp: Date.now() });
-    return fallback;
+    const [publicFallback, peerFallback] = await Promise.all([
+      this._fetchPublicVibesFallback(userId, pageSize),
+      this._fetchPeerAudienceVibesFallback(userId, { pageSize }),
+    ]);
+    const byId = new Map();
+    [...peerFallback, ...publicFallback].forEach((s) => {
+      if (s?.id && !byId.has(s.id)) byId.set(s.id, s);
+    });
+    const combined = Array.from(byId.values());
+    this.feedCache.set(cacheKey, { data: combined, timestamp: Date.now() });
+    return combined;
+  }
+
+  /**
+   * Bounded peer-audience Vibes query (connections / followers / selected) used so
+   * mutual friends & followed creators' Vibes load reliably even when the feed
+   * fan-out lags or a friendship formed after publish. Every query shape is
+   * constrained to match `stories` list rules and composite indexes.
+   */
+  async _fetchPeerAudienceVibesFallback(viewerId, { pageSize = 24, targetUserIds = null, hiddenAuthors = null } = {}) {
+    try {
+      if (!viewerId || !this.auth?.currentUser?.uid || this.auth.currentUser.uid !== viewerId) {
+        return [];
+      }
+      const isTargeted = Array.isArray(targetUserIds) && targetUserIds.length > 0;
+      const cacheKey = isTargeted ? null : `peer_${viewerId}_${pageSize}`;
+      if (cacheKey) {
+        const cached = this.feedCache.get(cacheKey);
+        if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+          return cached.data;
+        }
+      }
+
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const sg = getSocialGraphService();
+      const [hiddenSet, friendPairsRes, followingRes] = await Promise.all([
+        hiddenAuthors instanceof Set
+          ? Promise.resolve(hiddenAuthors)
+          : this._getHiddenAuthors(viewerId),
+        this.fs.getDocs(
+          this.fs.query(
+            this.fs.collection(this.firestore, 'friend_pairs'),
+            this.fs.where('participants', 'array-contains', viewerId),
+            this.fs.limit(60)
+          )
+        ).catch(() => ({ docs: [] })),
+        isTargeted
+          ? Promise.resolve({ ids: targetUserIds })
+          : sg.listFollowingIdsByRecency(viewerId, { limit: 60 }).catch(() => ({ ids: [] })),
+      ]);
+
+      const hidden = hiddenSet instanceof Set ? hiddenSet : new Set(hiddenSet || []);
+      const targetFilter = isTargeted ? new Set(targetUserIds.filter((id) => id && id !== viewerId && !hidden.has(id))) : null;
+
+      const friendPairIds = new Set();
+      (friendPairsRes?.docs || []).forEach((d) => {
+        const parts = d.data()?.participants;
+        if (!Array.isArray(parts)) return;
+        parts.forEach((peerId) => {
+          if (!peerId || peerId === viewerId || hidden.has(peerId)) return;
+          if (!targetFilter || targetFilter.has(peerId)) {
+            friendPairIds.add(peerId);
+          }
+        });
+      });
+
+      const basePeerPool = [
+        ...new Set([
+          ...friendPairIds,
+          ...((followingRes?.ids || []).filter((id) => id && id !== viewerId && !hidden.has(id))),
+          ...(targetFilter ? [...targetFilter] : []),
+        ]),
+      ].slice(0, 60);
+
+      let edgeMap = new Map();
+      if (basePeerPool.length > 0) {
+        edgeMap = await sg.getEdgeSet(viewerId, basePeerPool, { include: ['follow'] }).catch(() => new Map());
+      }
+
+      const confirmedPairConnections = [];
+      const legacyMutualConnections = [];
+      const followerEligibleIds = [];
+      for (const peerId of basePeerPool) {
+        if (targetFilter && !targetFilter.has(peerId)) continue;
+        const edge = edgeMap.get(peerId);
+        const isPair = friendPairIds.has(peerId);
+        const isMutualFollow = Boolean(edge?.isMutualFriend || (edge?.isFollowing && edge?.isFollower));
+        if (isPair) {
+          confirmedPairConnections.push(peerId);
+        } else if (isMutualFollow) {
+          legacyMutualConnections.push(peerId);
+        }
+        if (edge?.isFollowing) {
+          followerEligibleIds.push(peerId);
+        }
+      }
+
+      const storiesCol = this.fs.collection(this.firestore, 'stories');
+      const runAudienceChunks = async (ids, visibilityValue, chunkLimit) => {
+        if (!ids.length) return [];
+        const chunks = [];
+        for (let i = 0; i < Math.min(ids.length, 30); i += 10) {
+          chunks.push(ids.slice(i, i + 10));
+        }
+        const snaps = await Promise.all(
+          chunks.map((chunk) => {
+            const orderedQ = this.fs.query(
+              storiesCol,
+              this.fs.where('userId', 'in', chunk),
+              this.fs.where('visibility', '==', visibilityValue),
+              this.fs.where('isDeleted', '==', false),
+              this.fs.orderBy('createdAt', 'desc'),
+              this.fs.limit(chunkLimit)
+            );
+            const fallbackQ = this.fs.query(
+              storiesCol,
+              this.fs.where('userId', 'in', chunk),
+              this.fs.where('visibility', '==', visibilityValue),
+              this.fs.where('isDeleted', '==', false),
+              this.fs.limit(chunkLimit)
+            );
+            return this.fs.getDocs(orderedQ).catch(() => this.fs.getDocs(fallbackQ)).catch(() => ({ docs: [] }));
+          })
+        );
+        return snaps.flatMap((s) => (s?.docs || []).map((d) => ({ id: d.id, ...d.data() })));
+      };
+
+      const selectedOrderedQ = this.fs.query(
+        storiesCol,
+        this.fs.where('selectedUserIds', 'array-contains', viewerId),
+        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(20)
+      );
+      const selectedFallbackQ = this.fs.query(
+        storiesCol,
+        this.fs.where('selectedUserIds', 'array-contains', viewerId),
+        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.limit(20)
+      );
+
+      const [pairConnStories, legacyConnStories, followerStories, selectedSnap] = await Promise.all([
+        runAudienceChunks(confirmedPairConnections, STORY_CONFIG.VISIBILITY.CONNECTIONS, 8),
+        runAudienceChunks(legacyMutualConnections, STORY_CONFIG.VISIBILITY.CONNECTIONS, 3),
+        runAudienceChunks(followerEligibleIds, STORY_CONFIG.VISIBILITY.FOLLOWERS, 8),
+        this.fs.getDocs(selectedOrderedQ).catch(() => this.fs.getDocs(selectedFallbackQ)).catch(() => ({ docs: [] })),
+      ]);
+
+      const selectedStories = (selectedSnap?.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+      const byId = new Map();
+      for (const story of [...pairConnStories, ...legacyConnStories, ...followerStories, ...selectedStories]) {
+        if (!story?.id || story.userId === viewerId) continue;
+        if (targetFilter && !targetFilter.has(story.userId)) continue;
+        if (hidden.has(story.userId)) continue;
+        if (story.isDeleted || story.status === 'expired' || story.status === 'removed') continue;
+        if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') continue;
+        if (this._isStoryExpired(story)) continue;
+        if (!byId.has(story.id)) byId.set(story.id, story);
+      }
+
+      const list = Array.from(byId.values());
+      if (cacheKey) {
+        this.feedCache.set(cacheKey, { data: list, timestamp: Date.now() });
+      }
+      return list;
+    } catch (err) {
+      logger.warn('[Story] peer audience Vibes fallback unavailable', { error: err?.message });
+      return [];
+    }
   }
 
   /**
@@ -1400,13 +1565,15 @@ class UltimateStoryService {
         .map(d => ({ id: d.id, ...d.data() }))
         .filter(e => !hiddenAuthors.has(e.ownerId));
       const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
-      const [feedStories, ownStories] = await Promise.all([
+      const [feedStories, ownStories, peerVibes] = await Promise.all([
         this._fetchStoriesBatch(storyIds, userId),
         this.getUserStories(userId, { viewerId: userId, limit: 20 }).catch(() => []),
+        this._fetchPeerAudienceVibesFallback(userId, { pageSize: 24, hiddenAuthors }).catch(() => []),
       ]);
       const mergedById = new Map();
       (ownStories || []).forEach((s) => { if (s?.id) mergedById.set(s.id, s); });
       (feedStories || []).forEach((s) => { if (s?.id && !mergedById.has(s.id)) mergedById.set(s.id, s); });
+      (peerVibes || []).forEach((s) => { if (s?.id && !mergedById.has(s.id)) mergedById.set(s.id, s); });
       const stories = Array.from(mergedById.values());
       if (!active || seq !== snapshotSeq) return;
       const scored = await this._applyFeedScoring(stories, userId);
@@ -2532,8 +2699,110 @@ class UltimateStoryService {
             });
           }
         }
-        // Pull-model fallback so authorized followers/connections/close_circle/selected
-        // Vibes still load even when fan-out was skipped or followed after publish.
+        // Direct authorized audience fallback (followers / connections / close_circle / selected)
+        // plus pull-model callable so friends' Vibes load reliably even if fan-out lagged
+        // or the connection happened after publish.
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const pairDocId = viewerUid < userId ? `${viewerUid}_${userId}` : `${userId}_${viewerUid}`;
+        const [relEdge, pairSnap, closeCircleSnap] = await Promise.all([
+          getSocialGraphService().getRelationship(viewerUid, userId).catch(() => null),
+          this.fs.getDoc(this.fs.doc(this.firestore, 'friend_pairs', pairDocId)).catch(() => null),
+          this.fs.getDoc(this.fs.doc(this.firestore, 'users', userId, 'close_circle', viewerUid)).catch(() => null),
+        ]);
+        const hasFriendPair = Boolean(pairSnap?.exists?.());
+        const isMutual = hasFriendPair || Boolean(relEdge?.isMutualFriend || (relEdge?.isFollowing && relEdge?.isFollower));
+        const isFollowing = Boolean(relEdge?.isFollowing);
+        const isInCircle = Boolean(closeCircleSnap?.exists?.());
+
+        const directTargetQueries = [
+          this.fs.getDocs(
+            this.fs.query(
+              this.fs.collection(this.firestore, 'stories'),
+              this.fs.where('selectedUserIds', 'array-contains', viewerUid),
+              this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
+              this.fs.where('isDeleted', '==', false),
+              this.fs.limit(20)
+            )
+          ).catch(() => ({ docs: [] })),
+        ];
+        if (isFollowing) {
+          directTargetQueries.push(
+            this.fs.getDocs(
+              this.fs.query(
+                this.fs.collection(this.firestore, 'stories'),
+                this.fs.where('userId', '==', userId),
+                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.FOLLOWERS),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.orderBy('createdAt', 'desc'),
+                this.fs.limit(Math.min(8, limitCount))
+              )
+            ).catch(() => this.fs.getDocs(
+              this.fs.query(
+                this.fs.collection(this.firestore, 'stories'),
+                this.fs.where('userId', '==', userId),
+                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.FOLLOWERS),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.limit(Math.min(8, limitCount))
+              )
+            )).catch(() => ({ docs: [] }))
+          );
+        }
+        if (isMutual) {
+          const connCap = hasFriendPair ? Math.min(8, limitCount) : Math.min(3, limitCount);
+          directTargetQueries.push(
+            this.fs.getDocs(
+              this.fs.query(
+                this.fs.collection(this.firestore, 'stories'),
+                this.fs.where('userId', '==', userId),
+                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CONNECTIONS),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.orderBy('createdAt', 'desc'),
+                this.fs.limit(connCap)
+              )
+            ).catch(() => this.fs.getDocs(
+              this.fs.query(
+                this.fs.collection(this.firestore, 'stories'),
+                this.fs.where('userId', '==', userId),
+                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CONNECTIONS),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.limit(connCap)
+              )
+            )).catch(() => ({ docs: [] }))
+          );
+        }
+        if (isInCircle) {
+          directTargetQueries.push(
+            this.fs.getDocs(
+              this.fs.query(
+                this.fs.collection(this.firestore, 'stories'),
+                this.fs.where('userId', '==', userId),
+                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CLOSE_CIRCLE),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.orderBy('createdAt', 'desc'),
+                this.fs.limit(Math.min(8, limitCount))
+              )
+            ).catch(() => this.fs.getDocs(
+              this.fs.query(
+                this.fs.collection(this.firestore, 'stories'),
+                this.fs.where('userId', '==', userId),
+                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CLOSE_CIRCLE),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.limit(Math.min(8, limitCount))
+              )
+            )).catch(() => ({ docs: [] }))
+          );
+        }
+
+        const directSnaps = await Promise.all(directTargetQueries);
+        directSnaps.forEach((snap) => {
+          (snap?.docs || []).forEach((d) => {
+            const data = { id: d.id, ...d.data() };
+            if (data.userId === userId && !byId.has(data.id)) {
+              byId.set(data.id, data);
+            }
+          });
+        });
+
         if (byId.size === 0 || !(feedRes.status === 'fulfilled' && feedRes.value && !feedRes.value.empty)) {
           try {
             const { callFunction, FUNCTIONS } = await import('./callableService.js');
@@ -2696,15 +2965,23 @@ class UltimateStoryService {
             });
           }
         }
-        const batchVisible = extraStoryIds.length > 0
-          ? await this._fetchStoriesBatch(extraStoryIds, uid).catch(() => [])
-          : [];
-        const hiddenAuthors = publicFallbackStories.length > 0
-          ? await this._getHiddenAuthors(uid).catch(() => new Set())
-          : new Set();
+        const [batchVisible, peerRingStories, hiddenAuthors] = await Promise.all([
+          extraStoryIds.length > 0
+            ? this._fetchStoriesBatch(extraStoryIds, uid).catch(() => [])
+            : Promise.resolve([]),
+          this._fetchPeerAudienceVibesFallback(uid, { targetUserIds: remaining }).catch(() => []),
+          publicFallbackStories.length > 0
+            ? this._getHiddenAuthors(uid).catch(() => new Set())
+            : Promise.resolve(new Set()),
+        ]);
         const combinedById = new Map();
         batchVisible.forEach((s) => {
           if (s?.id && requestedSet.has(s.userId) && !this._isStoryExpired(s)) {
+            combinedById.set(s.id, s);
+          }
+        });
+        peerRingStories.forEach((s) => {
+          if (s?.id && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenAuthors.has(s.userId)) {
             combinedById.set(s.id, s);
           }
         });

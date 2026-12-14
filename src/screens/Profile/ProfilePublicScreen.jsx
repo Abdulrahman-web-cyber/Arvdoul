@@ -708,11 +708,11 @@ export default function ProfilePublicScreen() {
     const reconciledPostCount =
       typeof postsCountForTarget === 'number' && Number.isFinite(postsCountForTarget)
         ? Math.max(postsCountForTarget, livePostCount)
-        : typeof profileData.postCount === 'number' && (profileData.postCount > 0 || !posts?.length)
-          ? profileData.postCount
-          : storePostsHasMore === false && posts
-            ? livePostCount
-            : profileData.postCount;
+        : storePostsHasMore === false && posts
+          ? livePostCount
+          : typeof profileData.postCount === 'number' && Number.isFinite(profileData.postCount)
+            ? profileData.postCount
+            : null;
 
     const identity = deriveProfileIdentity(profileData, {
       handleCandidates: [profileData.username, profileData.handle],
@@ -722,7 +722,7 @@ export default function ProfilePublicScreen() {
       displayFallback: null,
       followerCandidates: [profileData.followerCount, profileData.followersCount],
       followingCandidates: [profileData.followingCount],
-      postCandidates: [reconciledPostCount, profileData.postCount, posts?.length],
+      postCandidates: [reconciledPostCount, profileData.postCount],
       levelCandidates: [profileData.level],
       coinCandidates: [profileData.coins, profileData.coinBalance],
       userId,

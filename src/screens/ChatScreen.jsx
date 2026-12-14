@@ -91,6 +91,10 @@ import {
   CheckCheck,
   Check,
   UserPlus,
+  Palette,
+  ShieldCheck,
+  Lock,
+  Eye,
 } from "lucide-react";
 import { REPORT_REASONS } from '../utils/videoUtils';
 import { pickDisplayName } from '../services/profileReadModel.js';
@@ -100,8 +104,8 @@ import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import AddGroupMembersModal from '../components/messaging/AddGroupMembersModal.jsx';
 import {
   CHAT_THEME_EVENT,
-  getConversationThemeId,
-  getChatThemePreset,
+  getConversationThemeConfig,
+  syncConversationThemeFromCloud,
 } from '../utils/chatThemes.js';
 
 function sanitizeChatError(err, fallback = 'Messages are syncing. Tap Retry to refresh.') {
@@ -257,7 +261,7 @@ export default function ChatScreen() {
   const [runningConvAction, setRunningConvAction] = useState(false);
   const [exportingChat, setExportingChat] = useState(false);
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
-  const [chatThemeId, setChatThemeId] = useState(() => getConversationThemeId(uidSeed, conversationId));
+  const [themeConfig, setThemeConfig] = useState(() => getConversationThemeConfig(uidSeed, conversationId));
   const [lightboxMediaId, setLightboxMediaId] = useState(null);
   const [droppedFiles, setDroppedFiles] = useState(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -267,22 +271,31 @@ export default function ChatScreen() {
   const mainRef = useRef(null);
 
   useEffect(() => {
-    setChatThemeId(getConversationThemeId(uid || uidSeed, conversationId));
+    const effectiveOwner = uid || uidSeed;
+    setThemeConfig(getConversationThemeConfig(effectiveOwner, conversationId));
+    if (!uid || !conversationId) return undefined;
+    let cancelled = false;
+    syncConversationThemeFromCloud(uid, conversationId).then((synced) => {
+      if (!cancelled && synced) setThemeConfig(synced);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [uid, uidSeed, conversationId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
+    const effectiveOwner = uid || uidSeed || 'anon';
     const onThemeChange = (e) => {
       if (e?.detail?.conversationId === conversationId) {
-        setChatThemeId(e.detail.themeId || 'default');
+        setThemeConfig(getConversationThemeConfig(effectiveOwner, conversationId));
       }
     };
-    // Another tab changing this conversation's theme only emits `storage`;
-    // without this listener the open thread kept the old surface.
-    const storageKey = `arvdoul:chat_theme:${uid || uidSeed || 'anon'}:${conversationId}`;
+    const themeKey = `arvdoul:chat_theme:${effectiveOwner}:${conversationId}`;
+    const wallpaperKey = `arvdoul:chat_wallpaper:${effectiveOwner}:${conversationId}`;
     const onStorage = (e) => {
-      if (e.key !== storageKey) return;
-      setChatThemeId(getConversationThemeId(uid || uidSeed, conversationId));
+      if (e.key !== themeKey && e.key !== wallpaperKey) return;
+      setThemeConfig(getConversationThemeConfig(effectiveOwner, conversationId));
     };
     window.addEventListener(CHAT_THEME_EVENT, onThemeChange);
     window.addEventListener('storage', onStorage);
@@ -292,7 +305,10 @@ export default function ChatScreen() {
     };
   }, [conversationId, uid, uidSeed]);
 
-  const activeChatTheme = useMemo(() => getChatThemePreset(chatThemeId), [chatThemeId]);
+  const activeChatTheme = themeConfig.preset;
+  const customWallpaper = themeConfig.hasCustomWallpaper ? themeConfig.customWallpaper : null;
+  const themeSurfaceImage = isDark ? activeChatTheme.darkSurface : activeChatTheme.lightSurface;
+  const hasActiveBackdrop = Boolean(customWallpaper?.imageUrl || themeSurfaceImage);
 
   const messagesEndRef = useRef(null);
   const pendingRef = useRef(new Map()); // localId -> {convId, data}
@@ -809,7 +825,7 @@ export default function ChatScreen() {
     const onConvUpdated = (e) => {
       const targetId = e?.detail?.conversationId;
       if (targetId && targetId !== conversationId) return;
-      setChatThemeId(getConversationThemeId(uid || uidSeed, conversationId));
+      setThemeConfig(getConversationThemeConfig(uid || uidSeed, conversationId));
       getMessagingService().getConversation(conversationId, { cacheFirst: false }).then((res) => {
         if (res?.success && res.conversation) {
           setConversation(res.conversation);
@@ -2659,13 +2675,51 @@ export default function ChatScreen() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <div className={cn(
-        'flex flex-col flex-1 min-h-0 w-full overflow-hidden',
-        isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
-      )}>
+      <div className="relative flex flex-col flex-1 min-h-0 w-full overflow-hidden">
+      {/* Full-bleed conversation theme / device-uploaded wallpaper backdrop */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+        {customWallpaper?.imageUrl ? (
+          <>
+            <div
+              className="absolute inset-0 bg-cover bg-center transition-all duration-300"
+              style={{
+                backgroundImage: `url("${customWallpaper.imageUrl.replace(/"/g, '\\"')}")`,
+                ...(themeConfig.blurPx > 0
+                  ? {
+                      filter: `blur(${themeConfig.blurPx}px)`,
+                      transform: 'scale(1.06)',
+                    }
+                  : {}),
+              }}
+            />
+            <div
+              className="absolute inset-0 transition-colors duration-200"
+              style={{
+                backgroundColor: isDark
+                  ? `rgba(3, 7, 27, ${themeConfig.dimOpacity})`
+                  : `rgba(246, 248, 252, ${themeConfig.dimOpacity})`,
+              }}
+            />
+          </>
+        ) : themeSurfaceImage ? (
+          <div
+            className="absolute inset-0 transition-all duration-300"
+            style={{ backgroundImage: themeSurfaceImage }}
+          />
+        ) : null}
+      </div>
+
       {/* Standalone Header — omitted when unified TopAppBar manages chat top chrome */}
       {!hasTopAppBar && (
-      <header className={cn('sticky top-0 z-20 border-b', blurEnabled ? 'backdrop-blur-2xl' : '', isDark ? (blurEnabled ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#03071B] border-white/[0.08]') : (blurEnabled ? 'bg-[#F6F8FC]/90 border-slate-200/80' : 'bg-[#F6F8FC] border-slate-200/80'))}>
+      <header className={cn(
+        'sticky top-0 z-20 border-b',
+        (blurEnabled || hasActiveBackdrop) ? 'backdrop-blur-2xl' : '',
+        hasActiveBackdrop
+          ? (isDark ? 'bg-[#03071B]/68 border-white/[0.12]' : 'bg-[#F6F8FC]/78 border-slate-200/75')
+          : isDark
+            ? (blurEnabled ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#03071B] border-white/[0.08]')
+            : (blurEnabled ? 'bg-[#F6F8FC]/90 border-slate-200/80' : 'bg-[#F6F8FC] border-slate-200/80')
+      )}>
         <div className="max-w-4xl mx-auto px-3 sm:px-4 h-16 flex items-center gap-2.5">
           <button
             type="button"
@@ -2779,9 +2833,9 @@ export default function ChatScreen() {
       {showInlineSearch && (
         <div
           className={cn(
-            'border-b px-3 sm:px-5 py-2 flex items-center gap-2 max-w-4xl w-full mx-auto shrink-0',
-            blurEnabled ? 'backdrop-blur-xl' : '',
-            isDark ? 'bg-[#090F2D]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
+            'relative z-10 border-b px-3 sm:px-5 py-2 flex items-center gap-2 max-w-4xl w-full mx-auto shrink-0',
+            (blurEnabled || hasActiveBackdrop) ? 'backdrop-blur-xl' : '',
+            isDark ? 'bg-[#090F2D]/85 border-white/[0.1]' : 'bg-white/90 border-slate-200/80'
           )}
         >
           <Search className="w-4 h-4 text-purple-400 shrink-0" aria-hidden="true" />
@@ -2872,9 +2926,9 @@ export default function ChatScreen() {
       {activePinnedId && (
         <div
           className={cn(
-            'border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto shrink-0',
-            blurEnabled ? 'backdrop-blur-xl' : '',
-            isDark ? 'bg-[#090F2D]/90 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
+            'relative z-10 border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto shrink-0',
+            (blurEnabled || hasActiveBackdrop) ? 'backdrop-blur-xl' : '',
+            isDark ? 'bg-[#090F2D]/82 border-white/[0.1]' : 'bg-white/88 border-slate-200/80'
           )}
         >
           <button
@@ -2927,8 +2981,9 @@ export default function ChatScreen() {
       {disappearingLabel && (
         <div
           className={cn(
-            'border-b px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto text-[11px]',
-            isDark ? 'bg-purple-500/10 border-white/[0.08] text-purple-200' : 'bg-purple-50 border-slate-200/80 text-purple-800'
+            'relative z-10 border-b px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto text-[11px]',
+            hasActiveBackdrop && 'backdrop-blur-xl',
+            isDark ? 'bg-purple-500/15 border-white/[0.1] text-purple-200' : 'bg-purple-50/90 border-slate-200/80 text-purple-800'
           )}
         >
           <span className="inline-flex items-center gap-1.5 font-medium truncate">
@@ -2950,10 +3005,11 @@ export default function ChatScreen() {
         <div
           role="status"
           className={cn(
-            'border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto text-xs',
+            'relative z-10 border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto text-xs',
+            hasActiveBackdrop && 'backdrop-blur-xl',
             streamState === 'error'
-              ? isDark ? 'bg-rose-500/10 border-rose-500/30 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-800'
-              : isDark ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'
+              ? isDark ? 'bg-rose-500/15 border-rose-500/30 text-rose-200' : 'bg-rose-50/90 border-rose-200 text-rose-800'
+              : isDark ? 'bg-amber-500/15 border-amber-500/30 text-amber-200' : 'bg-amber-50/90 border-amber-200 text-amber-800'
           )}
         >
           <span className="truncate font-medium">
@@ -2986,12 +3042,7 @@ export default function ChatScreen() {
       <main
         ref={mainRef}
         onScroll={handleScroll}
-        style={
-          (isDark ? activeChatTheme.darkSurface : activeChatTheme.lightSurface)
-            ? { backgroundImage: isDark ? activeChatTheme.darkSurface : activeChatTheme.lightSurface }
-            : undefined
-        }
-        className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 overscroll-contain max-w-4xl w-full mx-auto"
+        className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-5 py-4 overscroll-contain max-w-4xl w-full mx-auto bg-transparent"
         aria-live="polite"
       >
         {loading && messages.length === 0 && (
@@ -3138,22 +3189,31 @@ export default function ChatScreen() {
         <div ref={messagesEndRef} />
       </main>
 
-      {/* Conversation info panel: pinned / media / search */}
+      {/* Conversation info panel: enhanced dossier, theme/wallpaper, security, controls & shared archive */}
       {showInfoPanel && (
         <div className={cn('fixed inset-0 z-50 bg-black/60 flex justify-end', blurEnabled ? 'backdrop-blur-sm' : '')} onClick={() => setShowInfoPanel(false)}>
           <div
             data-material-tier={tier}
             className={cn(
-              'w-full max-w-sm h-full overflow-y-auto p-4 border-l',
+              'w-full max-w-md h-full overflow-y-auto p-4 sm:p-5 border-l space-y-4',
               blurEnabled ? 'backdrop-blur-2xl' : '',
-              isDark ? 'bg-[#060B22]/98 border-white/[0.08] text-white' : 'bg-[#F6F8FC]/98 border-slate-200/80 text-slate-900'
+              isDark ? 'bg-[#060B22]/96 border-white/[0.1] text-white' : 'bg-[#F6F8FC]/96 border-slate-200/80 text-slate-900'
             )}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-label="Conversation details"
           >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-bold text-base">Conversation details</h2>
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-base leading-tight">Conversation details</h2>
+                <p className={cn('text-[11px] mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  {conversation?.type === 'channel'
+                    ? 'Channel overview & media'
+                    : conversation?.type === 'group' || otherParticipants.length > 1
+                      ? 'Group space, members & controls'
+                      : 'Profile, privacy & shared history'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowInfoPanel(false)}
@@ -3164,11 +3224,11 @@ export default function ChatScreen() {
               </button>
             </div>
 
-            {/* 1:1 Peer Identity, Standing & Ecosystem Actions */}
-            {otherParticipants.length === 1 && (
+            {/* 1:1 Peer Identity OR Group/Channel Hero Dossier */}
+            {otherParticipants.length === 1 ? (
               <div
                 className={cn(
-                  'rounded-2xl border p-3.5 mb-4 space-y-3',
+                  'rounded-2xl border p-4 space-y-3',
                   isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-2xs'
                 )}
               >
@@ -3180,8 +3240,17 @@ export default function ChatScreen() {
                     <LazyImage
                       src={headerAvatar}
                       alt={title}
-                      className="w-11 h-11 rounded-full object-cover"
+                      className="w-12 h-12 rounded-full object-cover"
                     />
+                    {presence?.isOnline && (
+                      <span
+                        aria-label="Online"
+                        className={cn(
+                          'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2',
+                          isDark ? 'border-[#060B22]' : 'border-white'
+                        )}
+                      />
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1 min-w-0">
@@ -3202,6 +3271,11 @@ export default function ChatScreen() {
                         </span>
                       )}
                     </div>
+                    {peerMeta?.bio && (
+                      <p className={cn('text-xs mt-1.5 line-clamp-2 leading-snug', isDark ? 'text-slate-300' : 'text-slate-600')}>
+                        {peerMeta.bio}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -3233,10 +3307,210 @@ export default function ChatScreen() {
                   </button>
                 </div>
               </div>
+            ) : (
+              <div
+                className={cn(
+                  'rounded-2xl border p-4 space-y-3',
+                  isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-2xs'
+                )}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  {headerAvatar ? (
+                    <LazyImage
+                      src={headerAvatar}
+                      alt={title}
+                      className="w-12 h-12 rounded-2xl object-cover shrink-0 border border-white/10"
+                    />
+                  ) : (
+                    <div
+                      className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-bold text-base shrink-0"
+                      style={{ background: BRAND_GRADIENT }}
+                    >
+                      {(title || 'G').charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-bold text-sm truncate">{title}</span>
+                      <span className={cn(
+                        'text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0',
+                        isDark ? 'bg-white/10 text-slate-200' : 'bg-slate-100 text-slate-700'
+                      )}>
+                        {conversation?.type === 'channel' ? 'Channel' : 'Group'}
+                      </span>
+                    </div>
+                    <p className={cn('text-xs mt-0.5 tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                      {(conversation?.participantCount || conversation?.participants?.length || 1)} member{(conversation?.participantCount || conversation?.participants?.length || 1) === 1 ? '' : 's'}
+                    </p>
+                    {conversation?.description && (
+                      <p className={cn('text-xs mt-1.5 line-clamp-2 leading-snug', isDark ? 'text-slate-300' : 'text-slate-600')}>
+                        {conversation.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {Array.isArray(conversation?.participants) && conversation.participants.length > 0 && (
+                  <div className="pt-1">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className={cn('text-[11px] font-semibold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                        Members
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowInfoPanel(false);
+                          navigate(`/messages/${conversationId}/info`);
+                        }}
+                        className="text-xs font-semibold text-purple-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded px-1"
+                      >
+                        Manage all
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                      {conversation.participants.slice(0, 8).map((memberId) => {
+                        const mp = resolveParticipantProfile(memberId);
+                        const memberName = memberId === uid ? 'You' : (mp?.displayName || 'Member');
+                        const memberPhoto = getSafeAvatarUrl(mp?.photoURL, memberName, memberId);
+                        return (
+                          <button
+                            key={memberId}
+                            type="button"
+                            onClick={() => {
+                              setShowInfoPanel(false);
+                              navigate(memberId === uid ? '/profile' : `/profile/${memberId}`);
+                            }}
+                            title={memberName}
+                            aria-label={`View ${memberName}'s profile`}
+                            className={cn(
+                              'min-h-[44px] flex items-center gap-1.5 pl-1.5 pr-2.5 rounded-full border shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                              isDark ? 'bg-white/[0.04] border-white/10 hover:bg-white/10' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                            )}
+                          >
+                            <LazyImage src={memberPhoto} alt={memberName} className="w-7 h-7 rounded-full object-cover" />
+                            <span className="text-xs font-medium max-w-[84px] truncate">{memberName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInfoPanel(false);
+                      navigate(`/messages/${conversationId}/info`);
+                    }}
+                    className={cn(
+                      'flex-1 min-h-[44px] rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      isDark ? 'border-white/15 hover:bg-white/10 text-slate-200' : 'border-slate-200 hover:bg-slate-50 text-slate-800'
+                    )}
+                  >
+                    <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Group Info &amp; Roles</span>
+                  </button>
+                  {canInviteMembers && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddMembersModal(true)}
+                      style={{ background: BRAND_GRADIENT }}
+                      className="flex-1 min-h-[44px] rounded-xl text-xs font-semibold text-white flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Members</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
 
+            {/* Active Theme & Custom Wallpaper Quick Card */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowInfoPanel(false);
+                navigate(`/messages/${conversationId}/settings`);
+              }}
+              className={cn(
+                'w-full min-h-[64px] rounded-2xl border p-3 flex items-center gap-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isDark ? 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08]' : 'bg-white border-slate-200/80 hover:bg-slate-50 shadow-2xs'
+              )}
+            >
+              <div
+                className="w-11 h-11 rounded-xl shrink-0 border border-white/15 bg-cover bg-center flex items-center justify-center overflow-hidden"
+                style={
+                  customWallpaper?.imageUrl
+                    ? { backgroundImage: `url("${customWallpaper.imageUrl.replace(/"/g, '\\"')}")` }
+                    : { backgroundImage: activeChatTheme.previewGradient }
+                }
+              >
+                {!customWallpaper?.imageUrl && <Palette className="w-4 h-4 text-white drop-shadow" aria-hidden="true" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold truncate">
+                  {customWallpaper?.imageUrl ? 'Custom Device Wallpaper' : activeChatTheme.name}
+                </p>
+                <p className={cn('text-[11px] truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  {customWallpaper?.imageUrl
+                    ? `${Math.round((themeConfig.dimOpacity || 0) * 100)}% dim · Tap to change or upload`
+                    : `${activeChatTheme.description} · Customize`}
+                </p>
+              </div>
+              <ChevronRight className="w-4 h-4 opacity-60 shrink-0" aria-hidden="true" />
+            </button>
+
+            {/* Privacy & Retention Live Status */}
+            <div
+              className={cn(
+                'rounded-2xl border p-3.5 space-y-2.5 text-xs',
+                isDark ? 'bg-white/[0.03] border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-2xs'
+              )}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-bold flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-500" aria-hidden="true" />
+                  <span>Privacy &amp; Retention</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowInfoPanel(false);
+                    navigate(`/messages/${conversationId}/settings`);
+                  }}
+                  className="text-[11px] font-semibold text-purple-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded px-1"
+                >
+                  Edit
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className={cn('rounded-xl p-2 border', isDark ? 'bg-white/[0.03] border-white/[0.06]' : 'bg-slate-50 border-slate-200/70')}>
+                  <div className="flex items-center gap-1 text-[10px] font-semibold opacity-70">
+                    <Lock className="w-3 h-3 text-emerald-500" aria-hidden="true" />
+                    <span>Security</span>
+                  </div>
+                  <p className="font-bold text-[11px] mt-0.5 truncate">Protected</p>
+                </div>
+                <div className={cn('rounded-xl p-2 border', isDark ? 'bg-white/[0.03] border-white/[0.06]' : 'bg-slate-50 border-slate-200/70')}>
+                  <div className="flex items-center gap-1 text-[10px] font-semibold opacity-70">
+                    <Timer className="w-3 h-3 text-purple-400" aria-hidden="true" />
+                    <span>Timer</span>
+                  </div>
+                  <p className="font-bold text-[11px] mt-0.5 truncate tabular-nums">{disappearingLabel || 'Off'}</p>
+                </div>
+                <div className={cn('rounded-xl p-2 border', isDark ? 'bg-white/[0.03] border-white/[0.06]' : 'bg-slate-50 border-slate-200/70')}>
+                  <div className="flex items-center gap-1 text-[10px] font-semibold opacity-70">
+                    <Eye className="w-3 h-3 text-sky-400" aria-hidden="true" />
+                    <span>Receipts</span>
+                  </div>
+                  <p className="font-bold text-[11px] mt-0.5 truncate">{conversation?.disableReadReceipts ? 'Off' : 'On'}</p>
+                </div>
+              </div>
+            </div>
+
             {/* Quick Conversation Controls */}
-            <div className="grid grid-cols-4 gap-1.5 mb-4">
+            <div className="grid grid-cols-4 gap-1.5">
               <button
                 type="button"
                 onClick={handleToggleConvPin}
@@ -3291,7 +3565,7 @@ export default function ChatScreen() {
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 mb-4">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={handleExportChat}
@@ -3328,20 +3602,8 @@ export default function ChatScreen() {
               </button>
             </div>
 
-            {conversation?.type === 'group' && canInviteMembers && (
-              <button
-                type="button"
-                onClick={() => setShowAddMembersModal(true)}
-                style={{ background: BRAND_GRADIENT }}
-                className="w-full min-h-[44px] mb-4 px-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-sm hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-              >
-                <UserPlus className="w-4 h-4" aria-hidden="true" />
-                <span>Add Members to Group</span>
-              </button>
-            )}
-
             {/* Tabs */}
-            <div className="flex gap-1 p-1 rounded-xl mb-4 overflow-x-auto no-scrollbar" style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)' }}>
+            <div className="flex gap-1 p-1 rounded-xl overflow-x-auto no-scrollbar" style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)' }}>
               {[
                 { id: 'pinned', label: 'Pinned', icon: Pin },
                 { id: 'media', label: 'Media', icon: ImageIcon },
@@ -3725,7 +3987,7 @@ export default function ChatScreen() {
 
       {/* Request delivered notice */}
       {requestNotice && (
-        <div className="max-w-4xl mx-auto w-full px-3 pb-1">
+        <div className="relative z-10 max-w-4xl mx-auto w-full px-3 pb-1">
           <div className={cn(
             'flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs',
             isDark ? 'bg-purple-500/15 border-purple-500/30 text-purple-200' : 'bg-purple-50 border-purple-200 text-purple-800'
@@ -3740,7 +4002,7 @@ export default function ChatScreen() {
 
       {/* Reply banner — inset surface, no thick left accent border */}
       {replyTo && (
-        <div className={cn('max-w-4xl mx-auto w-full px-3')}>
+        <div className={cn('relative z-10 max-w-4xl mx-auto w-full px-3')}>
           <div className={cn(
             'flex items-center gap-2 rounded-t-2xl border border-b-0 px-3 py-2',
             isDark ? 'bg-[#090F2D] border-purple-500/30' : 'bg-purple-50/70 border-purple-200'
@@ -3764,7 +4026,7 @@ export default function ChatScreen() {
 
       {/* Typing indicator */}
       {typingText && !loading && (
-        <div className="max-w-4xl mx-auto w-full px-3 sm:px-4 pb-1.5">
+        <div className="relative z-10 max-w-4xl mx-auto w-full px-3 sm:px-4 pb-1.5">
           <div
             className={cn(
               'inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-medium border',
@@ -3784,7 +4046,7 @@ export default function ChatScreen() {
 
       {/* Scheduled messages indicator bar */}
       {scheduledMessages.length > 0 && (
-        <div className="max-w-4xl mx-auto w-full px-3 pb-1">
+        <div className="relative z-10 max-w-4xl mx-auto w-full px-3 pb-1">
           <button
             type="button"
             onClick={() => setShowScheduledModal(true)}
@@ -3804,7 +4066,7 @@ export default function ChatScreen() {
 
       {/* Multi-select bulk actions bar */}
       {selectionMode && (
-        <div className="max-w-4xl mx-auto w-full px-3 pb-1">
+        <div className="relative z-10 max-w-4xl mx-auto w-full px-3 pb-1">
           <div
             className={cn(
               'flex items-center justify-between gap-2 rounded-2xl border px-3 py-2',
@@ -3856,7 +4118,7 @@ export default function ChatScreen() {
       )}
 
       {/* Input */}
-      <div className="max-w-4xl mx-auto w-full">
+      <div className="relative z-10 max-w-4xl mx-auto w-full">
         <MessageInput
           conversationId={conversationId}
           replyTo={replyTo}
@@ -3873,6 +4135,7 @@ export default function ChatScreen() {
           onOpenGift={otherParticipants.length === 1 ? () => navigate(`/gift/${otherParticipants[0]}`) : undefined}
           mentionCandidates={mentionCandidates}
           keyboardOpen={keyboardOpen}
+          hasCustomBackdrop={hasActiveBackdrop}
           theme={isDark ? 'dark' : 'light'}
           disabled={!conversation}
         />
