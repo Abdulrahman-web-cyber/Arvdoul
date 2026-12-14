@@ -301,6 +301,9 @@ export default function ChatScreen() {
   const messagesRef = useRef([]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   const uploadTaskRef = useRef(null);
+  const activeUploadLocalIdRef = useRef(null);
+  const initialScrollDoneRef = useRef(false);
+  const loadOlderRef = useRef(null);
 
   const conversationRef = useRef(conversation);
   useEffect(() => { conversationRef.current = conversation; }, [conversation]);
@@ -455,6 +458,8 @@ export default function ChatScreen() {
     pendingRef.current.clear();
     localToServerRef.current.clear();
     recentlySentRef.current.clear();
+    initialScrollDoneRef.current = false;
+    activeUploadLocalIdRef.current = null;
     if (uploadTaskRef.current?.cancel) {
       try {
         uploadTaskRef.current.cancel();
@@ -661,9 +666,14 @@ export default function ChatScreen() {
   // Scroll to bottom ONLY when the user is already at the bottom; otherwise
   // count the new messages and show a jump-to-latest pill (spec §51).
   useEffect(() => {
-    if (!atBottom) return;
+    if (!atBottom || messages.length === 0) return;
+    const isInitialSnap = !initialScrollDoneRef.current;
     try {
-      messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
+      messagesEndRef.current?.scrollIntoView?.({
+        behavior: isInitialSnap ? 'auto' : 'smooth',
+        block: 'end',
+      });
+      initialScrollDoneRef.current = true;
     } catch {
       /* noop */
     }
@@ -736,6 +746,9 @@ export default function ChatScreen() {
     if (nowAtBottom) {
       bottomCountRef.current = messagesRef.current?.length || 0;
       setNewSinceScroll(0);
+    }
+    if (el.scrollTop < 80 && initialScrollDoneRef.current) {
+      loadOlderRef.current?.();
     }
   }, []);
 
@@ -1352,6 +1365,7 @@ export default function ChatScreen() {
           createdAt: new Date(),
         },
       ]);
+      activeUploadLocalIdRef.current = localId;
       setUploadProgress({ fileName: file.name, percent: 0 });
       try {
         const res = await getMessagingService().sendMessage(conversationId, payload, {
@@ -1406,6 +1420,9 @@ export default function ChatScreen() {
         );
         return { success: false, failed: true, error: err };
       } finally {
+        if (activeUploadLocalIdRef.current === localId) {
+          activeUploadLocalIdRef.current = null;
+        }
         setUploadProgress(null);
         uploadTaskRef.current = null;
       }
@@ -1420,6 +1437,12 @@ export default function ChatScreen() {
       } catch {
         /* noop */
       }
+    }
+    const cancellingLocalId = activeUploadLocalIdRef.current;
+    if (cancellingLocalId) {
+      pendingRef.current.delete(cancellingLocalId);
+      setMessages((prev) => prev.filter((m) => !(m.id === cancellingLocalId && m._pending)));
+      activeUploadLocalIdRef.current = null;
     }
     uploadTaskRef.current = null;
     setUploadProgress(null);
@@ -2009,6 +2032,8 @@ export default function ChatScreen() {
       setLoadingOlder(false);
     }
   }, [conversationId, uid, loadingOlder]);
+
+  loadOlderRef.current = hasMoreOlder && !loadingOlder ? loadOlderMessages : null;
 
   // Report a message: opens a reason dialog, then submits through the
   // reportContent callable so it reaches the moderator queue (the old direct
@@ -2652,8 +2677,11 @@ export default function ChatScreen() {
           </button>
 
           {headerAvatar && (
-            <div
-              className={cn('relative shrink-0 rounded-full', peerMeta?.hasVibe && 'p-[2px]')}
+            <button
+              type="button"
+              onClick={() => (otherParticipants.length === 1 ? navigate(`/profile/${otherParticipants[0]}`) : openInfoPanel())}
+              aria-label={otherParticipants.length === 1 ? `Open ${title}'s profile` : 'Open conversation details'}
+              className={cn('relative shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', peerMeta?.hasVibe && 'p-[2px]')}
               style={peerMeta?.hasVibe ? { background: BRAND_GRADIENT } : undefined}
             >
               <LazyImage
@@ -2661,7 +2689,16 @@ export default function ChatScreen() {
                 alt={title}
                 className="w-10 h-10 rounded-full object-cover shrink-0 border border-white/10"
               />
-            </div>
+              {otherParticipants.length === 1 && presence?.isOnline && (
+                <span
+                  aria-label="Online"
+                  className={cn(
+                    'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2',
+                    isDark ? 'border-[#03071B]' : 'border-[#F6F8FC]'
+                  )}
+                />
+              )}
+            </button>
           )}
 
           <div className="flex-1 min-w-0">
@@ -3077,23 +3114,25 @@ export default function ChatScreen() {
 
         {/* Scroll-to-bottom / Jump-to-latest pill (spec §51) */}
         {!atBottom && (
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-              } catch { /* noop */ }
-              bottomCountRef.current = messagesRef.current?.length || 0;
-              setNewSinceScroll(0);
-              setAtBottom(true);
-            }}
-            style={{ background: BRAND_GRADIENT }}
-            className="sticky bottom-3 left-full -translate-x-2 ml-auto z-10 min-h-[44px] flex items-center gap-1.5 px-4 rounded-full text-white text-xs font-bold shadow-xl hover:brightness-110 transition-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-            aria-label={newSinceScroll > 0 ? `Jump to ${newSinceScroll} new message${newSinceScroll > 1 ? 's' : ''}` : 'Scroll to latest messages'}
-          >
-            <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-            {newSinceScroll > 0 ? `${newSinceScroll} new` : 'Latest'}
-          </button>
+          <div className="sticky bottom-3 z-10 flex justify-end pointer-events-none pr-1">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
+                } catch { /* noop */ }
+                bottomCountRef.current = messagesRef.current?.length || 0;
+                setNewSinceScroll(0);
+                setAtBottom(true);
+              }}
+              style={{ background: BRAND_GRADIENT }}
+              className="pointer-events-auto min-h-[44px] flex items-center gap-1.5 px-4 rounded-full text-white text-xs font-bold shadow-xl hover:brightness-110 active:scale-95 transition-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              aria-label={newSinceScroll > 0 ? `Jump to ${newSinceScroll} new message${newSinceScroll > 1 ? 's' : ''}` : 'Scroll to latest messages'}
+            >
+              <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+              {newSinceScroll > 0 ? `${newSinceScroll} new` : 'Latest'}
+            </button>
+          </div>
         )}
 
         <div ref={messagesEndRef} />
@@ -3725,8 +3764,21 @@ export default function ChatScreen() {
 
       {/* Typing indicator */}
       {typingText && !loading && (
-        <div className="max-w-4xl mx-auto w-full px-4 pb-1 text-[11px] text-purple-400">
-          {typingText}
+        <div className="max-w-4xl mx-auto w-full px-3 sm:px-4 pb-1.5">
+          <div
+            className={cn(
+              'inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-medium border',
+              blurEnabled && 'backdrop-blur-md',
+              isDark ? 'bg-[#090F2D]/85 border-white/10 text-purple-300' : 'bg-white/90 border-slate-200/80 text-purple-700 shadow-2xs'
+            )}
+          >
+            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+              <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" style={{ animationDelay: '0ms' }} />
+              <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" style={{ animationDelay: '180ms' }} />
+              <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" style={{ animationDelay: '360ms' }} />
+            </span>
+            <span>{typingText}</span>
+          </div>
         </div>
       )}
 

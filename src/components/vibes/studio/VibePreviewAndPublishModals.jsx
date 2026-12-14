@@ -306,19 +306,27 @@ export function VibePublishOverlay({
             </div>
 
             {isInFlight && (
-              <div className="space-y-1.5">
-                <div className={cn('h-2 rounded-full overflow-hidden', isDark ? 'bg-white/10' : 'bg-slate-200')}>
+              <div className="space-y-2">
+                <div className={cn('h-2.5 rounded-full overflow-hidden', isDark ? 'bg-white/10' : 'bg-slate-200')}>
                   <div
-                    className="h-full transition-all duration-200"
+                    className="h-full rounded-full transition-all duration-300 ease-out"
                     style={{
-                      width: `${Math.max(8, Math.min(100, progress))}%`,
+                      width: `${Math.max(4, Math.min(100, Math.round(progress)))}%`,
                       background: BRAND_GRADIENT,
                     }}
                   />
                 </div>
-                <p className={cn('text-xs font-mono', isDark ? 'text-slate-400' : 'text-slate-600')}>
-                  {Math.round(progress)}%
-                </p>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className={cn(isDark ? 'text-slate-400' : 'text-slate-600')}>
+                    {state === VIBE_UPLOAD_STATES.PREPARING && 'Preparing & optimizing'}
+                    {state === VIBE_UPLOAD_STATES.UPLOADING && 'Uploading media securely'}
+                    {state === VIBE_UPLOAD_STATES.PROCESSING && 'Finalizing Vibe details'}
+                    {state === VIBE_UPLOAD_STATES.PUBLISHING && 'Publishing to Vibes feed'}
+                  </span>
+                  <span className={cn('font-mono font-bold tabular-nums', isDark ? 'text-white' : 'text-slate-900')}>
+                    {Math.max(0, Math.min(100, Math.round(progress)))}%
+                  </span>
+                </div>
               </div>
             )}
 
@@ -332,7 +340,7 @@ export function VibePublishOverlay({
                     isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
                   )}
                 >
-                  Cancel Upload
+                  Cancel Publish
                 </button>
               )}
 

@@ -491,7 +491,7 @@ class UltimateStoryService {
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Authentication required');
     await this.rateLimiter.checkLimit(currentUser.uid, 'CREATE_STORY');
 
-    emitState(VIBE_UPLOAD_STATES.PREPARING);
+    emitState(VIBE_UPLOAD_STATES.PREPARING, { progress: 10 });
     const mod = this._moderateContent(storyData);
     if (!mod.passed) {
       emitState(VIBE_UPLOAD_STATES.FAILED, { reason: mod.reason });
@@ -513,13 +513,19 @@ class UltimateStoryService {
     const idempotencyKey = options.idempotencyKey || storyData.idempotencyKey || createVibeIdempotencyKey(currentUser.uid);
 
     let mediaInfo = storyData.uploadedMedia || null;
-    if (!mediaInfo && storyData.mediaFile && ['image', 'video', 'audio'].includes(storyData.type)) {
-      emitState(VIBE_UPLOAD_STATES.UPLOADING, { progress: 0 });
+    const hasUploadStep = Boolean(!mediaInfo && storyData.mediaFile && ['image', 'video', 'audio'].includes(storyData.type));
+    if (hasUploadStep) {
+      emitState(VIBE_UPLOAD_STATES.UPLOADING, { progress: 15 });
       let file = storyData.mediaFile;
       if (storyData.type === 'image' && STORY_CONFIG.IMAGE_COMPRESSION.ENABLED && !storyData._alreadyBaked) {
         file = await this._safeCompressImage(file);
       }
-      mediaInfo = await this._uploadStoryMedia(file, currentUser.uid, storyData.type, options.onProgress, {
+      const handleWeightedProgress = (rawPct, snapshot) => {
+        const clamped = Math.max(0, Math.min(100, Number(rawPct) || 0));
+        const weighted = 15 + Math.round((clamped / 100) * 65);
+        options.onProgress?.(weighted, snapshot);
+      };
+      mediaInfo = await this._uploadStoryMedia(file, currentUser.uid, storyData.type, handleWeightedProgress, {
         storyId,
         visibility,
         uploadId: idempotencyKey,
@@ -539,7 +545,7 @@ class UltimateStoryService {
       throw cancelErr;
     }
 
-    emitState(VIBE_UPLOAD_STATES.PROCESSING);
+    emitState(VIBE_UPLOAD_STATES.PROCESSING, { progress: mediaInfo ? 82 : 45 });
 
     const sanitizedOverlays = sanitizeTextOverlays(storyData.textOverlays || []);
     const sanitizedDrawing = sanitizeDrawingPaths(storyData.drawingPaths || []);
@@ -576,7 +582,7 @@ class UltimateStoryService {
     const allowComments = storyData.allowComments !== false && whoCanReply !== VIBE_POLICY_SCOPES.NOBODY;
     const allowGifts = storyData.allowGifts !== false && whoCanSendGifts !== VIBE_POLICY_SCOPES.NOBODY;
 
-    emitState(VIBE_UPLOAD_STATES.PUBLISHING);
+    emitState(VIBE_UPLOAD_STATES.PUBLISHING, { progress: mediaInfo ? 90 : 75 });
 
     // Interactive stickers / poll / quiz / emoji_slider / countdown support
     let stickers = null;
@@ -977,7 +983,7 @@ class UltimateStoryService {
       logger.warn('Story XP award failed', { storyId: story.id, error: e?.message });
     }
 
-    emitState(VIBE_UPLOAD_STATES.PUBLISHED, { storyId: story.id });
+    emitState(VIBE_UPLOAD_STATES.PUBLISHED, { storyId: story.id, progress: 100 });
     return { success: true, storyId: story.id, story };
   }
 
@@ -3099,9 +3105,17 @@ class UltimateStoryService {
     }
 
     const EXPIRY_MS = STORY_CONFIG.EXPIRY_HOURS * 3600000;
+    const toMs = (val) => {
+      if (!val) return 0;
+      if (typeof val?.toDate === 'function') return val.toDate().getTime();
+      if (typeof val === 'object' && typeof val.seconds === 'number') return val.seconds * 1000;
+      if (typeof val === 'number' && Number.isFinite(val)) return val;
+      const ms = new Date(val).getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    };
     const scored = stories.map((s) => {
-      const createdAt = s.createdAt?.toDate?.() || 0;
-      const ageHours = createdAt ? (now - createdAt) / 3600000 : 24;
+      const createdAtMs = toMs(s.createdAt) || Number(s.createdAtMs || 0);
+      const ageHours = createdAtMs ? (now - createdAtMs) / 3600000 : 24;
       const recency = Math.exp(-ageHours / 2);
 
       const stats = s.stats || {};
@@ -3114,8 +3128,9 @@ class UltimateStoryService {
 
       // Freshness: remaining time fraction (spec §39) — gentle 0.8–1.2 band.
       let remainingFactor = 1;
-      if (s.expiresAt?.toDate) {
-        const remainingMs = s.expiresAt.toDate().getTime() - now;
+      const expMs = toMs(s.expiresAt) || Number(s.expiresAtMs || 0);
+      if (expMs > 0) {
+        const remainingMs = expMs - now;
         if (remainingMs > 0) {
           const fraction = Math.min(1, remainingMs / EXPIRY_MS);
           remainingFactor = 0.8 + 0.4 * fraction;
@@ -3244,6 +3259,7 @@ class UltimateStoryService {
     // The cached feed embeds `seen`; without invalidation the ring stays
     // unread after the viewer returns to the strip.
     this._invalidateFeedCache(userId);
+    removeWarmStories(userId);
   }
 
   _groupStoriesByUser(stories) {
@@ -3252,11 +3268,16 @@ class UltimateStoryService {
       if (!groups.has(story.userId)) groups.set(story.userId, { userId: story.userId, stories: [] });
       groups.get(story.userId).stories.push(story);
     }
-    return Array.from(groups.values()).sort((a, b) => {
-      const aT = a.stories[0]?.createdAt?.toDate?.() || 0;
-      const bT = b.stories[0]?.createdAt?.toDate?.() || 0;
-      return bT - aT;
-    });
+    const toMs = (s) => {
+      if (!s) return 0;
+      const c = s.createdAt;
+      if (typeof c?.toDate === 'function') return c.toDate().getTime();
+      if (c && typeof c.seconds === 'number') return c.seconds * 1000;
+      if (typeof s.createdAtMs === 'number') return s.createdAtMs;
+      const ms = new Date(c || 0).getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    };
+    return Array.from(groups.values()).sort((a, b) => toMs(b.stories[0]) - toMs(a.stories[0]));
   }
 
   preloadStories(stories) {
@@ -3746,7 +3767,9 @@ class UltimateStoryService {
 
   _invalidateFeedCache(userId) {
     for (const key of this.feedCache.keys()) {
-      if (key.startsWith(`feed_${userId}`)) this.feedCache.delete(key);
+      if (key.startsWith(`feed_${userId}`) || key.startsWith(`pull_${userId}`)) {
+        this.feedCache.delete(key);
+      }
     }
     cacheManager.invalidateUser(userId);
   }

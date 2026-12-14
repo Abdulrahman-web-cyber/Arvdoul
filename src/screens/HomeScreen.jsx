@@ -53,11 +53,11 @@ const cn = (...classes) => classes.filter(Boolean).join(' ');
 const RETRY_MAX = 3;
 const RETRY_BASE_DELAY = 1000;
 const SAFETY_TIMEOUT_MS = 12000;
-const ACTIVE_FEED_LIMIT = 150;
+const ACTIVE_FEED_LIMIT = 500;
 const WARM_FEED_LIMIT = 500;
 const MAX_PENDING_NEW_POSTS = 50;
 const PENDING_POSTS_TTL_MS = 30000;
-const PREDICTIVE_PRELOAD_SCROLL_RATIO = 0.45;
+const PRELOAD_REMAINING_THRESHOLD = 5;
 // Reward-ad watch duration. Must be >= 5 (server minimum) and a whole number of
 // 30s blocks so the server's AD_REWARD_PER_30S formula credits exactly one block.
 const AD_WATCH_SECONDS = 30;
@@ -393,7 +393,8 @@ const feedReducer = (state, action) => {
         }
       }
       if (newOrder.length > ACTIVE_FEED_LIMIT) {
-        const removed = newOrder.splice(ACTIVE_FEED_LIMIT);
+        const overflowCount = newOrder.length - ACTIVE_FEED_LIMIT;
+        const removed = newOrder.splice(0, overflowCount);
         for (const id of removed) delete newById[id];
       }
       return { byId: newById, order: newOrder };
@@ -1007,10 +1008,27 @@ const HomeVirtuosoFooter = React.memo(({ context }) => {
       </div>
     );
   }
-  if (context.status === STATUS.LOADING_MORE || context.status === STATUS.PRELOADING || context.hasMore) {
+  if (context.status === STATUS.LOADING_MORE || context.status === STATUS.PRELOADING) {
     return (
-      <div className="flex justify-center py-6">
+      <div className="flex items-center justify-center gap-2 py-6">
         <LoadingSpinner size="md" color="purple" />
+        <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+          Loading more posts...
+        </span>
+      </div>
+    );
+  }
+  if (context.hasMore) {
+    return (
+      <div className="flex justify-center py-6 px-4">
+        <button
+          type="button"
+          onClick={context.onLoadMore}
+          className="min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-semibold text-arvdoul-purple dark:text-purple-200 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/25 transition-colors inline-flex items-center gap-2 cursor-pointer"
+        >
+          <ChevronDown className="w-4 h-4" aria-hidden="true" />
+          <span>Load more posts</span>
+        </button>
       </div>
     );
   }
@@ -1388,7 +1406,7 @@ export default function HomeScreen() {
     }
   }, [user?.uid, BLOCKED_CACHE_TTL]);
 
-  // Cleanup & Smart Auto-Cache Sweep
+  // Mount / true unmount lifecycle & Smart Auto-Cache Sweep
   useEffect(() => {
     const mediaPreloader = mediaPreloaderRef.current;
     mountedRef.current = true;
@@ -1398,15 +1416,6 @@ export default function HomeScreen() {
       sweepStaleWarmCaches({ currentUid: user?.uid || initialCacheUid || null });
       pruneExpiredFeedCache();
     });
-    if (user?.uid) {
-      getScrollPosition(user.uid).then(scrollTop => {
-        if (scrollTop && virtuosoRef.current && scrollerRef.current && scrollerReady) {
-          requestAnimationFrame(() => {
-            scrollerRef.current.scrollTop = scrollTop;
-          });
-        }
-      });
-    }
     return () => {
       cancelIdleTask(sweepIdleId);
       mountedRef.current = false;
@@ -1417,11 +1426,29 @@ export default function HomeScreen() {
       if (onlineRefreshDebounceRef.current) clearTimeout(onlineRefreshDebounceRef.current);
       if (cacheWriteDebounceRef.current) clearTimeout(cacheWriteDebounceRef.current);
       mediaPreloader?.clear();
-      if (user?.uid && scrollerRef.current) {
-        saveScrollPosition(user.uid, scrollerRef.current.scrollTop);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Restore & persist Virtuoso scroll position cleanly without toggling mountedRef
+  useEffect(() => {
+    if (!user?.uid || !scrollerReady) return undefined;
+    let active = true;
+    getScrollPosition(user.uid).then(scrollTop => {
+      if (active && scrollTop && scrollerRef.current) {
+        requestAnimationFrame(() => {
+          if (scrollerRef.current) scrollerRef.current.scrollTop = scrollTop;
+        });
+      }
+    });
+    const uidToSave = user.uid;
+    return () => {
+      active = false;
+      if (uidToSave && scrollerRef.current) {
+        saveScrollPosition(uidToSave, scrollerRef.current.scrollTop);
       }
     };
-  }, [user?.uid, scrollerReady, initialCacheUid]);
+  }, [user?.uid, scrollerReady]);
 
   // Cache shell (non-blocking, shows IDB cached posts immediately on cold localStorage)
   const idbHydratedUidRef = useRef(null);
@@ -1449,7 +1476,7 @@ export default function HomeScreen() {
     async (reset = false, skipCache = false, isPreload = false, silent = false) => {
       const effectiveUserId = user?.uid || localStorage.getItem('arvdoul_uid') || localStorage.getItem('uid') || 'guest_user';
       if (isLoadingRef.current && !isPreload && !reset) return;
-      if (isPreload && preloadLockRef.current) return;
+      if (isPreload && (preloadLockRef.current || isLoadingRef.current)) return;
 
       const currentSession = sessionIdRef.current;
       const cursorKey = reset
@@ -1457,8 +1484,11 @@ export default function HomeScreen() {
         : (typeof nextCursorRef.current === 'string'
             ? nextCursorRef.current
             : JSON.stringify(nextCursorRef.current || null));
-      const requestKey = `${activeFeedTab}-${reset}-${cursorKey}-${isPreload}`;
-      if (!reset && activeRequestKeyRef.current === requestKey) return;
+      const requestKey = `${activeFeedTab}-${reset}-${cursorKey}`;
+      if (!reset && activeRequestKeyRef.current === requestKey) {
+        const existingActive = pendingRequestPromisesRef.current.get(requestKey);
+        if (existingActive) return existingActive;
+      }
       const existingPromise = !reset ? pendingRequestPromisesRef.current.get(requestKey) : null;
       if (existingPromise) return existingPromise;
 
@@ -1467,15 +1497,27 @@ export default function HomeScreen() {
         retryTimersRef.current = [];
         if (abortControllerRef.current) abortControllerRef.current.abort();
         retryCountRef.current = 0;
+        isLoadingRef.current = false;
+        loadMoreLockRef.current = false;
+        preloadLockRef.current = false;
+        preloadPromiseRef.current = null;
         sessionEngineRef.current.reset();
         feedRuntimeRef.current.insertedIds.clear();
       }
 
-      if (!isPreload) isLoadingRef.current = true;
-      else preloadLockRef.current = true;
+      let acquiredLoadLock = false;
+      let acquiredPreloadLock = false;
+      if (!isPreload) {
+        isLoadingRef.current = true;
+        acquiredLoadLock = true;
+      } else {
+        preloadLockRef.current = true;
+        acquiredPreloadLock = true;
+      }
 
-      abortControllerRef.current = new AbortController();
-      const signal = abortControllerRef.current.signal;
+      const localAbortController = new AbortController();
+      abortControllerRef.current = localAbortController;
+      const signal = localAbortController.signal;
       const requestId = ++requestIdRef.current;
 
       if (!isPreload) {
@@ -1504,7 +1546,7 @@ export default function HomeScreen() {
         setError(null);
         setStatus(STATUS.LOADING_MORE);
         loadMoreLockRef.current = true;
-      } else if (isPreload) {
+      } else if (isPreload && statusRef.current === STATUS.SUCCESS) {
         setStatus(STATUS.PRELOADING);
       }
 
@@ -1528,7 +1570,13 @@ export default function HomeScreen() {
           newPosts = newPosts.map(p => hydratePost(p));
           newPosts = newPosts.filter((p) => {
             const aid = p.authorId || p.userId;
-            return aid && !blockedIds.has(aid) && isPostVisibleForFeed(p, effectiveUserId, blockedIds);
+            if (!aid || blockedIds.has(aid) || !isPostVisibleForFeed(p, effectiveUserId, blockedIds)) {
+              return false;
+            }
+            if (!reset && feedRuntimeRef.current.seenIds.has(p.id)) {
+              return false;
+            }
+            return true;
           });
 
           // Preserve diversity ordering at the head of the page without dropping
@@ -1595,6 +1643,7 @@ export default function HomeScreen() {
             } else {
               if (newPosts.length > 0) {
                 emptyAdvanceCountRef.current = 0;
+                newPosts.forEach(p => feedRuntimeRef.current.seenIds.add(p.id));
                 dispatchFeed({ type: 'APPEND_FEED', payload: newPosts });
                 if (!skipCache && effectiveUserId !== 'guest_user' && feedRef.current.length + newPosts.length > ACTIVE_FEED_LIMIT) {
                   if (cacheWriteDebounceRef.current) clearTimeout(cacheWriteDebounceRef.current);
@@ -1619,7 +1668,7 @@ export default function HomeScreen() {
                 if (mountedRef.current && hasMoreRef.current && !isLoadingRef.current && !preloadLockRef.current) {
                   loadFeedRef.current?.(false, false, isPreload);
                 }
-              }, 0);
+              }, 30);
             }
             return result;
           } else {
@@ -1665,21 +1714,20 @@ export default function HomeScreen() {
           }
           return null;
         } finally {
+          pendingRequestPromisesRef.current.delete(requestKey);
           if (requestId === requestIdRef.current) {
             activeRequestKeyRef.current = null;
-            pendingRequestPromisesRef.current.delete(requestKey);
-            if (!isPreload) {
-              isLoadingRef.current = false;
-              loadMoreLockRef.current = false;
-              if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
-            } else {
-              preloadLockRef.current = false;
-              if (statusRef.current === STATUS.PRELOADING) {
-                setStatus(STATUS.SUCCESS);
-              }
+            if (!isPreload && safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
+            if (isPreload && statusRef.current === STATUS.PRELOADING) {
+              setStatus(STATUS.SUCCESS);
             }
-          } else {
-            pendingRequestPromisesRef.current.delete(requestKey);
+          }
+          if (acquiredLoadLock) {
+            isLoadingRef.current = false;
+            loadMoreLockRef.current = false;
+          }
+          if (acquiredPreloadLock) {
+            preloadLockRef.current = false;
           }
         }
       })();
@@ -1708,21 +1756,24 @@ export default function HomeScreen() {
 
   // Predictive preload via Virtuoso rangeChanged (disabled in Lite Mode / Save-Data / poor network)
   const handleRangeChanged = useCallback((range) => {
-    if (!virtuosoRef.current || !hasMore || preloadLockRef.current) return;
+    if (!virtuosoRef.current || !hasMore || preloadLockRef.current || isLoadingRef.current) return;
     const { endIndex } = range;
     const total = feed.length;
     if (total === 0) return;
-    const progress = endIndex / total;
+    const nearEnd = total <= 4
+      ? endIndex >= total - 1
+      : endIndex >= total - PRELOAD_REMAINING_THRESHOLD;
     if (
-      progress > PREDICTIVE_PRELOAD_SCROLL_RATIO &&
+      nearEnd &&
       !preloadLockRef.current &&
+      !isLoadingRef.current &&
       !tuning.saveData &&
       tuning.networkQuality !== 'poor'
     ) {
       if (idleCallbackIdRef.current) cancelIdleTask(idleCallbackIdRef.current);
       idleCallbackIdRef.current = scheduleIdleTask(() => {
         loadFeedRef.current?.(false, false, true);
-      }, 250);
+      }, 180);
     }
     if (!tuning.isLiteMode && !tuning.saveData && endIndex < total - 1) {
       mediaPreloaderRef.current.preloadNext(feed, endIndex);
@@ -1823,17 +1874,24 @@ export default function HomeScreen() {
     if (!hasMoreRef.current && !preloadLockRef.current) return;
     if (isLoadingRef.current || loadMoreLockRef.current) return;
     if (preloadLockRef.current && preloadPromiseRef.current) {
+      const beforeLen = feedRef.current.length;
       setStatus(STATUS.LOADING_MORE);
       try {
         await preloadPromiseRef.current;
       } catch { /* fallback below */ }
       if (!mountedRef.current || !hasMoreRef.current || isLoadingRef.current || loadMoreLockRef.current) return;
+      if (feedRef.current.length > beforeLen) {
+        setStatus(STATUS.SUCCESS);
+        return;
+      }
     }
     loadFeedRef.current?.(false);
   }, []);
 
   const handleRetry = useCallback(() => {
     isLoadingRef.current = false;
+    loadMoreLockRef.current = false;
+    preloadLockRef.current = false;
     sessionIdRef.current = Date.now();
     setStatus(STATUS.LOADING);
     loadFeedRef.current?.(true, true);
@@ -1841,6 +1899,8 @@ export default function HomeScreen() {
 
   const handleRetryLoadMore = useCallback(() => {
     if (isLoadingRef.current) return;
+    loadMoreLockRef.current = false;
+    preloadLockRef.current = false;
     setError(null);
     retryCountRef.current = 0;
     setStatus(STATUS.LOADING_MORE);
@@ -2420,6 +2480,7 @@ export default function HomeScreen() {
                   isTrulyIdle,
                   onRefresh: handleRefresh,
                   onRetryMore: handleRetryLoadMore,
+                  onLoadMore: () => loadFeedRef.current?.(false),
                 }}
                 itemContent={(index, post) => (
                   <div className="px-4 pb-4">

@@ -35,7 +35,7 @@ function toEpochMs(value) {
 
 export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading: authLoading, authInitialized } = useAuth();
   const { theme } = useTheme();
   const isDark = theme !== 'light';
 
@@ -64,6 +64,9 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   const [retryingQueue, setRetryingQueue] = useState(false);
 
   const scrollerRef = useRef(null);
+  const warmAppliedUidRef = useRef(uidSeed || null);
+  const creatorsCountRef = useRef(creators.length);
+  creatorsCountRef.current = creators.length;
 
   useEffect(() => {
     const syncQueue = () => {
@@ -116,7 +119,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         const isSponsored = Boolean(first?.isSponsored || g.isSponsored || String(g.userId || '').startsWith('sponsor_'));
         const p = byId.get(g.userId) || null;
         const name = resolveActorName([p?.displayName, p?.name, first?.authorName, isSponsored ? 'Sponsored' : null], g.userId);
-        const latestMs = Math.max(...(g.stories || []).map((s) => toEpochMs(s.createdAt)), 0);
+        const latestMs = Math.max(...(g.stories || []).map((s) => toEpochMs(s.createdAt) || Number(s.createdAtMs || 0)), 0);
         return {
           id: g.userId,
           name,
@@ -137,9 +140,15 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
     let isMounted = true;
     async function loadStories() {
       if (!user?.uid) {
+        if (authLoading || !authInitialized) {
+          return;
+        }
         if (isMounted) {
+          warmAppliedUidRef.current = null;
           setOwnGroup(null);
           setCreators([]);
+          setHasMore(false);
+          setLastDocId(null);
           setLoading(false);
           setError(null);
         }
@@ -147,7 +156,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       }
 
       const warmSeed = readWarmStories(user.uid, 'vibes_strip');
-      if (warmSeed) {
+      if (warmSeed && (warmAppliedUidRef.current !== user.uid || creatorsCountRef.current === 0)) {
+        warmAppliedUidRef.current = user.uid;
         setOwnGroup(warmSeed.ownGroup ?? null);
         setCreators(Array.isArray(warmSeed.creators) ? warmSeed.creators : []);
         setLoading(false);
@@ -176,10 +186,15 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         setCreators(hydratedOthers);
         setHasMore(Boolean(feedData?.hasMore));
         setLastDocId(feedData?.lastDocId || null);
+        warmAppliedUidRef.current = user.uid;
         writeWarmStories(user.uid, { ownGroup: nextOwnGroup, creators: hydratedOthers }, 'vibes_strip');
+        const firstMediaStories = others.flatMap((g) => g.stories || []).filter((s) => s?.media?.url);
+        if (firstMediaStories.length > 0) {
+          storyService.preloadStories?.(firstMediaStories);
+        }
       } catch (err) {
         if (!isMounted) return;
-        if (!warmSeed) {
+        if (!warmSeed && creatorsCountRef.current === 0) {
           setError(err?.message || 'Could not load Vibes right now.');
           setCreators([]);
         }
@@ -192,7 +207,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
     return () => {
       isMounted = false;
     };
-  }, [user?.uid, reloadNonce, hydrateAndSortGroups]);
+  }, [user?.uid, authLoading, authInitialized, reloadNonce, hydrateAndSortGroups]);
 
   // Restore saved horizontal scroll position once strip finishes initial render
   useEffect(() => {
@@ -219,7 +234,15 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       const existingIds = new Set([user.uid, ...creators.map((c) => c.id)]);
       const freshGroups = (next?.groups || []).filter((g) => !existingIds.has(g.userId));
       const hydrated = await hydrateAndSortGroups(freshGroups);
-      setCreators((prev) => [...prev, ...hydrated]);
+      setCreators((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        const merged = [...prev, ...hydrated.filter((c) => !seen.has(c.id))].sort((a, b) => {
+          if (a.hasUnseen !== b.hasUnseen) return Number(b.hasUnseen) - Number(a.hasUnseen);
+          return b.latestMs - a.latestMs;
+        });
+        writeWarmStories(user.uid, { ownGroup, creators: merged }, 'vibes_strip');
+        return merged;
+      });
       setHasMore(Boolean(next?.hasMore));
       setLastDocId(next?.lastDocId || null);
     } catch (err) {
@@ -411,6 +434,18 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             <Plus className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
           </button>
         </div>
+
+        {/* Loading Skeleton Placeholders when cold with no cached creators */}
+        {loading && creators.length === 0 && !error && (
+          <div className="flex items-center gap-3" aria-hidden="true">
+            {[0, 1, 2, 3].map((idx) => (
+              <div key={idx} className="flex-shrink-0 flex flex-col items-center gap-1.5 w-[74px]">
+                <div className={cn('w-14 h-14 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+                <div className={cn('w-10 h-2.5 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Creator Vibe Items (rendered instantaneously without skeleton flicker) */}
         {creators.map((creator) => (

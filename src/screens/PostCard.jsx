@@ -778,10 +778,12 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
 
 /* ── 6. Reaction picker ────────────────────────────────────────────────── */
 const REACTIONS = [
-  { emoji: '👍', label: 'Like' }, { emoji: '❤️', label: 'Love' }, { emoji: '😂', label: 'Haha' },
-  { emoji: '😮', label: 'Wow' }, { emoji: '😢', label: 'Sad' }, { emoji: '😡', label: 'Angry' },
-  { emoji: '🔥', label: 'Fire' }, { emoji: '🎉', label: 'Celebrate' },
+  { emoji: '❤️', label: 'Love' }, { emoji: '🔥', label: 'Fire' }, { emoji: '😂', label: 'Haha' },
+  { emoji: '😮', label: 'Wow' }, { emoji: '👏', label: 'Clap' }, { emoji: '🎉', label: 'Celebrate' },
+  { emoji: '😢', label: 'Sad' }, { emoji: '😡', label: 'Angry' },
 ];
+const REACTION_LABEL_BY_EMOJI = Object.fromEntries(REACTIONS.map((r) => [r.emoji, r.label]));
+const sanitizePostCardReaction = (value) => (!value || value === '👍' ? null : value);
 
 const CardReactionsPicker = React.memo(({ onSelect, onClose, theme, targetRect, currentReaction }) => {
   const pickerRef = useRef(null);
@@ -960,18 +962,20 @@ const engagementReducer = (state, action) => {
   switch (action.type) {
     case 'SET_LIKED':
       // An unknown like total stays unknown, never shifted from a fabricated 0.
-      return { ...state, liked: action.payload, reaction: action.payload ? '👍' : null, likeCount: state.likeCount == null ? null : Math.max(0, state.likeCount + (action.payload ? 1 : -1)) };
+      return { ...state, liked: action.payload, reaction: null, likeCount: state.likeCount == null ? null : Math.max(0, state.likeCount + (action.payload ? 1 : -1)) };
     case 'SET_REACTION': {
-      const newLiked = !!action.payload;
+      const normalized = sanitizePostCardReaction(action.payload);
+      const newLiked = !!normalized;
       const delta = newLiked && !state.liked ? 1 : (!newLiked && state.liked ? -1 : 0);
-      return { ...state, reaction: action.payload, liked: newLiked, likeCount: state.likeCount == null ? null : Math.max(0, state.likeCount + delta) };
+      return { ...state, reaction: normalized, liked: newLiked, likeCount: state.likeCount == null ? null : Math.max(0, state.likeCount + delta) };
     }
     case 'ROLLBACK_LIKE':
     case 'ROLLBACK_REACTION':
-      return { ...state, liked: action.payload.liked, reaction: action.payload.reaction, likeCount: action.payload.likeCount };
+      return { ...state, liked: action.payload.liked, reaction: sanitizePostCardReaction(action.payload.reaction), likeCount: action.payload.likeCount };
     case 'HYDRATE_VIEWER_STATE': {
       const liked = Boolean(action.payload?.liked);
-      const reaction = action.payload?.reaction ?? (liked ? (state.reaction || '👍') : null);
+      const incoming = sanitizePostCardReaction(action.payload?.reaction);
+      const reaction = incoming ?? (liked ? sanitizePostCardReaction(state.reaction) : null);
       return { ...state, liked, reaction, saved: Boolean(action.payload?.saved) };
     }
     case 'SET_SAVED':
@@ -1106,7 +1110,9 @@ function PostCardContent({
   const isInitiallyLiked = useMemo(() => Boolean(uid && readLocalLikes(uid)[postId]), [postId, uid]);
   const initialLocalReaction = useMemo(() => {
     if (!uid || !postId || typeof window === 'undefined') return null;
-    try { return window.localStorage.getItem(`arvdoul_reaction_${uid}_${postId}`) || null; } catch { return null; }
+    try {
+      return sanitizePostCardReaction(window.localStorage.getItem(`arvdoul_reaction_${uid}_${postId}`));
+    } catch { return null; }
   }, [postId, uid]);
 
   const normalizedPropStats = useMemo(
@@ -1299,8 +1305,8 @@ function PostCardContent({
         ? Boolean(engagementRef.current.saved)
         : Boolean(source.saved);
       const nextReaction = keepRecentReaction
-        ? (engagementRef.current.reaction ?? null)
-        : (source.reaction ?? initialLocalReaction ?? null);
+        ? sanitizePostCardReaction(engagementRef.current.reaction)
+        : sanitizePostCardReaction(source.reaction ?? initialLocalReaction);
       dispatch({
         type: 'HYDRATE_VIEWER_STATE',
         payload: {
@@ -2749,7 +2755,7 @@ function PostCardContent({
             aria-pressed={engagement.liked}
           >
             {engagement.reaction ? <span className="pc-act-emoji" aria-hidden="true">{engagement.reaction}</span> : <Heart aria-hidden="true" />}
-            <span>Like</span>
+            <span>{REACTION_LABEL_BY_EMOJI[engagement.reaction] || (engagement.liked ? 'Liked' : 'Like')}</span>
           </button>
         )}
         {canComment && (

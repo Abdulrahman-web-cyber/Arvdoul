@@ -1719,9 +1719,9 @@ const LauncherGrid = React.memo(() => {
   const [activeSidePanel, setActiveSidePanel] = useState('analytics'); // 'analytics' | 'schedule' | null
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4 space-y-4">
       {/* Studio Action Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {!hasTopAppBar && (
             <button
@@ -1734,11 +1734,11 @@ const LauncherGrid = React.memo(() => {
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
               Create Post
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-              Choose a format to compose for your feed or community
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              Pick a format to compose for your feed or community
             </p>
           </div>
         </div>
@@ -1747,7 +1747,7 @@ const LauncherGrid = React.memo(() => {
           <button
             type="button"
             onClick={loadTemplates}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-[#080F2E]/75 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-2 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-[#080F2E]/75 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             <LayoutTemplate className="w-4 h-4 text-arvdoul-purple" />
             <span>Templates</span>
@@ -1758,7 +1758,7 @@ const LauncherGrid = React.memo(() => {
               setActiveSidePanel((cur) => (cur === 'schedule' ? null : 'schedule'))
             }
             aria-pressed={activeSidePanel === 'schedule'}
-            className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
               activeSidePanel === 'schedule'
                 ? 'border-arvdoul-purple bg-arvdoul-purple/12 text-arvdoul-purple'
                 : 'border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-[#080F2E]/75 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10'
@@ -1773,7 +1773,7 @@ const LauncherGrid = React.memo(() => {
               setActiveSidePanel((cur) => (cur === 'analytics' ? null : 'analytics'))
             }
             aria-pressed={activeSidePanel === 'analytics'}
-            className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
               activeSidePanel === 'analytics'
                 ? 'border-arvdoul-purple bg-arvdoul-purple/12 text-arvdoul-purple'
                 : 'border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-[#080F2E]/75 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10'
@@ -1785,10 +1785,10 @@ const LauncherGrid = React.memo(() => {
         </div>
       </div>
 
-      <div className={`grid gap-6 ${activeSidePanel ? 'lg:grid-cols-12 items-start' : 'grid-cols-1'}`}>
-        <div className={activeSidePanel ? 'lg:col-span-7 space-y-5' : 'space-y-5'}>
-          {/* 3x3 Post Format Grid */}
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+      <div className={`grid gap-5 ${activeSidePanel ? 'lg:grid-cols-12 items-start' : 'grid-cols-1'}`}>
+        <div className={activeSidePanel ? 'lg:col-span-7 space-y-4' : 'space-y-4'}>
+          {/* Compact 3x3 Post Format Grid */}
+          <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
             {POST_TYPES.map((type) => {
               const draftCount = draftCounts[type.id] || 0;
               return (
@@ -1799,28 +1799,23 @@ const LauncherGrid = React.memo(() => {
                   onPointerDown={() => preloadEditor(type.id)}
                   onPointerEnter={() => preloadEditor(type.id)}
                   onFocus={() => preloadEditor(type.id)}
-                  className={`${SURFACE_GLASS_CLASS} group relative flex flex-col items-start justify-between p-3 sm:p-5 min-h-[116px] sm:min-h-[136px] text-left hover:border-arvdoul-purple/50 active:scale-[0.98] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple`}
+                  className={`${SURFACE_GLASS_CLASS} group relative flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2.5 px-2.5 py-2.5 sm:px-3 sm:py-2.5 min-h-[68px] sm:min-h-[64px] text-center sm:text-left hover:border-arvdoul-purple/50 hover:-translate-y-0.5 active:scale-[0.98] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple cursor-pointer`}
                   aria-label={`Create ${type.label}`}
                 >
-                  <div className="flex items-start justify-between w-full mb-2 sm:mb-3 gap-1">
-                    <type.icon className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 transition-transform duration-200 group-hover:scale-105" />
-                    {draftCount > 0 && (
-                      <span
-                        className="text-[10px] sm:text-[11px] font-semibold text-arvdoul-purple tabular-nums leading-tight shrink-0"
-                        title={`${draftCount} draft${draftCount === 1 ? '' : 's'}`}
-                      >
-                        <span className="sm:hidden">{draftCount}</span>
-                        <span className="hidden sm:inline">
-                          {draftCount} draft{draftCount === 1 ? '' : 's'}
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 w-full">
-                    <span className="block text-[13px] sm:text-sm font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                  <type.icon className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 transition-transform duration-200 group-hover:scale-105" />
+                  {draftCount > 0 && (
+                    <span
+                      className="absolute top-1.5 right-2 text-[10px] font-bold text-arvdoul-purple tabular-nums leading-none"
+                      title={`${draftCount} draft${draftCount === 1 ? '' : 's'}`}
+                    >
+                      {draftCount}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
                       {type.label}
                     </span>
-                    <span className="block text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2 sm:line-clamp-1">
+                    <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate mt-0.5">
                       {type.subtitle}
                     </span>
                   </div>
@@ -1830,15 +1825,15 @@ const LauncherGrid = React.memo(() => {
           </div>
 
           {/* Promoted / Sponsored Campaign Quick-Launch */}
-          <div className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 relative overflow-hidden`}>
+          <div className={`${SURFACE_GLASS_CLASS} p-3.5 sm:p-4 relative overflow-hidden`}>
             <div className="absolute top-0 inset-x-0 h-[2px]" style={{ background: BRAND_GRADIENT }} />
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0">
+              <div className="flex items-start gap-2.5 min-w-0">
                 <span
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm"
                   style={{ background: BRAND_GRADIENT }}
                 >
-                  <Megaphone className="w-5 h-5" aria-hidden="true" />
+                  <Megaphone className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -1855,7 +1850,7 @@ const LauncherGrid = React.memo(() => {
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 {[
                   { id: 'image', label: 'Photo Ad' },
                   { id: 'video', label: 'Video Ad' },
@@ -1866,7 +1861,7 @@ const LauncherGrid = React.memo(() => {
                     type="button"
                     onClick={() => startAdPost(adFormat.id)}
                     onPointerEnter={() => preloadEditor(adFormat.id)}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/85 dark:bg-white/[0.06] hover:border-arvdoul-purple/60 text-xs font-semibold text-slate-800 dark:text-white transition-all cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/85 dark:bg-white/[0.06] hover:border-arvdoul-purple/60 text-xs font-semibold text-slate-800 dark:text-white transition-all cursor-pointer whitespace-nowrap"
                   >
                     {adFormat.label}
                   </button>
@@ -2122,14 +2117,20 @@ function CreatePostShell({ children }) {
         {children}
       </div>
       {!hasTopAppBar && (
-        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/95 dark:bg-[#03071B]/95 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
+        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 relative flex justify-between items-center gap-2.5 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/95 dark:bg-[#03071B]/95 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
+          {state.loading && (
+            <div
+              className="absolute top-0 inset-x-0 h-[2px] animate-pulse"
+              style={{ background: BRAND_GRADIENT }}
+            />
+          )}
           <button
             type="button"
             onClick={() => {
               if (state.step <= 1) goBackToLauncher();
               else dispatch({ type: 'SET_STEP', payload: state.step - 1 });
             }}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+            className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             {state.step === 3 ? 'Back to Edit' : 'Back'}
           </button>
@@ -2140,17 +2141,18 @@ function CreatePostShell({ children }) {
                 <button
                   type="button"
                   onClick={saveDraft}
-                  className="hidden sm:inline-flex min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors items-center gap-1.5"
+                  aria-label="Save Draft"
+                  className="inline-flex min-h-[44px] px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors items-center gap-1.5 cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>Save Draft</span>
+                  <span className="hidden sm:inline">Save Draft</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => publishPost()}
                 disabled={state.loading || !ready}
-                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
                 {state.loading ? (
                   <>
@@ -2165,7 +2167,7 @@ function CreatePostShell({ children }) {
                 type="button"
                 onClick={() => dispatch({ type: 'SET_STEP', payload: 3 })}
                 disabled={!ready}
-                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm transition-opacity flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm transition-opacity flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                 style={ready ? { background: BRAND_GRADIENT } : { backgroundColor: '#64748b' }}
               >
                 <span>Options</span>
@@ -2178,7 +2180,7 @@ function CreatePostShell({ children }) {
                 <button
                   type="button"
                   onClick={saveDraft}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Save Draft</span>
@@ -2188,7 +2190,7 @@ function CreatePostShell({ children }) {
                 type="button"
                 onClick={() => publishPost()}
                 disabled={state.loading || !ready}
-                className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
+                className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {state.loading ? (
@@ -2216,6 +2218,7 @@ function CreatePostShell({ children }) {
 
 function CreatePostContent() {
   const { state } = useCreatePostState();
+  const ready = canProceedForState(state);
 
   useEffect(() => {
     if (state.step === 2) {
@@ -2267,7 +2270,7 @@ function CreatePostContent() {
           <CreatePostShell>
             {state.step === 2 ? (
               <div className="max-w-5xl mx-auto pt-4 space-y-4">
-                <div className="flex items-center justify-between gap-3 px-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                   <div className="flex items-center gap-2.5">
                     <span className="w-7 h-7 rounded-lg bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
                       01
@@ -2281,6 +2284,20 @@ function CreatePostContent() {
                       </p>
                     </div>
                   </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                      ready
+                        ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 border-emerald-500/25'
+                        : 'bg-slate-200/70 dark:bg-white/[0.05] text-slate-600 dark:text-slate-400 border-slate-300/60 dark:border-white/10'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        ready ? 'bg-emerald-500' : 'bg-slate-400'
+                      }`}
+                    />
+                    <span>{ready ? 'Ready to publish' : 'Add content to continue'}</span>
+                  </span>
                 </div>
                 {step2Content}
               </div>

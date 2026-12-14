@@ -760,7 +760,11 @@ class UltimateFeedService {
       const followedIds = (Array.isArray(followingRes?.ids) ? followingRes.ids : []).filter(
         (id) => id && !hiddenAuthors.has(id)
       );
-      if (followedIds.length === 0) return [];
+      if (followedIds.length === 0) {
+        const empty = [];
+        empty._hasMore = false;
+        return empty;
+      }
 
       const cursorTs = this._parseCursorTimestamp(lastDoc);
       const excludedIds = this._parseCursorExcludedIds(lastDoc);
@@ -841,7 +845,11 @@ class UltimateFeedService {
       const hiddenAuthors = await hiddenAuthorsPromise;
       const friendIds = (Array.isArray(followingRes?.ids) ? followingRes.ids : [])
         .filter((id) => id && followerSet.has(id) && !hiddenAuthors.has(id));
-      if (friendIds.length === 0) return [];
+      if (friendIds.length === 0) {
+        const empty = [];
+        empty._hasMore = false;
+        return empty;
+      }
 
       const cursorTs = this._parseCursorTimestamp(lastDoc);
       const excludedIds = this._parseCursorExcludedIds(lastDoc);
@@ -1839,33 +1847,47 @@ class UltimateFeedService {
         isFirstPage: !lastDoc,
         feedType,
       };
+      const exhaustedSource = () => Object.assign([], { _hasMore: false, _rawHasMore: false });
       if (feedType === 'following') {
-        prefetchedSources.following = this._getFollowingFeedEfficient(userId, { ...prefetchOpts, lastDoc: cursorFor('following')?.o || cursorFor('following') });
+        const fc = cursorFor('following');
+        prefetchedSources.following = fc?.done ? Promise.resolve(exhaustedSource()) : this._getFollowingFeedEfficient(userId, { ...prefetchOpts, lastDoc: fc?.o || fc });
       } else if (feedType === 'friends') {
-        prefetchedSources.friends = this._getFriendsFeedEfficient(userId, { ...prefetchOpts, lastDoc: cursorFor('friends') });
+        const frc = cursorFor('friends');
+        prefetchedSources.friends = frc?.done ? Promise.resolve(exhaustedSource()) : this._getFriendsFeedEfficient(userId, { ...prefetchOpts, lastDoc: frc });
       } else if (feedType === 'trending') {
-        prefetchedSources.trending = this._getTrendingFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('trending') });
+        const tc = cursorFor('trending');
+        prefetchedSources.trending = tc?.done ? Promise.resolve(exhaustedSource()) : this._getTrendingFeedPaginated(userId, { ...prefetchOpts, lastDoc: tc });
       } else if (feedType === 'discover') {
-        prefetchedSources.discover = this._getDiscoverFeedPaginated(userId, {}, { ...prefetchOpts, lastDoc: cursorFor('discover') });
+        const dc = cursorFor('discover');
+        prefetchedSources.discover = dc?.done ? Promise.resolve(exhaustedSource()) : this._getDiscoverFeedPaginated(userId, {}, { ...prefetchOpts, lastDoc: dc });
       } else if (feedType === 'media') {
-        prefetchedSources.media = this._getMediaFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('media') });
-        prefetchedSources.videos = this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('videos') });
+        const mc = cursorFor('media');
+        const vc = cursorFor('videos');
+        prefetchedSources.media = mc?.done ? Promise.resolve(exhaustedSource()) : this._getMediaFeedPaginated(userId, { ...prefetchOpts, lastDoc: mc });
+        prefetchedSources.videos = vc?.done ? Promise.resolve(exhaustedSource()) : this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: vc });
       } else if (feedType === 'videos' || feedType === 'sparks') {
-        prefetchedSources.videos = this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('videos') });
+        const vc = cursorFor('videos');
+        prefetchedSources.videos = vc?.done ? Promise.resolve(exhaustedSource()) : this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: vc });
       } else if (isForYouTab) {
         const earlyWeights = this.configCache.weights || FEED_CONFIG.ALGORITHM.BASE_WEIGHTS;
-        if (earlyWeights.following > 0.1) {
+        if (earlyWeights.following > 0.1 && !cursorFor('following')?.done) {
           prefetchedSources.following = this._getFollowingFeedEfficient(userId, {
             ...prefetchOpts,
             followingLimit: 100,
             lastDoc: cursorFor('following')?.o || cursorFor('following'),
           });
+        } else if (earlyWeights.following > 0.1 && cursorFor('following')?.done) {
+          prefetchedSources.following = Promise.resolve(exhaustedSource());
         }
-        if (earlyWeights.for_you > 0.1) {
+        if (earlyWeights.for_you > 0.1 && !cursorFor('for_you')?.done) {
           prefetchedSources.for_you = this._getForYouFeedFromServer(userId, { ...prefetchOpts, lastDoc: cursorFor('for_you') });
+        } else if (earlyWeights.for_you > 0.1 && cursorFor('for_you')?.done) {
+          prefetchedSources.for_you = Promise.resolve(exhaustedSource());
         }
-        if (earlyWeights.videos >= 0.03) {
+        if (earlyWeights.videos >= 0.03 && !cursorFor('videos')?.done) {
           prefetchedSources.videos = this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('videos') });
+        } else if (earlyWeights.videos >= 0.03 && cursorFor('videos')?.done) {
+          prefetchedSources.videos = Promise.resolve(exhaustedSource());
         }
         if (!lastDoc) {
           prefetchedSources.boosted = this._getBoostedPosts(userId, { limit: pageLimit });
@@ -1997,7 +2019,7 @@ class UltimateFeedService {
     let nextCursorString = null;
     let anySourceHasMore = false;
 
-    for (let skipHop = 0; skipHop < 3; skipHop++) {
+    for (let skipHop = 0; skipHop < 2; skipHop++) {
       feedSources = await this._fetchOptimizedSources(userId, userPreferences, dynamicWeights, {
         ...options,
         limit,
@@ -2115,22 +2137,35 @@ class UltimateFeedService {
       });
     };
 
+    const exhaustedSource = () => Object.assign([], { _hasMore: false, _rawHasMore: false });
+    const addSourceIfActive = (sourceName, factory) => {
+      if (_prefetched[sourceName]) {
+        addSource(sourceName, _prefetched[sourceName]);
+        return;
+      }
+      if (cursorFor(sourceName)?.done) {
+        sources[sourceName] = exhaustedSource();
+        return;
+      }
+      addSource(sourceName, factory());
+    };
+
     if (feedType === 'following') {
-      addSource('following', _prefetched.following || this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
+      addSourceIfActive('following', () => this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
     } else if (feedType === 'friends') {
-      addSource('friends', _prefetched.friends || this._getFriendsFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('friends') }));
+      addSourceIfActive('friends', () => this._getFriendsFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('friends') }));
     } else if (feedType === 'trending') {
-      addSource('trending', _prefetched.trending || this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
+      addSourceIfActive('trending', () => this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
     } else if (feedType === 'discover') {
-      addSource('discover', _prefetched.discover || this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
+      addSourceIfActive('discover', () => this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
     } else if (feedType === 'media') {
-      addSource('media', _prefetched.media || this._getMediaFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('media') }));
-      addSource('videos', _prefetched.videos || this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
+      addSourceIfActive('media', () => this._getMediaFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('media') }));
+      addSourceIfActive('videos', () => this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
     } else if (feedType === 'videos' || feedType === 'sparks') {
-      addSource('videos', _prefetched.videos || this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
+      addSourceIfActive('videos', () => this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
     } else {
       if (weights.following > 0.1) {
-        addSource('following', _prefetched.following || this._getFollowingFeedEfficient(userId, {
+        addSourceIfActive('following', () => this._getFollowingFeedEfficient(userId, {
           ...options,
           limit: pageLimit,
           followingLimit: 100,
@@ -2146,19 +2181,19 @@ class UltimateFeedService {
         && weights.for_you >= weights.trending
         && weights.for_you >= weights.discover;
       if (weights.for_you > 0.1) {
-        addSource('for_you', _prefetched.for_you || this._getForYouFeedFromServer(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('for_you') }));
+        addSourceIfActive('for_you', () => this._getForYouFeedFromServer(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('for_you') }));
       }
       if (weights.trending > 0.05 && !forYouPrimary) {
-        addSource('trending', this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
+        addSourceIfActive('trending', () => this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
       }
       if (weights.discover > 0.03 && !forYouPrimary) {
-        addSource('discover', this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
+        addSourceIfActive('discover', () => this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
       }
       // `>=`, not `>`: the default weight IS 0.03, so the strict compare made
       // this source unreachable for every default viewer. The `postTypes`
       // gate was removed with it — no writer ever populates that field.
       if (weights.videos >= 0.03) {
-        addSource('videos', _prefetched.videos || this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
+        addSourceIfActive('videos', () => this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
       }
       if (weights.sponsored > 0.02 && isFirstPage) {
         addSource('sponsored', this._getSponsoredPosts(userId, { limit: Math.min(2, pageLimit) }));
@@ -2788,6 +2823,10 @@ class UltimateFeedService {
 
     Object.entries(sources || {}).forEach(([key, posts]) => {
       if (!Array.isArray(posts)) return;
+      if (posts._hasMore === false && posts._rawHasMore !== true) {
+        sourceMap[key] = { done: true };
+        return;
+      }
       if (posts._rawCursor) {
         sourceMap[key] = { ...posts._rawCursor };
         if (!fallbackTime && posts._rawCursor.t) fallbackTime = posts._rawCursor.t;
@@ -2804,6 +2843,8 @@ class UltimateFeedService {
         sourceMap[key] = src;
         if (!fallbackTime && iso) fallbackTime = iso;
         if (!fallbackId && last.id) fallbackId = last.id;
+      } else {
+        sourceMap[key] = { done: true };
       }
     });
 

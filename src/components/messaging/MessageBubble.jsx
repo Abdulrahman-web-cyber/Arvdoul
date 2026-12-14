@@ -514,6 +514,7 @@ const MessageBubble = React.memo(
                             : 'rounded-r-md'
                     )
                   : cn(
+                      blurEnabled && 'backdrop-blur-md',
                       isGroupStart && isGroupEnd
                         ? 'rounded-bl-md'
                         : isGroupStart
@@ -522,8 +523,8 @@ const MessageBubble = React.memo(
                             ? 'rounded-tl-md rounded-bl-md'
                             : 'rounded-l-md',
                       isDark
-                        ? 'bg-[#11193B] text-white border border-white/[0.08] shadow-sm'
-                        : 'bg-white text-slate-900 border border-slate-200/80 shadow-xs'
+                        ? 'bg-[#11193B]/90 text-white border border-white/[0.08] shadow-sm'
+                        : 'bg-white/95 text-slate-900 border border-slate-200/80 shadow-xs'
                     ),
                 _failed && 'ring-1 ring-red-400/70'
               )}

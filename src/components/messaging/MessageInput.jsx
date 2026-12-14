@@ -752,6 +752,24 @@ const MessageInput = React.memo(
         {/* Staged attachments preview */}
         {attachedFiles.length > 0 && (
           <div className="space-y-2">
+            <div className="flex items-center justify-between px-1 text-[11px]">
+              <span className={cn('font-semibold tabular-nums', isDark ? 'text-slate-300' : 'text-slate-600')}>
+                {attachedFiles.length} attachment{attachedFiles.length === 1 ? '' : 's'} ready
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachedFiles([]);
+                  setViewOnce(false);
+                }}
+                className={cn(
+                  'px-2 py-1 rounded-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70'
+                )}
+              >
+                Clear all
+              </button>
+            </div>
             <div className="flex gap-2 overflow-x-auto pb-1">
               {attachedFiles.map((file, index) => (
                 <div
@@ -1065,9 +1083,10 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'flex-1 flex items-end rounded-[24px] border transition-colors focus-within:ring-2 focus-within:ring-arvdoul-purple/60 min-w-0',
+              blurEnabled && 'backdrop-blur-md',
               isDark
-                ? 'bg-[#090F2D] border-white/10'
-                : 'bg-white border-slate-200/90 shadow-xs'
+                ? 'bg-[#090F2D]/90 border-white/10'
+                : 'bg-white/95 border-slate-200/90 shadow-xs'
             )}
           >
             <textarea
@@ -1207,6 +1226,20 @@ const MessageInput = React.memo(
             </button>
           )}
         </div>
+        {text.length >= Math.floor(MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH * 0.85) && (
+          <div className="flex justify-end px-2">
+            <span
+              className={cn(
+                'text-[10px] font-semibold tabular-nums',
+                text.length >= MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH
+                  ? 'text-rose-500'
+                  : isDark ? 'text-slate-400' : 'text-slate-500'
+              )}
+            >
+              {text.length} / {MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH}
+            </span>
+          </div>
+        )}
 
         {/* Attachment sheet */}
         {showAttachments && (

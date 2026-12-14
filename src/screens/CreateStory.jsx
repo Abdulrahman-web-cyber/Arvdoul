@@ -219,6 +219,7 @@ export default function CreateStory() {
   const [uploadState, setUploadState] = useState(VIBE_UPLOAD_STATES.IDLE);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState(null);
+  const [isDragOverStage, setIsDragOverStage] = useState(false);
 
   // Drafts State
   const [activeDraftId, setActiveDraftId] = useState(null);
@@ -856,6 +857,11 @@ export default function CreateStory() {
       return;
     }
 
+    if (cameraPermission === 'granted') {
+      stopCameraStream();
+      setCameraPermission('idle');
+    }
+
     const url = URL.createObjectURL(file);
     if (activeMode === 'EVENT') {
       if (preCheck.kind !== 'image') {
@@ -1352,7 +1358,7 @@ export default function CreateStory() {
     stopMusicPreview();
     setPreviewOpen(false);
     setUploadError(null);
-    setUploadProgress(6);
+    setUploadProgress(8);
     setUploadState(VIBE_UPLOAD_STATES.PREPARING);
 
     const abortController = new AbortController();
@@ -1393,6 +1399,7 @@ export default function CreateStory() {
           aspectRatio: 'original',
         };
       }
+      setUploadProgress((prev) => Math.max(prev, uploadFile ? 14 : 20));
 
       const clippedDuration = targetType === 'video'
         ? Math.max(1, Math.min(VIBE_LIMITS.VIDEO_MAX_DURATION_SEC, Math.round((mediaEdits.trimEnd ?? mediaDuration) - (mediaEdits.trimStart ?? 0))))
@@ -1481,15 +1488,21 @@ export default function CreateStory() {
           activeUploadHandleRef.current = handle;
         },
         onProgress: (pct) => {
-          if (typeof pct === 'number') setUploadProgress(pct);
+          if (typeof pct === 'number') {
+            setUploadProgress((prev) => Math.max(prev, Math.min(100, Math.round(pct))));
+          }
         },
         onStateChange: (nextState, extra = {}) => {
           if (typeof nextState === 'string') {
             setUploadState(nextState);
-            if (typeof extra?.progress === 'number') setUploadProgress(extra.progress);
+            if (typeof extra?.progress === 'number') {
+              setUploadProgress((prev) => Math.max(prev, Math.min(100, Math.round(extra.progress))));
+            }
           } else if (nextState && typeof nextState === 'object') {
             if (nextState.state) setUploadState(nextState.state);
-            if (typeof nextState.progress === 'number') setUploadProgress(nextState.progress);
+            if (typeof nextState.progress === 'number') {
+              setUploadProgress((prev) => Math.max(prev, Math.min(100, Math.round(nextState.progress))));
+            }
           }
         },
       };
@@ -1499,12 +1512,15 @@ export default function CreateStory() {
         // Queued results also carry `success: true`; check the queued flag
         // first or the UI claims the Vibe is live before it was published.
         toast.info('Publish queued — your Vibe will appear automatically when the connection recovers.');
+        setUploadProgress(100);
         setUploadState(VIBE_UPLOAD_STATES.IDLE);
         navigate('/stories');
       } else if (res?.success) {
         if (activeDraftId) {
           await vibeDraftService.deleteDraft(user.uid, activeDraftId).catch(logIgnored('src/screens/CreateStory.jsx:1277'));
         }
+        setUploadProgress(100);
+        setUploadState(VIBE_UPLOAD_STATES.PUBLISHED);
         toast.success('Vibe published!');
         setUploadState(VIBE_UPLOAD_STATES.IDLE);
         navigate('/stories');
@@ -1529,7 +1545,10 @@ export default function CreateStory() {
 
   const handleCancelUpload = async () => {
     abortControllerRef.current?.abort();
-    await getStoryService().cancelUpload(activeUploadHandleRef.current);
+    try {
+      await activeUploadHandleRef.current?.cancel?.();
+    } catch { /* noop */ }
+    await getStoryService().cancelUpload(idempotencyKey);
     setUploadState(VIBE_UPLOAD_STATES.CANCELLED);
     setUploadError('Upload cancelled before publishing.');
   };
@@ -1569,6 +1588,60 @@ export default function CreateStory() {
     },
   ];
   const topOverlayOffset = toolsExpanded ? 'top-36 lg:top-20' : 'top-20';
+  const visibleCreativeTools = useMemo(
+    () => CREATIVE_TOOLS.filter((tool) => tool.id !== 'music' || musicLibraryEnabled),
+    [musicLibraryEnabled]
+  );
+
+  const openMediaPicker = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
+  const mediaPickerAccept = isEventMode
+    ? 'image/*'
+    : isAudioMode
+      ? 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.webm,.flac'
+      : activeMode === 'PHOTO'
+        ? 'image/*'
+        : activeMode === 'VIDEO'
+          ? 'video/*'
+          : 'image/*,video/*,audio/*,.mp3,.m4a,.aac,.wav,.ogg,.webm,.flac';
+
+  const renderCreativeToolButtons = (variant = 'desktop') =>
+    visibleCreativeTools.map((tool) => {
+      const Icon = tool.icon;
+      const isSelected = activeTool === tool.id;
+      const disabledAdjust = tool.id === 'adjust' && (!capturedPreview || isTextMode || mediaType === 'audio');
+      return (
+        <button
+          type="button"
+          key={tool.id}
+          disabled={disabledAdjust}
+          onClick={() => {
+            setActiveTool(isSelected ? null : tool.id);
+            if (tool.id === 'music' && !isSelected && musicTracks.length === 0) loadMusicTracks();
+          }}
+          className={cn(
+            variant === 'desktop'
+              ? 'w-full min-h-[40px] flex items-center gap-3 px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-35'
+              : 'min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-35 cursor-pointer',
+            isSelected
+              ? variant === 'desktop'
+                ? 'text-white shadow-md'
+                : 'text-white'
+              : variant === 'desktop'
+                ? isDark
+                  ? 'text-white/80 hover:bg-white/10 hover:text-white'
+                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                : 'text-white/80 hover:bg-white/10'
+          )}
+          style={isSelected ? { background: BRAND_GRADIENT } : undefined}
+        >
+          <Icon className={variant === 'desktop' ? 'w-4 h-4 shrink-0' : 'w-3.5 h-3.5'} aria-hidden="true" />
+          <span>{tool.label}</span>
+        </button>
+      );
+    });
 
   return (
     <div className={cn(
@@ -1622,34 +1695,7 @@ export default function CreateStory() {
                 'border rounded-3xl p-2 space-y-1 backdrop-blur-xl shadow-xl max-h-[460px] overflow-y-auto',
                 isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
               )}>
-                {CREATIVE_TOOLS.filter((tool) => tool.id !== 'music' || musicLibraryEnabled).map((tool) => {
-                  const Icon = tool.icon;
-                  const isSelected = activeTool === tool.id;
-                  const disabledAdjust = tool.id === 'adjust' && (!capturedPreview || isTextMode || mediaType === 'audio');
-                  return (
-                    <button
-                      type="button"
-                      key={tool.id}
-                      disabled={disabledAdjust}
-                      onClick={() => {
-                        setActiveTool(isSelected ? null : tool.id);
-                        if (tool.id === 'music' && !isSelected && musicTracks.length === 0) loadMusicTracks();
-                      }}
-                      className={cn(
-                        'w-full min-h-[40px] flex items-center gap-3 px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-35',
-                        isSelected
-                          ? 'text-white shadow-md'
-                          : isDark
-                            ? 'text-white/80 hover:bg-white/10 hover:text-white'
-                            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                      )}
-                      style={isSelected ? { background: BRAND_GRADIENT } : undefined}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{tool.label}</span>
-                    </button>
-                  );
-                })}
+                {renderCreativeToolButtons('desktop')}
               </div>
             </div>
           </div>
@@ -1672,17 +1718,29 @@ export default function CreateStory() {
         {/* Center: Studio Canvas */}
         <div
           onDragOver={(e) => {
-            if (!isTextMode && !cameraActive) e.preventDefault();
+            if (!isTextMode) {
+              e.preventDefault();
+              if (!isDragOverStage) setIsDragOverStage(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) {
+              setIsDragOverStage(false);
+            }
           }}
           onDrop={(e) => {
-            if (isTextMode || cameraActive) return;
+            setIsDragOverStage(false);
+            if (isTextMode) return;
             const dropped = e.dataTransfer?.files?.[0];
             if (dropped) {
               e.preventDefault();
               void processPickedMediaFile(dropped);
             }
           }}
-          className="relative w-full h-[100dvh] rounded-none border-0 lg:max-w-[440px] lg:h-[calc(100dvh-2rem)] lg:max-h-[860px] lg:rounded-3xl bg-[#060918] lg:border lg:border-white/15 shadow-2xl overflow-hidden flex flex-col justify-between text-white"
+          className={cn(
+            'relative w-full h-[100dvh] rounded-none border-0 lg:max-w-[440px] lg:h-[calc(100dvh-2rem)] lg:max-h-[860px] lg:rounded-3xl bg-[#060918] lg:border shadow-2xl overflow-hidden flex flex-col justify-between text-white transition-all',
+            isDragOverStage ? 'lg:border-indigo-400 ring-2 ring-indigo-400/60' : 'lg:border-white/15'
+          )}
         >
 
           {/* Media / Canvas Stage */}
@@ -1711,7 +1769,7 @@ export default function CreateStory() {
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={openMediaPicker}
                         className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white cursor-pointer"
                       >
                         {capturedPreview ? 'Change Cover' : 'Add Cover'}
@@ -1918,7 +1976,7 @@ export default function CreateStory() {
                   {!isRecording && (
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={openMediaPicker}
                       className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-white cursor-pointer"
                     >
                       Upload Audio
@@ -1950,13 +2008,13 @@ export default function CreateStory() {
                   <p className="text-white/65 text-xs leading-relaxed">
                     {cameraPermission === 'denied'
                       ? 'Allow camera access in browser settings, or pick a photo/video from Gallery.'
-                      : 'Choose media from your device, enable your camera, or compose a Text Vibe.'}
+                      : 'Choose media from your device, drag & drop a file, or enable your camera.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={openMediaPicker}
                     className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
                     style={{ background: BRAND_GRADIENT }}
                   >
@@ -1972,6 +2030,35 @@ export default function CreateStory() {
                     <span>{cameraPermission === 'requesting' ? 'Requesting…' : 'Enable Camera'}</span>
                   </button>
                 </div>
+              </div>
+            )}
+
+            {capturedPreview && !isTextMode && !isEventMode && !activeTool && (
+              <div className="absolute top-16 right-3.5 z-20 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={openMediaPicker}
+                  aria-label="Replace selected media"
+                  className="min-h-[36px] px-3 py-1 rounded-full bg-black/65 hover:bg-black/80 backdrop-blur-md border border-white/20 text-[11px] font-bold text-white transition-colors cursor-pointer"
+                >
+                  Replace
+                </button>
+                <button
+                  type="button"
+                  onClick={clearPreview}
+                  aria-label="Remove selected media"
+                  className="min-h-[36px] px-3 py-1 rounded-full bg-rose-500/35 hover:bg-rose-500/55 backdrop-blur-md border border-rose-300/30 text-[11px] font-bold text-white transition-colors cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+
+            {isDragOverStage && !isTextMode && (
+              <div className="absolute inset-4 z-30 rounded-2xl border-2 border-dashed border-indigo-400 bg-[#03071B]/80 backdrop-blur-md flex flex-col items-center justify-center gap-2 pointer-events-none">
+                <ImageIcon className="w-8 h-8 text-indigo-300" aria-hidden="true" />
+                <p className="text-sm font-bold text-white">Drop media to attach</p>
+                <p className="text-xs text-white/70">Photo, video, or audio clip</p>
               </div>
             )}
 
@@ -2911,30 +2998,7 @@ export default function CreateStory() {
             <div className="relative z-20 px-3 lg:hidden">
               <div className="bg-black/60 border border-white/15 rounded-2xl p-1.5 backdrop-blur-xl">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                  {CREATIVE_TOOLS.filter((tool) => tool.id !== 'music' || musicLibraryEnabled).map((tool) => {
-                    const Icon = tool.icon;
-                    const isSelected = activeTool === tool.id;
-                    const disabledAdjust = tool.id === 'adjust' && (!capturedPreview || isTextMode || mediaType === 'audio');
-                    return (
-                      <button
-                        type="button"
-                        key={tool.id}
-                        disabled={disabledAdjust}
-                        onClick={() => {
-                          setActiveTool(isSelected ? null : tool.id);
-                          if (tool.id === 'music' && !isSelected && musicTracks.length === 0) loadMusicTracks();
-                        }}
-                        className={cn(
-                          'min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-35 cursor-pointer',
-                          isSelected ? 'text-white' : 'text-white/80 hover:bg-white/10'
-                        )}
-                        style={isSelected ? { background: BRAND_GRADIENT } : undefined}
-                      >
-                        <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{tool.label}</span>
-                      </button>
-                    );
-                  })}
+                  {renderCreativeToolButtons('mobile')}
                 </div>
               </div>
             </div>
@@ -3031,22 +3095,28 @@ export default function CreateStory() {
 
             {/* Shutter / Gallery Row */}
             <div className="flex items-center justify-between px-2">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                aria-label="Open media gallery"
-                className="flex flex-col items-center gap-1 cursor-pointer"
-              >
-                <div className="w-11 h-11 rounded-2xl border border-white/25 bg-black/55 backdrop-blur-md flex items-center justify-center hover:border-white/50 transition-colors">
-                  <ImageIcon className="w-5 h-5 text-white" aria-hidden="true" />
-                </div>
-                <span className="text-[10px] font-semibold text-white/80">{isEventMode ? 'Cover' : 'Gallery'}</span>
-              </button>
+              {!isTextMode ? (
+                <button
+                  type="button"
+                  onClick={openMediaPicker}
+                  aria-label="Open media gallery"
+                  className="flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <div className="w-11 h-11 rounded-2xl border border-white/25 bg-black/55 backdrop-blur-md flex items-center justify-center hover:border-white/50 transition-colors">
+                    <ImageIcon className="w-5 h-5 text-white" aria-hidden="true" />
+                  </div>
+                  <span className="text-[10px] font-semibold text-white/80">
+                    {isEventMode ? 'Cover' : capturedPreview ? 'Replace' : 'Gallery'}
+                  </span>
+                </button>
+              ) : (
+                <div className="w-11" aria-hidden="true" />
+              )}
               <input
                 ref={fileInputRef}
                 aria-label="Choose vibe media file"
                 type="file"
-                accept={isEventMode ? 'image/*' : 'image/*,video/*,audio/*,.mp3,.m4a,.aac,.wav,.ogg,.webm,.flac'}
+                accept={mediaPickerAccept}
                 onChange={handleFilePicked}
                 className="hidden"
               />
@@ -3133,8 +3203,8 @@ export default function CreateStory() {
               </div>
             </div>
 
-            {/* Capture Mode Selector */}
-            <div className="flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+            {/* Capture Mode Selector (mobile/tablet — desktop uses the Modes rail) */}
+            <div className="flex lg:hidden items-center justify-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
               {CAPTURE_MODES.map((mode) => {
                 const isActive = activeMode === mode;
                 return (

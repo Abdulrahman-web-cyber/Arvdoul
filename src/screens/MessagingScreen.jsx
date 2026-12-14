@@ -378,6 +378,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const [dismissedAdIds, setDismissedAdIds] = useState({});
   const trackedAdImpressionsRef = useRef(new Set());
   const callsPrefetchedUidRef = useRef(null);
+  const loadMoreSentinelRef = useRef(null);
   const [globalResults, setGlobalResults] = useState([]);
   const [searchingGlobal, setSearchingGlobal] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -1109,6 +1110,28 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       })
       .catch(logIgnored('src/screens/MessagingScreen.jsx:1081'));
   }, [user?.uid]);
+
+  useEffect(() => {
+    const visibleAds = filteredConversations.filter((c) => c.isAd);
+    visibleAds.forEach((ad) => handleTrackInboxAdImpression(ad));
+  }, [filteredConversations, handleTrackInboxAdImpression]);
+
+  useEffect(() => {
+    const el = loadMoreSentinelRef.current;
+    if (!el || !hasMore || loadingMore || loadingConversations || typeof IntersectionObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          handleLoadMore();
+        }
+      },
+      { rootMargin: '160px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadingConversations, handleLoadMore]);
 
   const handleOpenInboxAd = useCallback((adItem) => {
     const adId = adItem?._adData?.adId || adItem?.id;
@@ -2276,8 +2299,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             )}
 
             {!loadingConversations && inboxResolved && !conversationsError && filteredConversations.length === 0 && (
-              <div className={cn('text-center py-12 px-4 text-sm', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                <MessageSquare className="w-8 h-8 mx-auto mb-2.5 opacity-40" aria-hidden="true" />
+              <div className={cn('text-center py-12 px-4 text-sm space-y-3', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                <MessageSquare className="w-8 h-8 mx-auto opacity-40" aria-hidden="true" />
                 <p>
                   {conversations.length === 0
                     ? 'No conversations yet — start one with the + button.'
@@ -2285,12 +2308,27 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                       ? `No conversations match “${searchQuery.trim()}”.`
                       : 'No conversations in this view.'}
                 </p>
+                {conversations.length > 0 && (searchQuery.trim() || pinnedOnly || activeFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setPinnedOnly(false);
+                      setActiveFilter('all');
+                    }}
+                    className={cn(
+                      'min-h-[40px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      isDark ? 'border-white/10 bg-white/5 text-purple-300 hover:bg-white/10' : 'border-slate-200 bg-white text-purple-700 hover:bg-slate-50'
+                    )}
+                  >
+                    Show all conversations
+                  </button>
+                )}
               </div>
             )}
 
             {filteredConversations.map((item, rowIdx) => {
               if (item.isAd) {
-                handleTrackInboxAdImpression(item);
                 const adThumb = item.avatar
                   ? getSafeAvatarUrl(item.avatar, item.name, item.id)
                   : null;
@@ -2366,16 +2404,24 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 <div
                   key={item.id}
                   className={cn(
-                    'relative p-3 rounded-2xl border transition-all flex items-center justify-between gap-2 group',
+                    'relative p-3 rounded-2xl border transition-all duration-150 flex items-center justify-between gap-2 group',
+                    blurEnabled && 'backdrop-blur-md',
                     isCurrent || isKeyboardFocused
                       ? isDark
                         ? 'bg-arvdoul-purple/15 border-arvdoul-purple/50 shadow-sm'
                         : 'bg-arvdoul-purple/[0.07] border-arvdoul-purple/40 shadow-sm'
                       : isDark
-                        ? 'bg-[#090F2D]/90 border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-[#0D153C]'
-                        : 'bg-white border-slate-200/90 hover:border-arvdoul-purple/40 hover:bg-slate-50/70'
+                        ? 'bg-[#090F2D]/85 border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-[#0D153C]'
+                        : 'bg-white/95 border-slate-200/90 hover:border-arvdoul-purple/40 hover:bg-slate-50/80'
                   )}
                 >
+                  {isCurrent && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full"
+                      style={{ background: BRAND_GRADIENT }}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => navigate(`/messages/${item.id}`)}
@@ -2455,9 +2501,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                         {typingMap[item.id] ? (
                           <div className="flex items-center gap-1.5 text-xs min-w-0 flex-1 text-purple-500 dark:text-purple-300 font-semibold">
                             <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-                              <span className="w-1 h-1 rounded-full bg-current animate-bounce" style={{ animationDelay: '0ms' }} />
-                              <span className="w-1 h-1 rounded-full bg-current animate-bounce" style={{ animationDelay: '140ms' }} />
-                              <span className="w-1 h-1 rounded-full bg-current animate-bounce" style={{ animationDelay: '280ms' }} />
+                              <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" style={{ animationDelay: '0ms' }} />
+                              <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" style={{ animationDelay: '180ms' }} />
+                              <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" style={{ animationDelay: '360ms' }} />
                             </span>
                             <span className="truncate">typing...</span>
                           </div>
@@ -2763,7 +2809,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             })}
 
             {hasMore && !loadingConversations && (
-              <div className="pt-2 flex justify-center">
+              <div ref={loadMoreSentinelRef} className="pt-2 flex justify-center">
                 <button
                   type="button"
                   onClick={handleLoadMore}
