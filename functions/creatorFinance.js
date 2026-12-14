@@ -1291,6 +1291,9 @@ module.exports.getUserBillingHistory = functions.https.onCall(async (data, conte
     subSnap,
     invoiceSnap,
     taxSnap,
+    videoPurchaseSnap,
+    eventTicketSnap,
+    marketplaceOrderSnap,
   ] = await Promise.all([
     db.collection('users_private').doc(uid).get(),
     db.collection('users').doc(uid).get(),
@@ -1316,6 +1319,23 @@ module.exports.getUserBillingHistory = functions.https.onCall(async (data, conte
       .get()
       .catch(() => db.collection('platform_revenue').where('userId', '==', uid).limit(40).get()),
     db.collection('creator_tax_profiles').doc(uid).get(),
+    // Paid-content entitlements are bounded, owner-scoped reads. No orderBy:
+    // the sort happens in memory so these queries need no new composite index.
+    db.collection('video_purchases').where('userId', '==', uid).limit(30).get()
+      .catch((err) => {
+        logger.warn('Billing history: Spark purchases unavailable', { uid, error: err?.message });
+        return { docs: [] };
+      }),
+    db.collection('event_tickets').where('userId', '==', uid).limit(30).get()
+      .catch((err) => {
+        logger.warn('Billing history: event tickets unavailable', { uid, error: err?.message });
+        return { docs: [] };
+      }),
+    db.collection('orders').where('buyerId', '==', uid).limit(30).get()
+      .catch((err) => {
+        logger.warn('Billing history: marketplace orders unavailable', { uid, error: err?.message });
+        return { docs: [] };
+      }),
   ]);
 
   const priv = privateSnap.exists ? (privateSnap.data() || {}) : {};
@@ -1375,6 +1395,48 @@ module.exports.getUserBillingHistory = functions.https.onCall(async (data, conte
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     .slice(0, 20);
 
+  const contentPurchases = [
+    ...(videoPurchaseSnap.docs || []).map((d) => {
+      const row = d.data() || {};
+      return {
+        id: d.id,
+        kind: 'spark',
+        title: row.title || 'Paid Spark',
+        amountCoins: Math.max(0, Math.round(Number(row.price) || 0)),
+        status: 'unlocked',
+        createdAt: toIsoSafe(row.createdAt),
+        href: row.videoId || row.postId ? `/sparks/${row.videoId || row.postId}` : null,
+      };
+    }),
+    ...(eventTicketSnap.docs || []).map((d) => {
+      const row = d.data() || {};
+      return {
+        id: d.id,
+        kind: 'event_ticket',
+        title: row.eventTitle || 'Event ticket',
+        amountCoins: Math.max(0, Math.round(Number(row.coinsPaid) || 0)),
+        status: row.status || 'active',
+        createdAt: toIsoSafe(row.createdAt),
+        href: row.eventId ? `/event/${row.eventId}` : null,
+      };
+    }),
+    ...(marketplaceOrderSnap.docs || []).map((d) => {
+      const row = d.data() || {};
+      return {
+        id: d.id,
+        kind: 'marketplace',
+        title: row.productTitle || row.product?.title || 'Marketplace purchase',
+        amountCoins: Math.max(0, Math.round(Number(row.amountPaidCoins) || 0)),
+        status: row.status || 'Completed',
+        createdAt: toIsoSafe(row.purchasedAt || row.createdAt),
+        href: '/marketplace',
+      };
+    }),
+  ]
+    .filter((row) => row.id)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, 30);
+
   const subData = subSnap.exists ? (subSnap.data() || {}) : null;
   const taxData = taxSnap.exists ? (taxSnap.data() || {}) : null;
 
@@ -1400,6 +1462,7 @@ module.exports.getUserBillingHistory = functions.https.onCall(async (data, conte
       : null,
     paymentOrders,
     subscriptionInvoices,
+    contentPurchases,
     creatorTaxProfile: taxData
       ? {
           taxCountry: taxData.taxCountry || null,

@@ -170,6 +170,14 @@ export const SERVER_AUTHORITATIVE_FIELDS = [
   'verifiedBy',
   'verificationRevokedAt',
   'verificationRevokedBy',
+  // Subscription entitlement is derived from the Stripe-backed
+  // `subscriptions/{uid}` document. A client write would let an owner mint a
+  // premium badge or a higher upload tier without paying (N797).
+  'isPremium',
+  'subscriptionTier',
+  'subscriptionStatus',
+  'subscription',
+  'subscriptionUpdatedAt',
 ];
 
 /**

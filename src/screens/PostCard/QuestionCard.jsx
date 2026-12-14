@@ -394,7 +394,6 @@ const QuestionCard = React.memo(({
   // Neon purple styling (works in both light and dark themes)
   const neonGradient = BRAND_GRADIENT;
   const buttonGlow = '0 0 12px rgba(68, 49, 247, 0.32)';
-  const cardShadow = tokens.shadowDirectional || '0 8px 24px -6px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.1)';
 
   const reputationLevel = getReputationLevel(unknownNumber(userReputation));
 
@@ -436,12 +435,8 @@ const QuestionCard = React.memo(({
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="px-4 py-3 space-y-3 rounded-2xl border backdrop-blur-sm"
-      style={{
-        backgroundColor: tokens.cardBgAlt || 'rgba(0,0,0,0.3)',
-        borderColor: tokens.border || 'rgba(255,255,255,0.1)',
-        boxShadow: `${tokens.shadowAmbient || '0 1px 2px rgba(0,0,0,0.2)'}, ${cardShadow}`,
-      }}
+      className="arv-glass-c px-4 py-3 space-y-3 rounded-[20px]"
+      style={{ color: tokens.text }}
     >
       {/* Question header */}
       <div className="flex flex-wrap justify-between items-start gap-2">

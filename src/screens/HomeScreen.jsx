@@ -57,7 +57,7 @@ const ACTIVE_FEED_LIMIT = 150;
 const WARM_FEED_LIMIT = 500;
 const MAX_PENDING_NEW_POSTS = 50;
 const PENDING_POSTS_TTL_MS = 30000;
-const PREDICTIVE_PRELOAD_SCROLL_RATIO = 0.6;
+const PREDICTIVE_PRELOAD_SCROLL_RATIO = 0.45;
 // Reward-ad watch duration. Must be >= 5 (server minimum) and a whole number of
 // 30s blocks so the server's AD_REWARD_PER_30S formula credits exactly one block.
 const AD_WATCH_SECONDS = 30;
@@ -1675,6 +1675,20 @@ export default function HomeScreen() {
       mediaPreloaderRef.current.preloadNext(feed, endIndex);
     }
   }, [hasMore, feed, tuning.isLiteMode, tuning.saveData, tuning.networkQuality]);
+
+  // A first page that does not fill the viewport never fires `rangeChanged`
+  // near its end, so the user could hit the bottom before the next page even
+  // started loading. Warm one page in the background as soon as the first page
+  // is short.
+  useEffect(() => {
+    if (!hasMore || status !== STATUS.SUCCESS || feed.length === 0) return undefined;
+    if (feed.length >= tuning.feedPageSize) return undefined;
+    if (isLoadingRef.current || preloadLockRef.current || tuning.saveData || tuning.networkQuality === 'poor') return undefined;
+    const timer = setTimeout(() => {
+      if (mountedRef.current) loadFeedRef.current?.(false, false, true);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [hasMore, feed.length, status, tuning.feedPageSize, tuning.saveData, tuning.networkQuality]);
 
   // Realtime updates with separate insertedIds tracking
   useEffect(() => {

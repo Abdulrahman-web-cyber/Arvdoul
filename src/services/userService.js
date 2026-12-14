@@ -888,10 +888,14 @@ class ProfessionalUserService {
     if (relationEdge) {
       relationshipFlags.isBlocking = relationEdge.isBlocking;
       relationshipFlags.isBlockedBy = relationEdge.isBlockedBy;
+      relationshipFlags.isBlocked = relationEdge.isBlocked;
       relationshipFlags.isMuted = relationEdge.isMuted;
       relationshipFlags.isRestricted = relationEdge.isRestricted;
       relationshipFlags.isFollowing = relationEdge.isFollowing;
+      relationshipFlags.isFollower = relationEdge.isFollower;
       relationshipFlags.isMutualFriend = relationEdge.isMutualFriend;
+      relationshipFlags.requestStatus = relationEdge.requestStatus || null;
+      relationshipFlags.relationshipResolved = true;
     }
 
     // Single decision: the engine resolves capabilities from the relation,

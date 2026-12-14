@@ -28,16 +28,13 @@ const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
 const logger = functions.logger;
 const { checkRateLimit } = require('./rateLimit');
-const { checkIsAdmin, getRuntimeConfig } = require('./auth');
+const { checkIsAdmin, getRuntimeConfig, getUserIdFromContext } = require('./auth');
 
 // ----------------------------------------------------------------------
 //  Shared helpers
 // ----------------------------------------------------------------------
 function validateAuth(context) {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  return context.auth.uid;
+  return getUserIdFromContext(context);
 }
 
 function stripHtml(value) {

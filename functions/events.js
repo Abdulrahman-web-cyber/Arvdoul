@@ -100,6 +100,7 @@ function isOpenForRegistration(event) {
  * same person (double counters) and promoted into a full or cancelled event.
  */
 async function promoteNextWaitlisted(ref) {
+  const paidEventsEnabled = await isFlagEnabled('monetization.paid_events');
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
@@ -110,18 +111,90 @@ async function promoteNextWaitlisted(ref) {
     const registered = Number(event.stats?.attendeeCount) || 0;
     if (capacity > 0 && registered >= capacity) return null;
 
-    const next = Object.entries(event.attendees || {})
+    const candidates = Object.entries(event.attendees || {})
       .filter(([, a]) => a && a.status === 'waitlisted')
-      .sort((a, b) => (a[1].registeredAt?.seconds || 0) - (b[1].registeredAt?.seconds || 0))[0];
-    if (!next) return null;
+      .sort((a, b) => (a[1].registeredAt?.seconds || 0) - (b[1].registeredAt?.seconds || 0));
 
-    const [uid] = next;
-    tx.update(ref, {
+    // Promote the oldest waitlisted attendee whose tier can actually be
+    // fulfilled. A paid tier on a disabled flag, an unknown tier or a sold-out
+    // tier must not become a free/oversold seat for the next person in line.
+    let selected = null;
+    for (const [candidateUid, attendee] of candidates) {
+      const pricing = resolveEventTierPricing(event, attendee?.ticketTier);
+      const requiresPayment = pricing.priceCoins > 0 && candidateUid !== event.organizerId;
+      if (requiresPayment && !paidEventsEnabled) continue;
+      if (
+        pricing.matchedTier &&
+        Number(pricing.matchedTier.quantity) > 0 &&
+        Number(pricing.matchedTier.soldCount || 0) >= Number(pricing.matchedTier.quantity)
+      ) continue;
+      selected = { uid: candidateUid, ...pricing };
+      break;
+    }
+    if (!selected) return null;
+
+    const { uid, tierName, priceCoins, matchedTierIndex } = selected;
+    const requiresPayment = priceCoins > 0 && uid !== event.organizerId;
+
+    const patch = {
       [`attendees.${uid}.status`]: 'registered',
       'stats.waitlistCount': FieldValue.increment(-1),
       'stats.attendeeCount': FieldValue.increment(1),
       updatedAt: FieldValue.serverTimestamp(),
-    });
+    };
+    if (matchedTierIndex >= 0 && Array.isArray(event.tickets?.tiers)) {
+      patch['tickets.tiers'] = event.tickets.tiers.map((tier, idx) =>
+        idx === matchedTierIndex
+          ? { ...tier, soldCount: Math.max(0, Number(tier?.soldCount || 0)) + 1 }
+          : tier
+      );
+    }
+
+    if (requiresPayment) {
+      if (!event.organizerId) return null;
+      const ticketRef = db.collection('event_tickets').doc(`${snap.id}_${uid}`);
+      const idempotencyKey = `evt_waitlist_${snap.id}_${uid}`;
+      const settlement = await settlePurchasedGift(tx, {
+        senderUid: uid,
+        recipientUid: event.organizerId,
+        coinUnits: priceCoins,
+        sourceType: 'event_ticket',
+        sourceId: ticketRef.id,
+        idempotencyKey,
+        metadata: {
+          eventId: snap.id,
+          eventTitle: String(event.title || '').slice(0, 120),
+          ticketTier: tierName,
+          promotedFromWaitlist: true,
+        },
+      });
+      const ticketCode = `ARV-${String(snap.id).slice(0, 4).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      tx.set(ticketRef, {
+        ticketId: ticketRef.id,
+        ticketCode,
+        eventId: snap.id,
+        eventTitle: event.title || 'Event',
+        organizerId: event.organizerId,
+        userId: uid,
+        tierName,
+        coinsPaid: priceCoins,
+        eligibleValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        status: 'active',
+        idempotencyKey,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      patch[`attendees.${uid}.ticketTier`] = tierName;
+      patch[`attendees.${uid}.ticketId`] = ticketRef.id;
+      patch[`attendees.${uid}.ticketCode`] = ticketCode;
+      patch[`attendees.${uid}.coinsPaid`] = priceCoins;
+      patch[`attendees.${uid}.paymentStatus`] = 'paid';
+    }
+
+    tx.update(ref, patch);
     tx.set(db.doc(`users/${uid}`), {
       attendingEvents: FieldValue.arrayUnion(snap.id),
       updatedAt: FieldValue.serverTimestamp(),
@@ -237,6 +310,17 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
     }
 
     const { tierName, priceCoins, matchedTier, matchedTierIndex } = resolveEventTierPricing(event, ticketTier);
+    const tiers = Array.isArray(event?.tickets?.tiers) ? event.tickets.tiers : [];
+    // A tiered paid event must resolve the requested tier; otherwise an unknown
+    // label falls through as price 0 and registers for free.
+    if (
+      !isInterestedRequest &&
+      event?.tickets?.isFree !== true &&
+      tiers.length > 0 &&
+      matchedTierIndex < 0
+    ) {
+      throw httpError('invalid-argument', 'Select a valid ticket tier for this event.');
+    }
     if (
       !isInterestedRequest &&
       status === 'registered' &&

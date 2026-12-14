@@ -274,6 +274,7 @@ jobs:
           src/__tests__/swUpdateFlow.test.js
           src/__tests__/lazyChunkAndNotificationPagingGuard.test.js
           src/__tests__/callableAuthGate.test.js
+          src/__tests__/accountSecurityHardening.test.js
           src/__tests__/deployIntegrity.test.js
           src/__tests__/functionsInventoryGuard.test.js
           src/__tests__/adminAuditGuard.test.js
@@ -321,6 +322,7 @@ jobs:
           src/__tests__/conversationPaginationService.test.js
           src/__tests__/lifecycleIntegrityGuards.test.js
           src/__tests__/platformHardeningBatch.test.js
+          src/__tests__/nextBatchHardening.test.js
           src/__tests__/platformReliabilityBatch.test.js
           src/__tests__/commentAndMediaLifecycleGuards.test.js
           src/__tests__/messagingInboxBlockFiltering.test.js

@@ -60,6 +60,13 @@ describe('firestore.rules syntax', () => {
     expect(rules).toContain("collection.matches('messages_[0-9]{4}_[0-9]{2}')");
   });
 
+  test('signed-in means a verified email/phone session, not merely a password login', () => {
+    expect(rules).toContain('function isVerifiedSession()');
+    expect(rules).toContain("request.auth.token.get('email_verified', false) == true");
+    expect(rules).toContain("request.auth.token.get('phone_number', null) != null");
+    expect(rules).toMatch(/function isSignedIn\(\)\s*\{\s*return isVerifiedSession\(\);/);
+  });
+
   test('no read rule evaluates request.resource (null on read → denies everyone)', () => {
     // `request.resource` exists only for create/update. On a read it is null, so
     // `request.resource.data.x` throws and the rule denies the read for
@@ -378,6 +385,33 @@ describe('firestore.rules adversarial checks (emulator)', () => {
   let reachable = false;
   beforeAll(async () => { reachable = await emulatorReachable(); });
 
+  test('an unverified email/password session cannot write content', async () => {
+    if (!reachable) {
+      console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live checks`);
+      return;
+    }
+    const { initializeTestEnvironment, assertFails } = await import('@firebase/rules-unit-testing');
+    const { doc, setDoc, serverTimestamp } = await import('firebase/firestore');
+
+    const env = await initializeTestEnvironment({
+      projectId: 'arvdoul-rules-unverified',
+      firestore: { rules, host: emulatorHost.split(':')[0], port: Number(emulatorHost.split(':')[1]) },
+    });
+    try {
+      const unverified = env.authenticatedContext('unverified', {
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      }).firestore();
+      await assertFails(setDoc(doc(unverified, 'posts/p1'), {
+        authorId: 'unverified', authorName: 'x', authorIsPrivate: false,
+        status: 'published', visibility: 'public', isDeleted: false,
+        createdAt: serverTimestamp(), stats: { likes: 0, comments: 0, saves: 0, shares: 0 },
+      }));
+    } finally {
+      await env.cleanup();
+    }
+  });
+
   test('friend request transactions can read missing ids and accept mutual friendship safely', async () => {
     if (!reachable) {
       console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live checks`);
@@ -398,9 +432,9 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         await setDoc(doc(ctx.firestore(), 'users/bob'), { uid: 'bob', isPrivate: false });
       });
 
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
-      const mallory = env.authenticatedContext('mallory').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const mallory = env.authenticatedContext('mallory', { email_verified: true }).firestore();
       const requestRef = doc(alice, 'friend_requests/alice_bob');
 
       // This is the exact first operation in sendFriendRequest(): read the
@@ -486,8 +520,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
     });
     try {
       await env.clearFirestore(); // clean DB: init does not wipe prior data
-      const alice = env.authenticatedContext('alice');
-      const bob = env.authenticatedContext('bob');
+      const alice = env.authenticatedContext('alice', { email_verified: true });
+      const bob = env.authenticatedContext('bob', { email_verified: true });
 
       // Server-authoritative analytics: no client writes (audit N010/N019).
       await assertFails(setDoc(doc(alice.firestore(), 'profile_analytics/bob'), { totalViews: 999 }));
@@ -521,9 +555,9 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           participants: ['host'], listeners: [{ id: 'host' }], audienceCount: 1, raisedHands: [],
         });
       });
-      const host = env.authenticatedContext('host').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
-      const carol = env.authenticatedContext('carol').firestore();
+      const host = env.authenticatedContext('host', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const carol = env.authenticatedContext('carol', { email_verified: true }).firestore();
 
       // A member joins: adds ONLY themselves, count tracks the roster.
       await assertSucceeds(updateDoc(doc(bob, 'spaces/s1'), {
@@ -575,8 +609,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           gifts: [],
         });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       // A non-author may bump the reaction aggregate (the real reaction path).
       await assertSucceeds(updateDoc(doc(bob, 'posts/p1'), {
@@ -625,8 +659,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           readBy: ['alice'], deliveredTo: ['alice'],
         });
       });
-      const bob = env.authenticatedContext('bob').firestore();
-      const carol = env.authenticatedContext('carol').firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const carol = env.authenticatedContext('carol', { email_verified: true }).firestore();
 
       // The real receipt path: a participant appends ONLY their own uid.
       await assertSucceeds(updateDoc(doc(bob, 'conversations/g1/messages/m1'),
@@ -665,8 +699,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           likes: 0, dislikes: 0, likesBy: [], dislikesBy: [],
         });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       // The real like path: a non-author appends their uid to the array.
       await assertSucceeds(updateDoc(doc(bob, 'comments/c1'), { likesBy: arrayUnion('bob') }));
@@ -702,9 +736,9 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         await setDoc(doc(db, 'incidents/i1'), { reporterId: 'alice', description: 'x' });
       });
 
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
-      const carol = env.authenticatedContext('carol').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const carol = env.authenticatedContext('carol', { email_verified: true }).firestore();
 
       // N020 — last_messages: participant reads, outsider cannot (was world-readable).
       await assertSucceeds(getDoc(doc(alice, 'last_messages/c1')));
@@ -767,8 +801,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         await setDoc(doc(db, 'follows/bob_alice'), { followerId: 'bob', followingId: 'alice' });
       });
 
-      const alice = env.authenticatedContext('alice').firestore();
-      const dave = env.authenticatedContext('dave').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const dave = env.authenticatedContext('dave', { email_verified: true }).firestore();
 
       // alice<->bob are mutual friends and bob allows 'friends' — alice may DM.
       await assertSucceeds(setDoc(doc(alice, 'conversations/direct_alice_bob'), dm('alice', 'bob')));
@@ -793,7 +827,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           senderId: 'dave', recipientId: 'carol', status: 'pending',
         });
       });
-      const carol = env.authenticatedContext('carol').firestore();
+      const carol = env.authenticatedContext('carol', { email_verified: true }).firestore();
       await assertSucceeds(setDoc(doc(carol, 'conversations/direct_carol_dave'), dm('carol', 'dave')));
 
       // N205 — the request doc id MUST match the payload. dave forges an id
@@ -811,7 +845,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       await assertSucceeds(setDoc(doc(dave, 'message_requests/erin_dave'), {
         senderId: 'dave', recipientId: 'erin', status: 'pending',
       }));
-      const erin = env.authenticatedContext('erin').firestore();
+      const erin = env.authenticatedContext('erin', { email_verified: true }).firestore();
       await assertFails(setDoc(doc(dave, 'conversations/direct_dave_erin'), dm('dave', 'erin')));
       await assertSucceeds(setDoc(doc(erin, 'conversations/direct_dave_erin'), dm('erin', 'dave')));
 
@@ -861,8 +895,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         });
       });
 
-      const erin = env.authenticatedContext('erin').firestore();
-      const dave = env.authenticatedContext('dave').firestore();
+      const erin = env.authenticatedContext('erin', { email_verified: true }).firestore();
+      const dave = env.authenticatedContext('dave', { email_verified: true }).firestore();
 
       // The blocked party (erin) cannot open a DM with her blocker (dave) …
       await assertFails(setDoc(doc(erin, 'conversations/direct_dave_erin'), dm('erin', 'dave')));
@@ -913,8 +947,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         where('conversationId', '==', 'c1'),
         where('messageId', 'in', ['m1', 'm2'])
       );
-      await assertSucceeds(getDocs(cgQuery(env.authenticatedContext('alice').firestore())));
-      await assertFails(getDocs(cgQuery(env.authenticatedContext('carol').firestore())));
+      await assertSucceeds(getDocs(cgQuery(env.authenticatedContext('alice', { email_verified: true }).firestore())));
+      await assertFails(getDocs(cgQuery(env.authenticatedContext('carol', { email_verified: true }).firestore())));
     } finally {
       await env.cleanup();
     }
@@ -941,8 +975,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       await env.withSecurityRulesDisabled(async (ctx) => {
         await setDoc(doc(ctx.firestore(), 'usernames/alice'), { userId: 'alice', username: 'alice' });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       // Bob must not be able to steal alice's username doc...
       await assertFails(setDoc(doc(bob, 'usernames/alice'), { userId: 'bob', username: 'alice' }));
@@ -961,7 +995,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
 
       // N103 — previous_usernames squatting: carol cannot pre-create a history
       // doc for a name she never held, but alice (who owns it) can record it.
-      await assertFails(setDoc(doc(env.authenticatedContext('carol').firestore(), 'previous_usernames/alice'),
+      await assertFails(setDoc(doc(env.authenticatedContext('carol', { email_verified: true }).firestore(), 'previous_usernames/alice'),
         { userId: 'carol', oldUsername: 'alice', currentUsername: 'carol2' }));
       await assertSucceeds(setDoc(doc(alice, 'previous_usernames/alice'),
         { userId: 'alice', oldUsername: 'alice', currentUsername: 'alice2' }));
@@ -991,9 +1025,9 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       await env.withSecurityRulesDisabled(async (ctx) => {
         await setDoc(doc(ctx.firestore(), 'conversations/c1'), { participants: ['alice', 'bob'], admins: ['alice'], type: 'group' });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
-      const carol = env.authenticatedContext('carol').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const carol = env.authenticatedContext('carol', { email_verified: true }).firestore();
 
       const invite = { conversationId: 'c1', createdBy: 'alice', uses: 0 };
 
@@ -1046,8 +1080,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         await setDoc(doc(db, 'posts/pub1'), { authorId: 'alice', authorIsPrivate: false, visibility: 'public', status: 'published', isDeleted: false, createdAt: 1 });
         await setDoc(doc(db, 'posts/draft1'), { authorId: 'alice', authorIsPrivate: false, visibility: 'public', status: 'draft', isDeleted: false, createdAt: 2 });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       // The exact public-feed shape feedService issues now succeeds...
       const publicFeed = (db) => query(collection(db, 'posts'),
@@ -1100,8 +1134,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           await setDoc(doc(db, `posts/priv${i}`), { authorId: 'alice', authorIsPrivate: true, visibility: 'public', status: 'published', isDeleted: false, expiresAt: null, createdAt: i });
         }
       });
-      const bob = env.authenticatedContext('bob').firestore();   // approved follower
-      const dave = env.authenticatedContext('dave').firestore(); // stranger
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();   // approved follower
+      const dave = env.authenticatedContext('dave', { email_verified: true }).firestore(); // stranger
 
       // The approved-follower shape (no authorIsPrivate constraint) is admitted
       // and returns the private author's posts.
@@ -1126,7 +1160,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       await env.withSecurityRulesDisabled(async (ctx) => {
         await setDoc(doc(ctx.firestore(), 'follow_requests/erin_alice'), { fromUserId: 'erin', toUserId: 'alice', status: 'pending' });
       });
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
       await assertSucceeds(setDoc(doc(alice, 'follows/erin_alice'), { followerId: 'erin', followingId: 'alice' }));
     } finally {
       await env.cleanup();
@@ -1159,8 +1193,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         await setDoc(doc(db, 'posts/comm1'), { authorId: 'alice', authorIsPrivate: false, communityId: 'c1', content: 'hi', type: 'text', media: [], visibility: 'community', status: 'published', isDeleted: false, createdAt: 1 });
         await setDoc(doc(db, 'posts/pub1'), { authorId: 'alice', authorIsPrivate: false, content: 'hi', type: 'text', media: [], visibility: 'public', status: 'published', isDeleted: false, createdAt: 2 });
       });
-      const bob = env.authenticatedContext('bob').firestore();   // community member
-      const dave = env.authenticatedContext('dave').firestore(); // non-member
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();   // community member
+      const dave = env.authenticatedContext('dave', { email_verified: true }).firestore(); // non-member
 
       await assertSucceeds(getDoc(doc(bob, 'posts/comm1')));
       await assertSucceeds(getDoc(doc(dave, 'posts/pub1')));
@@ -1192,8 +1226,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
     });
     try {
       await env.clearFirestore();
-      const alice = env.authenticatedContext('alice').firestore();
-      const mallory = env.authenticatedContext('mallory').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const mallory = env.authenticatedContext('mallory', { email_verified: true }).firestore();
 
       // The owner increments their own shard.
       await assertSucceeds(setDoc(doc(alice, 'daily_upload_counters/upload_alice_2026-11-08_shard_0'), {
@@ -1247,8 +1281,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           userId: 'alice', isDeleted: false, status: 'published', moderationStatus: 'pending', visibility: 'public',
         });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
       const grid = (db, uid) => query(collection(db, 'stories'), where('userId', '==', uid), where('isDeleted', '==', false), limit(30));
       await assertSucceeds(getDocs(grid(alice, 'alice')));
       await assertFails(getDocs(grid(bob, 'alice')));
@@ -1286,8 +1320,8 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           createdBy: 'alice',
         });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       // A member sends their own "left" notice (still a participant) — allowed.
       await assertSucceeds(setDoc(doc(bob, 'conversations/g1/messages/sys_bob'),
@@ -1311,11 +1345,11 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         participants: arrayRemove('bob'), participantCount: increment(-1),
       }));
       // A member cannot remove someone ELSE.
-      await assertFails(updateDoc(doc(env.authenticatedContext('carol').firestore(), 'conversations/g1'), {
+      await assertFails(updateDoc(doc(env.authenticatedContext('carol', { email_verified: true }).firestore(), 'conversations/g1'), {
         participants: arrayRemove('alice'), participantCount: increment(-1),
       }));
       // A member cannot self-promote.
-      await assertFails(updateDoc(doc(env.authenticatedContext('carol').firestore(), 'conversations/g1'), {
+      await assertFails(updateDoc(doc(env.authenticatedContext('carol', { email_verified: true }).firestore(), 'conversations/g1'), {
         admins: ['carol'],
       }));
       // The admin may remove a member.
@@ -1333,7 +1367,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
           createdBy: 'dave',
         });
       });
-      const dave = env.authenticatedContext('dave').firestore();
+      const dave = env.authenticatedContext('dave', { email_verified: true }).firestore();
       await assertSucceeds(updateDoc(doc(dave, 'conversations/g2'), {
         admins: ['erin'], 'roles.erin': 'admin',
       }));

@@ -719,22 +719,22 @@ export default function VideoEditorScreen() {
           toast.error('No speech detected or transcription unavailable.');
           return;
         }
-        const segments =
-          transcript.segments?.length > 0
-            ? transcript.segments
-            : transcript.text
-                .split(/(?<=[.!?])\s+/)
-                .filter(Boolean)
-                .map((s, idx) => ({
-                  startSec: (targetClip.startTime || 0) + idx * 3,
-                  endSec: (targetClip.startTime || 0) + (idx + 1) * 3,
-                  text: s,
-                }));
+        // Synced captions need real timestamps. Inventing a 3-second cadence
+        // produces subtitles that drift away from the speech.
+        const segments = (transcript.segments || []).filter((seg) =>
+          Number.isFinite(Number(seg?.startSec))
+          && Number.isFinite(Number(seg?.endSec))
+          && String(seg?.text || '').trim()
+        );
+        if (segments.length === 0) {
+          toast.error('Transcription returned no timestamps, so synced captions are unavailable.');
+          return;
+        }
         const captionClips = segments.map((seg, idx) => ({
           id: `caption-${Date.now()}-${idx}`,
           type: 'text',
-          startTime: Number(seg.startSec) || (targetClip.startTime || 0) + idx * 3,
-          duration: Math.max(1.2, (Number(seg.endSec) || idx * 3 + 3) - (Number(seg.startSec) || idx * 3)),
+          startTime: Number(seg.startSec),
+          duration: Math.max(1.2, Number(seg.endSec) - Number(seg.startSec)),
           text: String(seg.text || '').trim(),
           fontFamily: 'Plus Jakarta Sans',
           color: '#FFFFFF',

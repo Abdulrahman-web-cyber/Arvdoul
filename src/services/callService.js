@@ -16,7 +16,6 @@ import { pickDisplayName } from './profileReadModel.js';
 import { callFunction, FUNCTIONS, isCallableUnavailableError } from './callableService.js';
 import { CALL_STATES, CALL_TERMINAL_STATES } from '../config/messagingContracts.js';
 
-const RING_TIMEOUT_MS = 45000;
 
 const CALL_STATUS = {
   INITIATED: 'initiated',
@@ -80,63 +79,25 @@ class CallService {
   }
 
   /**
-   * One 1:1 call is one document, addressed by the two uids. A random id per
-   * peer meant each side created its OWN `calls/{id}`, subscribed to its own
-   * doc, and the two never saw each other's offer/answer — the call could never
-   * connect. Sorting the uids makes the id identical from both sides, so
-   * whichever peer opens the call screen first creates the doc and the other
-   * joins it.
-   */
-  /**
-   * The deterministic 1:1 call id. It must be byte-identical to
-   * `functions/calls.js#initiateCall`'s `call_${participants.sort().join('_')}`:
-   * the old `call_a__b` produced a *different* document, so a call the server
-   * created and the call the client joined (and the id in the incoming-call
-   * notification) were three different docs, and the two peers never converged.
-   */
-  deriveCallId(uidA, uidB) {
-    const [a, b] = [String(uidA), String(uidB)].sort();
-    return `call_${a}_${b}`;
-  }
-
-  /**
-   * Create (or reuse) the shared signaling document for a 1:1 call.
-   *  - absent            -> create it, this peer is the caller
-   *  - terminal          -> throw; only the server `initiateCall` may reset it
-   *  - already ringing/active -> leave it untouched so a late joiner does not
-   *    clobber the in-flight offer/answer
+   * Join an existing server-created signaling document.
+   *  - absent  -> throw; only `initiateCall` may create a call
+   *  - terminal -> throw; a new call must go through `initiateCall`
    * @returns {Promise<string>} callId
    */
-  async ensureCall({ conversationId, selfUid, peerId, participants, callId: explicitCallId = null }) {
+  async ensureCall({ callId: explicitCallId = null }) {
+    if (!explicitCallId) {
+      throw new Error('This call no longer exists. Start a new call.');
+    }
     const db = await this._firestore();
-    const { doc, getDoc, setDoc, serverTimestamp, Timestamp } = await this._fs();
-    const callId = explicitCallId || this.deriveCallId(selfUid, peerId);
-    const ref = doc(db, 'calls', callId);
-    const memberList = Array.from(new Set([...(participants || []), selfUid, peerId]));
-
-    // Same document shape the server `initiateCall` writes: `calleeIds` (the
-    // array the read rules and the ring watcher resolve), a ring deadline the
-    // `expireStaleCalls` sweeper can act on, and `calleeId` kept for older
-    // readers. A call written without `expiresAt` never timed out.
-    const ringFields = {
-      participants: memberList,
-      callerId: selfUid,
-      calleeId: peerId,
-      calleeIds: [peerId],
-      status: CALL_STATUS.RINGING,
-      ringTimeoutMs: RING_TIMEOUT_MS,
-      expiresAt: Timestamp.fromMillis(Date.now() + RING_TIMEOUT_MS),
-    };
-    const snap = await getDoc(ref);
+    const { doc, getDoc } = await this._fs();
+    const snap = await getDoc(doc(db, 'calls', explicitCallId));
     if (!snap.exists()) {
-      await setDoc(ref, { conversationId, ...ringFields, createdAt: serverTimestamp() });
-    } else if (CALL_TERMINAL_STATES.has(snap.data().status)) {
-      // A terminal document cannot be resurrected by a participant: the rules
-      // pin `calleeIds`/`participants`, so this update was always denied. A new
-      // call must go through `initiateCall`, which owns the reset.
+      throw new Error('This call no longer exists. Start a new call.');
+    }
+    if (CALL_TERMINAL_STATES.has(snap.data().status)) {
       throw new Error('This call has already ended. Start a new call.');
     }
-    return callId;
+    return explicitCallId;
   }
 
   /**
@@ -317,13 +278,16 @@ class CallService {
    */
   async startCall({ conversationId, selfUid, peerId, callType = 'audio' }) {
     if (!selfUid || !peerId) throw new Error('startCall requires both participants');
+    // The server owns the call id: one document per attempt keeps call history
+    // and call-log messages from overwriting each other. A live ringing call
+    // for the same pair is reused inside `initiateCall`.
     const result = await this.initiateCall({
       conversationId,
       recipientIds: [peerId],
       callType,
-      callId: this.deriveCallId(selfUid, peerId),
     });
-    const callId = result?.call?.id || this.deriveCallId(selfUid, peerId);
+    const callId = result?.call?.id;
+    if (!callId) throw new Error('The call could not be started.');
     return {
       callId,
       reused: Boolean(result?.reused),
@@ -342,20 +306,33 @@ class CallService {
   async finishCall(callId, selfUid, { connected = false, isCaller = true } = {}) {
     if (!callId) return;
     let serverTransitioned = false;
+    let terminalOutcomeRejected = false;
     try {
       if (connected) await this.updateCallSessionState(callId, 'ended', 'hangup');
       else await this.respondToCall(callId, isCaller ? 'cancel' : 'reject');
       serverTransitioned = true;
     } catch (err) {
-      logger.warn('[callService] server call teardown failed; keeping the local end write', {
-        callId, error: err?.message,
+      // A terminal call rejects a second terminal transition. That is not a
+      // transport failure: the server already recorded rejected/missed/
+      // cancelled/timed_out, and a local `ended` write would erase it.
+      const code = err?.code || '';
+      terminalOutcomeRejected = code === 'failed-precondition'
+        || code === 'permission-denied'
+        || code === 'not-found'
+        || code === 'already-exists';
+      logger.warn('[callService] server call teardown failed', {
+        callId,
+        code,
+        error: err?.message,
+        keptServerOutcome: terminalOutcomeRejected,
       });
     }
-    // The server already wrote `ended`/`cancelled`/`rejected`. A bare local
-    // `ended` write would overwrite the real outcome (a declined call would
-    // look like a normal hang-up), so it is only a fallback when the callable
-    // was unreachable.
-    if (!serverTransitioned) await this.endCall(callId, selfUid);
+    // Only fall back when the callable was unreachable and the server outcome
+    // is not already terminal.
+    if (!serverTransitioned && !terminalOutcomeRejected) await this.endCall(callId, selfUid);
+    await this.clearIceCandidates(callId).catch((err) => {
+      logger.debug('[callService] ICE cleanup skipped', { callId, error: err?.message });
+    });
   }
 
   async respondToCall(callId, action) {
@@ -505,6 +482,18 @@ class CallService {
     const db = await this._firestore();
     const { collection, addDoc } = await this._fs();
     await addDoc(collection(db, 'calls', callId, 'ice'), { candidate, from: fromUid });
+  }
+
+  /** Delete this call's signaling candidates after the call is over. */
+  async clearIceCandidates(callId) {
+    if (!callId) return;
+    const db = await this._firestore();
+    const { collection, getDocs, query, limit, writeBatch } = await this._fs();
+    const snap = await getDocs(query(collection(db, 'calls', callId, 'ice'), limit(200)));
+    if (snap.empty) return;
+    const batch = writeBatch(db);
+    snap.docs.forEach((docSnap) => batch.delete(docSnap.ref));
+    await batch.commit();
   }
 
   /** Subscribe to ICE candidates authored by the peer. Returns unsubscribe. */

@@ -77,7 +77,8 @@ import {
 import { useAdaptiveMaterial } from "../../hooks/useAdaptiveMaterial.js";
 import { fetchAdminStatus } from "../../services/callableService.js";
 import { readWarmAdminStatus, writeWarmAdminStatus } from "../../utils/localContentCache.js";
-import { tokens, BRAND_GRADIENT, brandCanvasBackground } from "../../design-system/tokens.js";
+import { resolveSubscriptionEntitlement } from "../../shared/levelConfig.cjs";
+import { tokens, BRAND_GRADIENT, brandCanvasBackground, brandRgba } from "../../design-system/tokens.js";
 import { LazyImage } from "../../components/Shared/LazyImage";
 import { Dialog } from "../../components/UI/Dialog.jsx";
 import { cn } from "../../lib/utils";
@@ -171,6 +172,20 @@ export default function MenuScreen() {
       });
     return () => { cancelled = true; };
   }, [activeUid]);
+
+  const activePlan = useMemo(() => {
+    const mirrored = activeUser?.subscription && typeof activeUser.subscription === "object"
+      ? activeUser.subscription
+      : (activeUser?.subscriptionTier
+        ? {
+            tier: activeUser.subscriptionTier,
+            status: activeUser.subscriptionStatus || "active",
+            currentPeriodEnd: activeUser.subscriptionCurrentPeriodEnd || null,
+          }
+        : null);
+    const entitlement = mirrored ? resolveSubscriptionEntitlement(mirrored, Date.now()) : null;
+    return entitlement?.active && entitlement.tier ? { tier: entitlement.tier } : null;
+  }, [activeUser]);
 
   const userDisplayName = resolveActorName(
     [activeUser?.displayName, activeUser?.name],
@@ -758,8 +773,29 @@ export default function MenuScreen() {
               path: "/admin",
               badge: "Admin",
             },
+            {
+              id: "admin-access",
+              category: "system",
+              icon: Shield,
+              label: "Admin & Owner Access",
+              description: "Claim ownership or manage the admin roster",
+              color: tokens.color.semantic.warning,
+              path: "/admin/access",
+              badge: null,
+            },
           ]
-        : []),
+        : [
+            {
+              id: "admin-access",
+              category: "system",
+              icon: Shield,
+              label: "Admin & Owner Access",
+              description: "Platform owners can claim their first admin grant here",
+              color: tokens.color.semantic.warning,
+              path: "/admin/access",
+              badge: null,
+            },
+          ]),
       {
         id: "help",
         category: "system",
@@ -807,23 +843,41 @@ export default function MenuScreen() {
     }
   }, [signOut, navigate]);
 
-  const categories = [
-    { id: "all", label: "All Hub" },
-    { id: "community", label: "Digital Nation" },
-    { id: "creator", label: "Creator Studio" },
-    { id: "social", label: "Social & Feeds" },
-    { id: "system", label: "Settings" },
-  ];
+  const categories = useMemo(() => {
+    const definitions = [
+      { id: "all", label: "All Hub" },
+      { id: "community", label: "Digital Nation" },
+      { id: "creator", label: "Creator Studio" },
+      { id: "social", label: "Social & Feeds" },
+      { id: "system", label: "Settings" },
+    ];
+    return definitions.map((cat) => ({
+      ...cat,
+      count: cat.id === "all"
+        ? allHubItems.length
+        : allHubItems.filter((item) => item.category === cat.id).length,
+    }));
+  }, [allHubItems]);
 
   return (
     <div
       data-material-tier={materialTier}
       className={cn(
-        "min-h-screen transition-colors duration-200",
+        "relative min-h-screen overflow-hidden transition-colors duration-200",
         isDark ? "text-white" : "text-slate-900"
       )}
       style={{ background: brandCanvasBackground(isDark) }}
     >
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          className="absolute -top-28 right-0 h-72 w-72 rounded-full blur-3xl opacity-30"
+          style={{ background: `radial-gradient(circle, ${brandRgba(0.35)} 0%, transparent 72%)` }}
+        />
+        <div
+          className="absolute top-[42%] -left-24 h-64 w-64 rounded-full blur-3xl opacity-20"
+          style={{ background: `radial-gradient(circle, ${brandRgba(0.24)} 0%, transparent 74%)` }}
+        />
+      </div>
       <div className="relative z-10 max-w-4xl mx-auto px-4 py-6 pb-28">
         {/* Citizen Passport Identity Card */}
         <motion.section
@@ -879,6 +933,12 @@ export default function MenuScreen() {
                   {isCreator && (
                     <span className="px-2 py-0.5 rounded-md bg-arvdoul-purple/15 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-300 text-[10px] font-extrabold uppercase tracking-wider">
                       Creator
+                    </span>
+                  )}
+                  {activePlan?.tier && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-300 text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1">
+                      <Crown className="w-3 h-3" aria-hidden="true" />
+                      {activePlan.tier}
                     </span>
                   )}
                 </div>
@@ -994,6 +1054,10 @@ export default function MenuScreen() {
                       : "bg-white border-slate-200/80 hover:border-arvdoul-purple/40 shadow-sm"
                   )}
                 >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"
+                  />
                   <div className="flex items-start justify-between mb-3">
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md"
@@ -1075,6 +1139,19 @@ export default function MenuScreen() {
               </button>
               <button
                 type="button"
+                onClick={() => navigate("/subscription")}
+                className={cn(
+                  "flex-1 md:flex-initial px-3.5 min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5",
+                  isDark
+                    ? "bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/15 text-amber-300"
+                    : "bg-amber-50 border-amber-200 hover:bg-amber-100 text-amber-700"
+                )}
+              >
+                <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                {activePlan ? "Manage Plan" : "Go Premium"}
+              </button>
+              <button
+                type="button"
                 onClick={() => navigate("/creator-payout")}
                 className={cn(
                   "flex-1 md:flex-initial px-3.5 min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer",
@@ -1143,11 +1220,28 @@ export default function MenuScreen() {
                   )}
                   style={isActive ? { background: BRAND_GRADIENT } : undefined}
                 >
-                  {cat.label}
+                  <span>{cat.label}</span>
+                  <span className={cn(
+                    "ml-1.5 text-[10px] tabular-nums",
+                    isActive ? "text-white/75" : isDark ? "text-slate-500" : "text-slate-400"
+                  )}>
+                    {cat.count}
+                  </span>
                 </button>
               );
             })}
           </div>
+        </div>
+
+        <div className="flex items-center justify-between px-1 mb-2">
+          <span className={cn("text-[11px] font-semibold", isDark ? "text-slate-400" : "text-slate-500")}>
+            {filteredItems.length} of {allHubItems.length} systems
+          </span>
+          {searchQuery && (
+            <span className={cn("text-[11px] truncate max-w-[50%]", isDark ? "text-slate-500" : "text-slate-400")}>
+              Filtered by “{searchQuery}”
+            </span>
+          )}
         </div>
 
         {/* Hub Directory Grid */}
@@ -1166,7 +1260,7 @@ export default function MenuScreen() {
                 variants={motionEnabled ? itemVariants : undefined}
                 onClick={() => navigate(item.path)}
                 className={cn(
-                  "p-4 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[76px]",
+                  "relative overflow-hidden p-4 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[76px]",
                   blurEnabled && "backdrop-blur-xl",
                   isDark
                     ? (blurEnabled
@@ -1175,6 +1269,10 @@ export default function MenuScreen() {
                     : "bg-white border-slate-200/80 hover:border-arvdoul-purple/40 shadow-sm"
                 )}
               >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"
+                />
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
                     className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105"

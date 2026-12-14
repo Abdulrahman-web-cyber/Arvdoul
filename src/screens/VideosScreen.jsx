@@ -181,7 +181,7 @@ const VideosScreen = () => {
           onCreateVideo={() => navigate('/create-post?type=video')}
           viewMode={viewMode}
           onToggleViewMode={() => setViewMode('grid')}
-          onOpenReels={() => navigate('/reels')}
+          onOpenReels={() => navigate('/sparks?view=reels')}
           externalFollowStates={followStates}
           onCreatorFollowStateChange={setCreatorFollowState}
         />
@@ -198,7 +198,7 @@ const VideosScreen = () => {
           feedType={feedType}
           onFeedTypeChange={handleTabChange}
           onSwitchToFeed={() => setViewMode('feed')}
-          onOpenReels={() => navigate('/reels')}
+          onOpenReels={() => navigate('/sparks?view=reels')}
           onOpenSearch={() => navigate('/search')}
           onVideoClick={(video, index) => {
             setCurrentIndex(index);
@@ -291,7 +291,7 @@ const GridView = memo(({
                 }`}
               >
                 <Flame className="w-4 h-4 text-pink-500" />
-                <span>Reels</span>
+                <span>Sparks Player</span>
               </button>
 
               <button

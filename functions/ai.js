@@ -20,6 +20,7 @@
 
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
+const { getUserIdFromContext } = require('./auth');
 
 const db = admin.firestore();
 
@@ -119,14 +120,8 @@ function sanitizePrompt(prompt) {
 exports.generateAIContent = functions
   .runWith({ memory: '256MB', timeoutSeconds: 120 })
   .https.onCall(async (data, context) => {
-    // 1. Auth
-    if (!context.auth) {
-      throw new functions.https.HttpsError(
-        'unauthenticated',
-        'You must be signed in to use AI Studio.'
-      );
-    }
-    const uid = context.auth.uid;
+    // 1. Auth (verified session only — callables bypass Firestore rules)
+    const uid = getUserIdFromContext(context);
 
     // 2. Input
     const prompt = sanitizePrompt(data && data.prompt);

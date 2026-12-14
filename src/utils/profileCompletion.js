@@ -244,6 +244,14 @@ export function isSetupRoute(pathname) {
 export function safeReturnPath(from) {
   if (!from || typeof from !== 'string') return '/home';
   if (!from.startsWith('/') || from.startsWith('//')) return '/home';
+  // `/\evil.com` is same-origin through react-router's navigate() but becomes
+  // protocol-relative if any sink ever uses location.assign. Reject backslashes
+  // and control characters outright.
+  const hasControlChar = Array.from(from).some((char) => {
+    const code = char.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
+  if (from.includes('\\') || hasControlChar) return '/home';
   if (from === '/') return '/home';
   if (isGuestRoute(from) || isVerificationRoute(from) || isSetupRoute(from)) return '/home';
   return from;

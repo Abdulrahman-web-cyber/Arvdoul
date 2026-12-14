@@ -215,9 +215,9 @@ describe('party-scoped read rules reference writer-set fields', () => {
           senderId: 'alice', receiverId: 'bob', postId: 'p1', giftType: 'rose', value: 5,
         });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
-      const carol = env.authenticatedContext('carol').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const carol = env.authenticatedContext('carol', { email_verified: true }).firestore();
 
       await expect(fsMod.getDoc(fsMod.doc(alice, 'gift_transactions/g1'))).resolves.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(bob, 'gift_transactions/g1'))).resolves.toBeDefined();

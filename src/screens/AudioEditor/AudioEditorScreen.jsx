@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Upload, Mic, Square, X } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../lib/utils';
 import { tokens } from '../../design-system/tokens.js';
 import StudioHeader from './components/StudioHeader';
@@ -72,6 +73,7 @@ function computeWaveformPeaks(audioBuffer, samples = 240) {
 export default function AudioEditorScreen() {
   const { theme } = useTheme();
   const isDark = theme !== 'light';
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -456,17 +458,27 @@ export default function AudioEditorScreen() {
         return;
       }
 
-      const url = URL.createObjectURL(wavBlob);
+      if (!user?.uid) {
+        throw new Error('sign_in_required');
+      }
+      // Persist the master first. A session-only blob: URL produces a download
+      // link that dies on reload and is unreachable from any other device.
+      const uploaded = await audioEditorService.uploadExportedAudio(wavBlob, user.uid, {
+        mimeType: 'audio/wav',
+        extension: 'wav',
+      });
       const a = document.createElement('a');
-      a.href = url;
+      a.href = uploaded.url;
       a.download = `${projectName}.wav`;
+      a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
       toast.success(`Exported mixdown (${(wavBlob.size / 1024).toFixed(0)} KB WAV)`);
-    } catch {
-      toast.error('Export failed — ensure at least one audible track clip is active.');
+    } catch (error) {
+      toast.error(error?.message === 'sign_in_required'
+        ? 'Sign in to export and save your mix.'
+        : 'Export failed — ensure at least one audible track clip is active.');
     } finally {
       setExporting(false);
     }

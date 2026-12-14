@@ -81,6 +81,42 @@ const handleError = (err) => {
   return new functions.https.HttpsError('internal', err.message || 'Unexpected error');
 };
 
+/**
+ * Mirror the Stripe-backed entitlement onto the public user projection.
+ *
+ * `subscriptions/{uid}` is owner-readable but the rest of the app (premium
+ * badge, upload tier) hydrates `users/{uid}` in batches. The mirror is written
+ * only here; `firestore.rules` treats these fields as server-authoritative so a
+ * client cannot mint a plan.
+ */
+async function syncUserSubscriptionEntitlement(uid, subData) {
+  if (!uid) return;
+  const entitlement = resolveSubscriptionEntitlement(subData || {}, Date.now());
+  const activeTier = entitlement.active ? (entitlement.tier || null) : null;
+  const status = String(subData?.status || (activeTier ? 'active' : 'inactive')).toLowerCase();
+  const payload = {
+    isPremium: Boolean(activeTier),
+    subscriptionTier: activeTier,
+    subscriptionStatus: status,
+    subscription: activeTier ? {
+      tier: activeTier,
+      status,
+      cancelAtPeriodEnd: Boolean(subData?.cancelAtPeriodEnd),
+      currentPeriodEnd: subData?.currentPeriodEnd || null,
+      gracePeriodEndsAt: subData?.gracePeriodEndsAt || null,
+      lastPaymentFailedAt: subData?.lastPaymentFailedAt || null,
+    } : null,
+    subscriptionUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+  try {
+    await admin.firestore().collection('users').doc(uid).update(payload);
+  } catch (err) {
+    // The subscription itself is already settled; a missing/blocked profile
+    // mirror must not turn a successful payment into a failed callable.
+    logger.warn('Subscription entitlement mirror failed', { uid, error: err?.message });
+  }
+}
+
 /** Double‑entry ledger: creates two immutable ledger entries (one debit, one credit). */
 const createLedgerEntry = (transaction, debitAccount, creditAccount, amount, metadata = {}) => {
   const entriesRef = admin.firestore().collection('ledger_entries');
@@ -1379,6 +1415,13 @@ async function _applyStripeReversal({
               endedAt: admin.firestore.FieldValue.serverTimestamp(),
               updatedAt: admin.firestore.FieldValue.serverTimestamp(),
             }, { merge: true });
+            t.set(db.collection('users').doc(userId), {
+              isPremium: false,
+              subscriptionTier: null,
+              subscriptionStatus: 'canceled',
+              subscription: null,
+              subscriptionUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            }, { merge: true });
           }
         }
       }
@@ -1719,6 +1762,11 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           lastFailedInvoice: invoice.id || null,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
+        await syncUserSubscriptionEntitlement(subUid, {
+          ...(subSnap.data() || {}),
+          status: 'past_due',
+          gracePeriodEndsAt: graceEndsAt,
+        });
         await Promise.allSettled([
           writeNotification(subUid, {
             type: 'subscription_payment_failed',
@@ -1786,6 +1834,12 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           ...(periodEnd ? { currentPeriodEnd: admin.firestore.Timestamp.fromMillis(periodEnd * 1000) } : {}),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
+        await syncUserSubscriptionEntitlement(updatedQuery.docs[0].id, {
+          ...(subSnap.data() || {}),
+          status,
+          cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
+          ...(periodEnd ? { currentPeriodEnd: new Date(periodEnd * 1000) } : {}),
+        });
       }
       break;
     }
@@ -1846,6 +1900,10 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           endedAt: admin.firestore.FieldValue.serverTimestamp(),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
+        await syncUserSubscriptionEntitlement(delQuery.docs[0].id, {
+          ...(subSnap.data() || {}),
+          status: 'canceled',
+        });
       }
       break;
     }
@@ -2851,6 +2909,15 @@ exports.changeSubscriptionTier = functions.https.onCall(async (data, context) =>
       });
     });
 
+    await syncUserSubscriptionEntitlement(uid, {
+      ...subData,
+      status: updatedSub?.status || subData.status,
+      tier: targetTier,
+      currentPeriodEnd: updatedSub?.current_period_end
+        ? new Date(Number(updatedSub.current_period_end) * 1000)
+        : subData.currentPeriodEnd,
+    });
+
     await writeNotification(uid, {
       type: 'subscription_updated',
       senderId: 'system',
@@ -3158,6 +3225,14 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
       return resultData;
     });
 
+    await syncUserSubscriptionEntitlement(uid, {
+      status: sub.status === 'trialing' ? 'trialing' : 'active',
+      tier,
+      cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+      currentPeriodEnd: sub.current_period_end
+        ? new Date(Number(sub.current_period_end) * 1000)
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
     logEvent('subscription_created', { uid, tier });
     return result;
     } finally {
@@ -3270,6 +3345,11 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
         processedAt: serverTS(), expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       });
       return resultData;
+    });
+    await syncUserSubscriptionEntitlement(uid, {
+      ...(subSnap.data() || {}),
+      status: result.status,
+      cancelAtPeriodEnd: true,
     });
     return result;
   } catch (err) { throw handleError(err); }

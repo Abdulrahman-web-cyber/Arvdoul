@@ -381,6 +381,10 @@ export default function ExportModal({
       const step = 1 / fps;
       if (audioCtx) await audioCtx.resume().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:357'));
 
+      // MediaRecorder captures the canvas in wall-clock time. Rendering frames
+      // as fast as the loop allows produced a short, time-compressed file with
+      // drifting audio, so pace each frame to its timestamp.
+      const exportStartMs = performance.now();
       for (let frame = 0; frame < totalFrames; frame++) {
         if (cancelRef.current) break;
         const t = frame * step;
@@ -430,7 +434,8 @@ export default function ExportModal({
 
         drawFrame(ctx, W, H, t);
         setExportProgress(Math.min(100, Math.round((frame / totalFrames) * 100)));
-        await sleep(0);
+        const remainingMs = exportStartMs + (frame + 1) * step * 1000 - performance.now();
+        if (remainingMs > 0) await sleep(remainingMs);
       }
 
       if (recorder.state !== 'inactive') {

@@ -109,11 +109,14 @@ describe('N599-N604 · Call lifecycle is server-authoritative and single-documen
     expect(startCallBody.slice(0, 800)).toMatch(/this\.initiateCall\(/);
   });
 
-  test('N600 the client call id matches the server derivation', () => {
+  test('N600 the server issues a fresh id per call attempt', () => {
     const client = read('src/services/callService.js');
     const server = read('functions/calls.js');
-    expect(client).toMatch(/`call_\$\{participants\.sort\(\)\.join\('_'\)\}`/);
-    expect(server).toMatch(/call_\$\{.*\.sort\(\)\.join\('_'\)\}/);
+    expect(server).toMatch(/db\.collection\('calls'\)\.doc\(\)/);
+    // Reusing the pair id overwrote the previous call document and its call-log
+    // message, so the client must join whatever id the callable returned.
+    expect(client).not.toContain('deriveCallId');
+    expect(client).toMatch(/this\.initiateCall\(/);
   });
 
   test('N601 the callee joins the ringing document instead of creating another', () => {

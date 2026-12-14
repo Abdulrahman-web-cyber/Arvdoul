@@ -81,7 +81,7 @@ const CREST_IDS = new Set(CREST_AURAS.map((a) => a.id));
 const DEFAULT_TAB_OPTIONS = [
   { id: 'posts', label: 'Posts' },
   { id: 'videos', label: 'Videos' },
-  { id: 'reels', label: 'Reels' },
+  { id: 'reels', label: 'Sparks' },
   { id: 'photos', label: 'Photos' },
   { id: 'stories', label: 'Vibes' },
   { id: 'audio', label: 'Audio' },

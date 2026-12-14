@@ -93,7 +93,7 @@ describe('counter_shards forgery surface (emulator)', () => {
     const env = await makeEnv('arvdoul-counter-shard-shape');
     try {
       await env.clearFirestore();
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
       const anon = env.unauthenticatedContext().firestore();
 
       // A single small numeric `value` is the accepted shape.
@@ -118,7 +118,7 @@ describe('counter_shards forgery surface (emulator)', () => {
     const env = await makeEnv('arvdoul-counter-shard-forge');
     try {
       await env.clearFirestore();
-      const mallory = env.authenticatedContext('mallory').firestore();
+      const mallory = env.authenticatedContext('mallory', { email_verified: true }).firestore();
 
       // A one-shot absolute mint (create) is DENIED.
       await assertFails(setDoc(doc(mallory, 'counter_shards/forged'), { value: 999999 }));

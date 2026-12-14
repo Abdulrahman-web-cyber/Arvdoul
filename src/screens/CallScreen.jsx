@@ -64,6 +64,7 @@ export default function CallScreen() {
   const callIdRef = useRef(null);
   const unsubRef = useRef(null);
   const iceUnsubRef = useRef(null);
+  const pendingIceRef = useRef([]);
   const timerRef = useRef(null);
   const statsTimerRef = useRef(null);
   const ringTimerRef = useRef(null);
@@ -316,7 +317,21 @@ export default function CallScreen() {
             __log.warn('ICE candidate publish failed', err?.message);
           });
         };
+        const flushPendingIce = async () => {
+          if (!pc.remoteDescription || pendingIceRef.current.length === 0) return;
+          const queued = pendingIceRef.current;
+          pendingIceRef.current = [];
+          for (const candidate of queued) {
+            try { await pc.addIceCandidate(candidate); } catch { /* stale/duplicate candidate */ }
+          }
+        };
         iceUnsubRef.current = await svc.subscribeToIce(callId, user.uid, async (candidate) => {
+          // Safari/iOS reject addIceCandidate before the remote description
+          // exists. Buffer early candidates and flush once SDP is applied.
+          if (!pc.remoteDescription) {
+            pendingIceRef.current.push(candidate);
+            return;
+          }
           try { await pc.addIceCandidate(candidate); } catch { /* stale/duplicate candidate */ }
         });
 
@@ -336,6 +351,7 @@ export default function CallScreen() {
           }
           if (data.offer && !isCaller && !pc.currentRemoteDescription) {
             await pc.setRemoteDescription(data.offer);
+            await flushPendingIce();
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             // Record server accept transition BEFORE/independently of SDP answer so
@@ -348,6 +364,7 @@ export default function CallScreen() {
             setStatus('connecting');
           } else if (data.answer && isCaller && !pc.currentRemoteDescription) {
             await pc.setRemoteDescription(data.answer);
+            await flushPendingIce();
             stopRingTone();
             setStatus('connecting');
           }
@@ -383,6 +400,7 @@ export default function CallScreen() {
       unsubRef.current = null;
       try { iceUnsubRef.current?.(); } catch (err) { __log.warn('[Call] ICE teardown failed:', err?.message); }
       iceUnsubRef.current = null;
+      pendingIceRef.current = [];
       pcRef.current?.close();
       pcRef.current = null;
       stopMediaHardware();

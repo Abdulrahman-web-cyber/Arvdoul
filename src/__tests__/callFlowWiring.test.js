@@ -17,20 +17,18 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-describe('1:1 calls share one signalling document (N114)', () => {
+describe('1:1 calls share one server-issued signalling document', () => {
   const svc = read('src/services/callService.js');
 
-  test('callId is derived deterministically from the two uids', () => {
-    expect(svc).toContain('deriveCallId');
-    // sorting both uids makes the id identical from either peer
-    expect(svc).toMatch(/sort\(\)/);
-    expect(svc).not.toMatch(/addDoc\(collection\(db, 'calls'\)/);
+  test('the client never derives or overwrites a call id', () => {
+    expect(svc).not.toContain('deriveCallId');
+    expect(svc).not.toMatch(/setDoc\(ref/);
   });
 
-  test('ensureCall reuses an existing ringing doc instead of forking it', () => {
+  test('ensureCall only joins an existing live call', () => {
     expect(svc).toContain('ensureCall');
-    expect(svc).toMatch(/getDoc\(ref\)/);
-    expect(svc).toMatch(/setDoc\(ref/);
+    expect(svc).toMatch(/getDoc\(doc\(db, 'calls', explicitCallId\)\)/);
+    expect(svc).toMatch(/no longer exists/);
   });
 
   test('CallScreen opens the shared doc', () => {

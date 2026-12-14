@@ -19,6 +19,7 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
+const { getUserIdFromContext } = require('./auth');
 const { awardXp, awardXpSafe } = require('./xpAward');
 const { computeUserMetrics } = require('./userMetrics');
 const {
@@ -85,10 +86,7 @@ async function resolveRecipientXp(action, actorUid, source, hintUserId) {
 exports.awardExperience = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    }
-    const uid = context.auth.uid;
+    const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'awardExperience', 60, 60000);
 
     const action = data && data.action;
@@ -133,10 +131,7 @@ exports.awardExperience = functions
 exports.recordActiveDay = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    }
-    const uid = context.auth.uid;
+    const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'recordActiveDay', 30, 60000);
 
     const today = new Date().toISOString().slice(0, 10);
@@ -447,10 +442,7 @@ async function evaluateAchievementsForUser(uid) {
 exports.evaluateAchievements = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    }
-    const uid = context.auth.uid;
+    const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'evaluateAchievements', 20, 60000);
 
     try {
@@ -471,10 +463,7 @@ exports.evaluateAchievementsForUser = evaluateAchievementsForUser;
 exports.claimTitle = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    }
-    const uid = context.auth.uid;
+    const uid = getUserIdFromContext(context);
     const titleId = data && data.titleId;
     if (!titleId || typeof titleId !== 'string') {
       throw new functions.https.HttpsError('invalid-argument', 'Valid titleId required');
@@ -589,10 +578,7 @@ exports.claimTitle = functions
 exports.setActiveTitle = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    }
-    const uid = context.auth.uid;
+    const uid = getUserIdFromContext(context);
     const titleId = data && data.titleId;
 
     await checkRateLimit(uid, 'setActiveTitle', 30, 60000);
@@ -647,10 +633,7 @@ exports.setActiveTitle = functions
 exports.applyForCreator = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    }
-    const uid = context.auth.uid;
+    const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'applyForCreator', 10, 60000);
 
     const category = String(data?.category || 'General').slice(0, 50);

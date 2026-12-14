@@ -46,21 +46,28 @@ class MarketplaceService {
     return getSocialGraphService().getHiddenAuthorIds(viewerId);
   }
 
-  async getProducts(category = 'All', viewerId = null) {
-    log.info('Fetching marketplace products from Firestore', { category });
+  async getProductsPage(category = 'All', viewerId = null, options = {}) {
+    const { cursorId = null, pageSize = 30 } = options;
+    log.info('Fetching marketplace products from Firestore', { category, cursorId });
     try {
       const firestore = await getFirestoreInstance();
-      const { collection, getDocs, query, where, orderBy, limit } = await import('firebase/firestore');
+      const { collection, getDocs, query, where, orderBy, limit, startAfter, doc, getDoc } = await import('firebase/firestore');
 
       const hiddenAuthors = await this._getHiddenAuthors(viewerId);
       const colRef = collection(firestore, 'marketplace_items');
-      let q = query(colRef, orderBy('createdAt', 'desc'), limit(50));
+      let q = query(colRef, orderBy('createdAt', 'desc'));
 
       if (category && category !== 'All') {
         // Keep the same recency order as the unfiltered page. Without the
         // orderBy Firestore returned an arbitrary document order.
-        q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'), limit(50));
+        q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'));
       }
+
+      if (cursorId) {
+        const cursorSnap = await getDoc(doc(firestore, 'marketplace_items', cursorId));
+        if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
+      }
+      q = query(q, limit(pageSize));
 
       const snap = await getDocs(q);
       const items = [];
@@ -71,11 +78,20 @@ class MarketplaceService {
         items.push({ id: docSnap.id, ...data });
       });
 
-      return items;
+      return {
+        items,
+        hasMore: snap.size === pageSize,
+        nextCursor: snap.size ? snap.docs[snap.size - 1].id : null,
+      };
     } catch (err) {
       log.error('Error fetching marketplace products', err);
-      return [];
+      return { items: [], hasMore: false, nextCursor: null };
     }
+  }
+
+  async getProducts(category = 'All', viewerId = null) {
+    const page = await this.getProductsPage(category, viewerId);
+    return page.items;
   }
 
   async getProductById(id, viewerId = null) {

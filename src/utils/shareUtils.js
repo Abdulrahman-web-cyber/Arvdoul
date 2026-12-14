@@ -42,6 +42,18 @@ export function getPassportUrl(profile) {
 }
 
 /**
+ * Builds the canonical absolute link for a post or Spark. A video opens in the
+ * Sparks player, matching the route PostCard navigates to; every other post
+ * opens its detail route. The id is encoded so a malformed document id can
+ * never turn into a second path segment.
+ */
+export function getPostUrl(postId, { isVideo = false, canonicalPostId = null } = {}) {
+  const id = String(canonicalPostId || postId || '').trim();
+  if (!id) throw new Error('A post id is required');
+  return `${PROFILE_ORIGIN}${isVideo ? '/sparks/' : '/post/'}${encodeURIComponent(id)}`;
+}
+
+/**
  * Stable human-readable identity code derived from the immutable user id.
  * Deterministic, so the same user always shows the same code.
  */
@@ -92,21 +104,33 @@ export async function shareProfile(profile, { title, text } = {}) {
 
 /** Copies text using the async clipboard API with an execCommand fallback. */
 export async function copyToClipboard(text) {
+  const value = typeof text === 'string' ? text : String(text ?? '');
+  if (!value) throw new Error('Nothing to copy');
+
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return true;
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch (error) {
+      // Permission denial and insecure-context failures are common on mobile.
+      // Fall through to the legacy path instead of reporting a false success.
+      if (error?.name !== 'NotAllowedError' && error?.name !== 'SecurityError') throw error;
+    }
   }
 
   if (typeof document !== 'undefined') {
     const el = document.createElement('textarea');
-    el.value = text;
+    el.value = value;
     el.setAttribute('readonly', '');
     el.style.position = 'fixed';
+    el.style.top = '-1000px';
     el.style.opacity = '0';
     document.body.appendChild(el);
-    el.select();
     try {
-      document.execCommand('copy');
+      el.select();
+      el.setSelectionRange?.(0, value.length);
+      const copied = document.execCommand?.('copy') === true;
+      if (!copied) throw new Error('Clipboard write was rejected');
       return true;
     } finally {
       document.body.removeChild(el);

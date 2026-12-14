@@ -266,6 +266,22 @@ const MessagingLayout = ({ children }) => {
   );
 };
 
+// Sparks is one product with two views: the discovery surface and the
+// full-screen player. `/reels` is a legacy deep link into the player, not a
+// second feed.
+const SparksRoute = () => {
+  const location = useLocation();
+  const view = new URLSearchParams(location.search).get('view');
+  return view === 'reels' ? <ReelsScreen /> : <VideosScreen />;
+};
+
+const ReelsRedirect = () => {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set('view', 'reels');
+  return <Navigate to={`/sparks?${params.toString()}`} replace />;
+};
+
 // Any signed-in user reaching /admin has their own grant checked by the
 // getAdminStatus callable. The client deliberately has no read access to the
 // admins collection, so the roster cannot be enumerated.
@@ -842,12 +858,10 @@ export default function AppRoutes() {
         </ProtectedRoute>
       } />
 
-      {/* Reels (full-screen vertical video) */}
+      {/* Legacy `/reels` deep links open the canonical Sparks player. */}
       <Route path="/reels" element={
         <ProtectedRoute>
-          <Suspense fallback={<RouteFallback />}>
-            <ReelsScreen />
-          </Suspense>
+          <ReelsRedirect />
         </ProtectedRoute>
       } />
 
@@ -1451,7 +1465,7 @@ export default function AppRoutes() {
         <ProtectedRoute>
           <SectionErrorBoundary sectionName="Sparks">
             <Suspense fallback={<RouteLoadingFallback />}>
-              <VideosScreen />
+              <SparksRoute />
             </Suspense>
           </SectionErrorBoundary>
         </ProtectedRoute>

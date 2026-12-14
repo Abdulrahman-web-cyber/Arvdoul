@@ -951,10 +951,10 @@ describe('Unbounded queries bounded', () => {
     // block filter, so a blocked member's posts still rendered in the community.
     const svc = fs.readFileSync(path.join(root, 'src/services/communityService.js'), 'utf8');
     expect(svc).toContain('getHiddenAuthorIds(viewerId)');
-    expect(svc).toContain('.filter(p => !hiddenAuthors.has(p.authorId || p.userId))');
+    expect(svc).toMatch(/\.filter\(\(?p\)? => !hiddenAuthors\.has\(p\.authorId \|\| p\.userId\)\)/);
     // The viewer id must actually be passed in, or the filter is inert.
     const screen = fs.readFileSync(path.join(root, 'src/screens/Community/CommunityDetailScreen.jsx'), 'utf8');
-    expect(screen).toContain('getCommunityPosts(communityId, { viewerId: user?.uid })');
+    expect(screen).toMatch(/getCommunityPosts(Page)?\(communityId, \{ viewerId: user\?\.uid/);
   });
 
   test('the event discovery feed hides blocked/blocked-by/muted organizers (N235)', () => {
@@ -992,7 +992,7 @@ describe('Unbounded queries bounded', () => {
     const pollsScreen = fs.readFileSync(path.join(root, 'src/screens/Polls/PollsScreen.jsx'), 'utf8');
     expect(pollsScreen).toContain('getPolls(selectedCategory, user?.uid)');
     const marketScreen = fs.readFileSync(path.join(root, 'src/screens/Marketplace/MarketplaceScreen.jsx'), 'utf8');
-    expect(marketScreen).toContain('getProducts(selectedCategory, user?.uid)');
+    expect(marketScreen).toMatch(/getProducts(Page)?\(selectedCategory, user\?\.uid/);
   });
 
   test('sound catalog and live spaces hide blocked creators (N237)', () => {
@@ -1502,9 +1502,9 @@ describe('Vibes interactions are REAL (no toast-only fakes)', () => {
 });
 
 describe('CreateStory honest offline state (spec §53)', () => {
-  test('queued publish shows honest offline message, not "shared to followers"', () => {
+  test('queued publish shows honest queued message, not "shared to followers"', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/CreateStory.jsx'), 'utf8');
-    expect(src).toContain("'Offline — saved as draft. Will publish when you are back online.'");
+    expect(src).toContain("'Publish queued — your Vibe will appear automatically when the connection recovers.'");
     expect(src).not.toContain("'Story shared to your followers! 🌟'");
     // Audience is now a real control: the payload sends the chosen visibility
     // (public/followers/private), never a hardcoded claim.

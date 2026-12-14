@@ -119,7 +119,7 @@ describe('Platform-wide performance, caching, and low-end optimization guards', 
 
   test('Call teardown preserves the server outcome and the screen tolerates transient disconnects', () => {
     const callSvc = read('src/services/callService.js');
-    expect(callSvc).toMatch(/if \(!serverTransitioned\) await this\.endCall/);
+    expect(callSvc).toMatch(/if \(!serverTransitioned && !terminalOutcomeRejected\) await this\.endCall/);
     const callScreen = read('src/screens/CallScreen.jsx');
     expect(callScreen).toMatch(/reconnectTimerRef/);
     expect(callScreen).toMatch(/pc\.connectionState === 'disconnected'/);

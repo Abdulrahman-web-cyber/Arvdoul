@@ -2276,11 +2276,6 @@ class UltimateMessagingService {
       });
       return { success: false, error: conv.error || 'Conversation unavailable' };
     }
-    // `disableReadReceipts` hides MY read state from the other members; it must
-    // not stop me from clearing my own unread counter, which is the only writer
-    // that zeroes it (the badge stayed stuck forever otherwise).
-    const receiptsDisabled = Boolean(conv.conversation.disableReadReceipts);
-
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
 
     let totalReset = 0;
@@ -2306,12 +2301,13 @@ class UltimateMessagingService {
       if (totalReset !== 0) {
         await this._adjustTotalUnread(userId, -totalReset, transaction);
       }
-      if (!receiptsDisabled) {
-        transaction.update(convRef, {
-          [`lastRead.${userId}`]: this.fs.serverTimestamp(),
-          updatedAt: this.fs.serverTimestamp(),
-        });
-      }
+      // `lastRead` is the local unread watermark the server trigger uses to
+      // avoid re-arming a cleared badge; it must advance even when read
+      // receipts are disabled. Only the outbound receipt is suppressed.
+      transaction.update(convRef, {
+        [`lastRead.${userId}`]: this.fs.serverTimestamp(),
+        updatedAt: this.fs.serverTimestamp(),
+      });
     });
     this.conversationsCache.delete(conversationId);
     this._invalidateUserConversationsCache?.(userId);

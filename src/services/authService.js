@@ -516,44 +516,23 @@ class ProductionAuthService {
         logger.error('❌ Failed to send verification email', emailError);
       }
 
-      const { createUserProfile } = await import('./userService.js');
-      let profileCreated = false;
-      let profileCreationError = null;
-      try {
-        await createUserProfile(user.uid, {
-          email: user.email,
-          displayName,
-          firstName,
-          lastName,
-          gender,
-          dob,
-          username,
-          authProvider: 'email',
-          emailVerified: false,
-          photoURL: profileData.photoURL || null
-        });
-        profileCreated = true;
-        logger.warn('// User profile created in Firestore');
-      } catch (profileError) {
-        logger.error('❌ Failed to create user profile', profileError);
-        this._storePendingProfile(user.uid, {
-          email: user.email,
-          displayName,
-          firstName,
-          lastName,
-          gender,
-          dob,
-          username,
-          authProvider: 'email'
-        });
-        profileCreationError = profileError;
-      }
+      // Firestore rules require a verified session, so the profile cannot be
+      // written yet. Persist it locally and let checkEmailVerification create it
+      // once the ID token carries email_verified=true.
+      this._storePendingProfile(user.uid, {
+        email: user.email,
+        displayName,
+        firstName,
+        lastName,
+        gender,
+        dob,
+        username,
+        authProvider: 'email',
+        emailVerified: false,
+        photoURL: profileData.photoURL || null
+      });
 
       this._clearRateLimit(email);
-
-      if (profileCreated) {
-        this._sendWelcomeNotification(user.uid, displayName);
-      }
 
       return {
         success: true,
@@ -569,11 +548,8 @@ class ProductionAuthService {
           createdAt: Date.now()
         },
         requiresVerification: true,
-        profileCreationFailed: !profileCreated,
-        profileCreationError: profileCreationError?.message,
-        message: profileCreated
-          ? 'Account created! Please verify your email.'
-          : 'Account created but profile setup incomplete. We will retry automatically.'
+        profilePending: true,
+        message: 'Account created! Verify your email to finish setting up your profile.'
       };
 
     } catch (error) {
@@ -638,6 +614,27 @@ class ProductionAuthService {
 
       this._clearRateLimit(email);
 
+      // Do not touch Firestore with an unverified token: the rules now reject
+      // every read/write until email_verified is true. The verification screen
+      // polls checkEmailVerification, which creates the pending profile after
+      // the claim flips.
+      if (!user.emailVerified) {
+        return {
+          success: true,
+          user: {
+            uid: user.uid,
+            userId: user.uid,
+            email: user.email,
+            emailVerified: false,
+            displayName: user.displayName,
+            authProvider: 'email',
+            isUnverified: true,
+          },
+          requiresVerification: true,
+          message: 'Please verify your email to access all features.'
+        };
+      }
+
       const { getUserProfile, createUserProfile } = await import('./userService.js');
       let profile = null;
       try {
@@ -673,15 +670,6 @@ class ProductionAuthService {
           isProfileComplete: profile.isProfileComplete || false
         })
       };
-
-      if (!user.emailVerified) {
-        return {
-          success: true,
-          user: { ...userData, isUnverified: true },
-          requiresVerification: true,
-          message: 'Please verify your email to access all features.'
-        };
-      }
 
       return { success: true, user: userData };
 
@@ -728,6 +716,7 @@ class ProductionAuthService {
             try {
               await createUserProfile(user.uid, pending);
               this._clearPendingProfile(user.uid);
+              this._sendWelcomeNotification(user.uid, pending.displayName || user.email?.split('@')[0] || '');
             } catch (e) {
               // The account is verified but has no profile document; the user
               // would land in onboarding with nothing persisted. Log it.
@@ -772,9 +761,14 @@ class ProductionAuthService {
       return { success: true, message: 'Password reset email sent. Check your inbox.' };
     } catch (error) {
       logger.error('❌ Password reset email failed:', error);
-      if (error.code !== 'auth/user-not-found') {
-        this._recordFailedAttempt(`reset_${email}`);
+      // Do not turn the reset form into a registered-address oracle.
+      if (error.code === 'auth/user-not-found') {
+        return {
+          success: true,
+          message: 'If an account exists for that address, a password reset link has been sent.'
+        };
       }
+      this._recordFailedAttempt(`reset_${email}`);
       throw this.formatAuthError(error);
     }
   }
@@ -2045,8 +2039,8 @@ class ProductionAuthService {
       'auth/email-already-in-use': 'This email is already registered. Please sign in instead.',
       'auth/invalid-email': 'Invalid email address format.',
       'auth/weak-password': 'Password is too weak. Please use at least 8 characters.',
-      'auth/user-not-found': 'No account found with this email. Please sign up first.',
-      'auth/wrong-password': 'Incorrect password. Please try again.',
+      'auth/user-not-found': 'Invalid email or password. Please check your credentials.',
+      'auth/wrong-password': 'Invalid email or password. Please check your credentials.',
       'auth/invalid-credential': isApple
         ? 'Apple could not verify this sign-in session. Please try Sign in with Apple again.'
         : 'Invalid email or password. Please check your credentials.',

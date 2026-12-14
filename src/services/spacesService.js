@@ -205,7 +205,7 @@ class SpacesService {
     return null;
   }
 
-  async createSpace({ title, category = 'General', isRecording = true, hostUser }) {
+  async createSpace({ title, category = 'General', hostUser }) {
     if (!hostUser?.uid) {
       throw new Error('Sign in to start a space');
     }
@@ -226,7 +226,7 @@ class SpacesService {
         name: hostUser.displayName || '',
         username: hostUser.username ? `@${hostUser.username}` : null,
         avatar: hostUser.photoURL || null,
-        isVerified: false
+        isVerified: hostUser.isVerified === true
       },
       speakers: [],
       audienceCount: 1,
@@ -240,8 +240,7 @@ class SpacesService {
       // own offer.
       participants: [hostUser.uid],
       raisedHands: [],
-      tipsTotalCoins: 0,
-      isRecording
+      tipsTotalCoins: 0
     };
 
     const docRef = await addDoc(collection(firestore, 'spaces'), newSpace);

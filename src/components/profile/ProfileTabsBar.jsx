@@ -35,7 +35,7 @@ import { getAdaptiveTuning } from '../../utils/deviceCapabilities.js';
 const TABS = [
   { id: 'posts', label: 'Posts' },
   { id: 'videos', label: 'Videos' },
-  { id: 'reels', label: 'Reels' },
+  { id: 'reels', label: 'Sparks' },
   { id: 'photos', label: 'Photos' },
   { id: 'stories', label: 'Vibes' },
   { id: 'audio', label: 'Audio' },

@@ -1412,7 +1412,9 @@ export const TopAppBar = ({
               )}
 
               {currentMode === "sparks" && (() => {
-                const isReelsMode = sparksHeaderState.mode === "reels" || location.pathname.startsWith("/reels");
+                const isReelsMode = sparksHeaderState.mode === "reels"
+                  || location.pathname.startsWith("/reels")
+                  || new URLSearchParams(location.search).get("view") === "reels";
                 const activeChannel = sparksHeaderState.activeTab || (isReelsMode ? "for_you" : "sparks");
                 const channels = isReelsMode
                   ? [
@@ -1524,7 +1526,7 @@ export const TopAppBar = ({
                               className="text-sm sm:text-base font-black truncate leading-tight tracking-tight"
                               style={{ color: tokens.textPrimary }}
                             >
-                              {isReelsMode ? "Reels" : "Sparks"}
+                              {isReelsMode ? "Sparks Player" : "Sparks"}
                             </h2>
                             <BrandBaseline visible={!isHidden} gradient={tokens.brandLine} />
                           </div>
@@ -1557,8 +1559,8 @@ export const TopAppBar = ({
                               icon={Flame}
                               label="Open Reels"
                               theme={theme}
-                              prefetchPath="/reels"
-                              onClick={() => navigate("/reels")}
+                              prefetchPath="/sparks"
+                              onClick={() => navigate("/sparks?view=reels")}
                             />
                           </>
                         ) : (

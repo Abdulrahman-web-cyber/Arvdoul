@@ -41,7 +41,6 @@ const NAVIGATION_PATHS = Object.freeze({
   home: "/home",
   sparks: "/sparks",
   videos: "/videos",
-  reels: "/reels",
   messages: "/messages",
   createPost: "/create-post",
   profile: "/profile",

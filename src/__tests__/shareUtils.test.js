@@ -1,6 +1,6 @@
 // src/__tests__/shareUtils.test.js
 import { jest } from '@jest/globals';
-import { getProfileHandle, getProfileUrl, shareProfile, copyToClipboard } from '../utils/shareUtils.js';
+import { getProfileHandle, getProfileUrl, getPostUrl, shareProfile, copyToClipboard } from '../utils/shareUtils.js';
 
 describe('shareUtils', () => {
   const originalNavigator = global.navigator;
@@ -75,10 +75,37 @@ describe('shareUtils', () => {
     });
   });
 
+  describe('getPostUrl', () => {
+    it('builds an encoded post detail link', () => {
+      expect(getPostUrl('abc/def')).toMatch(/\/post\/abc%2Fdef$/);
+    });
+
+    it('routes a video to Sparks and prefers the canonical post id', () => {
+      expect(getPostUrl('legacy', { isVideo: true, canonicalPostId: 'canonical' })).toMatch(/\/sparks\/canonical$/);
+    });
+
+    it('rejects a missing id instead of producing a dead link', () => {
+      expect(() => getPostUrl('')).toThrow();
+    });
+  });
+
   describe('copyToClipboard', () => {
     it('rejects when no clipboard mechanism is available', async () => {
       setNavigator({});
       await expect(copyToClipboard('x')).rejects.toThrow();
+    });
+
+    it('falls back to execCommand when the async clipboard is denied', async () => {
+      setNavigator({ clipboard: { writeText: jest.fn().mockRejectedValue(Object.assign(new Error('denied'), { name: 'NotAllowedError' })) } });
+      const execCommand = jest.fn().mockReturnValue(true);
+      const originalExec = document.execCommand;
+      document.execCommand = execCommand;
+      try {
+        await expect(copyToClipboard('link')).resolves.toBe(true);
+        expect(execCommand).toHaveBeenCalledWith('copy');
+      } finally {
+        document.execCommand = originalExec;
+      }
     });
   });
 

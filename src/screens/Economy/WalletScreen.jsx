@@ -11,7 +11,7 @@ import { getMonetizationService } from '../../services/monetizationService';
 import { callFunction, FUNCTIONS } from '../../services/callableService.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import PaymentModal from '../../components/Shared/PaymentModal';
-import { Coins, ArrowUpRight, ArrowDownLeft, AlertCircle, Plus, Building, RefreshCw, Receipt, ShieldCheck } from "lucide-react";
+import { Coins, ArrowUpRight, ArrowDownLeft, AlertCircle, Plus, Building, RefreshCw, Receipt, ShieldCheck, Sparkles, Ticket, ShoppingBag } from "lucide-react";
 import { toast } from 'sonner';
 import { MIN_CREATOR_PAYOUT_MINOR, formatCoinsAsUsd, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, LEVEL_GATES, getCreatorCapabilities } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
@@ -678,6 +678,69 @@ export default function WalletScreen() {
                   No verified Stripe payment orders or subscription invoices yet.
                 </div>
               )}
+            </div>
+          </section>
+        )}
+
+        {/* Paid-content entitlements: every coin purchase path is visible here. */}
+        {Array.isArray(billingHistory?.contentPurchases) && billingHistory.contentPurchases.length > 0 && (
+          <section aria-labelledby="content-purchases-heading" className="space-y-3">
+            <h3 id="content-purchases-heading" className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-purple-500" />
+              <span>Paid Content &amp; Entitlements</span>
+            </h3>
+            <div className={cn(
+              'rounded-2xl border divide-y',
+              isDark ? 'bg-[#0B1435] border-white/[0.11] divide-white/[0.06]' : 'bg-white border-slate-200 divide-slate-100 shadow-sm'
+            )}>
+              {billingHistory.contentPurchases.map((purchase) => {
+                const Icon = purchase.kind === 'event_ticket'
+                  ? Ticket
+                  : purchase.kind === 'marketplace'
+                    ? ShoppingBag
+                    : Sparkles;
+                const label = purchase.kind === 'event_ticket'
+                  ? 'Event ticket'
+                  : purchase.kind === 'marketplace'
+                    ? 'Marketplace order'
+                    : 'Spark unlock';
+                return (
+                  <div key={`${purchase.kind}-${purchase.id}`} className="p-4 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className={cn(
+                        'w-9 h-9 rounded-xl flex items-center justify-center shrink-0',
+                        isDark ? 'bg-white/[0.06] text-purple-300' : 'bg-purple-50 text-purple-600'
+                      )}>
+                        <Icon className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <h4 className="font-semibold text-slate-900 dark:text-slate-100 truncate">{purchase.title}</h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {label} · {purchase.createdAt ? new Date(purchase.createdAt).toLocaleDateString() : '—'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 tabular-nums">
+                      <span className="font-mono font-bold block text-slate-900 dark:text-white">
+                        {fmtCoins(purchase.amountCoins)} Coins
+                      </span>
+                      <span className="text-[10px] uppercase font-mono text-slate-500 dark:text-slate-400">
+                        {purchase.status}
+                      </span>
+                      {purchase.href && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(purchase.href)}
+                          aria-label={`Open ${purchase.title || label}`}
+                          className="block ml-auto mt-1 text-[11px] font-semibold text-sky-500 hover:underline cursor-pointer"
+                        >
+                          Open
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}

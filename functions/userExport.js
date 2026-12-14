@@ -6,6 +6,7 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
+const { getUserIdFromContext } = require('./auth');
 
 // Upper bound per collection. Keeps the response inside the callable payload
 // limit and bounds memory for very active accounts.
@@ -35,8 +36,7 @@ async function collectSub(db, collection, docId, sub) {
 exports.exportUserData = functions
   .runWith({ timeoutSeconds: 300, memory: '1GB' })
   .https.onCall(async (data, context) => {
-    if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    const uid = context.auth.uid;
+    const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'exportUserData', 1, 300000); // max 1 export / 5 min
 
     const db = admin.firestore();

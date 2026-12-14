@@ -724,6 +724,35 @@ class UltimateVideoService {
     };
   }
 
+  /**
+   * Viewer-scoped visibility gate shared by the full read and the paywall
+   * metadata read. A paid Spark's title/thumbnail/price are still private when
+   * the Spark itself is private, followers-only, friends-only or authored by a
+   * private account the viewer does not follow.
+   */
+  async _checkSparkViewerGate(video, ownerId, viewerId) {
+    if (!video || video.isDeleted) return { allowed: false, reason: 'deleted' };
+    const isOwner = Boolean(viewerId && ownerId === viewerId);
+    const normalizedVis = normalizeSparkVisibility(video.visibility || 'public');
+    if (normalizedVis === 'private' && !isOwner) return { allowed: false, reason: 'private' };
+    if (normalizedVis === 'followers' && !isOwner) {
+      const isFollowing = await this._checkFollowStatus(viewerId, ownerId);
+      if (!isFollowing) return { allowed: false, reason: 'followers' };
+    }
+    if (normalizedVis === 'friends' && !isOwner) {
+      const [outFollow, inFollow] = await Promise.all([
+        this._checkFollowStatus(viewerId, ownerId),
+        this._checkFollowStatus(ownerId, viewerId),
+      ]);
+      if (!outFollow || !inFollow) return { allowed: false, reason: 'friends' };
+    }
+    if (normalizedVis === 'public' && video.authorIsPrivate === true && !isOwner) {
+      const isFollowing = await this._checkFollowStatus(viewerId, ownerId);
+      if (!isFollowing) return { allowed: false, reason: 'followers' };
+    }
+    return { allowed: true, reason: null };
+  }
+
   async getVideo(videoId, options = {}) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
@@ -742,26 +771,12 @@ class UltimateVideoService {
     const ownerId = video.authorId || video.userId;
     const isOwner = Boolean(currentUser?.uid && ownerId === currentUser.uid);
 
-    if (video.isDeleted) return { success: false, error: 'Video not found' };
-
-    const normalizedVis = normalizeSparkVisibility(video.visibility || 'public');
-    if (normalizedVis === 'private' && !isOwner) {
-      return { success: false, error: 'Access denied' };
-    }
-    if (normalizedVis === 'followers' && !isOwner) {
-      const isFollowing = await this._checkFollowStatus(currentUser?.uid, ownerId);
-      if (!isFollowing) return { success: false, error: 'Access denied' };
-    }
-    if (normalizedVis === 'friends' && !isOwner) {
-      const [outFollow, inFollow] = await Promise.all([
-        this._checkFollowStatus(currentUser?.uid, ownerId),
-        this._checkFollowStatus(ownerId, currentUser?.uid),
-      ]);
-      if (!outFollow || !inFollow) return { success: false, error: 'Access denied' };
-    }
-    if (normalizedVis === 'public' && video.authorIsPrivate === true && !isOwner) {
-      const isFollowing = await this._checkFollowStatus(currentUser?.uid, ownerId);
-      if (!isFollowing) return { success: false, error: 'Access denied' };
+    const visibilityGate = await this._checkSparkViewerGate(video, ownerId, currentUser?.uid);
+    if (!visibilityGate.allowed) {
+      return {
+        success: false,
+        error: visibilityGate.reason === 'deleted' ? 'Video not found' : 'Access denied',
+      };
     }
 
     const isPublished = video._sourceCollection === 'posts'
@@ -1453,6 +1468,12 @@ class UltimateVideoService {
     const video = this._formatVideoItem(raw);
     const ownerId = video.authorId || video.userId || null;
     const isOwner = Boolean(currentUser?.uid && ownerId === currentUser.uid);
+    const gate = await this._checkSparkViewerGate(video, ownerId, currentUser?.uid);
+    if (!gate.allowed) return null;
+    const isPublished = video._sourceCollection === 'posts'
+      ? (video.status === 'published' || video.status === 'live')
+      : (video.status === VIDEO_CONFIG.STATUS.READY || video.status === 'live');
+    if (!isPublished && !isOwner) return null;
     const price = Number(video.monetization?.price || 0);
     const hasAccess = isOwner || (currentUser?.uid
       ? await this._checkPayPerViewAccess(video.id, currentUser.uid, video.canonicalPostId)

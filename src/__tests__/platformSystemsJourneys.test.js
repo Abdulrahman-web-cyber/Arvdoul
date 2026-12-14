@@ -116,7 +116,7 @@ describe('platform systems journeys (rules enforced)', () => {
     });
   });
 
-  const as = (uid) => env.authenticatedContext(uid).firestore();
+  const as = (uid) => env.authenticatedContext(uid, { email_verified: true }).firestore();
 
   test('T01 a followers-only Vibe is closed to a stranger and opens for an approved follower', async () => {
     if (!reachable) return;

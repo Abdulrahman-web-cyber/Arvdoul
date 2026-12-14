@@ -8,19 +8,52 @@
 //     nothing in the codebase ever sets
 // A caller could therefore be an admin for one endpoint and not another. The
 // `admins/{uid}` document is the canonical grant (it is also what
-// firestore.rules checks), and the custom claim is accepted as an additional
-// path for operators who mint it out-of-band. Both are checked, neither is
-// trusted alone.
+// firestore.rules checks). A cached custom claim is not trusted: revoking the
+// document must take effect without waiting for token expiry.
 
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 
+if (!admin.apps.length) {
+  admin.initializeApp();
+}
+
 const db = admin.firestore();
 
-/** Returns the caller's uid, or throws `unauthenticated`. */
-const getUserIdFromContext = (context) => {
+/**
+ * An email/password signup receives a usable ID token before the address is
+ * verified. Firestore rules already reject that session, but callables run with
+ * the Admin SDK and bypass rules, so every callable must check the same claim.
+ * Phone sign-in proves possession with `phone_number`; Google/Apple carry
+ * `email_verified`; `custom` is the emulator/Admin SDK test provider.
+ */
+const isVerifiedAuthContext = (context) => {
+  const token = context?.auth?.token || {};
+  return token.email_verified === true ||
+    token.phone_number != null ||
+    token.firebase?.sign_in_provider === 'custom';
+};
+
+const assertVerifiedSession = (context) => {
+  if (!isVerifiedAuthContext(context)) {
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      'Verify your email address before continuing.'
+    );
+  }
+};
+
+/**
+ * Returns the caller's uid, or throws `unauthenticated`. Verified-session
+ * enforcement is on by default; only account deletion opts out so an
+ * unverified account can still remove itself.
+ */
+const getUserIdFromContext = (context, options = {}) => {
   if (!context || !context.auth || !context.auth.uid) {
     throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
+  }
+  if (options.allowUnverified !== true) {
+    assertVerifiedSession(context);
   }
   return context.auth.uid;
 };
@@ -172,6 +205,8 @@ function getRuntimeConfig(envKey, cfgPath, fallback = undefined) {
 
 module.exports = {
   FINANCIAL_ROLES,
+  isVerifiedAuthContext,
+  assertVerifiedSession,
   getUserIdFromContext,
   isAdmin,
   checkIsAdmin,

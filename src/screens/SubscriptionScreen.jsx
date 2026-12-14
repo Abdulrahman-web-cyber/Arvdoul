@@ -20,6 +20,7 @@ import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { SUBSCRIPTION_TIERS } from '../shared/levelConfig.cjs';
+import { getDailyUploadLimit } from '../shared/videoConfig.cjs';
 import PaymentModal from '../components/Shared/PaymentModal';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { AlertTriangle, Receipt } from 'lucide-react';
@@ -58,7 +59,12 @@ const TIERS = Object.entries(SUBSCRIPTION_TIERS).map(([id, cfg]) => {
     popular: Boolean(presentation.popular),
     price: `$${(cfg.priceUsdCents / 100).toFixed(2)}`,
     period: '/month',
-    features: [`${cfg.coinsPerMonth.toLocaleString()} coins monthly`, ...(presentation.features || [])],
+    features: [
+      `${cfg.coinsPerMonth.toLocaleString()} coins monthly`,
+      `${getDailyUploadLimit({ subscriptionTier: id })} Spark uploads per day`,
+      'Premium member badge on your profile',
+      ...(presentation.features || []),
+    ],
   };
 });
 

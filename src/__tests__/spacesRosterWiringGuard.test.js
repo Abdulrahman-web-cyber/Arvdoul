@@ -172,7 +172,7 @@ describe('spaces roster rules (emulator)', () => {
         raisedHands: [],
       });
     });
-    const member = env.authenticatedContext('member').firestore();
+    const member = env.authenticatedContext('member', { email_verified: true }).firestore();
 
     await fsMod.updateDoc(fsMod.doc(member, 'spaces/room1'), {
       raisedHands: [{ id: 'member' }],
@@ -192,7 +192,7 @@ describe('spaces roster rules (emulator)', () => {
         participants: ['host', 'member'],
       });
     });
-    const member = env.authenticatedContext('member').firestore();
+    const member = env.authenticatedContext('member', { email_verified: true }).firestore();
     // The room id exists only as a space; the live_streams lookup is null.
     // Without the exists() guard this write is denied.
     await fsMod.setDoc(fsMod.doc(member, 'signaling_rooms/room2'), {

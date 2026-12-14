@@ -277,9 +277,20 @@ export default function ChatScreen() {
         setChatThemeId(e.detail.themeId || 'default');
       }
     };
+    // Another tab changing this conversation's theme only emits `storage`;
+    // without this listener the open thread kept the old surface.
+    const storageKey = `arvdoul:chat_theme:${uid || uidSeed || 'anon'}:${conversationId}`;
+    const onStorage = (e) => {
+      if (e.key !== storageKey) return;
+      setChatThemeId(getConversationThemeId(uid || uidSeed, conversationId));
+    };
     window.addEventListener(CHAT_THEME_EVENT, onThemeChange);
-    return () => window.removeEventListener(CHAT_THEME_EVENT, onThemeChange);
-  }, [conversationId]);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(CHAT_THEME_EVENT, onThemeChange);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [conversationId, uid, uidSeed]);
 
   const activeChatTheme = useMemo(() => getChatThemePreset(chatThemeId), [chatThemeId]);
 
@@ -2672,7 +2683,7 @@ export default function ChatScreen() {
             </p>
           </div>
           {conversation?.participantCount > 2 && <Users className="w-4 h-4 opacity-60 shrink-0" aria-hidden="true" />}
-          {conversationId && otherParticipants.length > 0 && (
+          {conversationId && otherParticipants.length === 1 && (
             <>
               <button
                 type="button"

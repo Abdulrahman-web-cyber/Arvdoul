@@ -44,18 +44,66 @@ const DAILY_UPLOAD_LIMITS = Object.freeze({
   verified: 100,
 });
 
-function getDailyUploadLimit(profile) {
+// Paid membership is a real upload benefit, not just a coin grant. The tier is
+// mirrored onto users/{uid}.subscription by functions/monetization.js, so the
+// server and client read the same value.
+const SUBSCRIPTION_UPLOAD_LIMITS = Object.freeze({
+  basic: DAILY_UPLOAD_LIMITS.creator,
+  pro: DAILY_UPLOAD_LIMITS.advanced,
+  premium: DAILY_UPLOAD_LIMITS.professional,
+});
+
+function readEpochMs(value) {
+  if (value == null) return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value._seconds === 'number') return value._seconds * 1000;
+  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+const SUBSCRIPTION_GRACE_PERIOD_MS = 72 * 3600 * 1000;
+
+function isSubscriptionEntitlementActive(profile, nowMs = Date.now()) {
+  const sub = profile.subscription && typeof profile.subscription === 'object'
+    ? profile.subscription
+    : null;
+  const tier = sub?.tier || profile.subscriptionTier;
+  if (!tier) return false;
+  const status = String(sub?.status || profile.subscriptionStatus || '').toLowerCase();
+  if (!status) return true;
+  if (status === 'active' || status === 'trialing') {
+    const periodEnd = readEpochMs(sub?.currentPeriodEnd || profile.subscriptionCurrentPeriodEnd);
+    return !periodEnd || periodEnd > nowMs;
+  }
+  if (status === 'past_due') {
+    const graceEnd = readEpochMs(sub?.gracePeriodEndsAt);
+    const failedAt = readEpochMs(sub?.lastPaymentFailedAt);
+    const deadline = graceEnd || (failedAt ? failedAt + SUBSCRIPTION_GRACE_PERIOD_MS : 0);
+    return deadline > nowMs;
+  }
+  return false;
+}
+
+function getDailyUploadLimit(profile, nowMs = Date.now()) {
   if (!profile) return DAILY_UPLOAD_LIMITS.standard;
   if (profile.role === 'admin' || profile.isAdmin) return DAILY_UPLOAD_LIMITS.partner;
+  const subscriptionTier = isSubscriptionEntitlementActive(profile, nowMs)
+    ? String(profile.subscription?.tier || profile.subscriptionTier || '').toLowerCase()
+    : '';
+  const subscriptionLimit = SUBSCRIPTION_UPLOAD_LIMITS[subscriptionTier] || 0;
   const rawTier = String(profile.creatorTier || '').toLowerCase();
   if (rawTier && DAILY_UPLOAD_LIMITS[rawTier]) {
-    return DAILY_UPLOAD_LIMITS[rawTier];
+    return Math.max(subscriptionLimit, DAILY_UPLOAD_LIMITS[rawTier]);
   }
-  if (profile.isVerified || profile.verified) return DAILY_UPLOAD_LIMITS.verified;
+  if (profile.isVerified || profile.verified) {
+    return Math.max(subscriptionLimit, DAILY_UPLOAD_LIMITS.verified);
+  }
   if (profile.isCreator || profile.creatorStatus === 'approved') {
-    return DAILY_UPLOAD_LIMITS.creator;
+    return Math.max(subscriptionLimit, DAILY_UPLOAD_LIMITS.creator);
   }
-  return DAILY_UPLOAD_LIMITS.standard;
+  return subscriptionLimit || DAILY_UPLOAD_LIMITS.standard;
 }
 
 /**
@@ -274,6 +322,7 @@ module.exports = {
   ALLOWED_VIDEO_MIME_TYPES,
   ALLOWED_VIDEO_EXTENSIONS,
   DAILY_UPLOAD_LIMITS,
+  SUBSCRIPTION_UPLOAD_LIMITS,
   SPARK_PROCESSING_STATES,
   PROCESSING_STATE_RANK,
   SPARK_VISIBILITIES,

@@ -71,15 +71,29 @@ const AuthStorageManager = {
       'arvdoul_apple_redirect_pending',
       'last_auth_path',
       'auth_flow_state',
-      'phone_verification_data'
+      'phone_verification_data',
+      'signup_data',
+      'signup_data_persist',
+      'signup_step1'
     ];
     const localItems = [
       'auth_verification_attempts',
       'last_auth_method',
-      'phone_verification_attempts'
+      'phone_verification_attempts',
+      'signup_data',
+      'signup_data_persist',
+      'signup_step1'
     ];
     sessionItems.forEach(key => sessionStorage.removeItem(key));
     localItems.forEach(key => localStorage.removeItem(key));
+    // Pending signup profiles are keyed per uid and hold name/DOB/gender.
+    try {
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('pending_profile_'))
+        .forEach((key) => localStorage.removeItem(key));
+    } catch {
+      logIgnored('src/context/AuthContext.jsx:95');
+    }
     // Stored identity / cached balance must not outlive the session; the `user`
     // key is written by profile screens and would otherwise resolve to the
     // previous account on a shared browser.
@@ -2101,7 +2115,15 @@ export function AuthProvider({ children }) {
     const uid = user?.uid;
     if (!uid) return undefined;
     import('../services/notificationsService.js')
-      .then(({ getNotificationsService }) => getNotificationsService()?.ensureInitialized?.())
+      .then(({ getNotificationsService }) => {
+        const service = getNotificationsService?.();
+        // A permission granted in an earlier session had no device token until
+        // the user re-toggled push in Settings. Register silently on sign-in;
+        // this never prompts. `ensurePushRegistration` also initializes the
+        // service, so a rejected init has exactly one handler.
+        service?.ensurePushRegistration?.(uid)
+          .catch((err) => __log.warn('[Auth] push registration failed', err?.message));
+      })
       .catch((err) => __log.warn('[Auth] notifications bootstrap failed', err?.message));
     return undefined;
   }, [user?.uid]);

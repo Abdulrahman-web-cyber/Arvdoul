@@ -376,10 +376,15 @@ class EventService {
       startAfterId = null,
       viewerId = null,
       searchQuery = null,
+      startFrom = null,
+      startBefore = null,
+      liveOnly = false,
+      notPast = false,
+      pastOnly = false,
       forceRefresh = false,
     } = options;
 
-    const listScope = `ev_${sortBy}_${Array.isArray(status) ? status.join('-') : status || 'default'}_${type || 'all'}_${communityId || 'all'}_${userId || 'all'}_${String(searchQuery || '').toLowerCase().slice(0, 50)}_p${page}`;
+    const listScope = `ev_${sortBy}_${Array.isArray(status) ? status.join('-') : status || 'default'}_${type || 'all'}_${communityId || 'all'}_${userId || 'all'}_${String(searchQuery || '').toLowerCase().slice(0, 50)}_${startFrom ? 'from' : 'any'}_${startBefore ? 'before' : 'any'}_${liveOnly ? 'live' : notPast ? 'future' : pastOnly ? 'past' : 'all'}_p${page}`;
     const listCacheKey = `${viewerId || 'anon'}_${listScope}`;
     if (!forceRefresh && page === 1 && !startAfterId) {
       const cached = this._eventListCache.get(listCacheKey);
@@ -406,6 +411,16 @@ class EventService {
     const constraints = [
       where('status', 'in', statusFilter)
     ];
+
+    // A range on `startDate` only shares an index with the default
+    // startDate ordering. Popular/recent pages filter the time window in
+    // memory instead of requiring a new composite index per sort.
+    if (sortBy === 'upcoming' && startFrom) {
+      constraints.push(where('startDate', '>=', startFrom));
+    }
+    if (sortBy === 'upcoming' && startBefore) {
+      constraints.push(where('startDate', '<=', startBefore));
+    }
 
     if (type) {
       constraints.push(where('type', '==', type));
@@ -447,9 +462,23 @@ class EventService {
     
     // An event is hidden when its organizer is blocked/blocked-by/muted; an
     // event the viewer organizes is always theirs to see.
+    const nowMs = Date.now();
     const events = querySnapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
-      .filter(e => !hiddenAuthors.has(e.organizerId) || e.organizerId === viewerId);
+      .filter(e => !hiddenAuthors.has(e.organizerId) || e.organizerId === viewerId)
+      .filter((e) => {
+        if (!liveOnly && !notPast && !pastOnly) return true;
+        const startMs = e.startDate?.toMillis?.()
+          ?? (e.startDate ? new Date(e.startDate).getTime() : 0);
+        if (liveOnly) {
+          // No writer flips events to status 'live'; derive it from the window.
+          const endMs = e.endDate?.toMillis?.()
+            ?? (e.endDate ? new Date(e.endDate).getTime() : 0);
+          return Number.isFinite(endMs) && startMs <= nowMs && endMs >= nowMs;
+        }
+        if (pastOnly) return Number.isFinite(startMs) && startMs < nowMs;
+        return Number.isFinite(startMs) && startMs >= nowMs;
+      });
 
     if (searchTerm) {
       // Client-side substring match over the bounded window (Firestore cannot

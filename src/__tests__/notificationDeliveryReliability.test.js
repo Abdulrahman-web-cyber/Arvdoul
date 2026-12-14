@@ -122,4 +122,35 @@ describe('notification delivery reliability', () => {
       screen.indexOf('updateUserNotificationPreferences(uid, { [channel]: value })')
     );
   });
+
+  test('an already-granted session registers its device on sign-in without prompting', () => {
+    const service = read('src/services/notificationsService.js');
+    expect(service).toMatch(/async ensurePushRegistration\(userId\)/);
+    expect(service).toMatch(/Notification\.permission !== 'granted'/);
+    expect(service).toMatch(/_savePushToken\(userId, token\)/);
+    const auth = read('src/context/AuthContext.jsx');
+    expect(auth).toMatch(/ensurePushRegistration\?\.\(uid\)/);
+    // The silent path must never request permission; only Settings may.
+    const method = service.slice(service.indexOf('async ensurePushRegistration'), service.indexOf('async _getFreshPushToken'));
+    expect(method).not.toMatch(/requestPermission/);
+  });
+
+  test('a scheduled message writes its inbox row through the canonical writer', () => {
+    const messaging = read('functions/messaging.js');
+    expect(messaging).toMatch(/id: `msg_\$\{messageId\}`/);
+    expect(messaging).toMatch(/type: notificationType/);
+    expect(messaging).toMatch(/await Promise\.allSettled\(recipients\.map\(\(uid\) => writeNotification/);
+    expect(messaging).toMatch(/actionUrl: `\/messages\/\$\{conversationId\}`/);
+    // The normal send path already writes through the client `sendNotification`
+    // callable; the trigger must not add a second row/push.
+    const trigger = messaging.slice(messaging.indexOf('exports.onMessageCreated'), messaging.indexOf('async function decrementUnreadForDeletedMessage'));
+    expect(trigger).not.toMatch(/writeNotification|enqueuePush/);
+  });
+
+  test('a limited notification snapshot confirms deletion before removing a row', () => {
+    const service = read('src/services/notificationsService.js');
+    expect(service).toMatch(/removedCandidates\.push/);
+    expect(service).toMatch(/this\.fs\.getDoc\(ref\)/);
+    expect(service).toMatch(/fresh\?\.exists\?\.\(\) === false \? id : null/);
+  });
 });

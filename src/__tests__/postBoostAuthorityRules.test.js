@@ -69,7 +69,7 @@ describe('paid post boost is server-authoritative', () => {
     const env = await makeEnv('arvdoul-boost-authority');
     try {
       await env.clearFirestore();
-      const author = env.authenticatedContext('author').firestore();
+      const author = env.authenticatedContext('author', { email_verified: true }).firestore();
       // Author's own profile (create rule requires authorIsPrivate to match).
       await env.withSecurityRulesDisabled(async (ctx) => {
         await fsMod.setDoc(fsMod.doc(ctx.firestore(), 'users/author'), {

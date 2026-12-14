@@ -12,10 +12,11 @@ import { useAnalyticsStore } from '../../store/analyticsStore';
 import { useAppStore } from '../../store/appStore';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
-import { Download, TrendingUp, TrendingDown, Eye, Heart, Coins, Users, Calendar, RefreshCw, Loader2, Wallet, ArrowUpRight, Video } from "lucide-react";
+import { Download, TrendingUp, TrendingDown, Eye, Heart, Coins, Users, Calendar, RefreshCw, Loader2, Wallet, ArrowUpRight, Video, MessageCircle, UserPlus, Gift, Bell } from "lucide-react";
 import { MIN_CREATOR_PAYOUT_MINOR } from '../../shared/levelConfig.cjs';
 import { resolveCreatorFlag } from '../../services/profileReadModel.js';
 import { getLiveService } from '../../services/liveService';
+import { getNotificationsService } from '../../services/notificationsService.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
@@ -93,6 +94,33 @@ export default function CreatorDashboardScreen() {
       .then((stats) => { if (!cancelled) setLiveStats(stats); })
       .catch((err) => { if (!cancelled) setLiveError(err?.message || 'Live stats are unavailable.'); })
       .finally(() => { if (!cancelled) setLiveLoading(false); });
+    return () => { cancelled = true; };
+  }, [currentUserId]);
+
+  // Recent social feedback (likes, comments, messages, follows, gifts) is the
+  // creator's actionable inbox signal. It is cache-first and bounded; the full
+  // inbox stays on /notifications.
+  const [feedback, setFeedback] = useState({ loading: true, items: [], error: null });
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+    let cancelled = false;
+    setFeedback((prev) => ({ ...prev, loading: true, error: null }));
+    getNotificationsService().getUserNotifications(currentUserId, { limit: 20, cacheFirst: true })
+      .then((res) => {
+        if (cancelled) return;
+        const socialTypes = new Set([
+          'like', 'comment', 'reply', 'mention', 'follow', 'follow_accepted',
+          'friend_accepted', 'message', 'group_message', 'gift_received',
+          'tip_received', 'post_shared', 'repost', 'quote',
+        ]);
+        const items = (res?.notifications || [])
+          .filter((item) => socialTypes.has(String(item?.type || '').toLowerCase()))
+          .slice(0, 6);
+        setFeedback({ loading: false, items, error: null });
+      })
+      .catch((err) => {
+        if (!cancelled) setFeedback({ loading: false, items: [], error: err?.message || 'Activity is unavailable.' });
+      });
     return () => { cancelled = true; };
   }, [currentUserId]);
 
@@ -361,6 +389,72 @@ export default function CreatorDashboardScreen() {
                 );
               })}
             </div>
+
+            {/* Recent feedback — actionable likes/comments/messages/follows */}
+            <section
+              aria-labelledby="creator-feedback-heading"
+              className={cn(
+                'p-4 sm:p-5 rounded-2xl border shadow-sm',
+                'bg-white dark:bg-white/[0.025] border-slate-200/80 dark:border-white/[0.08]'
+              )}
+            >
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h2 id="creator-feedback-heading" className="text-sm sm:text-base font-semibold flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-purple-500" aria-hidden="true" />
+                  Recent feedback
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => navigate('/notifications')}
+                  className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline"
+                >
+                  View inbox
+                </button>
+              </div>
+              {feedback.loading ? (
+                <div className="flex items-center gap-2 text-sm text-gray-500" role="status" aria-label="Loading recent feedback">
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  Loading activity…
+                </div>
+              ) : feedback.error ? (
+                <p className="text-sm text-red-500">{feedback.error}</p>
+              ) : feedback.items.length === 0 ? (
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  No likes, comments, messages or follows yet. Publish a post or Spark to start the conversation.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                  {feedback.items.map((item) => {
+                    const type = String(item.type || '').toLowerCase();
+                    const Icon = type === 'like' ? Heart
+                      : type.includes('follow') || type.includes('friend') ? UserPlus
+                        : type.includes('gift') || type.includes('tip') ? Gift
+                          : MessageCircle;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => navigate(item.actionUrl || '/notifications')}
+                          className="w-full text-left py-2.5 flex items-start gap-3 rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.04] px-1 transition-colors"
+                        >
+                          <span className="mt-0.5 w-8 h-8 rounded-full bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0">
+                            <Icon className="w-4 h-4" aria-hidden="true" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-slate-900 dark:text-white truncate">
+                              {item.senderName || item.title || 'Someone'}
+                            </span>
+                            <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {item.message || item.title || type.replace(/_/g, ' ')}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
 
             {/* Sovereign Creator Earnings & Payout Action Card */}
             <div className={cn(

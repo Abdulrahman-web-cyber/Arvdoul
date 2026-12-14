@@ -101,14 +101,16 @@ async function enqueueDeletionTask(userId, remainingCollections = [], cursors = 
 }
 
 // Auth + admin checks live in functions/auth.js so every module agrees on
-// what an admin is (admins/{uid} doc, plus an optional custom claim).
+// what an admin is (`admins/{uid}`; a cached custom claim is not trusted).
 const { getUserIdFromContext, checkIsAdmin } = require('./auth');
 
 // ----------------------------------------------------------------------
 //  1. deleteUserData (callable) – COMPLETE CASCADE, SUBCOLLECTIONS FIRST
 // ----------------------------------------------------------------------
 const deleteUserDataHandler = async (data, context) => {
-  const callerUid = getUserIdFromContext(context);
+  // Deletion must remain available to an unverified account (it is the escape
+  // hatch for a typo'd address), so this callable opts out of the verified gate.
+  const callerUid = getUserIdFromContext(context, { allowUnverified: true });
   if (!context?.arvdoulSystem) {
     await checkRateLimit(callerUid, 'deleteUserData', 2, 3600000); // max 2 deletions/hour
   }
@@ -784,4 +786,32 @@ exports.revokeDeviceSession = functions.https.onCall(async (data, context) => {
     revokedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
   return { success: true, deviceId: cleanId };
+});
+
+// Firebase cannot revoke one device's refresh token; this is the real
+// "sign out everywhere" control. It invalidates every refresh token for the
+// account (existing ID tokens die within their one-hour lifetime) and marks the
+// registry so the settings list does not keep claiming those sessions are live.
+exports.revokeAllSessions = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'revokeAllSessions', 10, 60000);
+
+  await admin.auth().revokeRefreshTokens(uid);
+
+  const sessions = await db.collection('user_devices').doc(uid).collection('sessions')
+    .limit(100)
+    .get();
+  if (!sessions.empty) {
+    const batch = db.batch();
+    sessions.docs.forEach((session) => {
+      batch.set(session.ref, {
+        revoked: true,
+        revokedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    });
+    await batch.commit();
+  }
+
+  await writeAudit(uid, 'sessions_revoked_all', uid, { count: sessions.size });
+  return { success: true, revokedCount: sessions.size };
 });
