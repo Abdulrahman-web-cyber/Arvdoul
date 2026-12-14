@@ -121,6 +121,7 @@ export const FUNCTIONS = {
   REGISTER_DEVICE_SESSION: 'registerDeviceSession',
   LIST_DEVICE_SESSIONS: 'listDeviceSessions',
   REVOKE_DEVICE_SESSION: 'revokeDeviceSession',
+  REVOKE_ALL_SESSIONS: 'revokeAllSessions',
 
   // Privacy: rewrite the denormalised posts.authorIsPrivate flag when the
   // owner toggles privacy (and one-off backfill for legacy posts).

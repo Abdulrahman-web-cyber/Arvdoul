@@ -158,7 +158,7 @@ const canRunLive = Boolean(emulatorHost);
   afterAll(async () => { await env?.cleanup(); });
 
   const bytes = () => new Uint8Array([1, 2, 3, 4]);
-  const asUser = (uid) => env.authenticatedContext(uid).storage();
+  const asUser = (uid) => env.authenticatedContext(uid, { email_verified: true }).storage();
 
   test('owner uploads are allowed for every canonical path', async () => {
     const s = asUser('owner1');

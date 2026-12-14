@@ -250,17 +250,19 @@ as failures.
   `messagesService` must not re-implement `startCall`/`acceptCall`/`endCall`;
   the `/call/:conversationId` route takes a **conversationId**, not a uid — a
   caller with only a uid must resolve the direct conversation first.
-- **One call-document shape, one ring clock.** Every writer of `calls/{id}`
-  (`functions/calls.js#initiateCall`, `callService.ensureCall`,
-  `functions/messaging.js#callSignaling`) writes `participants` (the full member
-  list — the read rule proves `uid() in participants`, so a caller-only list
-  makes the call unreadable to the callee), `calleeIds` (array),
-  `ringTimeoutMs` and `expiresAt`. The ring watcher resolves `calleeIds`
-  (never the singular `calleeId` alone) and skips a call past its deadline.
-  `functions/calls.js#expireStaleCalls` (pubsub, 1 min, `limit(200)`) is the
-  only writer of `timed_out` and the only producer of `missed_call`; a ringing
-  call with no sweeper rings forever. Backed by the `calls(status, expiresAt)`
-  composite index.
+- **One call-document shape, one ring clock.** Every *writer* of `calls/{id}`
+  (`functions/calls.js#initiateCall`, `functions/messaging.js#callSignaling`)
+  writes `participants` (the full member list — the read rule proves
+  `uid() in participants`, so a caller-only list makes the call unreadable to
+  the callee), `calleeIds` (array), `ringTimeoutMs` and `expiresAt`.
+  `callService.ensureCall` only *joins* an existing live document — it must
+  never create or overwrite one, or the client bypasses `whoCanCall`, blocks,
+  the participant cap and the rate limit. The ring watcher resolves
+  `calleeIds` (never the singular `calleeId` alone) and skips a call past its
+  deadline. `functions/calls.js#expireStaleCalls` (pubsub, 1 min,
+  `limit(200)`) sweeps an expired ring and skips a call with `connectedAt`; an
+  accept that arrives after `expiresAt` commits `timed_out` instead of rolling
+  back. Backed by the `calls(status, expiresAt)` composite index.
 - **Offline queues are owner-scoped.** Every per-service queue
   (`OfflineVideoQueue`, `OfflineMessageQueue`, `OfflineMonetizationQueue`,
   `OfflineNotificationQueue`, the shared `offlineQueue`) stamps the live session
@@ -391,6 +393,29 @@ first: an unreachable path has usually never run once.
    *Claim ownership* (calls `bootstrapOwner`).
 3. From then on, use *Grant admin access* on the same screen
    (`grantAdmin` / `revokeAdmin` / `listAdmins`). The final admin cannot be revoked.
+
+## An unverified email session is not a signed-in session
+`firestore.rules#isVerifiedSession()` is the only definition of "authenticated" for
+rules: `email_verified == true`, a `phone_number` (phone possession), or the
+`custom` provider (Admin SDK/emulator). `isSignedIn()` returns it. Email/password
+signup therefore **cannot** write a profile before verification —
+`authService.createUserWithEmailPassword` stores `pending_profile_creation` and
+`checkEmailVerification` creates the profile after `getIdToken(true)` refreshes the
+claim. Callables bypass Firestore rules, so `functions/auth.js#getUserIdFromContext`
+enforces the same claim by default; only `deleteUserData` opts out
+(`{ allowUnverified: true }`) so a typo'd address can still delete itself. Never
+add a second opt-out, and never read `context.auth.uid` directly in a callable —
+use the helper. `accountSecurityHardening.test.js` (guards job) pins all of it.
+
+## Group policy is admin-owned, not member-editable
+`disappearAfter`, `disableReadReceipts`, `whoCanPin`, `whoCanAddMembers`,
+`whoCanSendMessages`, `approvalRequired` and `mutedBy` are set by a conversation
+admin only. A participant may append/remove their own uid in `mutedBy`, but may
+not rewrite policy, and cannot change `message.type` or revive a `isDeleted: true`
+message on update (pin/delete are moderator actions). System messages may never
+carry user `text`/`media`. Creator bearer values (`affiliate_links`,
+`promo_codes`) are `read: if false` — the owner reads them through
+`getCreatorAssets`; ads are readable only while `active == true`.
 
 ## Contract guards
 `src/__tests__/userServiceContract.test.js` fails if any `src` file calls a `userService.*`
@@ -1011,6 +1036,53 @@ persists. A composer control must either reach a persisted, read field or not ex
 backs its bounded query. Do not add another `scheduled`-status writer, and do not let
 the client optimistically show a scheduled post as published.
 
+## Paid entitlement is server-owned, mirrored, and visible
+`subscriptions/{uid}` is the Stripe-backed truth. `functions/monetization.js`
+`syncUserSubscriptionEntitlement` mirrors `{ isPremium, subscriptionTier,
+subscriptionStatus, subscription, subscriptionUpdatedAt }` onto `users/{uid}` after
+every create/change/cancel/webhook/reversal, and those fields are in
+`SERVER_AUTHORITATIVE_FIELDS` plus both `users/{uid}` rules denylists — a client
+cannot mint a premium badge or a higher upload tier (N797). The mirror carries
+`currentPeriodEnd`/grace metadata, and `getDailyUploadLimit` honours it: an expired
+or past-grace mirror falls back to the standard tier instead of keeping a paid
+benefit forever. Basic/Pro/Premium raise the daily Spark upload limit to 30/50/75
+(N799). Read the mirror rather than calling `getSubscriptionStatus` per screen mount;
+do not reintroduce a client-written `isPremium`/`subscription` field, and do not
+advertise a plan benefit that has no reader.
+
+## A paywalled Spark's metadata is still private
+`videoService.getVideo` and `getVideoPaywallInfo` share `_checkSparkViewerGate`.
+The paywall read must return `null` for a private/followers-only/friends-only
+Spark, a Spark whose author is private and unfollowed, or an unpublished Spark
+(except to its owner). A PPV price/title/thumbnail is not public just because the
+viewer is signed in (N798). The same rule applies to any future paid-content
+preview: resolve visibility before returning metadata.
+
+## Paid content is part of billing history
+`getUserBillingHistory` returns bounded, owner-scoped `contentPurchases` from
+`video_purchases`, `event_tickets` and `orders` alongside Stripe orders/invoices,
+and the wallet renders them. A new coin-moving purchase path must add its
+collection to that callable (and to the wallet) or the buyer cannot see what
+they bought (N800). Keep the reads bounded and sorted in memory; do not add an
+unbounded scan or a per-item `get`.
+
+## Discovery surfaces have real controls
+Search (`SearchScreen`) owns a `/` focus shortcut, an active-filter clear action
+and a polite result live region; the ambient wash is decorative (`aria-hidden`).
+Menu (`MenuScreen`) reads the mirrored `subscriptionTier`/`subscription` from the
+profile (no callable per mount) to show Go Premium/Manage Plan, and
+`premiumMonetizationAndDiscovery.test.js` fails if any hub `path:` does not
+resolve to an `AppRoutes` route. Add a new hub destination only with its route,
+and keep search filters viewer-scoped (the store is purged on sign-out).
+
+## The Vibe composer sends the interaction policies it exposes
+`CreateStory` owns `whoCanReply`/`whoCanReact`/`whoCanShare`/`whoCanSendGifts`
+(defaults from `VIBE_DEFAULT_SETTINGS`) and includes them in both
+`storyService.createStory` and `vibeDraftService.saveDraft`; `handleResumeDraft`
+restores them. The server already normalizes these values in
+`functions/stories.js#publishVibe`, so a composer that omits them silently uses
+the creator's defaults — do not add a control that is not in the payload (N803).
+
 ## Reconstruction deliverable
 `docs/audits/REPOSITORY_RECONSTRUCTION_V1.md` is the inventory/reachability/
 duplication/cost/route/dependency reconstruction and the AUDIT V3 finding-status
@@ -1341,15 +1413,17 @@ to the loop. Sharded-counter fan-in (`*_shards`) is bounded (`SHARD_COUNT_MAX`),
 single-row lookup by a unique field (`stripeCustomerId`) is `.limit(1)`.
 
 ## Calls are server-authoritative end to end (N599-N604)
-`callService.startCall` → the `initiateCall` callable is the only way a call begins:
-`ensureCall` writes a participant-visible `calls/{id}` from the client and bypasses
-`whoCanCall`, blocks, the participant cap and the rate limit. The call id is
-`call_${participants.sort().join('_')}` on both sides — a different client derivation
-creates a second document the caller never listens to. The callee joins the ringing
+`callService.startCall` → the `initiateCall` callable is the only way a call begins.
+`ensureCall` is a join-only read: it throws when the document is absent or terminal and
+never creates or overwrites one, because a client write bypasses `whoCanCall`, blocks, the
+participant cap and the rate limit. `initiateCall` allocates a fresh id per attempt (a
+reused pair id overwrote the previous call document and its call-log message); it may reuse
+a still-ringing document for the same pair/conversation. The callee joins the ringing
 document with the `callId` the banner passes (never creates one), accept is recorded with
-`respondToCall`, decline writes the `rejected` transition, and teardown goes through
-`finishCall` with the real `connected` flag — a bare client `ended` write is not a legal
-transition from `ringing` and leaves the caller ringing until the timeout.
+`respondToCall` (an accept past `expiresAt` commits `timed_out`), decline writes the
+`rejected` transition, and teardown goes through `finishCall` with the real `connected`
+flag — a bare client `ended` write is not a legal transition from `ringing` and leaves the
+caller ringing until the timeout.
 
 ## A join request must reach an admin (N619)
 `requestToJoinGroup` writes `groupSettings.joinRequests`; that alone is invisible unless an
@@ -1568,3 +1642,25 @@ keeps only the country for `country_only`. `ProfileLocationModal` must derive
 `country_only` from the reverse-geocoded country (never store a city or a
 coordinate string when no country is known), and `useLocationSearch` must not
 publish a cancellation as an error — only a real timeout or provider failure.
+
+## Stories and Sparks are one product each
+- `/sparks?view=reels` is the only Sparks player URL. `/reels` is a legacy deep
+  link that redirects (preserving `reelId`); `SparksRoute` selects the discovery
+  screen or the player, and navigation labels say "Sparks", never a second
+  product name.
+- The authoritative Vibe publish batch (`functions/stories.js#publishVibe`)
+  owns `archived_stories`; the client must not call `archiveStory` after publish,
+  only invalidate its archive cache. `integrationWiring.test.js` pins this.
+- `storyService.createStory` returns `{ success: true, queued: true }` for an
+  offline or transiently-failed publish. A caller must test `queued` before
+  `success`, or it reports a Vibe as live before the queue drains.
+- A transient callable failure queues the already-uploaded media reference (never
+  the local `File`), so replay does not re-upload. `StoryUploadQueue` falls back
+  to an in-memory queue when IndexedDB is unavailable or blocked.
+
+## Profile relationship reads are deduplicated
+`userService.getUserProfile` resolves the relation edge once and returns
+`isFollowing`/`isBlocking`/`isBlockedBy`/`isBlocked`/`isMuted` plus
+`relationshipResolved`. `profileStore.loadProfile` and `ProfilePublicScreen`
+reuse those flags and only fall back to `getRelationship` when the flag is
+absent; do not add a second graph read to the critical profile path.

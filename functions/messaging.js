@@ -23,7 +23,7 @@ try {
   logger.warn('algoliasearch package not installed; search will fall back to Firestore');
 }
 
-const { getRuntimeConfig, assertAdmin } = require('./auth');
+const { getRuntimeConfig, assertAdmin, getUserIdFromContext } = require('./auth');
 const ALGOLIA_APP_ID = getRuntimeConfig('ALGOLIA_APP_ID', 'algolia.app_id');
 const ALGOLIA_ADMIN_KEY = getRuntimeConfig('ALGOLIA_ADMIN_KEY', 'algolia.admin_key');
 const ALGOLIA_MESSAGES_INDEX = getRuntimeConfig('ALGOLIA_MESSAGES_INDEX', 'algolia.messages_index', 'messages');
@@ -222,10 +222,7 @@ exports.migrateMessageShards = functions.https.onCall(async (data, context) => {
 });
 
 exports.searchMessages = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const { conversationId, query, limit = 20 } = data;
   if (!conversationId || !query || typeof query !== 'string') {
     throw new functions.https.HttpsError('invalid-argument',
@@ -385,22 +382,42 @@ async function processScheduledMessage(docRef) {
       participants: conv.participants || [],
       mutedBy: conv.mutedBy || [],
       senderName: senderProfile.displayName,
+      isGroup: conv.type === 'group',
+      conversationName: conv.name || null,
     };
   });
 
   if (!result) return;
 
-  const { participants, mutedBy, senderId, conversationId, messageId, content, senderName } = result;
-  const pushPromises = participants
-    .filter(uid => uid !== senderId && !mutedBy.includes(uid))
+  const { participants, mutedBy, senderId, conversationId, messageId, content, senderName, isGroup, conversationName } = result;
+  const recipients = participants.filter(uid => uid !== senderId && !mutedBy.includes(uid));
+  const notificationType = isGroup ? 'group_message' : 'message';
+  const title = isGroup ? `${senderName} in ${conversationName || 'your group'}` : `Message from ${senderName}`;
+  const preview = content ? String(content).replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  // A scheduled send never goes through the client `sendNotification` path, so
+  // this dispatcher is the only producer of its inbox row. `writeNotification`
+  // applies block, preference and DND gates; the push below is gated separately.
+  await Promise.allSettled(recipients.map((uid) => writeNotification(uid, {
+    id: `msg_${messageId}`,
+    type: notificationType,
+    title,
+    message: preview || 'Sent you a message',
+    senderId,
+    senderName,
+    actionUrl: `/messages/${conversationId}`,
+    metadata: { conversationId, messageId },
+  })));
+
+  const pushPromises = recipients
     .map(async (uid) => {
       const allowed = await canSendPushToRecipient(senderId, uid);
       if (!allowed) return;
       enqueuePush(uid, {
-        type: 'message',
-        title: `Message from ${senderName}`,
-        body: content ? content.slice(0, 100) : '',
-        data: { conversationId, messageId, senderId },
+        type: notificationType,
+        title,
+        body: preview,
+        senderId,
+        data: { conversationId, messageId, senderId, actionUrl: `/messages/${conversationId}` },
       }).catch(err => log('WARN', 'Push failed for scheduled msg', { uid, error: err.message }));
     });
   await Promise.allSettled(pushPromises);
@@ -469,10 +486,7 @@ exports.recoverStuckScheduledDispatch = functions.pubsub
 //  3. callSignaling (Callable)
 // ======================================================================
 exports.callSignaling = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const { callId, sdp, type, conversationId } = data;
   if (!callId || !sdp || !type || !['offer', 'answer', 'ice-candidate'].includes(type)) {
     throw new functions.https.HttpsError('invalid-argument',
@@ -811,10 +825,7 @@ exports.onShardedMessageDeletedForEveryone = functions.firestore
 // always denied and the invite link did nothing. The Admin SDK bypasses rules,
 // so the join is validated here (expiry, max uses) and applied atomically.
 exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   const { inviteId } = data || {};
   if (!inviteId || typeof inviteId !== 'string') {
     throw new functions.https.HttpsError('invalid-argument', 'inviteId is required.');
@@ -918,7 +929,6 @@ exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
 //  PART 2: SERVER-AUTHORITATIVE GROUP GOVERNANCE, INVITES & MENTIONS
 // ======================================================================
 const crypto = require('node:crypto');
-const { getUserIdFromContext } = require('./auth');
 const { writeNotification } = require('./notificationWriter');
 
 const GROUP_ROLE_RANK = { owner: 4, admin: 3, moderator: 2, member: 1 };

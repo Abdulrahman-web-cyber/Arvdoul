@@ -45,6 +45,8 @@ import {
   VIBE_FONT_OPTIONS,
   VIBE_LIMITS,
   VIBE_UPLOAD_STATES,
+  VIBE_POLICY_SCOPE_OPTIONS,
+  VIBE_DEFAULT_SETTINGS,
   getAudienceMeta,
   getVibeFontCss,
   inferVibeMediaKindAndMime,
@@ -202,6 +204,10 @@ export default function CreateStory() {
   const [audience, setAudience] = useState('public');
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [audienceModalOpen, setAudienceModalOpen] = useState(false);
+  const [whoCanReply, setWhoCanReply] = useState(VIBE_DEFAULT_SETTINGS.whoCanReply);
+  const [whoCanReact, setWhoCanReact] = useState(VIBE_DEFAULT_SETTINGS.whoCanReact);
+  const [whoCanShare, setWhoCanShare] = useState(VIBE_DEFAULT_SETTINGS.whoCanShare);
+  const [whoCanSendGifts, setWhoCanSendGifts] = useState(VIBE_DEFAULT_SETTINGS.whoCanSendGifts);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [uploadState, setUploadState] = useState(VIBE_UPLOAD_STATES.IDLE);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -1031,6 +1037,10 @@ export default function CreateStory() {
         drawingPaths,
         visibility: audience,
         selectedUsers,
+        whoCanReply,
+        whoCanReact,
+        whoCanShare,
+        whoCanSendGifts,
         location: isEventMode ? eventLocation : storyLocation,
         linkUrl: isEventMode ? eventCtaUrl : linkUrl,
         ctaText: isEventMode ? normalizedEventDraft.ctaText : '',
@@ -1076,6 +1086,10 @@ export default function CreateStory() {
     setDrawingPaths(Array.isArray(draft.drawingPaths) ? draft.drawingPaths : []);
     setAudience(draft.visibility || 'public');
     setSelectedUsers(Array.isArray(draft.selectedUsers) ? draft.selectedUsers : []);
+    setWhoCanReply(draft.whoCanReply || VIBE_DEFAULT_SETTINGS.whoCanReply);
+    setWhoCanReact(draft.whoCanReact || VIBE_DEFAULT_SETTINGS.whoCanReact);
+    setWhoCanShare(draft.whoCanShare || VIBE_DEFAULT_SETTINGS.whoCanShare);
+    setWhoCanSendGifts(draft.whoCanSendGifts || VIBE_DEFAULT_SETTINGS.whoCanSendGifts);
     setStoryLocation(draft.location || '');
     setLinkUrl(draft.linkUrl || '');
     setSelectedMusic(draft.music || null);
@@ -1334,6 +1348,10 @@ export default function CreateStory() {
         stickers: buildStickers(resolvedMention, false),
         visibility: audience,
         selectedUserIds: audienceCheck.selectedUserIds,
+        whoCanReply,
+        whoCanReact,
+        whoCanShare,
+        whoCanSendGifts,
         idempotencyKey,
         ...(isEventMode && validatedEvent
           ? {
@@ -1365,15 +1383,17 @@ export default function CreateStory() {
       };
 
       const res = await storyService.createStory(storyPayload, publishOptions);
-      if (res?.success) {
+      if (res?.queued) {
+        // Queued results also carry `success: true`; check the queued flag
+        // first or the UI claims the Vibe is live before it was published.
+        toast.info('Publish queued — your Vibe will appear automatically when the connection recovers.');
+        setUploadState(VIBE_UPLOAD_STATES.IDLE);
+        navigate('/stories');
+      } else if (res?.success) {
         if (activeDraftId) {
           await vibeDraftService.deleteDraft(user.uid, activeDraftId).catch(logIgnored('src/screens/CreateStory.jsx:1277'));
         }
         toast.success('Vibe published!');
-        setUploadState(VIBE_UPLOAD_STATES.IDLE);
-        navigate('/stories');
-      } else if (res?.queued) {
-        toast.info('Offline — saved as draft. Will publish when you are back online.');
         setUploadState(VIBE_UPLOAD_STATES.IDLE);
         navigate('/stories');
       } else {
@@ -1410,6 +1430,12 @@ export default function CreateStory() {
   const isBrushActive = activeTool === 'freehand';
   const isEditingOverlays = activeTool === 'overlays' || textOverlays.length > 0;
   const audienceMeta = getAudienceMeta(audience);
+  const interactionControls = [
+    { id: 'reply', label: 'Replies', value: whoCanReply, onChange: setWhoCanReply },
+    { id: 'react', label: 'Reactions', value: whoCanReact, onChange: setWhoCanReact },
+    { id: 'share', label: 'Shares', value: whoCanShare, onChange: setWhoCanShare },
+    { id: 'gifts', label: 'Gifts', value: whoCanSendGifts, onChange: setWhoCanSendGifts },
+  ];
   const topOverlayOffset = toolsExpanded ? 'top-32 lg:top-20' : 'top-20';
 
   return (
@@ -2714,6 +2740,29 @@ export default function CreateStory() {
               })}
             </div>
 
+            <details className="rounded-2xl bg-black/35 backdrop-blur-md border border-white/15 px-3 py-2 lg:hidden">
+              <summary className="text-[11px] font-bold text-white/80 cursor-pointer select-none">
+                Replies, reactions, shares &amp; gifts
+              </summary>
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                {interactionControls.map((control) => (
+                  <label key={control.id} className="flex flex-col gap-1 text-[10px] text-white/60">
+                    <span>{control.label}</span>
+                    <select
+                      aria-label={`Who can ${control.label.toLowerCase()}`}
+                      value={control.value}
+                      onChange={(event) => control.onChange(event.target.value)}
+                      className="min-h-[36px] rounded-lg border border-white/15 bg-[#0A102D] px-2 text-[11px] font-semibold text-white outline-none"
+                    >
+                      {VIBE_POLICY_SCOPE_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>{option.shortLabel}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </details>
+
             {/* Preview + Publish Bar */}
             {canPublish && (
               <div className="pt-1 flex items-center gap-2">
@@ -2799,6 +2848,35 @@ export default function CreateStory() {
                 {audienceMeta.description}
                 {audience === VIBE_AUDIENCES.SELECTED && ` (${selectedUsers.length} selected)`}
               </p>
+            </div>
+
+            <div className={cn(
+              'p-4 rounded-2xl border space-y-2.5',
+              isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200 shadow-sm'
+            )}>
+              <span className={cn('text-[11px] font-bold uppercase tracking-wider block', isDark ? 'text-white/60' : 'text-slate-500')}>
+                Interaction Controls
+              </span>
+              {interactionControls.map((control) => (
+                <label key={control.id} className="flex items-center justify-between gap-2 text-xs">
+                  <span className={isDark ? 'text-white/70' : 'text-slate-600'}>{control.label}</span>
+                  <select
+                    aria-label={`Who can ${control.label.toLowerCase()}`}
+                    value={control.value}
+                    onChange={(event) => control.onChange(event.target.value)}
+                    className={cn(
+                      'min-h-[36px] rounded-lg border px-2 text-xs font-semibold outline-none cursor-pointer',
+                      isDark
+                        ? 'bg-[#0A102D] border-white/15 text-white'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    )}
+                  >
+                    {VIBE_POLICY_SCOPE_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>{option.shortLabel}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
             </div>
           </div>
 

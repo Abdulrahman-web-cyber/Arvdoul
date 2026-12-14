@@ -95,6 +95,7 @@ const SearchScreen = memo(() => {
   } = useSearch();
 
   const [showFilters, setShowFilters] = useState(false);
+  const searchInputRef = useRef(null);
   const [hasSearched, setHasSearched] = useState(() =>
     Boolean((searchParams.get('q') || '').trim() || (results?.length > 0 && (query?.trim() || selectedTab !== 'all')))
   );
@@ -329,6 +330,35 @@ const SearchScreen = memo(() => {
     setHasSearched(false);
     window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: '' }));
   }, [clearSearch]);
+
+  const handleClearFilters = useCallback(() => {
+    resetFilters();
+    const cleared = { contentType: 'all', date: 'any', sortBy: 'relevance', verifiedOnly: false };
+    if (query.trim() || selectedTab !== 'all') {
+      search(query, {
+        tab: selectedTab,
+        filters: cleared,
+        immediate: true,
+        allowEmpty: selectedTab !== 'all',
+        userId: user?.uid,
+      });
+    }
+  }, [resetFilters, query, selectedTab, search, user?.uid]);
+
+  useEffect(() => {
+    const onShortcut = (event) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== '/') return;
+      const tag = String(event.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || event.target?.isContentEditable) return;
+      const input = searchInputRef.current;
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
 
   const handleSuggestionSelect = useCallback((text, isEscape) => {
     if (isEscape) {
@@ -612,18 +642,33 @@ const SearchScreen = memo(() => {
   return (
     <div
       className={cn(
-        'min-h-screen',
+        'relative min-h-screen overflow-hidden',
         isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
       )}
     >
+      {/* Ambient liquid-glass wash. Decorative only. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          className="absolute -top-24 -right-16 h-64 w-64 rounded-full blur-3xl opacity-40"
+          style={{ background: `radial-gradient(circle, ${brandRgba(0.34)} 0%, transparent 70%)` }}
+        />
+        <div
+          className="absolute top-1/3 -left-24 h-72 w-72 rounded-full blur-3xl opacity-25"
+          style={{ background: `radial-gradient(circle, ${brandRgba(0.22)} 0%, transparent 72%)` }}
+        />
+      </div>
+
       {/* Search Header Bar */}
-      <div className="px-4 pt-2 pb-2 space-y-3">
+      <div className="relative z-10 px-4 pt-2 pb-2 space-y-3">
         <div className={cn('relative flex items-center gap-2', hasTopAppBar && 'justify-end')}>
           {!hasTopAppBar && (
             <div className="relative flex-1 flex items-center">
               <Search className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
+                ref={searchInputRef}
                 aria-label="Search people, tags, videos, and posts..."
+                aria-keyshortcuts="/"
+                autoComplete="off"
                 type="text"
                 value={query}
                 onChange={(e) => {
@@ -731,6 +776,24 @@ const SearchScreen = memo(() => {
           </div>
         )}
 
+        {activeFilterCount > 0 && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-arvdoul-purple/25 bg-arvdoul-purple/[0.08] px-3 py-1.5">
+            <span className={cn('text-[11px] font-semibold', isDark ? 'text-purple-200' : 'text-arvdoul-purple')}>
+              {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active
+            </span>
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className={cn(
+                'min-h-[36px] px-3 rounded-xl text-[11px] font-bold cursor-pointer',
+                isDark ? 'text-white/80 hover:bg-white/10' : 'text-slate-700 hover:bg-white/70'
+              )}
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+
         {/* Suggestions Dropdown */}
         {query && showSuggestions && !hasSearched && (
           <div className="relative mt-2">
@@ -748,7 +811,14 @@ const SearchScreen = memo(() => {
       </div>
 
       {/* Main Content */}
-      <div className="px-4">
+      <div className="relative z-10 px-4">
+        <span className="sr-only" role="status" aria-live="polite">
+          {loading
+            ? 'Searching'
+            : showingResults
+              ? `${results.length}${hasMore ? ' or more' : ''} results for ${query || selectedTab}`
+              : ''}
+        </span>
         {renderContent()}
       </div>
 

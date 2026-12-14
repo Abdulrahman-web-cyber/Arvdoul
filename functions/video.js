@@ -73,10 +73,7 @@ const Video = mux.Video || mux.video;
 //  AUTH & CANONICAL TARGET HELPERS
 // ----------------------------------------------------------------------
 function validateAuth(context) {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  return context.auth.uid;
+  return getUserIdFromContext(context);
 }
 
 async function assertVideoOwnerOrAdmin(record, uid, context) {
@@ -1480,6 +1477,7 @@ exports.payPerView = onCall(async (data, context) => {
           userId: uid,
           videoId: canonicalId,
           postId: canonicalId,
+          title: String(primaryData.title || resolved.videoData?.title || '').slice(0, 120),
           price: 0,
           grantedAt: FieldValue.serverTimestamp(),
         });
@@ -1528,6 +1526,7 @@ exports.payPerView = onCall(async (data, context) => {
         userId: uid,
         videoId: canonicalId,
         postId: canonicalId,
+        title: String(primaryData.title || resolved.videoData?.title || '').slice(0, 120),
         price,
         allocatedValueMinor: settlement.eligibleValueMinor,
         creatorEarningsMinor: settlement.creatorShareMinor,

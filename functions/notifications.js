@@ -12,7 +12,7 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const { checkRateLimit } = require('./rateLimit');
-const { checkIsAdmin, getRuntimeConfig } = require('./auth');
+const { checkIsAdmin, getRuntimeConfig, getUserIdFromContext } = require('./auth');
 const { writeAudit } = require('./admin');
 const {
   writeNotification,
@@ -444,10 +444,7 @@ const CLIENT_SOCIAL_NOTIFICATION_TYPES = new Set([
 const CLIENT_SELF_NOTIFICATION_TYPES = new Set(['welcome', 'system']);
 
 exports.sendNotification = functions.https.onCall(async (data, context) => {
-  if (!context || !context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  const senderId = context.auth.uid;
+  const senderId = getUserIdFromContext(context);
   const { notificationData } = data || {};
   if (!notificationData || typeof notificationData !== 'object') {
     throw new functions.https.HttpsError('invalid-argument', 'notificationData object required');
@@ -723,10 +720,7 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
 // 5. markNotificationRead (Callable)
 // ======================================================================
 exports.markNotificationRead = functions.https.onCall(async (data, context) => {
-  if (!context.auth?.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'Authentication required.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const notificationId = typeof data?.notificationId === 'string' ? data.notificationId.trim() : '';
   if (!notificationId) {
     throw new functions.https.HttpsError('invalid-argument', 'notificationId is required.');
@@ -750,10 +744,7 @@ exports.markNotificationRead = functions.https.onCall(async (data, context) => {
 // 6. markAllNotificationsRead (Callable)
 // ======================================================================
 exports.markAllNotificationsRead = functions.https.onCall(async (data, context) => {
-  if (!context.auth?.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'Authentication required.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const notifsRef = db.collection('users').doc(userId).collection('notifications');
 
   // Mark unread notifications in bounded batches until none remain. A single
@@ -807,10 +798,7 @@ exports.markAllNotificationsRead = functions.https.onCall(async (data, context) 
 // 7. deleteNotification (Callable)
 // ======================================================================
 exports.deleteNotification = functions.https.onCall(async (data, context) => {
-  if (!context.auth?.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'Authentication required.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const notificationId = typeof data?.notificationId === 'string' ? data.notificationId.trim() : '';
   if (!notificationId) {
     throw new functions.https.HttpsError('invalid-argument', 'notificationId is required.');
@@ -831,10 +819,7 @@ exports.deleteNotification = functions.https.onCall(async (data, context) => {
 // 8. getUserNotifications (Callable) – paginated, ranked
 // ======================================================================
 exports.getUserNotifications = functions.https.onCall(async (data, context) => {
-  if (!context.auth?.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'Authentication required.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const rawLimit = data?.options?.limit ?? 20;
   const limit = Math.min(Math.max(1, Number(rawLimit) || 20), 100);
   const cursor = typeof data?.options?.cursor === 'string' ? data.options.cursor.trim() : null;
@@ -880,10 +865,7 @@ exports.getUserNotifications = functions.https.onCall(async (data, context) => {
 // 9. getNotificationStats (Callable)
 // ======================================================================
 exports.getNotificationStats = functions.https.onCall(async (data, context) => {
-  if (!context.auth?.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'Authentication required.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const shardCount = 10;
   const shardRefs = [];
   for (let i = 0; i < shardCount; i++) {
@@ -936,7 +918,8 @@ exports.getNotificationStats = functions.https.onCall(async (data, context) => {
 // 10. createBulkNotificationJob (Callable) – fan‑out to many users
 // ======================================================================
 exports.createBulkNotificationJob = functions.https.onCall(async (data, context) => {
-  // Only admins or system can call this.
+  // Only admins can call this; the verified gate applies before the grant check.
+  const callerUid = getUserIdFromContext(context);
   if (!(await checkIsAdmin(context))) {
     throw new functions.https.HttpsError('permission-denied', 'Admin access required.');
   }
@@ -955,7 +938,7 @@ exports.createBulkNotificationJob = functions.https.onCall(async (data, context)
   // For simplicity, we'll just log and return; actual fan‑out should be done in a separate triggered function.
   log('INFO', 'Bulk notification job created', { jobId });
   // Broadcasting to an audience is a high-reach admin action: audit it.
-  await writeAudit(context.auth?.uid || 'system', 'create_bulk_notification_job', jobId, {
+  await writeAudit(callerUid, 'create_bulk_notification_job', jobId, {
     audience,
     template: typeof template === 'string' ? template.slice(0, 120) : undefined,
   }, 'notification');

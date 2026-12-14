@@ -74,9 +74,9 @@ describe('story replies are not world-readable', () => {
           storyId: 's1', userId: 'alice', fromUserId: 'alice', toUserId: 'bob',
         });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'story_replies/r1'))).rejects.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(alice, 'story_replies/r1'))).resolves.toBeDefined();

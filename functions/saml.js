@@ -23,6 +23,7 @@
  */
 
 const functions = require('firebase-functions');
+const { getUserIdFromContext } = require('./auth');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 
@@ -78,9 +79,7 @@ function validateSamlStructuralIntegrity(decoded) {
 exports.verifySAMLAssertion = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
-    if (!context.auth) {
-      throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
-    }
+    const callerUid = getUserIdFromContext(context);
 
     const assertionB64 = data && data.assertion;
     const tenantId = data && data.tenantId;
@@ -221,7 +220,7 @@ exports.verifySAMLAssertion = functions
       }
       t.set(replayRef, {
         tenantId,
-        uid: context.auth.uid,
+        uid: callerUid,
         assertionId: assertionIdMatch?.[1] || null,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         expireAt: replayExpireAt,

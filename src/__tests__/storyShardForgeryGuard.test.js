@@ -78,7 +78,7 @@ describe('story shard forgery surface (emulator)', () => {
     const env = await makeEnv('arvdoul-story-shard-forge');
     try {
       await env.clearFirestore();
-      const mallory = env.authenticatedContext('mallory').firestore();
+      const mallory = env.authenticatedContext('mallory', { email_verified: true }).firestore();
 
       // A bounded initial value is accepted.
       await assertSucceeds(setDoc(doc(mallory, 'stories/s1/view_shards/shard_0'), { count: 1, updatedAt: new Date() }));
@@ -100,7 +100,7 @@ describe('story shard forgery surface (emulator)', () => {
     const env = await makeEnv('arvdoul-story-shard-forge2');
     try {
       await env.clearFirestore();
-      const mallory = env.authenticatedContext('mallory').firestore();
+      const mallory = env.authenticatedContext('mallory', { email_verified: true }).firestore();
 
       await assertSucceeds(setDoc(doc(mallory, 'stories/s2/reaction_shards/shard_0'), { '❤️': 1, updatedAt: new Date() }));
       await assertFails(setDoc(doc(mallory, 'stories/s2/reaction_shards/shard_big'), { '❤️': 999999, updatedAt: new Date() }));

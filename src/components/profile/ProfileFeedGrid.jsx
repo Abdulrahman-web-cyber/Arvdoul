@@ -692,10 +692,10 @@ const ProfileFeedGrid = memo(({
       },
       reels: {
         icon: Film,
-        title: 'No Reels Shared Yet',
-        desc: 'Vertical 9:16 video reels and short clips will be featured here.',
-        cta: isOwner ? 'Explore Reels' : null,
-        action: () => navigate('/reels'),
+        title: 'No Sparks Shared Yet',
+        desc: 'Vertical 9:16 Sparks and short clips will be featured here.',
+        cta: isOwner ? 'Explore Sparks' : null,
+        action: () => navigate('/sparks?view=reels'),
       },
       audio: {
         icon: Music,
@@ -957,7 +957,7 @@ const ProfileFeedGrid = memo(({
               return;
             }
             if (item.type === 'reel' || item.subType === 'reel') {
-              navigate(`/reels?reelId=${item.id}`);
+              navigate(`/sparks?view=reels&reelId=${item.id}`);
               return;
             }
             navigate(isVid ? `/sparks/${item.id}` : `/post/${item.id}`);
@@ -1128,7 +1128,7 @@ const ProfileFeedGrid = memo(({
               return;
             }
             if (item.type === 'reel' || item.subType === 'reel') {
-              navigate(`/reels?reelId=${item.id}`);
+              navigate(`/sparks?view=reels&reelId=${item.id}`);
               return;
             }
             navigate(isVid ? `/sparks/${item.id}` : `/post/${item.id}`);
@@ -1280,7 +1280,7 @@ const ProfileFeedGrid = memo(({
             return;
           }
           if (item.type === 'reel' || item.subType === 'reel') {
-            navigate(`/reels?reelId=${item.id}`);
+            navigate(`/sparks?view=reels&reelId=${item.id}`);
             return;
           }
           navigate(isVid ? `/sparks/${item.id}` : `/post/${item.id}`);

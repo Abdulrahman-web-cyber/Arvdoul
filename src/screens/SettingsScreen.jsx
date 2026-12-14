@@ -170,6 +170,7 @@ export default function SettingsScreen() {
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState(null);
   const [revokingDeviceId, setRevokingDeviceId] = useState(null);
+  const [revokingAllSessions, setRevokingAllSessions] = useState(false);
   const currentDeviceId = useMemo(() => {
     try {
       return typeof localStorage !== 'undefined' ? localStorage.getItem('arvdoul_device_id') : null;
@@ -731,13 +732,29 @@ export default function SettingsScreen() {
       setDeviceSessions((prev) =>
         prev.map((s) => (s.deviceId === deviceId || s.id === deviceId ? { ...s, revoked: true } : s))
       );
-      toast.success('Device session revoked');
+      toast.success('Device removed from this list');
     } catch (err) {
-      toast.error(err?.message || 'Could not revoke device session.');
+      toast.error(err?.message || 'Could not remove this device from the list.');
     } finally {
       setRevokingDeviceId(null);
     }
   }, [revokingDeviceId]);
+
+  const handleRevokeAllSessions = useCallback(async () => {
+    if (revokingAllSessions) return;
+    setRevokingAllSessions(true);
+    try {
+      await callFunction(FUNCTIONS.REVOKE_ALL_SESSIONS);
+      setDeviceSessions((prev) => prev.map((s) => ({ ...s, revoked: true })));
+      toast.success('Signed out of every device');
+      await signOut?.({ redirectTo: null });
+      navigate('/login', { replace: true });
+    } catch (err) {
+      toast.error(err?.message || 'Could not revoke all sessions.');
+    } finally {
+      setRevokingAllSessions(false);
+    }
+  }, [revokingAllSessions, signOut, navigate]);
 
   const toggleThemeSafe = useCallback(() => {
     try {
@@ -1715,7 +1732,7 @@ export default function SettingsScreen() {
                         disabled={revokingDeviceId === sid}
                         className="px-3 py-2 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[44px] shrink-0"
                       >
-                        {revokingDeviceId === sid ? 'Revoking…' : 'Revoke'}
+                        {revokingDeviceId === sid ? 'Removing…' : 'Forget'}
                       </button>
                     )}
                   </div>
@@ -1723,6 +1740,19 @@ export default function SettingsScreen() {
               })}
             </div>
           )}
+          <div className="pt-2 border-t border-slate-200 dark:border-white/10">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
+              Forget hides a device from this list only; Firebase cannot invalidate one device's refresh token. Use Sign out of all devices to revoke every session.
+            </p>
+            <button
+              type="button"
+              onClick={handleRevokeAllSessions}
+              disabled={revokingAllSessions}
+              className="w-full min-h-[44px] rounded-xl text-sm font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+            >
+              {revokingAllSessions ? 'Signing out everywhere…' : 'Sign out of all devices'}
+            </button>
+          </div>
         </div>
       </Dialog>
       {/* Connected Sign-In Methods (Apple linking & unlinking) */}

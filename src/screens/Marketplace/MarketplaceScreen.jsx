@@ -34,6 +34,9 @@ export default function MarketplaceScreen() {
   const [warmProducts] = useState(() => readWarmMarketplace(user?.uid, 'All'));
   const [products, setProducts] = useState(() => warmProducts || []);
   const [loading, setLoading] = useState(() => !warmProducts);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [purchasedOrder, setPurchasedOrder] = useState(null);
 
@@ -48,15 +51,36 @@ export default function MarketplaceScreen() {
   const loadProducts = useCallback(async ({ hasWarm = false } = {}) => {
     setLoading(!hasWarm);
     try {
-      const data = await marketplaceService.getProducts(selectedCategory, user?.uid);
-      setProducts(data);
-      writeWarmMarketplace(user?.uid, selectedCategory, data);
+      const page = await marketplaceService.getProductsPage(selectedCategory, user?.uid);
+      setProducts(page.items);
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+      writeWarmMarketplace(user?.uid, selectedCategory, page.items);
     } catch {
       toast.error(hasWarm ? 'Showing cached products; refresh failed.' : 'Failed to load marketplace');
     } finally {
       setLoading(false);
     }
   }, [selectedCategory, user?.uid]);
+
+  const loadMoreProducts = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await marketplaceService.getProductsPage(selectedCategory, user?.uid, { cursorId: nextCursor });
+      setProducts((prev) => {
+        const merged = new Map(prev.map((product) => [product.id, product]));
+        for (const product of page.items) merged.set(product.id, product);
+        return Array.from(merged.values());
+      });
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+    } catch {
+      toast.error('Failed to load more products');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore, selectedCategory, user?.uid]);
 
   useEffect(() => {
     const cached = readWarmMarketplace(user?.uid, selectedCategory);
@@ -84,6 +108,20 @@ export default function MarketplaceScreen() {
       // no fabricated defaults.
       const order = await marketplaceService.purchaseProductWithCoins(product.id, user);
       setPurchasedOrder(order);
+      setProducts((prev) => prev.map((item) => (
+        item.id === product.id
+          ? {
+              ...item,
+              stock: Math.max(0, Number(item.stock ?? 1) - 1),
+              salesCount: Number(item.salesCount || 0) + 1,
+            }
+          : item
+      )));
+      setSelectedProduct((prev) => (
+        prev?.id === product.id
+          ? { ...prev, stock: Math.max(0, Number(prev.stock ?? 1) - 1) }
+          : prev
+      ));
       removeWarmMarketplace(user?.uid, selectedCategory);
       // Prefer the server's post-debit total; fall back to a forced read only
       // when an older callable did not return one.
@@ -277,14 +315,32 @@ export default function MarketplaceScreen() {
 
                 <button
                   onClick={() => handleBuyWithCoins(prod)}
-                  disabled={!marketplaceEnabled || buyingId !== null}
+                  disabled={!marketplaceEnabled || buyingId !== null || Number(prod.stock ?? 1) <= 0}
                   className="px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-500/20 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {!marketplaceEnabled ? 'Paused' : buyingId === prod.id ? 'Processing…' : 'Buy with Coins'}
+                  {!marketplaceEnabled
+                    ? 'Paused'
+                    : Number(prod.stock ?? 1) <= 0
+                      ? 'Sold out'
+                      : buyingId === prod.id
+                        ? 'Processing…'
+                        : 'Buy with Coins'}
                 </button>
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {!loading && hasMore && (
+        <div className="flex justify-center mt-8">
+          <button
+            type="button"
+            onClick={loadMoreProducts}
+            disabled={loadingMore}
+            className="px-5 py-2.5 rounded-xl border border-emerald-500/40 text-emerald-600 dark:text-emerald-300 text-sm font-semibold disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          >
+            {loadingMore ? 'Loading…' : 'Load more products'}
+          </button>
         </div>
       )}
 

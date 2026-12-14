@@ -82,7 +82,7 @@ describe('scrapeLink SSRF defences (regression guards)', () => {
   test('requires an authenticated caller and rate limits', () => {
     const start = src.indexOf('exports.scrapeLink');
     const body = src.slice(start, src.indexOf('// ==================== HELPER FUNCTIONS', start));
-    expect(body).toMatch(/context\.auth/);
+    expect(body).toMatch(/context\.auth|getUserIdFromContext/);
     expect(body).toMatch(/checkRateLimit\s*\(/);
   });
 

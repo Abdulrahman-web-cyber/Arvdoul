@@ -84,7 +84,7 @@ describe('live presence and system health are least-privilege', () => {
         const db = ctx.firestore();
         await fsMod.setDoc(fsMod.doc(db, 'system_health/probe'), { ok: true });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'system_health/probe'))).rejects.toBeDefined();
     } finally {
       await env.cleanup();
@@ -103,9 +103,9 @@ describe('live presence and system health are least-privilege', () => {
           userId: 'watcher', streamId: 's1', leftAt: null,
         });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const watcher = env.authenticatedContext('watcher').firestore();
-      const host = env.authenticatedContext('host').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const watcher = env.authenticatedContext('watcher', { email_verified: true }).firestore();
+      const host = env.authenticatedContext('host', { email_verified: true }).firestore();
 
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'live_viewers/s1_watcher'))).rejects.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(watcher, 'live_viewers/s1_watcher'))).resolves.toBeDefined();
@@ -267,8 +267,8 @@ describe('live presence and system health are least-privilege', () => {
         const db = ctx.firestore();
         await fsMod.setDoc(fsMod.doc(db, 'reputation/subject'), { trust: 90, totalScore: 90 });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const subject = env.authenticatedContext('subject').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const subject = env.authenticatedContext('subject', { email_verified: true }).firestore();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'reputation/subject'))).rejects.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(subject, 'reputation/subject'))).resolves.toBeDefined();
     } finally {
@@ -289,8 +289,8 @@ describe('live presence and system health are least-privilege', () => {
         await fsMod.setDoc(fsMod.doc(db, 'post_analytics/p1'), { authorId: 'author', views: 10 });
         await fsMod.setDoc(fsMod.doc(db, 'posts/p1/daily_stats/2026-01-01'), { date: '2026-01-01', views: 3 });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const author = env.authenticatedContext('author').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const author = env.authenticatedContext('author', { email_verified: true }).firestore();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'post_analytics/p1'))).rejects.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(author, 'post_analytics/p1'))).resolves.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'posts/p1/daily_stats/2026-01-01'))).rejects.toBeDefined();
@@ -309,8 +309,8 @@ describe('live presence and system health are least-privilege', () => {
         const db = ctx.firestore();
         await fsMod.setDoc(fsMod.doc(db, 'shares/s1'), { postId: 'p1', userId: 'sharer' });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const sharer = env.authenticatedContext('sharer').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const sharer = env.authenticatedContext('sharer', { email_verified: true }).firestore();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'shares/s1'))).rejects.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(sharer, 'shares/s1'))).resolves.toBeDefined();
     } finally {
@@ -329,9 +329,9 @@ describe('live presence and system health are least-privilege', () => {
         await fsMod.setDoc(fsMod.doc(db, 'collaboration_projects/p1/team/owner'), { userId: 'owner', role: 'owner' });
         await fsMod.setDoc(fsMod.doc(db, 'collaboration_projects/p1/team/editor'), { userId: 'editor', role: 'editor' });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const owner = env.authenticatedContext('owner').firestore();
-      const editor = env.authenticatedContext('editor').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const owner = env.authenticatedContext('owner', { email_verified: true }).firestore();
+      const editor = env.authenticatedContext('editor', { email_verified: true }).firestore();
 
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'collaboration_projects/p1'))).rejects.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'collaboration_projects/p1/team/editor'))).rejects.toBeDefined();

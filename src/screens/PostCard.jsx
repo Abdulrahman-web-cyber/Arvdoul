@@ -55,6 +55,7 @@ import { formatCount } from '../lib/searchUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import RichText from '../components/Shared/RichText.jsx';
 import { enqueueAction } from '../offline/syncEngine.js';
+import { copyToClipboard, getPostUrl } from '../utils/shareUtils.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -376,27 +377,7 @@ function safeLink(raw) {
   return null;
 }
 
-async function copyToClipboard(text) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch { /* fall through to the legacy path */ }
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.cssText = 'position:fixed;top:-1000px;opacity:0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand?.('copy') === true;
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
+
 
 /** Live reduced-motion preference (follows the OS setting for the lifetime of the card). */
 function usePrefersReducedMotion() {
@@ -565,12 +546,13 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
   }, [postId, currentUser?.uid, onShared]);
 
   const copyLink = useCallback(async () => {
-    const ok = await copyToClipboard(url);
-    if (ok) {
+    try {
+      await copyToClipboard(url);
       await recordShare('copy');
       toast.success('Link copied');
       onClose();
-    } else {
+    } catch (err) {
+      __log.warn('[PostCard] copy link failed', { error: err?.message });
       toast.error('Copying is not available here');
     }
   }, [url, recordShare, onClose]);
@@ -591,12 +573,13 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
   }, [content, url, recordShare, copyLink, onClose]);
 
   const copyForInstagram = useCallback(async () => {
-    const ok = await copyToClipboard(url);
-    if (ok) {
+    try {
+      await copyToClipboard(url);
       await recordShare('instagram');
       toast.success('Link copied. Paste it in Instagram.');
       onClose();
-    } else {
+    } catch (err) {
+      __log.warn('[PostCard] instagram copy failed', { error: err?.message });
       toast.error('Copying is not available here');
     }
   }, [url, recordShare, onClose]);
@@ -2247,7 +2230,13 @@ function PostCardContent({
     event?.stopPropagation?.();
     openAuthor();
   }, [openAuthor]);
-  const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${isVideo ? `/sparks/${encodeURIComponent(post.canonicalPostId || postId)}` : `/post/${encodeURIComponent(postId)}`}`;
+  const shareUrl = useMemo(() => {
+    try {
+      return getPostUrl(postId, { isVideo, canonicalPostId: post.canonicalPostId });
+    } catch {
+      return '';
+    }
+  }, [postId, isVideo, post.canonicalPostId]);
 
   const hasSummary = [engagement.likeCount, engagement.commentCount, engagement.shareCount, engagement.giftCount].some((n) => typeof n === 'number' && n > 0);
   const likeLabel = `${engagement.liked ? 'Unlike' : 'Like'}${typeof engagement.likeCount === 'number' && engagement.likeCount > 0 ? `, ${plural(engagement.likeCount, 'like', 'likes')}` : ''}`;

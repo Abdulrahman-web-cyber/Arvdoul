@@ -80,7 +80,7 @@ describe('two-account journeys (rules enforced)', () => {
     });
   });
 
-  const as = (uid) => env.authenticatedContext(uid).firestore();
+  const as = (uid) => env.authenticatedContext(uid, { email_verified: true }).firestore();
 
   test('a public follow edge is creatable by the follower only', async () => {
     if (!reachable) return;

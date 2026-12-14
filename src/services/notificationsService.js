@@ -335,6 +335,7 @@ class UltimateNotificationsService {
     this._statsCache = new Map();
     this._inflightStats = new Map();
     this.tokenRefreshInterval = null;
+    this._pushRegistrationPromise = null;
     this.offlineQueue = null; // set after init
     this.dedupeCache = new Map();
     this.dedupeCleanupInterval = null;
@@ -894,6 +895,54 @@ class UltimateNotificationsService {
     return { success: true, permission: 'granted', token: null, tokenUnavailable: true };
   }
 
+  /**
+   * Register this device when the browser already granted notification
+   * permission. A user who granted permission in a previous session had no
+   * token until they opened Settings and toggled push again, so their phone
+   * received nothing. This never prompts; the explicit Settings toggle remains
+   * the only path that can request permission.
+   */
+  async ensurePushRegistration(userId) {
+    if (!userId) return { success: false, reason: 'missing-user' };
+    await this.ensureInitialized();
+    if (!hasNotification) return { success: false, reason: 'unsupported' };
+    if (Notification.permission !== 'granted') {
+      return { success: false, permission: Notification.permission, reason: 'permission-not-granted' };
+    }
+    if (!this.messaging) {
+      try {
+        this.messaging = await getMessagingInstance();
+      } catch {
+        this.messaging = null;
+      }
+    }
+    if (!this.messaging || !this.messagingMethods) {
+      return { success: false, reason: 'messaging-unavailable' };
+    }
+    const supported = await this.messagingMethods.isSupported().catch(() => false);
+    if (!supported) return { success: false, reason: 'unsupported' };
+
+    if (this._pushRegistrationPromise?.userId === userId) {
+      return this._pushRegistrationPromise.promise;
+    }
+    const promise = (async () => {
+      const token = await this._getFreshPushToken();
+      if (!token) return { success: false, reason: 'token-unavailable' };
+      await this._savePushToken(userId, token);
+      this._setupPushMessageListener();
+      this._startPeriodicTokenRefresh(userId);
+      return { success: true, token };
+    })();
+    this._pushRegistrationPromise = { userId, promise };
+    try {
+      return await promise;
+    } finally {
+      if (this._pushRegistrationPromise?.promise === promise) {
+        this._pushRegistrationPromise = null;
+      }
+    }
+  }
+
   async _getFreshPushToken() {
     if (!this.messaging || !this.messagingMethods) return null;
     if (!hasNotification || Notification.permission !== 'granted') return null;
@@ -1233,11 +1282,11 @@ class UltimateNotificationsService {
             const changes = snapshot.docChanges();
             let added = [];
             let modified = [];
-            const removed = [];
+            const removedCandidates = [];
             const snapshotIds = snapshot.docs.map((d) => d.id);
             changes.forEach(change => {
               if (change.type === 'removed') {
-                removed.push(change.doc.id);
+                removedCandidates.push({ id: change.doc.id, ref: change.doc.ref });
                 return;
               }
               const data = change.doc.data();
@@ -1245,6 +1294,22 @@ class UltimateNotificationsService {
               if (change.type === 'added') added.push(notification);
               else if (change.type === 'modified') modified.push(notification);
             });
+            // A limited query reports a `removed` change whenever a new document
+            // pushes an old one out of the window; that document still exists.
+            // Confirm deletion with one point read so the inbox does not drop
+            // visible rows as it grows. A failed read keeps the row (fail closed).
+            let removed = [];
+            if (removedCandidates.length > 0 && this.fs?.getDoc) {
+              const checks = await Promise.all(removedCandidates.map(async ({ id, ref }) => {
+                try {
+                  const fresh = await this.fs.getDoc(ref);
+                  return fresh?.exists?.() === false ? id : null;
+                } catch {
+                  return null;
+                }
+              }));
+              removed = checks.filter(Boolean);
+            }
             // Never hold the batch behind the graph read: use the cached set when it is
             // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
             const cachedHidden = this.hiddenSendersCache.get(userId);

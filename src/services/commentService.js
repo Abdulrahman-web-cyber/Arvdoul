@@ -427,7 +427,10 @@ class UltimateCommentService {
       }
 
       const commentsRef = this.firestoreMethods.collection(this.firestore, 'comments');
-      const hiddenAuthors = await this._getHiddenAuthors(viewerId);
+      // Resolve the viewer's hidden-author set while the page query runs; both
+      // are independent and awaiting them in series added a full round trip to
+      // every comment open.
+      const hiddenAuthorsPromise = this._getHiddenAuthors(viewerId);
 
       // Callers pass the cursor as `startAfter` (the drawer's name); accept
       // `cursor` too. The paginated query never applied a cursor, so the
@@ -521,6 +524,7 @@ class UltimateCommentService {
         }
       }
 
+      const hiddenAuthors = await hiddenAuthorsPromise;
       const comments = [];
       const commentMap = new Map();
 

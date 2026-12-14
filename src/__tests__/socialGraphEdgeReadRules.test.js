@@ -68,7 +68,7 @@ describe('social-graph edge reads satisfy the collection rules (emulator)', () =
         const db = ctx.firestore();
         await fsMod.setDoc(fsMod.doc(db, 'blocks/alice_bob'), { blockerId: 'alice', blockedId: 'bob' });
       });
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
       // `documentId() in [...]` constrains only the id; the rule authorises on
       // `resource.data.blockerId == uid()`, so with >1 candidate id the query
       // is denied (with a single id the SDK resolves it to a point read, which
@@ -100,7 +100,7 @@ describe('social-graph edge reads satisfy the collection rules (emulator)', () =
         await fsMod.setDoc(fsMod.doc(db, 'restricts/alice_bob'), { restricterId: 'alice', restrictedId: 'bob' });
         await fsMod.setDoc(fsMod.doc(db, 'restricts/alice_erin'), { restricterId: 'alice', restrictedId: 'erin' });
       });
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
 
       const blocksOut = fsMod.query(
         fsMod.collection(alice, 'blocks'),
@@ -153,7 +153,7 @@ describe('social-graph edge reads satisfy the collection rules (emulator)', () =
 
       const { getSocialGraphService } = await import('../services/socialGraphService.js');
       const graph = getSocialGraphService();
-      graph.firestore = env.authenticatedContext('alice').firestore();
+      graph.firestore = env.authenticatedContext('alice', { email_verified: true }).firestore();
       graph.initialized = true;
       graph.clearCache();
 
@@ -181,7 +181,7 @@ describe('social-graph edge reads satisfy the collection rules (emulator)', () =
 
       const { getSocialGraphService } = await import('../services/socialGraphService.js');
       const graph = getSocialGraphService();
-      graph.firestore = env.authenticatedContext('alice').firestore();
+      graph.firestore = env.authenticatedContext('alice', { email_verified: true }).firestore();
       graph.initialized = true;
       graph.clearCache();
 
@@ -207,7 +207,7 @@ describe('social-graph edge reads satisfy the collection rules (emulator)', () =
     const env = await makeEnv('arvdoul-graph-test');
     try {
       await env.clearFirestore();
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
       // `resource` is null for a missing doc, so `resource.data.blockerId` makes
       // the rule evaluate to a permission error. This is the trap the spine must
       // not fall into when answering "are we blocked?".
@@ -234,7 +234,7 @@ describe('social-graph edge reads satisfy the collection rules (emulator)', () =
     const env = await makeEnv('arvdoul-graph-test');
     try {
       await env.clearFirestore();
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
       // userService.followUser checks blocks via the spine *before* the
       // transaction, then the transaction touches only `follows`.
       await fsMod.runTransaction(alice, async (tx) => {
@@ -260,7 +260,7 @@ describe('social-graph edge reads satisfy the collection rules (emulator)', () =
         await fsMod.setDoc(fsMod.doc(db, 'blocks/alice_bob'), { blockerId: 'alice', blockedId: 'bob' });
         await fsMod.setDoc(fsMod.doc(db, 'mutes/alice_bob'), { muterId: 'alice', mutedId: 'bob' });
       });
-      const eve = env.authenticatedContext('eve').firestore();
+      const eve = env.authenticatedContext('eve', { email_verified: true }).firestore();
 
       await expect(fsMod.getDoc(fsMod.doc(eve, 'blocks/alice_bob'))).rejects.toMatchObject({ code: 'permission-denied' });
       await expect(fsMod.getDoc(fsMod.doc(eve, 'mutes/alice_bob'))).rejects.toMatchObject({ code: 'permission-denied' });

@@ -95,8 +95,8 @@ describe('live presence is scope-gated, never on the public user doc', () => {
         });
         await fsMod.setDoc(fsMod.doc(db, 'user_presence/victim'), { isOnline: true, lastActive: new Date() });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const owner = env.authenticatedContext('victim').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const owner = env.authenticatedContext('victim', { email_verified: true }).firestore();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'user_presence/victim'))).rejects.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(owner, 'user_presence/victim'))).resolves.toBeDefined();
     } finally {
@@ -119,8 +119,8 @@ describe('live presence is scope-gated, never on the public user doc', () => {
         });
         await fsMod.setDoc(fsMod.doc(db, 'user_presence/target'), { isOnline: true, lastActive: new Date() });
       });
-      const follower = env.authenticatedContext('follower').firestore();
-      const stranger = env.authenticatedContext('stranger').firestore();
+      const follower = env.authenticatedContext('follower', { email_verified: true }).firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
       await expect(fsMod.getDoc(fsMod.doc(follower, 'user_presence/target'))).resolves.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'user_presence/target'))).rejects.toBeDefined();
     } finally {
@@ -140,7 +140,7 @@ describe('live presence is scope-gated, never on the public user doc', () => {
         });
         await fsMod.setDoc(fsMod.doc(db, 'user_presence/target'), { isOnline: true, lastActive: new Date() });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'user_presence/target'))).resolves.toBeDefined();
     } finally {
       await env.cleanup();
@@ -157,7 +157,7 @@ describe('live presence is scope-gated, never on the public user doc', () => {
           displayName: 'S', isPrivate: false,
         });
       });
-      const self = env.authenticatedContext('self').firestore();
+      const self = env.authenticatedContext('self', { email_verified: true }).firestore();
       await expect(
         fsMod.updateDoc(fsMod.doc(self, 'users/self'), { isOnline: true }),
       ).rejects.toBeDefined();

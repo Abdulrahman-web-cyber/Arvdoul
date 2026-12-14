@@ -22,7 +22,8 @@ describe('call ring lifecycle', () => {
     expect(sweep).toMatch(/where\('expiresAt', '<=', now\)/);
     expect(sweep).toMatch(/limit\(200\)/);
     expect(sweep).toMatch(/status: 'timed_out'/);
-    expect(sweep).toMatch(/type: 'missed_call'/);
+    expect(sweep).toMatch(/sendMissedCallNotifications\(docSnap\.id, transitioned\)/);
+    expect(calls).toMatch(/type: 'missed_call'/);
   });
 
   it('is merged into the deployed function set', () => {
@@ -45,10 +46,14 @@ describe('call document shape has one contract', () => {
   const callService = read('src/services/callService.js');
   const messaging = read('functions/messaging.js');
 
-  it('client writer stamps calleeIds + a ring deadline', () => {
-    expect(callService).toMatch(/calleeIds: \[peerId\]/);
-    expect(callService).toMatch(/expiresAt: Timestamp\.fromMillis\(Date\.now\(\) \+ RING_TIMEOUT_MS\)/);
-    expect(callService).toMatch(/const RING_TIMEOUT_MS = 45000;/);
+  it('the server writer stamps calleeIds + a ring deadline', () => {
+    const calls = read('functions/calls.js');
+    expect(calls).toMatch(/calleeIds: callees/);
+    expect(calls).toMatch(/expiresAt,/);
+    expect(calls).toMatch(/ringTimeoutMs: RING_TIMEOUT_MS/);
+    // The client joins the server-issued document; it never creates one.
+    expect(callService).not.toMatch(/calleeIds: \[peerId\]/);
+    expect(callService).not.toMatch(/RING_TIMEOUT_MS/);
   });
 
   it('callSignaling creates the call for every conversation member', () => {

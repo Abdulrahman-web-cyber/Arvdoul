@@ -14,6 +14,7 @@ const videoIntelligence = require('@google-cloud/video-intelligence').v1;
 const fetch = require('node-fetch');
 const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
 const { mapWithConcurrency } = require('./concurrency');
+const { getUserIdFromContext } = require('./auth');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -905,10 +906,7 @@ exports.recoverStuckModerations = functions.pubsub
 //  9. personalizeFeed – callable: blended public + followed stories
 // ----------------------------------------------------------------------
 exports.personalizeFeed = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   const pageSize = Math.min(50, Math.max(1, Number(data?.pageSize) || 20));
   const lastStoryId = data?.lastStoryId || null;
   const targetUserId = typeof data?.targetUserId === 'string' && data.targetUserId.trim()
@@ -1131,10 +1129,7 @@ const ALLOWED_VIBE_TYPES = new Set(['image', 'video', 'text', 'audio', 'event'])
 const ALLOWED_VIBE_AUDIENCES = new Set(['public', 'followers', 'connections', 'close_circle', 'selected', 'private']);
 
 exports.publishVibe = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'publishVibe', 10, 60000);
 
   const payload = data && typeof data === 'object' ? data : {};
@@ -1513,10 +1508,7 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
 //  11. deleteVibe – authoritative creator delete & feed/media cleanup
 // ----------------------------------------------------------------------
 exports.deleteVibe = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   const storyId = typeof data?.storyId === 'string' ? data.storyId.trim() : '';
   if (!storyId) {
     throw new functions.https.HttpsError('invalid-argument', 'storyId is required.');
@@ -1611,10 +1603,7 @@ exports.onStoryReactionCreate = functions.firestore
 //  the authenticated uid like every other AI write.
 // ----------------------------------------------------------------------
 exports.generateCaptionForImage = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
 
   const description = typeof data?.mediaDescription === 'string'
     ? data.mediaDescription.slice(0, 500)
@@ -1896,10 +1885,7 @@ function buildVibePreviewPayload(story) {
 //  13. reactToVibe – curated semantic reactions (max 1 per user per Vibe)
 // ----------------------------------------------------------------------
 exports.reactToVibe = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'reactToVibe', 40, 60000);
 
   const vibeId = typeof data?.vibeId === 'string' ? data.vibeId.trim() : (typeof data?.storyId === 'string' ? data.storyId.trim() : '');
@@ -2049,10 +2035,7 @@ exports.reactToVibe = functions.https.onCall(async (data, context) => {
 //  14. replyToVibe – send a direct reply referencing the Vibe into 1:1 chat
 // ----------------------------------------------------------------------
 exports.replyToVibe = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'replyToVibe', 20, 60000);
 
   const vibeId = typeof data?.vibeId === 'string' ? data.vibeId.trim() : (typeof data?.storyId === 'string' ? data.storyId.trim() : '');
@@ -2239,10 +2222,7 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
 //  15. shareVibe – share to direct/group chat or copy authorized deep-link
 // ----------------------------------------------------------------------
 exports.shareVibe = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'shareVibe', 25, 60000);
 
   const vibeId = typeof data?.vibeId === 'string' ? data.vibeId.trim() : (typeof data?.storyId === 'string' ? data.storyId.trim() : '');
@@ -2476,10 +2456,7 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
 //  16. recordVibeEngagement – idempotent view, completion, replay & milestones
 // ----------------------------------------------------------------------
 exports.recordVibeEngagement = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'recordVibeEngagement', 120, 60000);
 
   const vibeId = typeof data?.vibeId === 'string' ? data.vibeId.trim() : (typeof data?.storyId === 'string' ? data.storyId.trim() : '');
@@ -2640,10 +2617,7 @@ exports.recordVibeEngagement = functions.https.onCall(async (data, context) => {
 //  17. getVibeInsights – creator-only engagement & reactor/gift breakdown
 // ----------------------------------------------------------------------
 exports.getVibeInsights = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getVibeInsights', 30, 60000);
 
   const vibeId = typeof data?.vibeId === 'string' ? data.vibeId.trim() : (typeof data?.storyId === 'string' ? data.storyId.trim() : '');
@@ -2823,10 +2797,7 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
 //  18. reorderHighlights – owner-verified persistent highlight ordering
 // ----------------------------------------------------------------------
 exports.reorderHighlights = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be signed in.');
-  }
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'reorderHighlights', 30, 60000);
 
   const orderedIds = Array.isArray(data?.orderedIds)

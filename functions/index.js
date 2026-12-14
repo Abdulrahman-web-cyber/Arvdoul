@@ -11,7 +11,7 @@ admin.initializeApp();
 const db = admin.firestore();
 const dns = require('node:dns');
 const { checkRateLimit } = require('./rateLimit');
-const { assertAdmin, checkIsAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
+const { assertAdmin, checkIsAdmin, getUserIdFromContext, getUserEmail, getRuntimeConfig } = require('./auth');
 
 // ==================== FEATURE MODULES ====================
 // Each module self-registers its https.onCall / trigger exports with
@@ -157,16 +157,22 @@ function isPrivateIp(ip) {
   if (v4) {
     const a = Number(v4[1]);
     const b = Number(v4[2]);
+    const c = Number(v4[3]);
     if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
+    if (a === 192 && (b === 0 || b === 168)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
     if (a >= 224) return true;
     return false;
   }
   const low = ip.toLowerCase();
   if (low === '::1' || low === '::') return true;
   if (low.startsWith('fe80') || low.startsWith('fc') || low.startsWith('fd')) return true;
+  if (low.startsWith('64:ff9b:') || low.startsWith('2001:db8') || low.startsWith('2002:')) return true;
   if (low.startsWith('::ffff:')) return isPrivateIp(low.slice(7));
   return false;
 }
@@ -242,13 +248,26 @@ function extractMeta(html, prop) {
   return (a && a[1]) || (b && b[1]) || null;
 }
 
+function safePreviewImage(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (parsed.username || parsed.password) return '';
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
 function buildLinkPreview(html, parsed) {
   const titleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   return {
     url: parsed.href,
     title: (extractMeta(html, 'og:title') || (titleTag && titleTag[1]) || '').trim(),
     description: (extractMeta(html, 'og:description') || extractMeta(html, 'description') || '').trim(),
-    image: (extractMeta(html, 'og:image') || '').trim(),
+    image: safePreviewImage(extractMeta(html, 'og:image')),
     siteName: (extractMeta(html, 'og:site_name') || parsed.hostname || '').trim(),
   };
 }
@@ -270,8 +289,8 @@ function parseHttpUrl(url) {
 }
 
 exports.scrapeLink = functions.https.onCall(async (data, context) => {
-  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Must be logged in');
-  await checkRateLimit(context.auth.uid, 'scrapeLink', 30, 60000);
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'scrapeLink', 30, 60000);
 
   const url = data && data.url;
   if (typeof url !== 'string' || !url) {
@@ -321,8 +340,7 @@ const OWNER_SIGNED_URL_NAMESPACES = [
 ];
 
 exports.generateSignedUrl = functions.https.onCall(async (data, context) => {
-  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Must be logged in');
-  const uid = context.auth.uid;
+  const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'generateSignedUrl', 30, 60000);
 
   const rawPath = data?.storagePath;

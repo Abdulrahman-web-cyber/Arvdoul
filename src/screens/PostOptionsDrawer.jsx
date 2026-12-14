@@ -20,6 +20,7 @@ import { LazyImage } from '../components/Shared/LazyImage';
 import { downloadMediaFile, isHlsPlaylistUrl } from '../utils/mediaDownload.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { enqueueAction } from '../offline/syncEngine.js';
+import { copyToClipboard, getPostUrl, shareUrl } from '../utils/shareUtils.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -173,7 +174,16 @@ export default function PostOptionsDrawer({
   const hasMedia = !!(safePost.media && safePost.media.length > 0);
   const mediaUrl = hasMedia ? safePost.media[0].url : null;
   const mediaType = safePost.type || (safePost.media?.[0]?.type);
-  const postUrl = typeof window !== 'undefined' ? `${window.location.origin}/post/${safePost.id || ''}` : '';
+  const postUrl = useMemo(() => {
+    try {
+      return getPostUrl(safePost.id, {
+        isVideo: safePost.type === 'video',
+        canonicalPostId: safePost.canonicalPostId,
+      });
+    } catch {
+      return '';
+    }
+  }, [safePost.id, safePost.type, safePost.canonicalPostId]);
 
   const prefersReducedMotion = useRef(
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -373,18 +383,13 @@ export default function PostOptionsDrawer({
     if (!checkRateLimit('share')) return;
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'share' });
     try {
-      let shared = false;
-      if (navigator.share) {
-        await navigator.share({ title: safePost.content?.slice(0, 100) || 'Arvdoul post', url: postUrl });
-        shared = true;
-      } else {
-        await navigator.clipboard.writeText(postUrl);
-        toast.success('Link copied!');
-        shared = true;
-      }
+      if (!postUrl) throw new Error('This post does not have a shareable link yet.');
+      const result = await shareUrl(postUrl, { title: safePost.content?.slice(0, 100) || 'Arvdoul post' });
+      const shared = result.shared || result.copied;
+      if (result.copied) toast.success('Link copied!');
       if (shared && safePost.id) {
         const res = await callWithRetry(() =>
-          firestoreService.sharePost(safePost.id, currentUser.uid, { channel: navigator.share ? 'native' : 'copy' })
+          firestoreService.sharePost(safePost.id, currentUser.uid, { channel: result.shared ? 'native' : 'copy' })
         ).catch((e) => {
           __log.warn('[PostOptions] share not recorded', e?.message);
           return null;
@@ -442,16 +447,12 @@ export default function PostOptionsDrawer({
     if (!checkRateLimit('copy')) return;
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'copy' });
     try {
-      await navigator.clipboard.writeText(postUrl);
+      if (!postUrl) throw new Error('This post does not have a shareable link yet.');
+      await copyToClipboard(postUrl);
       toast.success('Link copied!');
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = postUrl;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      toast.success('Link copied!');
+    } catch (err) {
+      __log.warn('[PostOptions] copy link failed', { error: err?.message });
+      toast.error('Could not copy the link. Please try again.');
     } finally {
       dispatchUI({ type: 'SET_LOADING_ACTION', payload: null });
     }

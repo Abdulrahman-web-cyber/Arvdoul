@@ -244,9 +244,24 @@ export default function ProfilePublicScreen() {
       // 2. Verify relationship before rendering content/actions, then paint immediately
       // while posts, highlights, and stories stream into their section skeletons.
       if (currentUserId && resolvedUid !== currentUserId) {
-        const precomputedRel = speculativeRelPromise && resolvedUid === speculativeUid
-          ? await speculativeRelPromise
+        // The profile read already resolved the relationship to apply privacy
+        // projection. Reuse it instead of paying a second graph round trip
+        // before the profile can paint.
+        const profileRel = currentProfile?.relationshipResolved
+          ? {
+              isFollowing: Boolean(currentProfile.isFollowing),
+              isFollower: Boolean(currentProfile.isFollower),
+              isMutualFriend: Boolean(currentProfile.isMutualFriend),
+              isBlocking: Boolean(currentProfile.isBlocking ?? currentProfile.isBlockedByViewer),
+              isBlockedBy: Boolean(currentProfile.isBlockedBy ?? currentProfile.isBlockedByTarget),
+              isMuted: Boolean(currentProfile.isMuted),
+              isRestricted: Boolean(currentProfile.isRestricted),
+              requestStatus: currentProfile.requestStatus || null,
+            }
           : null;
+        const precomputedRel = profileRel || (speculativeRelPromise && resolvedUid === speculativeUid
+          ? await speculativeRelPromise
+          : null);
         const relSettled = precomputedRel
           ? [{ status: 'fulfilled', value: precomputedRel }]
           : await Promise.allSettled([

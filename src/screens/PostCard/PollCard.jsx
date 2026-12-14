@@ -12,12 +12,12 @@ const STYLES = `
 .plc{--plc-accent:${tokens.color.brand.indigo};--plc-grad:${GRADIENT || BRAND_GRADIENT};
   position:relative;box-sizing:border-box;width:100%;min-width:0;padding:14px 16px;border-radius:20px;
   display:flex;flex-direction:column;gap:12px;color:inherit;font-family:inherit;
-  border:1px solid rgba(127,127,127,0.24);border:1px solid var(--plc-border,color-mix(in srgb,currentColor 15%,transparent));
+  border:1px solid rgba(127,127,127,0.24);border:1px solid var(--arv-material-c-border,var(--plc-border,color-mix(in srgb,currentColor 15%,transparent)));
   background-color:rgba(127,127,127,0.08);
-  background-color:var(--plc-bg,color-mix(in srgb,currentColor 6%,transparent));
-  background-image:linear-gradient(180deg,rgba(255,255,255,0.12),rgba(255,255,255,0.02) 45%,transparent);
-  box-shadow:var(--plc-shadow,0 4px 12px rgba(0,0,0,0.16)),inset 0 1px 0 rgba(255,255,255,0.18);
-  -webkit-backdrop-filter:blur(16px) saturate(165%);backdrop-filter:blur(16px) saturate(165%)}
+  background-color:var(--arv-material-c-bg,var(--plc-bg,color-mix(in srgb,currentColor 6%,transparent)));
+  background-image:radial-gradient(120% 65% at 12% -12%,rgba(255,255,255,0.10) 0%,rgba(255,255,255,0.02) 38%,transparent 62%),linear-gradient(180deg,rgba(255,255,255,0.10),rgba(255,255,255,0.015) 45%,transparent);
+  box-shadow:var(--arv-shadow-sm,var(--plc-shadow,0 4px 12px rgba(0,0,0,0.16))),inset 0 1px 0 var(--arv-material-c-highlight,rgba(255,255,255,0.18));
+  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
 .plc *,.plc *::before,.plc *::after{box-sizing:border-box}
 .plc-head{display:flex;flex-direction:column;gap:6px;min-width:0}
 .plc-q{margin:0;font-size:17px;line-height:1.35;font-weight:650;letter-spacing:-0.005em;overflow-wrap:anywhere;white-space:pre-wrap}

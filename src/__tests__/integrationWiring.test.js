@@ -558,15 +558,15 @@ describe('outgoing friend requests can be withdrawn', () => {
 });
 
 describe('stories are archived before they expire', () => {
-  // `archived_stories` is read by the Memories/Archive surface and by highlight
-  // creation, but only `archiveStory` wrote it and nothing called it — so the
-  // archive stayed permanently empty and a highlight could never be created.
-  test('createStory self-archives the story', () => {
+  // The authoritative publish batch owns `archived_stories` (functions/stories.js
+  // publishVibe). The client must not double-write an archive after the server
+  // has already recorded one.
+  test('createStory leaves archiving to the authoritative publish batch', () => {
     const src = read('src/services/storyService.js');
     const createIdx = src.indexOf('async createStory(');
-    const archiveCall = src.indexOf('await this.archiveStory(storyId, currentUser.uid)');
     expect(createIdx).toBeGreaterThan(-1);
-    expect(archiveCall).toBeGreaterThan(createIdx);
+    expect(src).not.toContain('await this.archiveStory(storyId, currentUser.uid)');
+    expect(src).toContain('this.archivedStoriesCache.delete(currentUser.uid)');
   });
 
   test('the Memories/Archive surface reads the real archive', () => {

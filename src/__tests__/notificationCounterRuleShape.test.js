@@ -86,11 +86,11 @@ describe('notification_counters read is allowed for the owner (emulator)', () =>
         const db = ctx.firestore();
         await fsMod.setDoc(fsMod.doc(db, 'notification_counters', 'alice_shard_0'), { count: 3 });
       });
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
       const own = await fsMod.getDoc(fsMod.doc(alice, 'notification_counters', 'alice_shard_0'));
       expect(own.data().count).toBe(3);
 
-      const bob = env.authenticatedContext('bob').firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
       await expect(
         fsMod.getDoc(fsMod.doc(bob, 'notification_counters', 'alice_shard_0'))
       ).rejects.toMatchObject({ code: 'permission-denied' });

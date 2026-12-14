@@ -122,9 +122,9 @@ describe('videos read authorization (N301)', () => {
         await fsMod.setDoc(fsMod.doc(db, 'videos/private1/stats/s1'), { views: 5 });
       });
       const anon = env.unauthenticatedContext().firestore();
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
-      const alice = env.authenticatedContext('alice').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
 
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'videos/public1'))).resolves.toBeDefined();
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'videos/private1'))).rejects.toBeDefined();

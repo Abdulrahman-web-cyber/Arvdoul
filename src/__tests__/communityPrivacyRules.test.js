@@ -96,8 +96,8 @@ describe('secret communities are not world-readable', () => {
           members: { owner: { role: 'owner' } },
         });
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
-      const member = env.authenticatedContext('member').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
+      const member = env.authenticatedContext('member', { email_verified: true }).firestore();
       const anon = env.unauthenticatedContext().firestore();
 
       await expect(fsMod.getDoc(fsMod.doc(stranger, 'communities/sec'))).rejects.toBeDefined();
@@ -123,7 +123,7 @@ describe('secret communities are not world-readable', () => {
           });
         }
       });
-      const stranger = env.authenticatedContext('stranger').firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
 
       // Unfiltered: the query could return the secret doc → whole request denied.
       await expect(fsMod.getDocs(fsMod.query(

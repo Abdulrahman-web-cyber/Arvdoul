@@ -15,7 +15,7 @@ if (!admin.apps.length) {
 const db = admin.firestore();
 db.settings({ ignoreUndefinedProperties: true });
 
-const { assertAdmin } = require('./auth');
+const { assertAdmin, getUserIdFromContext } = require('./auth');
 const { readMutualBlockIds } = require('./graphHelpers');
 
 // ----------------------------------------------------------------------
@@ -480,10 +480,7 @@ exports.feedInvalidationOnPostUpdate = functions.firestore
 // ----------------------------------------------------------------------
 exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
   const startTime = Date.now();
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   await checkFeedRateLimit(userId);
 
   const { feedType = 'for_you', pageSize = 20, lastPostId, type = null } = data || {};
@@ -731,10 +728,7 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
 // from the caller's own user_events, profile interests, and follows).
 // ----------------------------------------------------------------------
 exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   await checkFeedRateLimit(userId);
 
   const pageSize = Math.min(Math.max(Number(data?.limit) || 20, 1), 50);
@@ -879,10 +873,7 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
 const FOLLOWING_FEED_MAX_FOLLOWS = 300;
 
 exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
-  }
-  const userId = context.auth.uid;
+  const userId = getUserIdFromContext(context);
   await checkFeedRateLimit(userId);
 
   const { pageSize = 20, lastCreatedAt, lastPostId = null } = data;

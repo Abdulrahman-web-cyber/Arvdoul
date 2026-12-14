@@ -470,10 +470,16 @@ class CommunityService {
     return getSocialGraphService().getHiddenAuthorIds(viewerId);
   }
 
-  async getCommunityPosts(communityId, options = {}) {
+  async getCommunityPostsPage(communityId, options = {}) {
     await this.initialize();
 
-    const { sortBy = 'recent', viewerId = null, status = 'published' } = options;
+    const {
+      sortBy = 'recent',
+      viewerId = null,
+      status = 'published',
+      cursorId = null,
+      pageSize = COMMUNITIES_PER_PAGE,
+    } = options;
     const hiddenAuthors = await this._getHiddenAuthors(viewerId);
     
     // The list rule proves a community feed only via
@@ -495,7 +501,11 @@ class CommunityService {
       q = query(q, orderBy('stats.likes', 'desc'));
     }
 
-    q = query(q, limit(COMMUNITIES_PER_PAGE));
+    if (cursorId) {
+      const cursorSnap = await getDoc(doc(this.db, 'posts', cursorId));
+      if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
+    }
+    q = query(q, limit(pageSize));
 
     const snapshot = await getDocs(q);
     const posts = snapshot.docs
@@ -507,7 +517,18 @@ class CommunityService {
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
     });
-    return posts;
+    return {
+      posts,
+      // `hasMore` comes from the raw page, not the post-filter length: a hidden
+      // author can empty a page while older posts remain.
+      hasMore: snapshot.docs.length === pageSize,
+      nextCursor: snapshot.docs.length ? snapshot.docs[snapshot.docs.length - 1].id : null,
+    };
+  }
+
+  async getCommunityPosts(communityId, options = {}) {
+    const page = await this.getCommunityPostsPage(communityId, options);
+    return page.posts;
   }
 
   // Moderation actions are audited server-side by the community callables

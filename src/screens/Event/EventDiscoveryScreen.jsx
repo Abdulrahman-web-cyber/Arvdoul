@@ -78,11 +78,22 @@ const EventDiscoveryScreen = () => {
         options.type = type;
       }
 
-      // Upcoming / Live are lifecycle filters; the service honors `status`.
+      const now = new Date();
+      // No writer flips events to 'live'/'ended', so discovery derives both
+      // from the start/end window. Past events must not sort to the top.
       if (filter === 'upcoming') {
         options.status = ['published', 'open'];
+        options.startFrom = now;
+        options.notPast = true;
       } else if (filter === 'live') {
-        options.status = ['live'];
+        options.status = ['published', 'open', 'live'];
+        options.liveOnly = true;
+      } else if (filter === 'past') {
+        options.startBefore = now;
+        options.pastOnly = true;
+      } else {
+        options.startFrom = now;
+        options.notPast = true;
       }
 
       const result = await eventService.listEvents(options);

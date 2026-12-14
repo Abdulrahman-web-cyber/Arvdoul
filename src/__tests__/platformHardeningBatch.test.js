@@ -107,7 +107,8 @@ describe('live lifecycle writes the field readers use', () => {
 
 describe('marketplace reads are ordered and block-aware', () => {
   test('category pages keep createdAt order', () => {
-    expect(marketplace).toContain("q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'), limit(50));");
+    expect(marketplace).toContain("q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'));");
+    expect(marketplace).toContain('q = query(q, limit(pageSize));');
   });
 
   test('a direct product read honours the viewer hidden set and removal', () => {

@@ -86,8 +86,8 @@ describe('message_dedupe forgery surface (emulator)', () => {
     const env = await makeEnv('arvdoul-dedupe-guard');
     try {
       await env.clearFirestore();
-      const alice = env.authenticatedContext('alice').firestore();
-      const mallory = env.authenticatedContext('mallory').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const mallory = env.authenticatedContext('mallory', { email_verified: true }).firestore();
 
       // Alice's own record round-trips.
       await assertSucceeds(setDoc(doc(alice, 'message_dedupe/key_alice'), { senderId: 'alice', expiresAt: new Date() }));

@@ -58,7 +58,7 @@ export default function SpacesScreen() {
   useEscapeClose(isCreateModalOpen, () => setIsCreateModalOpen(false));
   const [newSpaceTitle, setNewSpaceTitle] = useState('');
   const [newSpaceCategory, setNewSpaceCategory] = useState('Tech & AI');
-  const [isRecordingEnabled, setIsRecordingEnabled] = useState(true);
+
 
   const loadSpaces = useCallback(async ({ hasWarm = false } = {}) => {
     setLoading(!hasWarm);
@@ -215,8 +215,8 @@ export default function SpacesScreen() {
           }
         },
       });
-      if (remoteAudioRef.current) remoteAudioRef.current.srcObject = stream;
-
+      // The playback element carries only remote peers. Routing the local mic
+      // into it echoed the speaker and clobbered an already-received stream.
       roomClientRef.current?.setLocalStream(stream, 'speaker');
 
       // Real Web Audio AnalyserNode voice-activity metering
@@ -305,7 +305,6 @@ export default function SpacesScreen() {
       const created = await spacesService.createSpace({
         title: newSpaceTitle,
         category: newSpaceCategory,
-        isRecording: isRecordingEnabled,
         hostUser: user,
       });
       const nextSpaces = [created, ...spaces];
@@ -414,12 +413,6 @@ export default function SpacesScreen() {
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="text-arvdoul-purple font-semibold">{activeSpace.category}</span>
-                    {activeSpace.isRecording && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>Recording</span>
-                      </>
-                    )}
                   </div>
                   <h2 className="text-xl sm:text-2xl font-bold leading-snug">{activeSpace.title}</h2>
                 </div>
@@ -460,7 +453,10 @@ export default function SpacesScreen() {
                       <Crown className="w-5 h-5 text-amber-400 absolute -top-2 -right-1" />
                     </div>
                     <span className="text-xs font-semibold truncate max-w-full flex items-center gap-1">
-                      {activeSpace.host.name} <CheckCircle className="w-3.5 h-3.5 text-arvdoul-blue" />
+                      {activeSpace.host.name}
+                      {activeSpace.host.isVerified === true && (
+                        <CheckCircle className="w-3.5 h-3.5 text-arvdoul-blue" role="img" aria-label="Verified" />
+                      )}
                     </span>
                     <span className="text-[11px] text-arvdoul-purple font-medium mt-0.5">Host</span>
                     <button
@@ -801,20 +797,6 @@ export default function SpacesScreen() {
                       <option key={cat}>{cat}</option>
                     ))}
                   </select>
-                </div>
-
-                <div className={cn('flex items-center justify-between p-3 rounded-xl border', isDark ? 'bg-[#03071B] border-white/10' : 'bg-slate-50 border-slate-200')}>
-                  <div>
-                    <span className="text-xs font-semibold block">Auto-Record Space</span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Save replay for followers after space ends</span>
-                  </div>
-                  <input
-                    aria-label="Auto-Record Space"
-                    type="checkbox"
-                    checked={isRecordingEnabled}
-                    onChange={(e) => setIsRecordingEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-arvdoul-purple"
-                  />
                 </div>
 
                 <button

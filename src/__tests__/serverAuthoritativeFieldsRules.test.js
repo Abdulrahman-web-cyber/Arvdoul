@@ -87,7 +87,7 @@ describe('server-authoritative economy fields are not client-writable', () => {
           displayName: 'S', isPrivate: false, coins: 5000, lockedCoins: 5000,
         });
       });
-      const self = env.authenticatedContext('self').firestore();
+      const self = env.authenticatedContext('self', { email_verified: true }).firestore();
       await expect(
         fsMod.updateDoc(fsMod.doc(self, 'users/self'), { lockedCoins: 0 }),
       ).rejects.toBeDefined();

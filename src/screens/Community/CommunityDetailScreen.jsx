@@ -38,7 +38,11 @@ const CommunityDetailScreen = () => {
     ['feed', 'channels', 'about', 'members'].includes(deepLinkTab) ? deepLinkTab : 'feed'
   ));
   const [posts, setPosts] = useState(Array.isArray(warmSnapshot?.posts) ? warmSnapshot.posts : []);
+  const [postsCursor, setPostsCursor] = useState(null);
+  const [postsHasMore, setPostsHasMore] = useState(false);
+  const [postsLoadingMore, setPostsLoadingMore] = useState(false);
   const [members, setMembers] = useState([]);
+  const [showAllMembers, setShowAllMembers] = useState(false);
   const [pendingRequests, setPendingRequests] = useState([]);
   const [isMember, setIsMember] = useState(Boolean(warmSnapshot?.viewerIsMember));
   const [isAdmin, setIsAdmin] = useState(
@@ -71,12 +75,14 @@ const CommunityDetailScreen = () => {
 
       // Load posts. Warm posts are already on screen; this refreshes them.
       if (data.privacy === 'public' || membership) {
-        const communityPosts = await communityService.getCommunityPosts(communityId, { viewerId: user?.uid });
-        setPosts(communityPosts);
+        const page = await communityService.getCommunityPostsPage(communityId, { viewerId: user?.uid });
+        setPosts(page.posts);
+        setPostsCursor(page.nextCursor);
+        setPostsHasMore(page.hasMore);
         writeWarmCommunity(user?.uid || null, communityId, {
           ...data,
           viewerMembership: membership,
-          posts: communityPosts,
+          posts: page.posts,
         });
       } else {
         const existingWarm = readWarmCommunity(user?.uid || null, communityId);
@@ -93,7 +99,7 @@ const CommunityDetailScreen = () => {
         id,
         ...data
       }));
-      setMembers(memberList.slice(0, 12)); // Show first 12
+      setMembers(memberList);
 
     } catch (error) {
       // A secret community a non-member requests is denied by the rules (the
@@ -112,6 +118,29 @@ const CommunityDetailScreen = () => {
       setLoading(false);
     }
   }, [communityId, user?.uid, communityService, navigate]);
+
+  const loadMorePosts = useCallback(async () => {
+    if (!postsCursor || postsLoadingMore) return;
+    setPostsLoadingMore(true);
+    try {
+      const page = await communityService.getCommunityPostsPage(communityId, {
+        viewerId: user?.uid,
+        cursorId: postsCursor,
+      });
+      setPosts((prev) => {
+        const merged = new Map(prev.map((post) => [post.id, post]));
+        for (const post of page.posts) merged.set(post.id, post);
+        return Array.from(merged.values());
+      });
+      setPostsCursor(page.nextCursor);
+      setPostsHasMore(page.hasMore);
+    } catch (error) {
+      __log.error('Failed to load more community posts:', error);
+      toast.error('Failed to load more posts');
+    } finally {
+      setPostsLoadingMore(false);
+    }
+  }, [communityId, postsCursor, postsLoadingMore, user?.uid, communityService]);
 
   // Initial load
   useEffect(() => {
@@ -154,6 +183,22 @@ const CommunityDetailScreen = () => {
 
     return () => unsubscribe();
   }, [communityId, isAdmin, communityService]);
+
+  const handleJoinRequest = useCallback(async (requestId, action) => {
+    try {
+      const result = action === 'approve'
+        ? await communityService.approveJoinRequest(communityId, requestId, user.uid)
+        : await communityService.rejectJoinRequest(communityId, requestId, user.uid);
+      if (result?.success === false) {
+        throw new Error(result?.error || `Could not ${action} the request.`);
+      }
+      setPendingRequests((prev) => prev.filter((request) => request.id !== requestId));
+      toast.success(action === 'approve' ? 'Request approved' : 'Request rejected');
+    } catch (error) {
+      __log.error(`Failed to ${action} join request:`, error);
+      toast.error(error?.message || `Could not ${action} the request.`);
+    }
+  }, [communityId, communityService, user?.uid]);
 
   // Handle join/leave
   const handleJoinLeave = useCallback(async () => {
@@ -403,6 +448,17 @@ const CommunityDetailScreen = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
             >
+              {isMember && posts.length > 0 && (
+                <div className="flex justify-end mb-4">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/create-post?community=${communityId}`)}
+                    className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    Create Post
+                  </button>
+                </div>
+              )}
               {!isMember && community.privacy !== 'public' ? (
                 <div className="text-center py-16 bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
                   <Lock className="w-16 h-16 mx-auto mb-4 text-gray-400" />
@@ -470,6 +526,18 @@ const CommunityDetailScreen = () => {
                       </div>
                     </div>
                   ))}
+                  {postsHasMore && (
+                    <div className="flex justify-center pt-2">
+                      <button
+                        type="button"
+                        onClick={loadMorePosts}
+                        disabled={postsLoadingMore}
+                        className="px-5 py-2.5 rounded-xl border border-indigo-300 text-indigo-600 dark:text-indigo-300 dark:border-indigo-500/40 text-sm font-medium disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      >
+                        {postsLoadingMore ? 'Loading…' : 'Load more posts'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </motion.div>
@@ -546,6 +614,16 @@ const CommunityDetailScreen = () => {
                   ))}
                 </div>
 
+                <div className="mt-4 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('members')}
+                    className="text-sm font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  >
+                    See all members
+                  </button>
+                </div>
+
                 {/* Tags */}
                 {community.tags && community.tags.length > 0 && (
                   <div className="mt-6">
@@ -579,18 +657,19 @@ const CommunityDetailScreen = () => {
                   <h2 className="text-xl font-bold text-gray-900 dark:text-white">
                     Members ({typeof community.stats?.memberCount === 'number' ? community.stats.memberCount : '—'})
                   </h2>
-                  {isAdmin && (
+                  {members.length > 12 && (
                     <button
-                      onClick={() => setActiveTab('members')}
-                      className="text-sm text-indigo-600 hover:text-indigo-700"
+                      type="button"
+                      onClick={() => setShowAllMembers((value) => !value)}
+                      className="text-sm text-indigo-600 hover:text-indigo-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                     >
-                      View all
+                      {showAllMembers ? 'Show fewer' : `View all (${members.length})`}
                     </button>
                   )}
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                  {members.map((member) => (
+                  {(showAllMembers ? members : members.slice(0, 12)).map((member) => (
                     <button
                       type="button"
                       key={member.id}
@@ -639,14 +718,16 @@ const CommunityDetailScreen = () => {
                         </div>
                         <div className="flex gap-2">
                           <button
-                            onClick={() => communityService.approveJoinRequest(communityId, request.id, user.uid)}
-                            className="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded-lg"
+                            type="button"
+                            onClick={() => handleJoinRequest(request.id, 'approve')}
+                            className="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded-lg cursor-pointer"
                           >
                             Approve
                           </button>
                           <button
-                            onClick={() => communityService.rejectJoinRequest(communityId, request.id, user.uid)}
-                            className="px-3 py-1 bg-red-500 hover:bg-red-600 text-white text-sm rounded-lg"
+                            type="button"
+                            onClick={() => handleJoinRequest(request.id, 'reject')}
+                            className="px-3 py-1 bg-red-500 hover:bg-red-600 text-white text-sm rounded-lg cursor-pointer"
                           >
                             Reject
                           </button>

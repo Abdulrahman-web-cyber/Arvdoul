@@ -178,6 +178,8 @@ class RateLimiter {
 class StoryUploadQueue {
   constructor() {
     this.db = null;
+    this._memory = [];
+    this._memorySeq = 0;
     this.dbReady = this._init();
     this.processingQueue = false;
   }
@@ -185,8 +187,15 @@ class StoryUploadQueue {
     return (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
   }
   async _init() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open('arvdoul_story_queue', 2);
+    if (typeof indexedDB === 'undefined') return null;
+    return new Promise((resolve) => {
+      let req;
+      try {
+        req = indexedDB.open('arvdoul_story_queue', 2);
+      } catch {
+        resolve(null);
+        return;
+      }
       req.onupgradeneeded = (e) => {
         const db = e.target.result;
         if (!db.objectStoreNames.contains('queue')) {
@@ -194,11 +203,17 @@ class StoryUploadQueue {
         }
       };
       req.onsuccess = () => { this.db = req.result; resolve(this.db); };
-      req.onerror = () => reject(req.error);
+      // A blocked/private-mode IndexedDB must not disable queued publishing;
+      // fall back to the in-memory queue for this session.
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
     });
   }
+  async _db() {
+    return this.db || await this.dbReady;
+  }
   async add(storyData, options = {}) {
-    const db = this.db || await this.dbReady;
+    const db = await this._db();
     const ownerUid = options?.ownerUid || storyData?.authorId || storyData?.userId || this._resolveSessionUid();
     const idempotencyKey =
       options?.idempotencyKey ||
@@ -208,24 +223,31 @@ class StoryUploadQueue {
     const dup = existing.find((item) => item.ownerUid === ownerUid && item.idempotencyKey === idempotencyKey && item.status !== 'failed');
     if (dup) return dup.id;
 
+    const entry = {
+      storyData,
+      options,
+      ownerUid,
+      idempotencyKey,
+      status: 'queued',
+      attempts: 0,
+      timestamp: Date.now(),
+    };
+    if (!db) {
+      const id = ++this._memorySeq;
+      this._memory.push({ ...entry, id });
+      return id;
+    }
     return new Promise((resolve, reject) => {
       const tx = db.transaction('queue', 'readwrite');
       const store = tx.objectStore('queue');
-      const req = store.add({
-        storyData,
-        options,
-        ownerUid,
-        idempotencyKey,
-        status: 'queued',
-        attempts: 0,
-        timestamp: Date.now(),
-      });
+      const req = store.add(entry);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
   }
   async getAll() {
-    const db = this.db || await this.dbReady;
+    const db = await this._db();
+    if (!db) return [...this._memory];
     return new Promise((resolve, reject) => {
       const tx = db.transaction('queue', 'readonly');
       const store = tx.objectStore('queue');
@@ -235,7 +257,13 @@ class StoryUploadQueue {
     });
   }
   async put(item) {
-    const db = this.db || await this.dbReady;
+    const db = await this._db();
+    if (!db) {
+      const idx = this._memory.findIndex((entry) => entry.id === item.id);
+      if (idx >= 0) this._memory[idx] = { ...item };
+      else this._memory.push({ ...item, id: item.id || ++this._memorySeq });
+      return item.id;
+    }
     return new Promise((resolve, reject) => {
       const tx = db.transaction('queue', 'readwrite');
       const store = tx.objectStore('queue');
@@ -252,7 +280,11 @@ class StoryUploadQueue {
     return owned.length;
   }
   async delete(id) {
-    const db = this.db || await this.dbReady;
+    const db = await this._db();
+    if (!db) {
+      this._memory = this._memory.filter((item) => item.id !== id);
+      return;
+    }
     return new Promise((resolve, reject) => {
       const tx = db.transaction('queue', 'readwrite');
       const store = tx.objectStore('queue');
@@ -262,7 +294,11 @@ class StoryUploadQueue {
     });
   }
   async clear() {
-    const db = this.db || await this.dbReady;
+    const db = await this._db();
+    if (!db) {
+      this._memory = [];
+      return;
+    }
     return new Promise((resolve, reject) => {
       const tx = db.transaction('queue', 'readwrite');
       const store = tx.objectStore('queue');
@@ -732,21 +768,44 @@ class UltimateStoryService {
         }
       }
     } catch (callableErr) {
-      const code = String(callableErr?.code || '');
-      const isUnavailable =
+      const code = String(callableErr?.code || '').toLowerCase();
+      const message = String(callableErr?.message || '').toLowerCase();
+      const isTransient =
         code.includes('not-found') ||
         code.includes('unimplemented') ||
         code.includes('unavailable') ||
-        code.includes('internal');
-      if (!isUnavailable) {
+        code.includes('internal') ||
+        code.includes('deadline-exceeded') ||
+        code.includes('network') ||
+        message.includes('failed to fetch') ||
+        message.includes('networkerror') ||
+        message.includes('load failed');
+      if (!isTransient) {
         await this.deleteAbandonedMedia(mediaInfo?.path);
         emitState(VIBE_UPLOAD_STATES.FAILED, { error: callableErr?.message });
         throw callableErr;
       }
-      logger.warn('[StoryService] publishVibe callable unavailable; falling back to rule-gated Firestore create', {
+      // The media is already uploaded and paid for. Keep it and queue the
+      // authoritative publish instead of discarding the upload and forcing the
+      // creator to re-upload when the callable or network blips.
+      logger.warn('[StoryService] publishVibe transient failure; queuing publish', {
         code,
         error: callableErr?.message,
       });
+      await this.uploadQueue.add(
+        { ...storyData, mediaFile: null, uploadedMedia: mediaInfo },
+        {
+          ...options,
+          ownerUid: currentUser.uid,
+          idempotencyKey,
+          abortSignal: undefined,
+          onProgress: undefined,
+          onStateChange: undefined,
+          onUploadHandle: undefined,
+        }
+      );
+      emitState(VIBE_UPLOAD_STATES.IDLE, { queued: true });
+      return { success: true, queued: true, storyId, mediaUploaded: Boolean(mediaInfo) };
     }
 
     if (!serverPublished) {
@@ -824,13 +883,9 @@ class UltimateStoryService {
       }));
     }
 
-    if (!serverPublished && shouldAutoArchive) {
-      try {
-        await this.archiveStory(storyId, currentUser.uid);
-      } catch (e) {
-        logger.warn('Story archive failed; Memories will not show this story', { storyId, error: e?.message });
-      }
-    } else if (shouldAutoArchive) {
+    if (shouldAutoArchive) {
+      // The authoritative publish batch writes `archived_stories` when the
+      // creator opted in. The client only invalidates its archive cache.
       this.archivedStoriesCache.delete(currentUser.uid);
     }
 
@@ -876,18 +931,28 @@ class UltimateStoryService {
     }
     this.metrics.cacheMisses++;
 
-    const hiddenAuthors = await this._getHiddenAuthors(userId);
     const feedRef = this.fs.collection(this.firestore, 'users', userId, 'feeds');
-    let q = this.fs.query(feedRef,
-      this.fs.orderBy('createdAt', 'desc'),
-      this.fs.limit(feedLimit + 20));
-    if (lastDocId) {
-      const lastDocSnapshot = await this.fs.getDoc(this.fs.doc(this.firestore, 'users', userId, 'feeds', lastDocId));
-      if (lastDocSnapshot.exists()) {
-        q = this.fs.query(q, this.fs.startAfter(lastDocSnapshot));
+    const loadFeedPage = async () => {
+      let q = this.fs.query(feedRef,
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(feedLimit + 20));
+      if (lastDocId) {
+        const lastDocSnapshot = await this.fs.getDoc(this.fs.doc(this.firestore, 'users', userId, 'feeds', lastDocId));
+        if (lastDocSnapshot.exists()) {
+          q = this.fs.query(q, this.fs.startAfter(lastDocSnapshot));
+        }
       }
-    }
-    const feedSnap = await this.fs.getDocs(q);
+      return this.fs.getDocs(q);
+    };
+
+    // These four reads are independent; awaiting them in series added three
+    // round trips to every first Vibe paint.
+    const [hiddenAuthors, feedSnap, ownStories, pulled] = await Promise.all([
+      this._getHiddenAuthors(userId),
+      loadFeedPage(),
+      !lastDocId ? this.getUserStories(userId, { viewerId: userId, limit: 20 }).catch(() => []) : Promise.resolve([]),
+      !lastDocId ? this._fetchPersonalizedVibes(userId, feedLimit) : Promise.resolve([]),
+    ]);
     const feedEntries = feedSnap.docs
       .map(d => ({ id: d.id, ...d.data() }))
       // The fan-out writes the author as `ownerId`; hide blocked/blocked-by/muted
@@ -900,15 +965,12 @@ class UltimateStoryService {
     const seenStoryIds = new Set();
 
     // Always include creator's own active Vibes on first page (including private/selected)
-    if (!lastDocId) {
-      const ownStories = await this.getUserStories(userId, { viewerId: userId, limit: 20 }).catch(() => []);
-      ownStories.forEach((s) => {
-        if (s?.id && !s.isDeleted && s.moderationStatus !== 'rejected' && !this._isStoryExpired(s) && !seenStoryIds.has(s.id)) {
-          seenStoryIds.add(s.id);
-          stories.push(s);
-        }
-      });
-    }
+    ownStories.forEach((s) => {
+      if (s?.id && !s.isDeleted && s.moderationStatus !== 'rejected' && !this._isStoryExpired(s) && !seenStoryIds.has(s.id)) {
+        seenStoryIds.add(s.id);
+        stories.push(s);
+      }
+    });
 
     const batchedStories = await this._fetchStoriesBatch(storyIds, userId);
     for (const s of batchedStories) {
@@ -922,14 +984,11 @@ class UltimateStoryService {
     // write-side fan-out (the pull model). Merge the server's pull result so
     // their stories are not invisible to every follower. Bounded to page 1;
     // duplicate ids are dropped by `seenStoryIds`.
-    if (!lastDocId) {
-      const pulled = await this._fetchPersonalizedVibes(userId, feedLimit);
-      for (const s of pulled) {
-        if (!s?.id || seenStoryIds.has(s.id) || hiddenAuthors.has(s.userId)) continue;
-        if (s.isDeleted || this._isStoryExpired(s)) continue;
-        seenStoryIds.add(s.id);
-        stories.push(s);
-      }
+    for (const s of pulled) {
+      if (!s?.id || seenStoryIds.has(s.id) || hiddenAuthors.has(s.userId)) continue;
+      if (s.isDeleted || this._isStoryExpired(s)) continue;
+      seenStoryIds.add(s.id);
+      stories.push(s);
     }
 
     const scored = await this._applyFeedScoring(stories, userId);
@@ -3266,10 +3325,15 @@ class UltimateStoryService {
             (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
           if (!liveUid || item.ownerUid !== liveUid) return;
           try {
-            await this.createStory(item.storyData, {
+            const res = await this.createStory(item.storyData, {
               ...(item.options || {}),
               idempotencyKey: item.idempotencyKey || item.options?.idempotencyKey,
             });
+            if (res?.queued) {
+              // Still offline/transient: keep the queued entry (and its already
+              // uploaded media) for the next drain.
+              throw Object.assign(new Error('Publish still queued'), { code: 'unavailable' });
+            }
             await this.uploadQueue.delete(item.id);
           } catch (err) {
             const attempts = (item.attempts || 0) + 1;

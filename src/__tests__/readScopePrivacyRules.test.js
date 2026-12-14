@@ -283,7 +283,7 @@ describe('read-scope privacy (emulator)', () => {
         await setDoc(doc(db, 'spaces/s1'), { hostId: 'alice' });
       });
       const anon = env.unauthenticatedContext().firestore();
-      const alice = env.authenticatedContext('alice').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
 
       await assertFails(getDoc(doc(anon, 'comments/c1')));
       await assertSucceeds(getDoc(doc(alice, 'comments/c1')));
@@ -316,9 +316,9 @@ describe('read-scope privacy (emulator)', () => {
         await setDoc(doc(db, 'events/live1'), { organizerId: 'alice', status: 'published' });
       });
       const anon = env.unauthenticatedContext().firestore();
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
-      const stranger = env.authenticatedContext('stranger').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const stranger = env.authenticatedContext('stranger', { email_verified: true }).firestore();
 
       // Unauthenticated is denied everywhere.
       await assertFails(getDoc(doc(anon, 'events/draft1')));
@@ -346,8 +346,8 @@ describe('read-scope privacy (emulator)', () => {
         await setDoc(doc(db, 'comments/c1'), { userId: 'alice', postId: 'p1', content: 'hi' });
         await setDoc(doc(db, 'comments/c1/history/h1'), { editedBy: 'alice', previousContent: 'old' });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       await assertSucceeds(getDoc(doc(alice, 'comments/c1/history/h1')));
       await assertFails(getDoc(doc(bob, 'comments/c1/history/h1')));
@@ -378,8 +378,8 @@ describe('read-scope privacy (emulator)', () => {
         await setDoc(doc(db, 'titles/alice/items/t1'), { id: 't1', name: 'Duke' });
         await setDoc(doc(db, 'achievements/carol/items/a1'), { id: 'a1', title: 'Pioneer' });
       });
-      const alice = env.authenticatedContext('alice').firestore();
-      const bob = env.authenticatedContext('bob').firestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
 
       // The owner always reads their own badges/titles.
       await assertSucceeds(getDoc(doc(alice, 'achievements/alice/items/a1')));

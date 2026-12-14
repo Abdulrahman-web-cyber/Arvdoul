@@ -87,9 +87,9 @@ export default function NotFoundScreen() {
             <Search className="w-3.5 h-3.5" />
             <span>Search</span>
           </Link>
-          <Link to="/reels" className="flex items-center gap-1.5 hover:text-purple-600 dark:hover:text-purple-400 transition-colors">
+          <Link to="/sparks?view=reels" className="flex items-center gap-1.5 hover:text-purple-600 dark:hover:text-purple-400 transition-colors">
             <Film className="w-3.5 h-3.5" />
-            <span>Reels</span>
+            <span>Sparks</span>
           </Link>
           <Link to="/messages" className="flex items-center gap-1.5 hover:text-purple-600 dark:hover:text-purple-400 transition-colors">
             <MessageSquare className="w-3.5 h-3.5" />

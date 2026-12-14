@@ -833,14 +833,28 @@ export const useProfileStore = create(
           }
         }
 
-        // Only await followStatus (for visitor action button accuracy) before returning;
-        // friendCount, mutualFriends, balance, and position stream in cleanly without blocking render.
-        let followStatus = null;
-        if (!isOwner && currentUserId) {
+        // `getUserProfile` already resolved the relationship to project the
+        // profile, so reuse those flags instead of issuing a second graph read
+        // on the critical path. Only an unresolved relation needs the fallback.
+        const seededFollowStatus = (!isOwner && currentUserId && baseResolvedProfile.relationshipResolved)
+          ? {
+              isFollowing: Boolean(baseResolvedProfile.isFollowing),
+              isFollower: Boolean(baseResolvedProfile.isFollower),
+              isMutualFriend: Boolean(baseResolvedProfile.isMutualFriend),
+              requestStatus: baseResolvedProfile.requestStatus || null,
+            }
+          : null;
+        let followStatus = seededFollowStatus;
+        if (seededFollowStatus) {
+          set((state) => {
+            state.followStatus = seededFollowStatus;
+            state.followStatusTargetId = resolvedUid || userId;
+          });
+        } else if (!isOwner && currentUserId) {
           try {
             followStatus = await withStoreTimeout(
               userService.getFollowStatus(currentUserId, resolvedUid),
-              2500,
+              1200,
               'followStatus'
             );
           } catch (followErr) {

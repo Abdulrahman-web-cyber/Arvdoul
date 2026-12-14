@@ -1834,7 +1834,11 @@ class UltimateSearchService {
         where('visibility', '==', 'public'),
         where('status', '==', 'published'),
         where('isDeleted', '==', false),
-        firestoreLimit(SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_RESULTS || 50)
+        // Recent posts, not an arbitrary page: the previous query had no
+        // orderBy, so the "trending" counts were whatever 50 documents the
+        // backend happened to return.
+        orderBy('createdAt', 'desc'),
+        firestoreLimit(SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_RESULTS || 100)
       ));
       const counts = new Map();
       snap.docs.forEach((doc) => {

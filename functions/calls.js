@@ -28,7 +28,7 @@ const RING_TIMEOUT_MS = 45000;
 
 const VALID_TRANSITIONS = {
   initiated: new Set(['initiated', 'ringing', 'cancelled', 'failed']),
-  ringing: new Set(['ringing', 'accepted', 'active', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed', 'ended']),
+  ringing: new Set(['ringing', 'accepted', 'connected', 'active', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed', 'ended']),
   accepted: new Set(['accepted', 'connecting', 'connected', 'active', 'ended', 'failed', 'cancelled']),
   connecting: new Set(['connecting', 'connected', 'active', 'reconnecting', 'ended', 'failed']),
   connected: new Set(['connected', 'active', 'reconnecting', 'ended', 'failed']),
@@ -161,6 +161,44 @@ async function recordCallLogMessage(callId, call, finalStatus, durationSeconds =
   }
 }
 
+async function sendMissedCallNotifications(callId, call) {
+  const callees = Array.isArray(call?.calleeIds) ? call.calleeIds : [];
+  if (callees.length === 0) return;
+  const callTypeLabel = call.callType === 'video' ? 'video' : 'voice';
+  const callerLabel = call.callerName || 'Someone';
+  const targetConvId = call.conversationId || callId;
+  await Promise.allSettled(
+    callees.flatMap((calleeId) => [
+      writeNotification(calleeId, {
+        type: 'missed_call',
+        title: 'Missed call',
+        message: `You missed a ${callTypeLabel} call from ${callerLabel}`,
+        senderId: call.callerId,
+        senderName: callerLabel,
+        actionUrl: `/messages/${targetConvId}`,
+        metadata: {
+          callId,
+          conversationId: targetConvId,
+          callType: call.callType || 'audio',
+        },
+      }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message })),
+      enqueuePush(calleeId, {
+        title: 'Missed call',
+        body: `${callerLabel} tried to ${callTypeLabel === 'video' ? 'video call' : 'call'} you`,
+        type: 'missed_call',
+        priority: 'high',
+        conversationId: targetConvId,
+        clickAction: `/messages/${targetConvId}`,
+        data: {
+          callId,
+          conversationId: targetConvId,
+          callType: call.callType || 'audio',
+        },
+      }).catch((err) => logger.warn('missed_call push enqueue failed', { calleeId, error: err.message })),
+    ])
+  );
+}
+
 function getIceConfiguration() {
   const turnUrlsRaw = getRuntimeConfig('TURN_URLS', 'webrtc.turn_urls');
   const turnUsername = getRuntimeConfig('TURN_USERNAME', 'webrtc.turn_username');
@@ -279,30 +317,57 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
   }
 
   const isGroup = Boolean(conv?.type === 'group' || participants.length > 2);
-  const deterministicCallId = !isGroup && participants.length === 2
-    ? `call_${[...participants].sort().join('_')}`
-    : (typeof requestedCallId === 'string' && requestedCallId.trim()
-        ? requestedCallId.trim()
-        : db.collection('calls').doc().id);
-
-  const callRef = db.collection('calls').doc(deterministicCallId);
   const callerSnap = await db.collection('users').doc(uid).get();
   const callerData = callerSnap.exists ? callerSnap.data() : {};
   const callerName = callerData.displayName || callerData.username || 'Citizen';
   const iceConfig = getIceConfiguration();
 
-  const existingSnap = await callRef.get();
-  if (existingSnap.exists) {
-    const existing = existingSnap.data();
-    if (!TERMINAL_STATES.has(existing.status) && existing.expiresAt?.toMillis?.() > Date.now()) {
+  const sameAttempt = (existing) => {
+    if (!existing || TERMINAL_STATES.has(existing.status)) return false;
+    if (!(existing.expiresAt?.toMillis?.() > Date.now())) return false;
+    const existingParticipants = Array.isArray(existing.participants) ? existing.participants : [];
+    if (existingParticipants.length !== participants.length) return false;
+    if (!participants.every((id) => existingParticipants.includes(id))) return false;
+    if (Boolean(existing.isGroup) !== isGroup) return false;
+    return (existing.conversationId || null) === (conversationId || null);
+  };
+
+  const requested = typeof requestedCallId === 'string' && requestedCallId.trim()
+    ? requestedCallId.trim()
+    : null;
+  if (requested) {
+    const requestedSnap = await db.collection('calls').doc(requested).get();
+    if (requestedSnap.exists && sameAttempt(requestedSnap.data())) {
       return {
         success: true,
         reused: true,
-        call: { id: callRef.id, ...existing },
+        call: { id: requested, ...requestedSnap.data() },
         ...iceConfig,
       };
     }
   }
+
+  // Reuse only a live ring for this exact pair/conversation. A per-attempt id
+  // preserves prior call history; reusing the deterministic pair id used to
+  // overwrite the previous call document and its call-log message.
+  if (!isGroup && !requested) {
+    const liveSnap = await db.collection('calls')
+      .where('participants', 'array-contains', uid)
+      .where('status', '==', 'ringing')
+      .limit(10)
+      .get();
+    const live = liveSnap.docs.find((docSnap) => sameAttempt(docSnap.data()));
+    if (live) {
+      return {
+        success: true,
+        reused: true,
+        call: { id: live.id, ...live.data() },
+        ...iceConfig,
+      };
+    }
+  }
+
+  const callRef = db.collection('calls').doc();
 
   const nowMs = Date.now();
   const expiresAt = admin.firestore.Timestamp.fromMillis(nowMs + RING_TIMEOUT_MS);
@@ -428,9 +493,13 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
       tx.update(callRef, {
         status: 'timed_out',
         endedAt: FieldValue.serverTimestamp(),
+        endedBy: 'system',
+        endReason: 'ring_timeout',
         updatedAt: FieldValue.serverTimestamp(),
       });
-      throw httpError('deadline-exceeded', 'This call request has expired.');
+      // Returning (not throwing) commits the timeout write; a throw would roll
+      // the transaction back and leave the caller ringing.
+      return { call, nextStatus: 'timed_out', expired: true };
     }
 
     const patch = {
@@ -448,48 +517,19 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
     return { call, nextStatus };
   });
 
-  if (['rejected', 'missed', 'cancelled', 'timed_out'].includes(nextStatus)) {
-    await recordCallLogMessage(callId, outcome.call, nextStatus, outcome.call.durationSeconds || 0);
+  if (['rejected', 'missed', 'cancelled', 'timed_out'].includes(outcome.nextStatus)) {
+    await recordCallLogMessage(callId, outcome.call, outcome.nextStatus, outcome.call.durationSeconds || 0);
   }
 
-  if (nextStatus === 'missed' || nextStatus === 'timed_out') {
-    const callees = Array.isArray(outcome.call.calleeIds) ? outcome.call.calleeIds : [];
-    const callTypeLabel = outcome.call.callType === 'video' ? 'video' : 'voice';
-    const callerLabel = outcome.call.callerName || 'Someone';
-    const targetConvId = outcome.call.conversationId || callId;
-    await Promise.allSettled(
-      callees.flatMap((calleeId) => [
-        writeNotification(calleeId, {
-          type: 'missed_call',
-          title: 'Missed call',
-          message: `You missed a ${callTypeLabel} call from ${callerLabel}`,
-          senderId: outcome.call.callerId,
-          senderName: callerLabel,
-          actionUrl: `/messages/${targetConvId}`,
-          metadata: {
-            callId,
-            conversationId: targetConvId,
-            callType: outcome.call.callType || 'audio',
-          },
-        }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message })),
-        enqueuePush(calleeId, {
-          title: 'Missed call',
-          body: `${callerLabel} tried to ${callTypeLabel === 'video' ? 'video call' : 'call'} you`,
-          type: 'missed_call',
-          priority: 'high',
-          conversationId: targetConvId,
-          clickAction: `/messages/${targetConvId}`,
-          data: {
-            callId,
-            conversationId: targetConvId,
-            callType: outcome.call.callType || 'audio',
-          },
-        }).catch((err) => logger.warn('missed_call push enqueue failed', { calleeId, error: err.message })),
-      ])
-    );
+  if (outcome.nextStatus === 'missed' || outcome.nextStatus === 'timed_out') {
+    await sendMissedCallNotifications(callId, outcome.call);
   }
 
-  return { success: true, callId, status: nextStatus, ...getIceConfiguration() };
+  if (outcome.expired) {
+    return { success: false, expired: true, callId, status: outcome.nextStatus, ...getIceConfiguration() };
+  }
+
+  return { success: true, callId, status: outcome.nextStatus, ...getIceConfiguration() };
 });
 
 /**
@@ -518,6 +558,9 @@ exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes').onRun(as
         if (!fresh.exists) return null;
         const current = fresh.data();
         if (current.status !== 'initiated' && current.status !== 'ringing') return null;
+        // A connected call may still be marked ringing if the callee's accept
+        // write was rejected; never turn an in-progress call into a missed one.
+        if (current.connectedAt) return null;
         tx.update(docSnap.ref, {
           status: 'timed_out',
           endedAt: FieldValue.serverTimestamp(),
@@ -531,41 +574,7 @@ exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes').onRun(as
       expired += 1;
 
       await recordCallLogMessage(docSnap.id, transitioned, 'timed_out', 0);
-
-      const callees = Array.isArray(transitioned.calleeIds) ? transitioned.calleeIds : [];
-      const callTypeLabel = transitioned.callType === 'video' ? 'video' : 'voice';
-      const callerLabel = transitioned.callerName || 'Someone';
-      const targetConvId = transitioned.conversationId || docSnap.id;
-      await Promise.allSettled(
-        callees.flatMap((calleeId) => [
-          writeNotification(calleeId, {
-            type: 'missed_call',
-            title: 'Missed call',
-            message: `You missed a ${callTypeLabel} call from ${callerLabel}`,
-            senderId: transitioned.callerId,
-            senderName: callerLabel,
-            actionUrl: `/messages/${targetConvId}`,
-            metadata: {
-              callId: docSnap.id,
-              conversationId: targetConvId,
-              callType: transitioned.callType || 'audio',
-            },
-          }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message })),
-          enqueuePush(calleeId, {
-            title: 'Missed call',
-            body: `${callerLabel} tried to ${callTypeLabel === 'video' ? 'video call' : 'call'} you`,
-            type: 'missed_call',
-            priority: 'high',
-            conversationId: targetConvId,
-            clickAction: `/messages/${targetConvId}`,
-            data: {
-              callId: docSnap.id,
-              conversationId: targetConvId,
-              callType: transitioned.callType || 'audio',
-            },
-          }).catch((err) => logger.warn('missed_call push enqueue failed', { calleeId, error: err.message })),
-        ])
-      );
+      await sendMissedCallNotifications(docSnap.id, transitioned);
     } catch (err) {
       logger.warn('expireStaleCalls transition failed', { callId: docSnap.id, error: err.message });
     }

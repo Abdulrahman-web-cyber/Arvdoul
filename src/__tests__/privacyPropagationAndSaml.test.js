@@ -76,8 +76,8 @@ describe('functions/saml.js — enterprise SSO trust boundary', () => {
   test('the callable is auth-gated, checks issuer + audience, and rejects unsigned/encrypted assertions', () => {
     const src = read('functions/saml.js');
     const body = src.slice(src.indexOf('exports.verifySAMLAssertion'));
-    // Authenticated caller required (fails closed without context.auth).
-    expect(body).toMatch(/if\s*\(!context\.auth\)/);
+    // Authenticated, verified caller required (helper fails closed).
+    expect(body).toMatch(/getUserIdFromContext\s*\(context\)/);
     // Issuer + audience must both be enforced.
     expect(body).toMatch(/issuer\s*!==\s*tenant\.issuer/);
     expect(body).toMatch(/audience\s*!==\s*tenant\.audience/);

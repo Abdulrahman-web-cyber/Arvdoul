@@ -10,8 +10,21 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ---------- helpers ----------
+    // A Firebase email/password sign-in issues a usable ID token before the
+    // address is verified. Treating that token as "signed in" let an attacker
+    // register a victim's (or a brand's) address, skip the verification wall,
+    // and write content under it. Phone sessions are proven by the phone claim;
+    // Google/Apple sessions carry email_verified. `custom` is the emulator /
+    // Admin SDK test provider (no client path mints custom tokens).
+    function isVerifiedSession() {
+      return request.auth != null && (
+        request.auth.token.get('email_verified', false) == true ||
+        request.auth.token.get('phone_number', null) != null ||
+        request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'custom'
+      );
+    }
     function isSignedIn() {
-      return request.auth != null;
+      return isVerifiedSession();
     }
     function uid() {
       return request.auth.uid;
@@ -79,7 +92,12 @@ service cloud.firestore {
         'metrics', 'metricsUpdatedAt',
         // Verification category and audit metadata written only by applyVerificationDecision.
         'verifiedType', 'verifiedCategory', 'verifiedAt', 'verifiedBy',
-        'verificationRevokedAt', 'verificationRevokedBy'
+        'verificationRevokedAt', 'verificationRevokedBy',
+        // Subscription entitlement is mirrored from the Stripe-backed
+        // `subscriptions/{uid}` doc by functions/monetization.js. A client write
+        // would mint a premium badge / upload tier without paying (N797).
+        'isPremium', 'subscriptionTier', 'subscriptionStatus', 'subscription',
+        'subscriptionUpdatedAt'
       ]);
     }
 
@@ -519,7 +537,10 @@ service cloud.firestore {
           'isOnline', 'lastActive',
           // Server-authoritative verification classification and revocation audit metadata.
           'verifiedType', 'verifiedCategory', 'verifiedAt', 'verifiedBy',
-          'verificationRevokedAt', 'verificationRevokedBy'
+          'verificationRevokedAt', 'verificationRevokedBy',
+          // Paid entitlement is never a signup field.
+          'isPremium', 'subscriptionTier', 'subscriptionStatus', 'subscription',
+          'subscriptionUpdatedAt'
         ]);
       // Admins (admins/{uid} doc) may moderate via the applyUserAdminAction
       // callable; a direct admin write from the client is refused so every
@@ -1642,6 +1663,28 @@ service cloud.firestore {
           request.resource.data.get('moderators', []) == resource.data.get('moderators', []) &&
           request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null) &&
           request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null) &&
+          // Group-wide retention/receipt policy is admin-only (the settings
+          // screen already gates it). A plain member could otherwise make the
+          // whole group's messages disappear or disable everyone's receipts.
+          request.resource.data.get('ephemeral', false) == resource.data.get('ephemeral', false) &&
+          request.resource.data.get('disappearAfter', null) == resource.data.get('disappearAfter', null) &&
+          request.resource.data.get('disableReadReceipts', false) == resource.data.get('disableReadReceipts', false) &&
+          // `isActive` may only be revived (false -> true), never switched off
+          // by a member. The service uses the revive path when reopening a DM.
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isActive']) ||
+            request.resource.data.isActive == true
+          ) &&
+          // Pinning is a moderation action unless the group explicitly allows
+          // everyone (or it is a 1:1 thread). The client enforced this; the
+          // rules did not, so any member could forge a pinned message.
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pinnedMessages']) ||
+            resource.data.type == 'direct' ||
+            isConvModerator() ||
+            resource.data.get('settings', {}).get('whoCanPin', 'moderators') == 'everyone' ||
+            resource.data.get('groupSettings', {}).get('whoCanPin', 'moderators') == 'everyone'
+          ) &&
           (
             request.resource.data.participants == resource.data.participants ||
             resource.data.participants.removeAll([uid()]) == request.resource.data.participants
@@ -1705,6 +1748,10 @@ service cloud.firestore {
           isMessageShardCollection(messageShardCollection) &&
           uid() in convParticipants() &&
           !(request.resource.data.get('type', 'text') in ['gift_message', 'royal_announcement']) &&
+          // A `system` type is reserved for the synthetic sender; a member must
+          // not render a fake "X left / admin changed" event in the thread.
+          (request.resource.data.get('type', 'text') != 'system' ||
+            request.resource.data.senderId == 'system') &&
           request.resource.data.get('giftTransactionId', null) == null &&
           // A sender may not pre-fill read/delivery receipts or seed a
           // deleted/edited state for other participants. The message starts
@@ -1755,7 +1802,24 @@ service cloud.firestore {
             (resource.data.senderId == uid() || isConvModerator() || isAdmin()) &&
             request.resource.data.senderId == resource.data.senderId &&
             request.resource.data.get('conversationId', null) == resource.data.get('conversationId', null) &&
-            request.resource.data.createdAt == resource.data.createdAt
+            request.resource.data.createdAt == resource.data.createdAt &&
+            // Type/identity is immutable: a sender must not rewrite a normal
+            // message into a gift/system message after the fact.
+            request.resource.data.get('type', null) == resource.data.get('type', null) &&
+            request.resource.data.get('isSystem', false) == resource.data.get('isSystem', false) &&
+            request.resource.data.get('giftTransactionId', null) == resource.data.get('giftTransactionId', null) &&
+            // A moderated/deleted message cannot be resurrected by its sender,
+            // and only content/edit/delete bookkeeping may change. Moderation
+            // status is server-owned.
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'content', 'isEdited', 'editedAt', 'editedBy', 'updatedAt',
+              'isDeleted', 'deletedAt', 'deletedBy'
+            ]) &&
+            (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isDeleted']) ||
+              (request.resource.data.isDeleted == true &&
+                request.resource.data.get('deletedBy', '') == uid())
+            )
           ) ||
           (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'deliveredTo']) &&
@@ -1979,7 +2043,9 @@ service cloud.firestore {
       allow write: if false; // server-verified
     }
     match /ads/{adId} {
-      allow read: if isSignedIn();
+      // The rewarded-ad fallback lists active inventory by placement. Drafts,
+      // paused campaigns and their budgets must not be enumerable.
+      allow read: if isSignedIn() && resource.data.get('active', false) == true;
       allow write: if false; // admin via console/CF
     }
     // Sponsored feed units and the shared audio library are admin/CDN-published
@@ -2143,12 +2209,15 @@ service cloud.firestore {
       );
       allow write: if false;
     }
+    // Affiliate links and promo codes are creator-owned bearer values. The
+    // creator reads them through `getCreatorAssets` (Admin SDK, owner-scoped);
+    // a signed-in list read exposed every creator's codes and commission terms.
     match /affiliate_links/{linkId} {
-      allow read: if isSignedIn();
+      allow read: if false;
       allow write: if false;
     }
     match /promo_codes/{codeId} {
-      allow read: if isSignedIn();
+      allow read: if false;
       allow write: if false;
     }
     match /ad_delivery_viewer_caps/{docId} {
