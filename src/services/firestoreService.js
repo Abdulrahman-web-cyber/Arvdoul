@@ -28,6 +28,18 @@ const CONFIG = {
   POST_EXPIRY_DAYS: 30,
 };
 
+// A profile viewer who follows the author may list followers-only posts (and a
+// mutual friend friends-only posts) under `postListableShape`. A public-only
+// filter hid exactly that eligible content.
+function postVisibilityWhere(where, options = {}) {
+  const scopes = ['public'];
+  if (options.includeFollowersVisibility === true || options.isFollowing === true) scopes.push('followers');
+  if (options.includeFriendsVisibility === true || options.isMutualFriend === true) scopes.push('friends');
+  return scopes.length === 1
+    ? where('visibility', '==', 'public')
+    : where('visibility', 'in', scopes);
+}
+
 function enhanceError(error, defaultMessage) {
   const errorMap = {
     'permission-denied': 'You do not have permission to perform this action.',
@@ -643,17 +655,7 @@ class EnterpriseFirestoreService {
         }
         conditions.push(where('status', '==', 'published'));
         conditions.push(where('isDeleted', '==', false));
-        // A profile viewer who follows the author may list followers-only posts
-        // (and a mutual friend friends-only posts) under `postListableShape`.
-        // Hardcoding `visibility == 'public'` hid exactly that eligible content.
-        const visibleScopes = ['public'];
-        if (options.includeFollowersVisibility === true || options.isFollowing === true) visibleScopes.push('followers');
-        if (options.includeFriendsVisibility === true || options.isMutualFriend === true) visibleScopes.push('friends');
-        conditions.push(
-          visibleScopes.length === 1
-            ? where('visibility', '==', 'public')
-            : where('visibility', 'in', visibleScopes)
-        );
+        conditions.push(postVisibilityWhere(where, options));
       }
 
       // Always bound: a caller that omits `limit` must not pull the author's
@@ -819,14 +821,7 @@ class EnterpriseFirestoreService {
         }
         conditions.push(where('status', '==', 'published'));
         conditions.push(where('isDeleted', '==', false));
-        const visibleScopes = ['public'];
-        if (options.includeFollowersVisibility === true || options.isFollowing === true) visibleScopes.push('followers');
-        if (options.includeFriendsVisibility === true || options.isMutualFriend === true) visibleScopes.push('friends');
-        conditions.push(
-          visibleScopes.length === 1
-            ? where('visibility', '==', 'public')
-            : where('visibility', 'in', visibleScopes)
-        );
+        conditions.push(postVisibilityWhere(where, options));
       }
 
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));

@@ -1093,6 +1093,15 @@ class UltimateSearchService {
       }
     };
 
+    const applyScanResult = (scan) => {
+      if (scan.size > 0) {
+        globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
+        globalHasMore = Boolean(globalNextCursor);
+      } else if (scan.size === 0 && !globalNextCursor) {
+        globalHasMore = false;
+      }
+    };
+
     const applyCallableResult = (callableRes) => {
       if (!callableRes?.success || !Array.isArray(callableRes.users)) return;
       callableRes.users.forEach((u) => {
@@ -1112,12 +1121,7 @@ class UltimateSearchService {
         scanDirectoryPage(cursorSnapshot),
       ]);
       applyCallableResult(callableRes);
-      if (scan.size > 0) {
-        globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
-        globalHasMore = Boolean(globalNextCursor);
-      } else if (scan.size === 0 && !globalNextCursor) {
-        globalHasMore = false;
-      }
+      applyScanResult(scan);
     } else {
       const userQueries = [];
       if (tokens.length > 0) {
@@ -1222,12 +1226,7 @@ class UltimateSearchService {
       // through this cursor-paged sweep. The scan also supplies the pagination
       // cursor, so deeper pages keep working without Functions.
       const scan = await scanDirectoryPage(globalNextCursor || null);
-      if (scan.size > 0) {
-        globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
-        globalHasMore = Boolean(globalNextCursor);
-      } else if (scan.size === 0 && !globalNextCursor) {
-        globalHasMore = false;
-      }
+      applyScanResult(scan);
     }
 
     const docs = Array.from(docMap.values());
