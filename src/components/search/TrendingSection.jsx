@@ -19,6 +19,8 @@ const TrendingSection = memo(({
   items = [],
   loading = false,
   onItemClick,
+  vibeRingMap = null,
+  onStoryPress = null,
 }) => {
   const { isDark, spring } = useTheme();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
@@ -68,17 +70,23 @@ const TrendingSection = memo(({
           <EmptyTrend isDark={isDark} type={type} />
         ) : (
           <div className={cn('divide-y', isDark ? 'divide-white/10' : 'divide-slate-100')}>
-            {items.map((item, index) => (
-              <TrendingItem
-                key={item.id || item.hashtag || index}
-                item={item}
-                index={index}
-                type={type}
-                onClick={() => onItemClick?.(item)}
-                isDark={isDark}
-                motionEnabled={motionEnabled}
-              />
-            ))}
+            {items.map((item, index) => {
+              const creatorId = item?.id || item?.uid || null;
+              const ring = creatorId && vibeRingMap instanceof Map ? vibeRingMap.get(creatorId) : null;
+              return (
+                <TrendingItem
+                  key={item.id || item.hashtag || index}
+                  item={item}
+                  index={index}
+                  type={type}
+                  onClick={() => onItemClick?.(item)}
+                  isDark={isDark}
+                  motionEnabled={motionEnabled}
+                  vibeRing={ring}
+                  onStoryPress={onStoryPress}
+                />
+              );
+            })}
           </div>
         )}
       </motion.div>
@@ -88,18 +96,28 @@ const TrendingSection = memo(({
 
 TrendingSection.displayName = 'TrendingSection';
 
-const TrendingItem = memo(({ item, index, type, onClick, isDark, motionEnabled = true }) => {
+const TrendingItem = memo(({ item, index, type, onClick, isDark, motionEnabled = true, vibeRing = null, onStoryPress = null }) => {
   const isTopThree = index < 3;
 
   return (
-    <motion.button
-      type="button"
+    <motion.div
+      role="button"
+      tabIndex={0}
       initial={motionEnabled ? { opacity: 0, x: -12 } : false}
       animate={{ opacity: 1, x: 0 }}
       transition={motionEnabled ? { delay: index * 0.04 } : { duration: 0 }}
       whileHover={motionEnabled ? { x: 4 } : undefined}
       whileTap={motionEnabled ? { scale: 0.99 } : undefined}
-      onClick={onClick}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest('button, a')) return;
+        onClick?.();
+      }}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof Element && e.target.closest('button, a'))) {
+          e.preventDefault();
+          onClick?.();
+        }
+      }}
       className={cn(
         'w-full min-h-[56px] flex items-center gap-4 p-4 text-left cursor-pointer',
         'transition-colors duration-150',
@@ -118,7 +136,7 @@ const TrendingItem = memo(({ item, index, type, onClick, isDark, motionEnabled =
       </div>
 
       {type === 'creators' ? (
-        <CreatorContent item={item} isDark={isDark} />
+        <CreatorContent item={item} isDark={isDark} vibeRing={vibeRing} onStoryPress={onStoryPress} onPress={onClick} />
       ) : type === 'hashtags' ? (
         <HashtagContent item={item} isDark={isDark} />
       ) : (
@@ -129,21 +147,28 @@ const TrendingItem = memo(({ item, index, type, onClick, isDark, motionEnabled =
         className={cn('w-5 h-5 ml-auto flex-shrink-0', isDark ? 'text-slate-500' : 'text-slate-400')}
         aria-hidden="true"
       />
-    </motion.button>
+    </motion.div>
   );
 });
 
 TrendingItem.displayName = 'TrendingItem';
 
-const CreatorContent = memo(({ item, isDark }) => {
-  const displayName = resolveActorName([item.displayName, item.name, item.username], item.id || item.uid);
+const CreatorContent = memo(({ item, isDark, vibeRing = null, onStoryPress = null, onPress = null }) => {
+  const creatorId = item.id || item.uid || '';
+  const displayName = resolveActorName([item.displayName, item.name, item.username], creatorId);
   const handle = pickHandle([item.username, item.handle]);
+  const hasStory = Boolean(vibeRing?.hasStory);
   return (
     <div className="flex items-center gap-3 flex-1 min-w-0">
       <ProfileAvatar
         src={item.photoURL || item.avatar}
         name={displayName}
+        userId={creatorId}
         size={48}
+        hasStory={hasStory}
+        hasUnseen={Boolean(vibeRing?.hasUnseen)}
+        onStoryPress={hasStory && onStoryPress && creatorId ? () => onStoryPress(creatorId) : undefined}
+        onPress={onPress}
       />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">

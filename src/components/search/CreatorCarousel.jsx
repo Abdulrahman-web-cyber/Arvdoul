@@ -20,6 +20,8 @@ const CreatorCarousel = memo(({
   loading = false,
   title = 'Recommended Creators',
   followBusyIds = null,
+  vibeRingMap = null,
+  onStoryPress = null,
 }) => {
   const { isDark } = useTheme();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
@@ -67,6 +69,7 @@ const CreatorCarousel = memo(({
           creators.map((creator, index) => {
             const cid = creator.id || creator.uid;
             const isFollowBusy = Boolean(followBusyIds && typeof followBusyIds.has === 'function' && cid && followBusyIds.has(cid));
+            const ring = cid && vibeRingMap instanceof Map ? vibeRingMap.get(cid) : null;
             return (
               <CreatorCard
                 key={cid || index}
@@ -78,6 +81,8 @@ const CreatorCarousel = memo(({
                 blurEnabled={blurEnabled}
                 motionEnabled={motionEnabled}
                 isFollowBusy={isFollowBusy}
+                vibeRing={ring}
+                onStoryPress={onStoryPress}
               />
             );
           })
@@ -115,6 +120,8 @@ const CreatorCard = memo(({
   blurEnabled = true,
   motionEnabled = true,
   isFollowBusy = false,
+  vibeRing = null,
+  onStoryPress = null,
 }) => {
   const creatorId = creator.id || creator.uid;
   const displayName = resolveActorName([creator.displayName, creator.name, creator.username], creatorId);
@@ -130,6 +137,7 @@ const CreatorCard = memo(({
     onClick?.(creator);
   }, [onClick, creator]);
 
+  const hasStory = Boolean(vibeRing?.hasStory);
   const isRequested = creator.requestStatus === 'pending';
   const isFollowBack = Boolean(!creator.isFollowing && !isRequested && creator.isFollower);
   const followLabel = creator.isFollowing
@@ -149,7 +157,10 @@ const CreatorCard = memo(({
       transition={motionEnabled ? { delay: index * 0.04 } : { duration: 0 }}
       whileHover={motionEnabled ? { y: -4 } : undefined}
       whileTap={motionEnabled ? { scale: 0.98 } : undefined}
-      onClick={handleClick}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest('button, a')) return;
+        handleClick();
+      }}
       onKeyDown={(e) => {
         if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof Element && e.target.closest('button, a'))) {
           e.preventDefault();
@@ -171,8 +182,13 @@ const CreatorCard = memo(({
           <ProfileAvatar
             src={creator.photoURL || creator.avatar}
             name={displayName}
+            userId={creatorId}
             size={72}
             isVerified={creator.isVerified}
+            hasStory={hasStory}
+            hasUnseen={Boolean(vibeRing?.hasUnseen)}
+            onStoryPress={hasStory && onStoryPress && creatorId ? () => onStoryPress(creatorId) : undefined}
+            onPress={handleClick}
           />
         </div>
 

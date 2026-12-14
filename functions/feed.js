@@ -374,13 +374,16 @@ async function processScoreUpdates(trendingOnly = false) {
     const likes = stats.likes || 0;
     const comments = stats.comments || 0;
     const shares = stats.shares || 0;
+    const saves = stats.saves || 0;
+    const gifts = stats.gifts || 0;
     const views = stats.views || 0;
-    const engagement = likes + comments * 2 + shares * 3 + views * 0.1;
+    const engagement = likes + comments * 2 + shares * 3 + saves * 3 + gifts * 4 + views * 0.1;
     const createdAt = post.createdAt ? post.createdAt.toDate() : new Date();
-    const ageHours = (now - createdAt) / (1000 * 60 * 60);
+    const ageHours = Math.max(0, (now - createdAt) / (1000 * 60 * 60));
+    const velocityBoost = ageHours < 6 && engagement >= 5 ? 1.25 : 1;
 
-    const basePersonalization = engagement * Math.exp(-ageHours / 48);
-    const baseTrending = engagement * Math.exp(-ageHours / 6);
+    const basePersonalization = engagement * velocityBoost * Math.exp(-ageHours / 48);
+    const baseTrending = engagement * velocityBoost * Math.exp(-ageHours / 6);
     const persRandomFactor = 0.98 + deterministicRandom(postId, 'pers') * 0.04;
     const trendRandomFactor = 0.98 + deterministicRandom(postId, 'trend') * 0.04;
 

@@ -1,6 +1,6 @@
 // src/screens/Rankings/RankingsScreen.jsx
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { tokens, BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -8,9 +8,10 @@ import { useAuth } from '../../context/AuthContext';
 import { Trophy, Crown, Medal, ArrowUp, ArrowDown, Minus, Star, Users, Coins, FileText, ShieldCheck, Flame, ChevronRight } from "lucide-react";
 import { RANKING_TIME_RANGE, RANKING_CONFIG } from '../../services/rankingService.js';
 import rankingService from '../../services/rankingService.js';
+import { getStoryService } from '../../services/storyService.js';
 import { cn } from '../../lib/utils';
 import { pickDisplayName, pickHandle, deriveHandle, resolveActorName } from '../../services/profileReadModel.js';
-import { LazyImage } from '../../components/Shared/LazyImage';
+import ProfileAvatar from '../../components/profile/ProfileAvatar';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const TabButton = ({ active, onClick, children, icon: Icon }) => (
@@ -77,52 +78,31 @@ const TierBadge = ({ tier }) => (
   </span>
 );
 
-const UserAvatar = ({ user, size = 'md' }) => {
-  const sizeClasses = {
-    sm: 'w-8 h-8 text-xs',
-    md: 'w-11 h-11 text-sm',
-    lg: 'w-14 h-14 text-base',
-  };
-
-  return (
-    <div className={cn(
-      sizeClasses[size],
-      "rounded-full bg-gradient-to-tr from-arvdoul-purple to-arvdoul-indigo flex items-center justify-center text-white font-black overflow-hidden shadow-sm shrink-0"
-    )}>
-      {user?.avatar ? (
-        <LazyImage src={user.avatar} alt={user.displayName || 'Avatar'} className="w-full h-full object-cover" />
-      ) : (
-        (user?.displayName || user?.username || '?').charAt(0).toUpperCase()
-      )}
-    </div>
-  );
-};
-
-const RankCard = ({ rank, item, isDark }) => {
+const RankCard = ({ rank, item, isDark, vibeRing = null, onStoryPress = null }) => {
   const navigate = useNavigate();
-  
-  const getRankBadge = (rank) => {
-    switch (rank) {
-      case 1: 
+
+  const getRankBadge = (rankVal) => {
+    switch (rankVal) {
+      case 1:
         return (
           <div className="w-8 h-8 rounded-full bg-amber-400/20 text-amber-400 flex items-center justify-center border border-amber-400/40 shadow-sm">
             <Crown className="w-4 h-4 fill-amber-400" />
           </div>
         );
-      case 2: 
+      case 2:
         return (
           <div className="w-8 h-8 rounded-full bg-slate-300/20 text-slate-300 flex items-center justify-center border border-slate-300/40 shadow-sm">
             <Medal className="w-4 h-4" />
           </div>
         );
-      case 3: 
+      case 3:
         return (
           <div className="w-8 h-8 rounded-full bg-amber-600/20 text-amber-500 flex items-center justify-center border border-amber-600/40 shadow-sm">
             <Medal className="w-4 h-4" />
           </div>
         );
-      default: 
-        return <span className="font-mono text-xs font-bold text-slate-400">#{rank}</span>;
+      default:
+        return <span className="font-mono text-xs font-bold text-slate-400">#{rankVal}</span>;
     }
   };
 
@@ -134,13 +114,28 @@ const RankCard = ({ rank, item, isDark }) => {
     }
   };
 
+  const actorObj = item.user || item.community;
+  const actorId = item.userId || item.user?.id || item.user?.uid || '';
+  const actorName = resolveActorName([item.user?.displayName, item.community?.name], actorId || item.id);
+  const hasStory = Boolean(item.userId && vibeRing?.hasStory);
+
   return (
     <div role="listitem">
-      <button
-        type="button"
-        onClick={handleClick}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={(e) => {
+          if (e.target instanceof Element && e.target.closest('button, a')) return;
+          handleClick();
+        }}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof Element && e.target.closest('button, a'))) {
+            e.preventDefault();
+            handleClick();
+          }
+        }}
         className={cn(
-          "w-full min-h-[44px] text-left flex items-center gap-3.5 p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer active:scale-[0.99]",
+          "w-full min-h-[44px] text-left flex items-center gap-3.5 p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
           rank <= 3
             ? isDark
               ? "bg-[#0B143D] border-purple-500/35 shadow-md"
@@ -156,13 +151,22 @@ const RankCard = ({ rank, item, isDark }) => {
           {getRankBadge(rank)}
         </div>
 
-        {/* Avatar */}
-        <UserAvatar user={item.user || item.community} />
+        {/* Avatar with Vibe Story Ring */}
+        <ProfileAvatar
+          src={actorObj?.photoURL || actorObj?.avatar}
+          name={actorName}
+          userId={actorId}
+          size={44}
+          hasStory={hasStory}
+          hasUnseen={Boolean(vibeRing?.hasUnseen)}
+          onStoryPress={hasStory && onStoryPress && item.userId ? () => onStoryPress(item.userId) : undefined}
+          onPress={handleClick}
+        />
 
         {/* Info */}
         <div className="flex-1 min-w-0">
           <h4 className="font-bold text-xs sm:text-sm truncate flex items-center gap-1.5 text-slate-900 dark:text-white">
-            <span className="truncate">{resolveActorName([item.user?.displayName, item.community?.name], item.user?.id || item.userId || item.id)}</span>
+            <span className="truncate">{actorName}</span>
             {item.badge && <TierBadge tier={item.badge} />}
           </h4>
           <p className="text-slate-500 dark:text-slate-400 text-xs truncate font-mono">
@@ -179,7 +183,7 @@ const RankCard = ({ rank, item, isDark }) => {
         </div>
 
         <ChevronRight className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
-      </button>
+      </div>
     </div>
   );
 };
@@ -197,6 +201,14 @@ export default function RankingsScreen() {
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState(null);
+  const [vibeRingMap, setVibeRingMap] = useState(() => new Map());
+  const vibeRingCheckedRef = useRef(new Set());
+
+  const handleOpenVibe = useCallback((vibeUserId) => {
+    if (vibeUserId) {
+      navigate('/stories', { state: { vibeUserId } });
+    }
+  }, [navigate]);
 
   // Fetch rankings
   const fetchRankings = useCallback(async () => {
@@ -243,6 +255,37 @@ export default function RankingsScreen() {
   useEffect(() => {
     fetchRankings();
   }, [fetchRankings]);
+
+  useEffect(() => {
+    vibeRingCheckedRef.current = new Set();
+    setVibeRingMap(new Map());
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (activeTab === 'communities' || !Array.isArray(rankings) || rankings.length === 0) return undefined;
+    const pendingIds = rankings
+      .map((r) => r?.userId)
+      .filter((id) => id && !vibeRingCheckedRef.current.has(id))
+      .slice(0, 40);
+    if (pendingIds.length === 0) return undefined;
+
+    let cancelled = false;
+    pendingIds.forEach((id) => vibeRingCheckedRef.current.add(id));
+    getStoryService()
+      .getUserVibeRingStates(pendingIds, user?.uid || null)
+      .then((resMap) => {
+        if (cancelled || !(resMap instanceof Map) || resMap.size === 0) return;
+        setVibeRingMap((prev) => {
+          const next = new Map(prev);
+          resMap.forEach((val, k) => next.set(k, val));
+          return next;
+        });
+      })
+      .catch(() => {
+        pendingIds.forEach((id) => vibeRingCheckedRef.current.delete(id));
+      });
+    return () => { cancelled = true; };
+  }, [rankings, activeTab, user?.uid]);
 
   useEffect(() => {
     setOffset(0);
@@ -427,6 +470,8 @@ export default function RankingsScreen() {
               rank={item.rank}
               item={item}
               isDark={isDark}
+              vibeRing={item.userId ? vibeRingMap.get(item.userId) : null}
+              onStoryPress={handleOpenVibe}
             />
           ))}
         </div>

@@ -918,7 +918,7 @@ class UltimateFeedService {
     let fetchCursor = existing ? existing.rawCursor : (lastDoc || null);
 
     let hops = 0;
-    while (pool.length < limit && nextRawHasMore && hops < 2) {
+    while (pool.length < limit && nextRawHasMore && hops < 4) {
       hops += 1;
       const res = await fetcher(fetchCursor);
       const incoming = Array.isArray(res?.visibleItems) ? res.visibleItems : [];
@@ -1210,7 +1210,8 @@ class UltimateFeedService {
               const engagement = (saves * 3) + (shares * 2.5) + (comments * 2) + likes + (Math.log1p(Math.max(0, views)) * 0.5) + 1;
               const computedTrend = engagement / Math.pow(ageHours + 2, 1.35);
               const persistedTrend = Number(p.trendingScore);
-              p.trendingScore = Number.isFinite(persistedTrend) && persistedTrend > 0 ? persistedTrend : computedTrend;
+              const baseTrend = Number.isFinite(persistedTrend) && persistedTrend > 0 ? persistedTrend : computedTrend;
+              p.trendingScore = Math.max(computedTrend, baseTrend);
               p._score = Math.min(1.0, Math.max(0.15, Math.log1p(p.trendingScore) / 6));
             });
           }

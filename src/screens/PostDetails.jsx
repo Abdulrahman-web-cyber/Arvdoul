@@ -18,6 +18,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { CommentsSkeleton } from '../components/UI/Skeleton.jsx';
 import { countersManager } from '../utils/CountersManager.js';
 import { patchWarmFeedPost } from '../utils/localContentCache.js';
+import { getPostUrl, shareUrl } from '../utils/shareUtils.js';
 
 const CommentsDrawer = React.lazy(() => import('./CommentsDrawer.jsx'));
 const PostOptionsDrawer = React.lazy(() => import('./PostOptionsDrawer.jsx'));
@@ -80,28 +81,28 @@ export default function PostDetails() {
   }, [postId]);
   const handleShare = useCallback(async () => {
     triggerHaptic('light');
-    let shared = false;
-    if (navigator.share) {
+    const isVideo = ['video', 'reel', 'spark'].includes(String(post?.type || '').toLowerCase()) ||
+      Boolean(post?.isReel || post?.isSpark || (post?.canonicalPostId && (post?.videoUrl || post?.videoURL)));
+    let targetUrl = window.location.href;
+    if (post?.id) {
       try {
-        await navigator.share({ title: post?.content?.substring(0, 100), url: window.location.href });
-        shared = true;
-      } catch (err) {
-        if (err?.name !== 'AbortError') {
-          try {
-            await navigator.clipboard?.writeText?.(window.location.href);
-            toast.success('Link copied');
-            shared = true;
-          } catch {
-            /* clipboard not available */
-          }
-        }
+        targetUrl = getPostUrl(post.id, { isVideo, canonicalPostId: post?.canonicalPostId });
+      } catch {
+        targetUrl = window.location.href;
       }
-    } else {
-      await navigator.clipboard?.writeText?.(window.location.href);
-      toast.success('Link copied');
-      shared = true;
+    }
+    let result = { shared: false, copied: false, cancelled: false };
+    try {
+      result = await shareUrl(targetUrl, {
+        title: post?.content?.substring(0, 100) || 'Arvdoul post',
+      });
+      if (result.copied) toast.success('Link copied');
+    } catch {
+      toast.error('Could not copy link');
+      return;
     }
 
+    const shared = result.shared || result.copied;
     if (
       shared &&
       post?.id &&
@@ -112,25 +113,19 @@ export default function PostDetails() {
       sharedOnceRef.current = true;
       try {
         const res = await firestoreService.sharePost?.(post.id, currentUser.uid, {
-          channel: typeof navigator.share === 'function' ? 'native' : 'copy',
+          channel: result.shared ? 'native' : 'copy',
         });
         if (res?.counted === true) {
           const nextShares = (post.stats?.shares ?? 0) + 1;
-          setPost((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  stats: {
-                    ...(prev.stats || {}),
-                    shares: nextShares,
-                  },
-                }
-              : prev
-          );
+          const nextStats = { ...(post.stats || {}), shares: nextShares };
+          setPost((prev) => (prev ? { ...prev, stats: { ...(prev.stats || {}), shares: nextShares } } : prev));
           countersManager.seedCachedCounts({ docPath: `posts/${post.id}`, stats: { shares: nextShares } });
           patchWarmFeedPost(currentUser.uid, post.id, (p) => ({
             ...p,
             stats: { ...(p.stats || {}), shares: nextShares },
+          }));
+          window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+            detail: { postId: post.id, stats: nextStats },
           }));
         }
       } catch (e) {
@@ -138,7 +133,7 @@ export default function PostDetails() {
         __log.warn('[PostDetails] share not recorded', e?.message);
       }
     }
-  }, [post?.id, post?.content, post?.stats?.shares, currentUser?.uid]);
+  }, [post?.id, post?.type, post?.isReel, post?.isSpark, post?.canonicalPostId, post?.videoUrl, post?.videoURL, post?.content, post?.stats, currentUser?.uid]);
 
   useEffect(() => {
     const onDetailShare = () => {
@@ -266,6 +261,9 @@ export default function PostDetails() {
                   stats: { ...(p.stats || {}), comments: nextComments },
                 }));
               }
+              window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+                detail: { postId: post.id, stats: { ...(post?.stats || {}), comments: nextComments } },
+              }));
               setPost((prev) =>
                 prev ? { ...prev, stats: { ...(prev.stats || {}), comments: (prev.stats?.comments ?? 0) + 1 } } : prev
               );
@@ -279,6 +277,9 @@ export default function PostDetails() {
                   stats: { ...(p.stats || {}), comments: nextComments },
                 }));
               }
+              window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+                detail: { postId: post.id, stats: { ...(post?.stats || {}), comments: nextComments } },
+              }));
               setPost((prev) =>
                 prev
                   ? { ...prev, stats: { ...(prev.stats || {}), comments: Math.max(0, (prev.stats?.comments ?? 1) - 1) } }

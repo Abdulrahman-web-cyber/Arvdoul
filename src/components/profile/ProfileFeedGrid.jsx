@@ -16,6 +16,9 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import { RichText } from '../../components/Shared/RichText';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar.jsx';
 import { ProfileContentSkeleton } from '../../components/UI/Skeleton.jsx';
+import { getPostUrl, shareUrl } from '../../utils/shareUtils.js';
+import { countersManager } from '../../utils/CountersManager.js';
+import { patchWarmFeedPost } from '../../utils/localContentCache.js';
 
 function resolvePrimaryMediaUrl(item) {
   if (!item) return null;
@@ -348,33 +351,49 @@ const ProfileFeedGrid = memo(({
     e.stopPropagation();
     const postId = typeof post === 'string' ? post : post?.id;
     if (!postId) return;
-    const url = `${window.location.origin}/post/${postId}`;
-    let shared = false;
-    let channel = 'copy';
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: post?.title || 'Arvdoul Post',
-          text: post?.content || post?.caption || '',
-          url,
-        });
-        shared = true;
-        channel = 'native';
-        toast.success('Post shared');
-      } catch {
-        /* the user dismissed the native share sheet */
-      }
-    } else if (navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(url);
-        shared = true;
-        toast.success('Post link copied to clipboard');
-      } catch { /* ignore */ }
+    const isVideo = typeof post === 'object' && (
+      ['video', 'reel', 'spark'].includes(String(post?.type || '').toLowerCase()) ||
+      Boolean(post?.isReel || post?.isSpark || (post?.canonicalPostId && (post?.videoUrl || post?.videoURL)))
+    );
+    let url = '';
+    try {
+      url = getPostUrl(postId, { isVideo, canonicalPostId: post?.canonicalPostId });
+    } catch {
+      return;
     }
-    if (shared && currentUserId && postId) {
-      import('../../services/firestoreService.js')
-        .then(({ firestoreService }) => firestoreService.sharePost(postId, currentUserId, { channel }))
-        .catch((err) => __log.warn('[ProfileFeed] share not recorded', err?.message));
+    try {
+      const result = await shareUrl(url, {
+        title: post?.title || 'Arvdoul Post',
+        text: post?.content || post?.caption || '',
+      });
+      if (result.cancelled) return;
+      if (result.copied) toast.success('Post link copied to clipboard');
+      else if (result.shared) toast.success('Post shared');
+
+      if ((result.shared || result.copied) && currentUserId && postId) {
+        const { firestoreService } = await import('../../services/firestoreService.js');
+        if (firestoreService.hasUserSharedPost?.(postId, currentUserId)) return;
+        const res = await firestoreService.sharePost(postId, currentUserId, {
+          channel: result.shared ? 'native' : 'copy',
+        });
+        if (res?.counted === true) {
+          const baseShares = Number(post?.stats?.shares ?? post?.shares ?? post?.sharesCount ?? 0);
+          const nextShares = (Number.isFinite(baseShares) ? baseShares : 0) + 1;
+          countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: { shares: nextShares } });
+          patchWarmFeedPost(currentUserId, postId, (p) => ({
+            ...p,
+            stats: { ...(p.stats || {}), shares: nextShares },
+          }));
+          window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+            detail: { postId, stats: { ...(post?.stats || {}), shares: nextShares } },
+          }));
+        }
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        __log.warn('[ProfileFeed] share not recorded', err?.message);
+        toast.error('Could not share right now');
+      }
     }
   }, [currentUserId]);
 

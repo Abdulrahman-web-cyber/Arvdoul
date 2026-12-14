@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { getUserService } from '../services/userService';
+import { getStoryService } from '../services/storyService.js';
 import { toast } from 'sonner';
 import { useSearch } from '../hooks/useSearch';
 import { useSearchStore } from '../store/searchStore';
@@ -102,6 +103,14 @@ const SearchScreen = memo(() => {
   const [isListening, setIsListening] = useState(false);
   const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
   const [followStateByUserId, setFollowStateByUserId] = useState({});
+  const [vibeRingMap, setVibeRingMap] = useState(() => new Map());
+  const vibeRingCheckedRef = useRef(new Set());
+
+  const handleOpenVibe = useCallback((vibeUserId) => {
+    if (vibeUserId) {
+      navigate('/stories', { state: { vibeUserId } });
+    }
+  }, [navigate]);
 
   const showingResults = Boolean(hasSearched && (query.trim() || selectedTab !== 'all'));
 
@@ -261,6 +270,45 @@ const SearchScreen = memo(() => {
     })();
     return () => { cancelled = true; };
   }, [user?.uid, searchResultUserIds]);
+
+  const resultAuthorIds = useMemo(() => {
+    if (!Array.isArray(results)) return '';
+    return results
+      .map((r) => r?.authorId || r?.userId || r?.raw?.authorId || r?.raw?.userId)
+      .filter(Boolean)
+      .join(',');
+  }, [results]);
+
+  useEffect(() => {
+    vibeRingCheckedRef.current = new Set();
+    setVibeRingMap(new Map());
+  }, [user?.uid]);
+
+  useEffect(() => {
+    const candidateIds = new Set();
+    trendingCreatorIds.split(',').filter(Boolean).forEach((id) => candidateIds.add(id));
+    searchResultUserIds.split(',').filter(Boolean).forEach((id) => candidateIds.add(id));
+    resultAuthorIds.split(',').filter(Boolean).forEach((id) => candidateIds.add(id));
+    const pendingIds = Array.from(candidateIds).filter((id) => !vibeRingCheckedRef.current.has(id)).slice(0, 40);
+    if (pendingIds.length === 0) return undefined;
+
+    let cancelled = false;
+    pendingIds.forEach((id) => vibeRingCheckedRef.current.add(id));
+    getStoryService()
+      .getUserVibeRingStates(pendingIds, user?.uid || null)
+      .then((resMap) => {
+        if (cancelled || !(resMap instanceof Map) || resMap.size === 0) return;
+        setVibeRingMap((prev) => {
+          const next = new Map(prev);
+          resMap.forEach((val, k) => next.set(k, val));
+          return next;
+        });
+      })
+      .catch(() => {
+        pendingIds.forEach((id) => vibeRingCheckedRef.current.delete(id));
+      });
+    return () => { cancelled = true; };
+  }, [user?.uid, trendingCreatorIds, searchResultUserIds, resultAuthorIds]);
 
   useEffect(() => {
     const onFollowChanged = (evt) => {
@@ -578,6 +626,8 @@ const SearchScreen = memo(() => {
           activeFilterCount={activeFilterCount}
           onClearSearch={handleClearSearch}
           onOpenFilters={() => setShowFilters(true)}
+          vibeRingMap={vibeRingMap}
+          onStoryPress={handleOpenVibe}
         />
       );
     }
@@ -624,6 +674,8 @@ const SearchScreen = memo(() => {
             const tag = String(item?.hashtag || item?.value || item?.label || item?.name || '').replace(/^#/, '').trim();
             if (tag) handleSuggestionSelect(`#${tag}`);
           }}
+          vibeRingMap={vibeRingMap}
+          onStoryPress={handleOpenVibe}
         />
 
         <CreatorCarousel
@@ -632,6 +684,8 @@ const SearchScreen = memo(() => {
           onFollow={handleFollow}
           onCreatorClick={handleCreatorClick}
           followBusyIds={followBusyIds}
+          vibeRingMap={vibeRingMap}
+          onStoryPress={handleOpenVibe}
         />
 
         <div className="h-8" />

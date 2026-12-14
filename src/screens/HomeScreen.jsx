@@ -988,14 +988,14 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
 
 const HomeVirtuosoFooter = React.memo(({ context }) => {
   if (!context) return null;
-  if (context.status === STATUS.LOADING_MORE) {
+  if (context.status === STATUS.LOADING_MORE || context.status === STATUS.PRELOADING || context.hasMore) {
     return (
       <div className="flex justify-center py-6">
         <LoadingSpinner size="md" color="purple" />
       </div>
     );
   }
-  if (context.isTrulyIdle) {
+  if (context.isTrulyIdle && !context.hasMore) {
     return (
       <div className="flex flex-col items-center gap-2 py-8 px-4 text-center">
         <p className="text-gray-500 dark:text-gray-400 text-sm font-medium">
@@ -1090,10 +1090,13 @@ export default function HomeScreen() {
   const [error, setError] = useState(null);
   const [fallbackMode, setFallbackMode] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const hasMoreRef = useRef(false);
+  useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
   const [initialNetworkSyncDone, setInitialNetworkSyncDone] = useState(false);
   const nextCursorRef = useRef(null);
 
   const preloadLockRef = useRef(false);
+  const preloadPromiseRef = useRef(null);
   const idleCallbackIdRef = useRef(null);
   const activeRequestKeyRef = useRef(null);
   const pendingRequestPromisesRef = useRef(new Map());
@@ -1570,12 +1573,20 @@ export default function HomeScreen() {
             }
             // hasMore: prioritise nextCursor
             const more = result.hasMore === true && Boolean(result.nextCursor);
+            hasMoreRef.current = more;
             setHasMore(more);
             setInitialNetworkSyncDone(true);
             nextCursorRef.current = result.nextCursor || null;
             if (!isPreload) setStatus(STATUS.SUCCESS);
             retryCountRef.current = 0;
             telemetryRef.current.endFeedLoad();
+            if (!reset && newPosts.length === 0 && more && mountedRef.current) {
+              setTimeout(() => {
+                if (mountedRef.current && hasMoreRef.current && !isLoadingRef.current && !preloadLockRef.current) {
+                  loadFeedRef.current?.(false, false, isPreload);
+                }
+              }, 0);
+            }
             return result;
           } else {
             throw new Error(result.error || 'Failed to load feed');
@@ -1642,7 +1653,13 @@ export default function HomeScreen() {
         if (pendingRequestPromisesRef.current.get(requestKey) === wrappedPromise) {
           pendingRequestPromisesRef.current.delete(requestKey);
         }
+        if (isPreload && preloadPromiseRef.current === wrappedPromise) {
+          preloadPromiseRef.current = null;
+        }
       });
+      if (isPreload) {
+        preloadPromiseRef.current = wrappedPromise;
+      }
       pendingRequestPromisesRef.current.set(requestKey, wrappedPromise);
       activeRequestKeyRef.current = requestKey;
       return await wrappedPromise;
@@ -1669,7 +1686,7 @@ export default function HomeScreen() {
       if (idleCallbackIdRef.current) cancelIdleTask(idleCallbackIdRef.current);
       idleCallbackIdRef.current = scheduleIdleTask(() => {
         loadFeedRef.current?.(false, false, true);
-      }, 2000);
+      }, 250);
     }
     if (!tuning.isLiteMode && !tuning.saveData && endIndex < total - 1) {
       mediaPreloaderRef.current.preloadNext(feed, endIndex);
@@ -1766,10 +1783,18 @@ export default function HomeScreen() {
     await loadFeedRef.current?.(true, true);
   }, [status]);
 
-  const handleEndReached = useCallback(() => {
-    if (!hasMore || isLoadingRef.current || loadMoreLockRef.current || preloadLockRef.current) return;
+  const handleEndReached = useCallback(async () => {
+    if (!hasMoreRef.current && !preloadLockRef.current) return;
+    if (isLoadingRef.current || loadMoreLockRef.current) return;
+    if (preloadLockRef.current && preloadPromiseRef.current) {
+      setStatus(STATUS.LOADING_MORE);
+      try {
+        await preloadPromiseRef.current;
+      } catch { /* fallback below */ }
+      if (!mountedRef.current || !hasMoreRef.current || isLoadingRef.current || loadMoreLockRef.current) return;
+    }
     loadFeedRef.current?.(false);
-  }, [hasMore]);
+  }, []);
 
   const handleRetry = useCallback(() => {
     isLoadingRef.current = false;
@@ -2345,6 +2370,7 @@ export default function HomeScreen() {
                   activeFeedTab,
                   setActiveFeedTab,
                   status,
+                  hasMore,
                   isTrulyIdle,
                   onRefresh: handleRefresh,
                 }}

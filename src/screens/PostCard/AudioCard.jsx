@@ -11,6 +11,31 @@ import { pickDisplayName } from '../../services/profileReadModel.js';
 import { tokens as designTokens, BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 
+const AUDIO_CARD_STYLES = `
+.ac-shell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid var(--arv-material-c-border, rgba(127, 127, 127, 0.24));
+  background-color: var(--arv-material-c-bg, rgba(127, 127, 127, 0.08));
+  background-image:
+    radial-gradient(120% 65% at 12% -12%, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 38%, transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.015) 45%, transparent);
+  box-shadow:
+    var(--arv-shadow-sm, 0 4px 12px rgba(0, 0, 0, 0.16)),
+    inset 0 1px 0 var(--arv-material-c-highlight, rgba(255, 255, 255, 0.18));
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+}
+html.arvdoul-lite-mode .ac-shell,
+@media (prefers-reduced-transparency: reduce) {
+  .ac-shell {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+`;
+
 // 1. ZUSTAND STORE – Single source of truth for playback state
 const useAudioStore = create((set, _get) => ({
   // Global manager instance (set after init)
@@ -712,10 +737,10 @@ const AudioCard = React.memo(({
   }, []);
 
   const progress = duration ? (currentTime / duration) * 100 : 0;
-  const neonButtonGradient = BRAND_GRADIENT;
-  const buttonGlow = `0 0 20px rgba(236, 72, 153, 0.45), 0 0 40px rgba(147, 51, 234, 0.3)`;
+  const brandButtonGradient = BRAND_GRADIENT;
+  const buttonDepthShadow = 'inset 0 1px 0 rgba(255,255,255,0.28), 0 6px 18px rgba(10,16,38,0.24)';
   const volumeFillPercent = (volume / 1) * 100;
-  const volumeGradient = `linear-gradient(90deg, ${designTokens.color.brand.violet} ${volumeFillPercent}%, #444 ${volumeFillPercent}%)`;
+  const volumeGradient = `linear-gradient(90deg, ${designTokens.color.brand.indigo} ${volumeFillPercent}%, rgba(127,127,127,0.32) ${volumeFillPercent}%)`;
   const equaliserBars = [4, 8, 12, 8, 6, 10, 14, 8];
 
   return (
@@ -724,26 +749,22 @@ const AudioCard = React.memo(({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 10 }}
-      className="relative overflow-hidden rounded-3xl border backdrop-blur-sm"
-      style={{
-        backgroundColor: tokens.cardBg,
-        borderColor: tokens.border,
-        boxShadow: `${tokens.shadowAmbient}, ${tokens.shadowDirectional}, 0 12px 40px -12px rgba(0,0,0,0.3)`,
-      }}
+      className="ac-shell arv-glass-c"
       onKeyDown={handleKeyDown}
       tabIndex={0}
       role="region"
       aria-label="Audio player"
     >
+      <style>{AUDIO_CARD_STYLES}</style>
       <div className="p-4 flex flex-col gap-3">
         {/* Header */}
         <div className="flex items-center gap-4">
           <div className="relative flex-shrink-0">
             <div
-              className="w-14 h-14 rounded-2xl overflow-hidden flex items-center justify-center shadow-xl transition-all duration-500 relative"
+              className="w-14 h-14 rounded-2xl overflow-hidden flex items-center justify-center transition-all duration-300 relative"
               style={{
-                background: neonButtonGradient,
-                boxShadow: isActuallyPlaying ? buttonGlow : '0 8px 20px rgba(0,0,0,0.2)',
+                background: brandButtonGradient,
+                boxShadow: isActuallyPlaying ? buttonDepthShadow : 'inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px rgba(10,16,38,0.18)',
               }}
             >
               {audio?.coverUrl && (
@@ -768,12 +789,9 @@ const AudioCard = React.memo(({
                   ))}
                 </div>
               ) : (
-                !audio?.coverUrl && <Music className="w-7 h-7 text-white drop-shadow-md" />
+                !audio?.coverUrl && <Music className="w-7 h-7 text-white" />
               )}
             </div>
-            {isActuallyPlaying && (
-              <div className="absolute inset-0 rounded-2xl animate-ping opacity-40" style={{ background: neonButtonGradient, zIndex: -1 }} />
-            )}
           </div>
           <div className="flex-1 min-w-0">
             <span className="text-sm font-bold truncate block" style={{ color: tokens.text }}>
@@ -784,7 +802,7 @@ const AudioCard = React.memo(({
                 {audio.artist}
               </span>
             )}
-            <span className="text-xs font-mono opacity-80" style={{ color: tokens.textSecondary }}>
+            <span className="text-xs font-mono tabular-nums opacity-80" style={{ color: tokens.textSecondary }}>
               {formatTime(duration)}
             </span>
           </div>
@@ -821,18 +839,20 @@ const AudioCard = React.memo(({
         {/* Controls */}
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
+            type="button"
             onClick={() => skip(-10)}
-            className="flex items-center gap-1 p-2 rounded-full hover:bg-white/10 dark:hover:bg-black/10 transition-all active:scale-95"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 px-2.5 rounded-full hover:bg-white/10 dark:hover:bg-black/10 transition-all active:scale-95"
             aria-label="Rewind 10 seconds"
           >
             <RotateCcw className="w-4 h-4" style={{ color: tokens.text }} />
-            <span className="text-xs font-medium">10s</span>
+            <span className="text-xs font-medium tabular-nums">10s</span>
           </button>
 
           <button
+            type="button"
             onClick={togglePlay}
-            className="p-3 rounded-full shadow-lg transition-all active:scale-95 focus:outline-none focus:ring-4 focus:ring-pink-400/50 flex items-center justify-center min-w-[48px]"
-            style={{ background: neonButtonGradient, boxShadow: buttonGlow }}
+            className="min-h-[48px] min-w-[48px] p-3 rounded-full transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:ring-offset-1 flex items-center justify-center"
+            style={{ background: brandButtonGradient, boxShadow: buttonDepthShadow }}
             aria-label={isActuallyPlaying ? 'Pause' : 'Play'}
             aria-pressed={isActuallyPlaying}
             disabled={isLoading}
@@ -847,21 +867,22 @@ const AudioCard = React.memo(({
           </button>
 
           <button
+            type="button"
             onClick={() => skip(10)}
-            className="flex items-center gap-1 p-2 rounded-full hover:bg-white/10 dark:hover:bg-black/10 transition-all active:scale-95"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 px-2.5 rounded-full hover:bg-white/10 dark:hover:bg-black/10 transition-all active:scale-95"
             aria-label="Forward 10 seconds"
           >
-            <span className="text-xs font-medium">10s</span>
+            <span className="text-xs font-medium tabular-nums">10s</span>
             <RotateCw className="w-4 h-4" style={{ color: tokens.text }} />
           </button>
         </div>
 
         {/* Volume, time, speed */}
         <div className="flex flex-wrap items-center justify-end gap-2 mt-1">
-          <span className="text-xs font-mono" style={{ color: tokens.textSecondary }}>
+          <span className="text-xs font-mono tabular-nums" style={{ color: tokens.textSecondary }}>
             {formatTime(displayTime)}
           </span>
-          <button onClick={toggleMute} className="p-1.5 rounded-full hover:bg-white/10 transition" aria-label={muted ? 'Unmute' : 'Mute'}>
+          <button type="button" onClick={toggleMute} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 transition" aria-label={muted ? 'Unmute' : 'Mute'}>
             {muted ? <VolumeX className="w-4 h-4" style={{ color: tokens.text }} /> : <Volume2 className="w-4 h-4" style={{ color: tokens.text }} />}
           </button>
           <div className="relative w-24">
@@ -872,31 +893,33 @@ const AudioCard = React.memo(({
               step="0.01"
               value={volume}
               onChange={changeVolume}
-              className="w-full h-1 rounded-full appearance-none cursor-pointer"
+              className="ac-vol w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{ background: volumeGradient }}
               aria-label="Volume"
             />
             <style>{`
-              input[type="range"]::-webkit-slider-thumb {
+              .ac-vol::-webkit-slider-thumb {
                 appearance: none;
-                width: 12px;
-                height: 12px;
+                width: 14px;
+                height: 14px;
                 border-radius: 50%;
                 background: white;
-                box-shadow: 0 0 6px ${designTokens.color.brand.violet};
+                border: 1.5px solid ${designTokens.color.brand.indigo};
+                box-shadow: 0 1px 4px rgba(10, 16, 38, 0.32);
                 cursor: pointer;
               }
-              input[type="range"]::-moz-range-thumb {
-                width: 12px;
-                height: 12px;
+              .ac-vol::-moz-range-thumb {
+                width: 14px;
+                height: 14px;
                 border-radius: 50%;
                 background: white;
-                box-shadow: 0 0 6px ${designTokens.color.brand.violet};
+                border: 1.5px solid ${designTokens.color.brand.indigo};
+                box-shadow: 0 1px 4px rgba(10, 16, 38, 0.32);
                 cursor: pointer;
               }
             `}</style>
           </div>
-          <button onClick={cycleSpeed} className="px-2 py-0.5 rounded-full text-xs font-medium bg-black/10 dark:bg-white/10 transition" style={{ color: tokens.text }}>
+          <button type="button" onClick={cycleSpeed} className="min-h-[44px] min-w-[44px] px-2.5 rounded-full text-xs font-semibold tabular-nums bg-black/10 dark:bg-white/10 transition" style={{ color: tokens.text }}>
             {speed}x
           </button>
         </div>

@@ -174,16 +174,23 @@ export default function PostOptionsDrawer({
   const hasMedia = !!(safePost.media && safePost.media.length > 0);
   const mediaUrl = hasMedia ? safePost.media[0].url : null;
   const mediaType = safePost.type || (safePost.media?.[0]?.type);
+  const isVideoPost = useMemo(() => {
+    const normalizedType = String(safePost.type || '').toLowerCase();
+    return (
+      ['video', 'reel', 'spark'].includes(normalizedType) ||
+      Boolean(safePost.isReel || safePost.isSpark || (safePost.canonicalPostId && (safePost.videoUrl || safePost.videoURL)))
+    );
+  }, [safePost.type, safePost.isReel, safePost.isSpark, safePost.canonicalPostId, safePost.videoUrl, safePost.videoURL]);
   const postUrl = useMemo(() => {
     try {
       return getPostUrl(safePost.id, {
-        isVideo: safePost.type === 'video',
+        isVideo: isVideoPost,
         canonicalPostId: safePost.canonicalPostId,
       });
     } catch {
       return '';
     }
-  }, [safePost.id, safePost.type, safePost.canonicalPostId]);
+  }, [safePost.id, isVideoPost, safePost.canonicalPostId]);
 
   const prefersReducedMotion = useRef(
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -443,7 +450,7 @@ export default function PostOptionsDrawer({
     }
   });
 
-  const handleCopyLink = requireAuth(async () => {
+  const handleCopyLink = useCallback(async () => {
     if (!checkRateLimit('copy')) return;
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'copy' });
     try {
@@ -456,7 +463,7 @@ export default function PostOptionsDrawer({
     } finally {
       dispatchUI({ type: 'SET_LOADING_ACTION', payload: null });
     }
-  });
+  }, [checkRateLimit, postUrl]);
 
   const handleEdit = requireAuth(() => {
     if (!checkRateLimit('edit')) return;

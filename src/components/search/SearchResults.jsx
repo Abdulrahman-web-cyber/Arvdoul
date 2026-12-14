@@ -87,6 +87,8 @@ const SearchResults = memo(({
   activeFilterCount = 0,
   onClearSearch,
   onOpenFilters,
+  vibeRingMap = null,
+  onStoryPress = null,
 }) => {
   const { isDark } = useTheme();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
@@ -287,6 +289,8 @@ const SearchResults = memo(({
                 followState={uidTarget ? followStateByUserId?.[uidTarget] : null}
                 isFollowBusy={Boolean(followBusyIds && typeof followBusyIds.has === 'function' && uidTarget && followBusyIds.has(uidTarget))}
                 onFollowUser={onFollowUser}
+                vibeRingMap={vibeRingMap}
+                onStoryPress={onStoryPress}
               />
             );
           })}
@@ -330,6 +334,8 @@ const ResultCard = memo(({
   followState,
   isFollowBusy,
   onFollowUser,
+  vibeRingMap = null,
+  onStoryPress = null,
 }) => {
   const type = result.type?.toLowerCase() || 'post';
 
@@ -348,6 +354,9 @@ const ResultCard = memo(({
             followState={followState}
             isFollowBusy={isFollowBusy}
             onFollowUser={onFollowUser}
+            vibeRingMap={vibeRingMap}
+            onStoryPress={onStoryPress}
+            onPress={onClick}
           />
         );
       case 'video':
@@ -364,7 +373,7 @@ const ResultCard = memo(({
       case 'audio':
       case 'place':
       case 'places':
-        return <PostResult result={result} isDark={isDark} />;
+        return <PostResult result={result} isDark={isDark} vibeRingMap={vibeRingMap} onStoryPress={onStoryPress} onPress={onClick} />;
       case 'image':
       case 'images':
         return <ImageResult result={result} isDark={isDark} />;
@@ -382,7 +391,10 @@ const ResultCard = memo(({
       transition={motionEnabled ? { delay: Math.min(index, 12) * 0.025 } : { duration: 0 }}
       whileHover={motionEnabled ? { y: -1 } : undefined}
       whileTap={motionEnabled ? { scale: 0.99 } : undefined}
-      onClick={onClick}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest('button, a')) return;
+        onClick?.();
+      }}
       onKeyDown={(e) => {
         if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof Element && e.target.closest('button, a'))) {
           e.preventDefault();
@@ -412,6 +424,9 @@ const UserResult = memo(({
   followState,
   isFollowBusy,
   onFollowUser,
+  vibeRingMap = null,
+  onStoryPress = null,
+  onPress = null,
 }) => {
   const userId = result.id || result.uid || result.objectID;
   const displayName = resolveActorName([result.displayName, result.name, result.username], userId);
@@ -426,14 +441,21 @@ const UserResult = memo(({
       : resolvedState === 'follow_back'
         ? 'Follow back'
         : 'Follow';
+  const vibeRing = userId && vibeRingMap instanceof Map ? vibeRingMap.get(userId) : null;
+  const hasStory = Boolean(vibeRing?.hasStory);
 
   return (
     <div className="flex items-center gap-3.5 p-4">
       <ProfileAvatar
         src={result.photoURL || result.avatar}
         name={displayName}
+        userId={userId}
         size={54}
         isVerified={isVerified}
+        hasStory={hasStory}
+        hasUnseen={Boolean(vibeRing?.hasUnseen)}
+        onStoryPress={hasStory && onStoryPress && userId ? () => onStoryPress(userId) : undefined}
+        onPress={onPress}
       />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
@@ -572,21 +594,29 @@ const VideoResult = memo(({ result, isDark }) => {
 
 VideoResult.displayName = 'VideoResult';
 
-const PostResult = memo(({ result, isDark }) => {
+const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = null, onPress = null }) => {
   const mediaSrc = result.mediaUrl || result.thumbnailUrl || result.media?.[0]?.url || result.media?.[0]?.thumbnail || null;
   const questionBody = typeof result.question === 'string'
     ? result.question
     : (result.question?.text || result.question?.title);
   const textBody = result.content || result.text || result.body || result.poll?.question || questionBody || result.event?.title || result.audio?.title || result.title || '';
-  const authorName = resolveActorName([result.authorName, result.displayName, result.authorUsername], result.authorId);
+  const authorId = result.authorId || result.userId || null;
+  const authorName = resolveActorName([result.authorName, result.displayName, result.authorUsername], authorId);
   const authorHandle = pickHandle([result.authorUsername, result.username]);
+  const vibeRing = authorId && vibeRingMap instanceof Map ? vibeRingMap.get(authorId) : null;
+  const hasStory = Boolean(vibeRing?.hasStory);
   return (
     <div className="p-4">
       <div className="flex items-center gap-3 mb-3">
         <ProfileAvatar
           src={result.authorPhotoURL || result.authorPhoto || result.photoURL}
           name={authorName}
+          userId={authorId || ''}
           size={40}
+          hasStory={hasStory}
+          hasUnseen={Boolean(vibeRing?.hasUnseen)}
+          onStoryPress={hasStory && onStoryPress && authorId ? () => onStoryPress(authorId) : undefined}
+          onPress={onPress}
         />
         <div className="min-w-0">
           <p className={cn(

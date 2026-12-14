@@ -14,6 +14,31 @@ import RichText from '../../components/Shared/RichText.jsx';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
+const QUESTION_CARD_STYLES = `
+.qc-shell {
+  position: relative;
+  box-sizing: border-box;
+  border-radius: 20px;
+  border: 1px solid var(--arv-material-c-border, rgba(127, 127, 127, 0.24));
+  background-color: var(--arv-material-c-bg, rgba(127, 127, 127, 0.08));
+  background-image:
+    radial-gradient(120% 65% at 12% -12%, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 38%, transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.015) 45%, transparent);
+  box-shadow:
+    var(--arv-shadow-sm, 0 4px 12px rgba(0, 0, 0, 0.16)),
+    inset 0 1px 0 var(--arv-material-c-highlight, rgba(255, 255, 255, 0.18));
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+}
+html.arvdoul-lite-mode .qc-shell,
+@media (prefers-reduced-transparency: reduce) {
+  .qc-shell {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+`;
+
 // Helper: format relative time
 function formatRelativeTime(date) {
   if (!date) return '';
@@ -71,9 +96,9 @@ const ExpandableText = React.memo(({ text, maxLength = 200, tokens }) => {
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
-        className="text-xs text-arvdoul-purple dark:text-purple-400 hover:underline ml-1 inline-flex items-center gap-0.5"
+        className="min-h-[44px] px-1 text-xs font-medium text-indigo-600 dark:text-indigo-300 hover:underline ml-1 inline-flex items-center gap-0.5"
       >
-        {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+        {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         {expanded ? 'Show less' : 'Show more'}
       </button>
     </div>
@@ -192,39 +217,43 @@ const AnswerItem = React.memo(({
       <div className="flex items-start gap-3">
         <LazyImage src={safeUserPhoto} className="w-9 h-9 rounded-full object-cover" alt="" />
         <div className="flex-1">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-semibold" style={{ color: tokens.text }}>{safeUserName}</span>
             {reputationLevel && (
-              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full" style={{ backgroundColor: `${tokens.gold}20`, color: tokens.gold }}>
-                {reputationLevel.label}
+              <span className="text-[11px] font-semibold tabular-nums" style={{ color: tokens.gold }}>
+                · {reputationLevel.label}
               </span>
             )}
             {answer.isExpert && (
-              <span className="text-[10px] bg-purple-500 text-white px-1.5 py-0.5 rounded-full">Expert</span>
-            )}
-            {isBest && (
-              <span className="flex items-center gap-1 text-[10px] text-yellow-500">
-                <Star className="w-3 h-3" /> Best Answer
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-indigo-500 dark:text-indigo-300">
+                · <Sparkles className="w-3 h-3" /> Expert
               </span>
             )}
-            <span className="text-[10px]" style={{ color: tokens.textSecondary }}>{timeAgo}</span>
+            {isBest && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-500">
+                · <Star className="w-3 h-3" /> Best Answer
+              </span>
+            )}
+            {timeAgo && (
+              <span className="text-[11px] tabular-nums" style={{ color: tokens.textSecondary }}>· {timeAgo}</span>
+            )}
           </div>
           {isEditing ? (
             <div className="mt-2 space-y-2">
               <textarea aria-label="Edit your answer"
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
-                className="w-full p-2 rounded-lg border text-sm"
+                className="w-full p-2.5 rounded-xl border text-sm"
                 style={{ backgroundColor: tokens.cardBg, borderColor: tokens.border, color: tokens.text }}
                 rows={3}
                 autoFocus
               />
               <div className="flex gap-2">
-                <button type="button" onClick={handleEdit} className="flex items-center gap-1 text-xs px-3 py-1 rounded-full bg-green-500 text-white">
-                  <Save className="w-3 h-3" /> Save
+                <button type="button" onClick={handleEdit} className="min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-4 rounded-xl bg-emerald-600 text-white hover:opacity-90 transition">
+                  <Save className="w-3.5 h-3.5" /> Save
                 </button>
-                <button type="button" onClick={() => setIsEditing(false)} className="flex items-center gap-1 text-xs px-3 py-1 rounded-full bg-gray-500 text-white">
-                  <X className="w-3 h-3" /> Cancel
+                <button type="button" onClick={() => setIsEditing(false)} className="min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-4 rounded-xl bg-slate-600 text-white hover:opacity-90 transition">
+                  <X className="w-3.5 h-3.5" /> Cancel
                 </button>
               </div>
             </div>
@@ -391,9 +420,8 @@ const QuestionCard = React.memo(({
   // An unknown bounty is `null` (no badge), never coerced to a fake 0/NaN.
   const bountyAmount = unknownNumber(question?.bounty);
 
-  // Neon purple styling (works in both light and dark themes)
-  const neonGradient = BRAND_GRADIENT;
-  const buttonGlow = '0 0 12px rgba(68, 49, 247, 0.32)';
+  const brandButtonGradient = BRAND_GRADIENT;
+  const buttonDepthShadow = 'inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 12px rgba(10,16,38,0.18)';
 
   const reputationLevel = getReputationLevel(unknownNumber(userReputation));
 
@@ -422,8 +450,8 @@ const QuestionCard = React.memo(({
         <button
           type="button"
           onClick={() => setShowComposer(true)}
-          className="mt-3 px-4 py-1.5 rounded-full text-xs font-medium text-white shadow-md"
-          style={{ background: neonGradient, boxShadow: buttonGlow }}
+          className="mt-3 min-h-[44px] px-5 rounded-xl text-xs font-semibold text-white transition active:scale-95"
+          style={{ background: brandButtonGradient, boxShadow: buttonDepthShadow }}
         >
           Write an answer
         </button>
@@ -435,31 +463,35 @@ const QuestionCard = React.memo(({
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="arv-glass-c px-4 py-3 space-y-3 rounded-[20px]"
+      className="qc-shell arv-glass-c px-4 py-3 space-y-3"
       style={{ color: tokens.text }}
     >
+      <style>{QUESTION_CARD_STYLES}</style>
       {/* Question header */}
       <div className="flex flex-wrap justify-between items-start gap-2">
-        <div className="flex items-start gap-2">
+        <div className="flex items-start gap-2.5 min-w-0">
           <HelpCircle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: tokens.primary }} />
-          <div>
-            <h4 className="font-bold text-base" style={{ color: tokens.text }}>
+          <div className="min-w-0">
+            <h4 className="font-bold text-base leading-snug break-words" style={{ color: tokens.text }}>
               {(typeof question === 'string' ? question : question.text) || 'Untitled Question'}
             </h4>
-            <div className="flex flex-wrap items-center gap-2 mt-1">
-              {bountyAmount > 0 && !actualClosed && (
-                <span className="inline-flex items-center gap-1 text-xs bg-yellow-500/20 text-yellow-400 px-2 py-0.5 rounded-full">
-                  <Coins className="w-3 h-3" /> {bountyAmount} bounty
-                </span>
-              )}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs font-semibold tabular-nums">
               {actualClosed ? (
-                <span className="inline-flex items-center gap-1 text-xs bg-gray-500/20 text-gray-400 px-2 py-0.5 rounded-full">
-                  <Lock className="w-3 h-3" /> Closed
+                <span className="inline-flex items-center gap-1" style={{ color: tokens.textSecondary }}>
+                  <Lock className="w-3.5 h-3.5" /> Closed
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">
-                  <CheckCircle className="w-3 h-3" /> Open
+                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle className="w-3.5 h-3.5" /> Open
                 </span>
+              )}
+              {bountyAmount > 0 && !actualClosed && (
+                <>
+                  <span aria-hidden="true" style={{ color: tokens.textSecondary }}>·</span>
+                  <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                    <Coins className="w-3.5 h-3.5" /> {bountyAmount} bounty
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -468,14 +500,14 @@ const QuestionCard = React.memo(({
 
       {/* User reputation line */}
       {currentUser && (
-        <div className="flex items-center gap-2 text-xs pb-1" style={{ color: tokens.textSecondary }}>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs pb-1 tabular-nums" style={{ color: tokens.textSecondary }}>
           <span>Your reputation:</span>
           <span className="font-bold" style={{ color: tokens.gold }}>
             {unknownNumber(userReputation) ?? '—'}
           </span>
           {reputationLevel && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ backgroundColor: `${tokens.gold}20`, color: tokens.gold }}>
-              {reputationLevel.label}
+            <span className="font-semibold" style={{ color: tokens.gold }}>
+              · {reputationLevel.label}
             </span>
           )}
         </div>
@@ -487,11 +519,11 @@ const QuestionCard = React.memo(({
           <button
             type="button"
             onClick={() => setShowComposer(!showComposer)}
-            className="w-full flex justify-between items-center p-3 text-sm font-medium"
+            className="w-full min-h-[44px] flex justify-between items-center px-3 py-2 text-sm font-medium"
             style={{ color: tokens.text }}
           >
             <span className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-arvdoul-purple dark:text-purple-400" />
+              <Sparkles className="w-4 h-4 text-indigo-500 dark:text-indigo-300" />
               Write your answer
             </span>
             <ChevronDown className={cn("w-4 h-4 transition-transform", showComposer && "rotate-180")} />
@@ -518,8 +550,8 @@ const QuestionCard = React.memo(({
                     type="button"
                     onClick={submitAnswer}
                     disabled={isSubmitting || !answerText.trim()}
-                    className="flex items-center gap-2 px-6 py-2 rounded-full text-white font-medium shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                    style={{ background: neonGradient, boxShadow: buttonGlow }}
+                    className="min-h-[44px] flex items-center gap-2 px-5 rounded-xl text-white text-sm font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
+                    style={{ background: brandButtonGradient, boxShadow: buttonDepthShadow }}
                     aria-label="Post answer"
                   >
                     {isSubmitting ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="w-4 h-4" />}
@@ -543,10 +575,10 @@ const QuestionCard = React.memo(({
             userToggledAnswersRef.current = true;
             setShowAnswers((prev) => !prev);
           }}
-          className="flex items-center gap-1 text-xs text-arvdoul-purple dark:text-purple-400 hover:opacity-80 transition"
+          className="min-h-[44px] px-2 flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:opacity-80 transition"
           aria-label={showAnswers ? 'Hide answers' : 'Show answers'}
         >
-          {showAnswers ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+          {showAnswers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           {showAnswers ? 'Hide' : 'Show'}
         </button>
       </div>

@@ -1155,7 +1155,7 @@ export function readWarmFeed(userId, tab = 'foryou') {
       const raw = window.localStorage.getItem(key);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.posts)) {
+      if (!parsed || !Array.isArray(parsed.posts) || (parsed.v != null && parsed.v < WARM_CACHE_SCHEMA_VERSION)) {
         window.localStorage.removeItem(key);
         return null;
       }
@@ -1197,40 +1197,61 @@ export function writeWarmFeed(userId, posts, tab = 'foryou') {
   }
 }
 
-/** Updates one post in place across all warm feed tab caches for `userId`. */
+/** Updates one post in place across warm feed and warm profile-post caches. */
 export function patchWarmFeedPost(userId, postId, patchOrUpdater) {
-  if (typeof window === 'undefined' || !window.localStorage || !userId || !postId) return;
+  if (typeof window === 'undefined' || !window.localStorage || !postId) return;
   const storage = window.localStorage;
-  const prefix = `${LOCAL_FEED_WARM_PREFIX}${userId}`;
+  const feedPrefix = userId ? `${LOCAL_FEED_WARM_PREFIX}${userId}` : null;
+  const writePatched = (key, payload) => {
+    try {
+      storage.setItem(key, JSON.stringify(payload));
+    } catch (err) {
+      if (isQuotaError(err)) {
+        try {
+          sweepStaleWarmCaches({ aggressive: true });
+          storage.setItem(key, JSON.stringify(payload));
+        } catch { /* device-local cache is best-effort */ }
+      }
+    }
+  };
+
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (!key || !key.startsWith(prefix)) continue;
+    if (!key) continue;
+    const isFeedKey = Boolean(feedPrefix && key.startsWith(feedPrefix));
+    const isProfilePostsKey = key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX);
+    if (!isFeedKey && !isProfilePostsKey) continue;
     try {
       const parsed = JSON.parse(storage.getItem(key) || 'null');
-      if (!parsed || !Array.isArray(parsed.posts)) continue;
+      const container = isProfilePostsKey ? parsed?.data : parsed;
+      if (!container || !Array.isArray(container.posts)) continue;
       let changed = false;
-      const nextPosts = parsed.posts.map((p) => {
+      const nextPosts = container.posts.map((p) => {
         if (!p || p.id !== postId) return p;
         changed = true;
         const next = typeof patchOrUpdater === 'function' ? patchOrUpdater(p) : { ...p, ...patchOrUpdater };
         return compactWarmFeedPost(next);
       });
       if (changed) {
-        storage.setItem(key, JSON.stringify({ ...parsed, posts: nextPosts }));
+        if (isProfilePostsKey) {
+          writePatched(key, { ...parsed, ts: Date.now(), data: { ...container, posts: nextPosts } });
+        } else {
+          writePatched(key, { ...parsed, posts: nextPosts });
+        }
       }
     } catch { /* ignore */ }
   }
 }
 
-/** Removes a deleted/hidden post from all warm feed caches and optimistic local posts. */
+/** Removes a deleted/hidden post from warm feed, profile-post, saved, and optimistic local caches. */
 export function removeWarmFeedPost(userId, postId) {
   if (typeof window === 'undefined' || !window.localStorage || !postId) return;
   const storage = window.localStorage;
-  if (userId) {
-    const prefix = `${LOCAL_FEED_WARM_PREFIX}${userId}`;
-    for (let i = 0; i < storage.length; i += 1) {
-      const key = storage.key(i);
-      if (!key || !key.startsWith(prefix)) continue;
+  const feedPrefix = userId ? `${LOCAL_FEED_WARM_PREFIX}${userId}` : null;
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (!key) continue;
+    if (feedPrefix && key.startsWith(feedPrefix)) {
       try {
         const parsed = JSON.parse(storage.getItem(key) || 'null');
         if (!parsed || !Array.isArray(parsed.posts)) continue;
@@ -1239,7 +1260,20 @@ export function removeWarmFeedPost(userId, postId) {
           storage.setItem(key, JSON.stringify({ ...parsed, posts: filtered }));
         }
       } catch { /* ignore */ }
+    } else if (key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX)) {
+      try {
+        const parsed = JSON.parse(storage.getItem(key) || 'null');
+        const container = parsed?.data;
+        if (!container || !Array.isArray(container.posts)) continue;
+        const filtered = container.posts.filter((p) => p && p.id !== postId);
+        if (filtered.length !== container.posts.length) {
+          storage.setItem(key, JSON.stringify({ ...parsed, data: { ...container, posts: filtered } }));
+        }
+      } catch { /* ignore */ }
     }
+  }
+  if (userId) {
+    patchWarmSaved(userId, [postId]);
   }
   try {
     const rawLocal = storage.getItem(LOCAL_POSTS_KEY);
