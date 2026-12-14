@@ -3,6 +3,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { formatCountUnknown } from '../../lib/displayValue.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { MESSAGING_CONFIG } from '../../services/messagesService.js';
 import {
@@ -922,7 +923,7 @@ const MessageBubble = React.memo(
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] opacity-80 pt-0.5">
-                      <span className="tabular-nums">{results.totalVotes || 0} voter{results.totalVotes === 1 ? '' : 's'}</span>
+                      <span className="tabular-nums">{formatCountUnknown(results.totalVotes)} voter{results.totalVotes === 1 ? '' : 's'}</span>
                       {!isClosed && canClosePoll && onClosePoll && (
                         <button
                           type="button"

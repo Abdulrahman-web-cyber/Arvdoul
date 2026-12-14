@@ -7,9 +7,9 @@ import advertisingService from '../../services/advertisingService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
+import { formatMoneyMinor, formatCountUnknown } from '../../lib/displayValue.js';
 
-const fmtMoney = (cents = 0, currency = 'USD') =>
-  `${currency} ${(Number(cents || 0) / 100).toFixed(2)}`;
+const fmtMoney = (cents, currency = 'USD') => formatMoneyMinor(cents, currency);
 
 export default function AdAnalyticsScreen() {
   const navigate = useNavigate();
@@ -190,14 +190,14 @@ export default function AdAnalyticsScreen() {
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
               {[
-                { label: 'Paid Impressions', value: Number(summary.impressions || 0).toLocaleString() },
-                { label: 'Unique Paid Reach', value: Number(summary.reach || 0).toLocaleString() },
-                { label: 'Clicks', value: Number(summary.clicks || 0).toLocaleString() },
-                { label: 'CTR', value: `${Number(summary.ctr || 0).toFixed(2)}%` },
+                { label: 'Paid Impressions', value: formatCountUnknown(summary.impressions) },
+                { label: 'Unique Paid Reach', value: formatCountUnknown(summary.reach) },
+                { label: 'Clicks', value: formatCountUnknown(summary.clicks) },
+                { label: 'CTR', value: summary.ctr == null ? '—' : `${Number(summary.ctr).toFixed(2)}%` },
                 { label: 'Total Spend', value: fmtMoney(summary.spendCents, currency) },
                 { label: 'CPM', value: fmtMoney(summary.cpmCents, currency) },
                 { label: 'CPC', value: fmtMoney(summary.cpcCents, currency) },
-                { label: 'Conversions', value: Number(summary.conversions || 0).toLocaleString() },
+                { label: 'Conversions', value: formatCountUnknown(summary.conversions) },
               ].map((stat) => (
                 <div key={stat.label} className={`${SURFACE_GLASS_CLASS} p-4`}>
                   <span className="text-xs text-slate-500 dark:text-slate-400 block">
@@ -230,9 +230,9 @@ export default function AdAnalyticsScreen() {
                       {daily.map((row) => (
                         <tr key={row.id || row.dateKey}>
                           <td className="py-2.5 pr-4 font-medium">{row.dateKey}</td>
-                          <td className="py-2.5 pr-4 text-right">{Number(row.impressions || 0).toLocaleString()}</td>
-                          <td className="py-2.5 pr-4 text-right">{Number(row.clicks || 0).toLocaleString()}</td>
-                          <td className="py-2.5 pr-4 text-right">{Number(row.conversions || 0).toLocaleString()}</td>
+                          <td className="py-2.5 pr-4 text-right">{formatCountUnknown(row.impressions)}</td>
+                          <td className="py-2.5 pr-4 text-right">{formatCountUnknown(row.clicks)}</td>
+                          <td className="py-2.5 pr-4 text-right">{formatCountUnknown(row.conversions)}</td>
                           <td className="py-2.5 text-right font-semibold">{fmtMoney(row.spendCents, currency)}</td>
                         </tr>
                       ))}

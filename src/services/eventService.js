@@ -99,9 +99,26 @@ class EventService {
 
     if (!forceRefresh) {
       const cached = this._eventCache.get(cacheKey);
-      if (cached) return cached;
+      if (cached) {
+        if (viewerId && cached.organizerId && cached.organizerId !== viewerId) {
+          const hidden = await this._getHiddenAuthors(viewerId);
+          if (hidden.has(cached.organizerId)) {
+            this._eventCache.delete(cacheKey);
+            removeWarmEvent(viewerId, eventId);
+            return null;
+          }
+        }
+        return cached;
+      }
       const warm = readWarmEvent(viewerId, eventId);
       if (warm) {
+        if (viewerId && warm.organizerId && warm.organizerId !== viewerId) {
+          const hidden = await this._getHiddenAuthors(viewerId);
+          if (hidden.has(warm.organizerId)) {
+            removeWarmEvent(viewerId, eventId);
+            return null;
+          }
+        }
         this._eventCache.set(cacheKey, warm, 60 * 1000);
         this._refreshEvent(eventId, viewerId).catch((err) => {
           logger.debug('[Event] background refresh skipped', { eventId, error: err?.message });
@@ -124,6 +141,14 @@ class EventService {
     }
 
     const event = { id: snap.id, ...snap.data() };
+    if (viewerId) {
+      const hidden = await this._getHiddenAuthors(viewerId);
+      if (event.organizerId && event.organizerId !== viewerId && hidden.has(event.organizerId)) {
+        this._eventCache.delete(this._eventKey(eventId, viewerId));
+        removeWarmEvent(viewerId, eventId);
+        return null;
+      }
+    }
     this._eventCache.set(this._eventKey(eventId, viewerId), event, 60 * 1000);
     writeWarmEvent(viewerId, eventId, event);
     return event;
@@ -587,7 +612,13 @@ class EventService {
       eventId,
       includeWaitlist: options.includeWaitlist === true,
     });
-    return Array.isArray(result?.attendees) ? result.attendees : [];
+    const attendees = Array.isArray(result?.attendees) ? result.attendees : [];
+    if (!options.viewerId) return attendees;
+    const hidden = await this._getHiddenAuthors(options.viewerId);
+    return attendees.filter((attendee) => {
+      const uid = attendee?.userId || attendee?.id || attendee?.uid;
+      return !uid || !hidden.has(uid);
+    });
   }
 
   /**

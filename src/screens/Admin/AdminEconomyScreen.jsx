@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useConfirm, usePrompt } from '../../components/Shared/ConfirmProvider.jsx';
+import { formatMoneyMinor } from '../../lib/displayValue.js';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -1010,22 +1011,22 @@ const AdminEconomyScreen = () => {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
                     <span className="text-slate-500 dark:text-slate-400 block">Tracked Events</span>
-                    <span className="text-base font-bold block mt-0.5">{Number(mediaCosts.totalEvents || 0).toLocaleString()}</span>
+                    <span className="text-base font-bold block mt-0.5">{asCoins(mediaCosts.totalEvents)}</span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
                     <span className="text-slate-500 dark:text-slate-400 block">Ready / Deleted</span>
                     <span className="text-base font-bold block mt-0.5">
-                      {mediaCosts.assetsReadyCount ?? 0} / {mediaCosts.assetsDeletedCount ?? 0}
+                      {asCoins(mediaCosts.assetsReadyCount)} / {asCoins(mediaCosts.assetsDeletedCount)}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
                     <span className="text-slate-500 dark:text-slate-400 block">Transcoded Duration</span>
-                    <span className="text-base font-bold block mt-0.5">{Number(mediaCosts.totalTranscodedSeconds || 0).toLocaleString()}s</span>
+                    <span className="text-base font-bold block mt-0.5">{asCoins(mediaCosts.totalTranscodedSeconds)}s</span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
                     <span className="text-slate-500 dark:text-slate-400 block">Tracked Storage</span>
                     <span className="text-base font-bold block mt-0.5">
-                      {(Number(mediaCosts.totalTrackedStorageBytes || 0) / (1024 * 1024)).toFixed(1)} MB
+                      {unknownNumber(mediaCosts.totalTrackedStorageBytes) == null ? '—' : `${(Number(mediaCosts.totalTrackedStorageBytes) / (1024 * 1024)).toFixed(1)} MB`}
                     </span>
                   </div>
                 </div>
@@ -1541,7 +1542,7 @@ const AdminEconomyScreen = () => {
                           <div className="text-xs text-slate-500 font-mono">{payout.id}</div>
                         </td>
                         <td className="px-5 py-3.5 tabular-nums">
-                          <div className="font-semibold">${((Number(payout.amountMinor) || 0) / 100).toFixed(2)}</div>
+                          <div className="font-semibold">{formatMoneyMinor(payout.amountMinor)}</div>
                           <div className="text-xs text-slate-500">{payout.currency || 'USD'}</div>
                         </td>
                         <td className="px-5 py-3.5 text-xs">

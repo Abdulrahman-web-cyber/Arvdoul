@@ -19,6 +19,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
+import { formatCountUnknown } from '../../lib/displayValue.js';
 import { readWarmEvent, removeWarmEvent, writeWarmEvent } from '../../utils/localContentCache.js';
 
 const toValidDate = (value) => {
@@ -165,7 +166,7 @@ const EventDetailScreen = () => {
     const loadRoster = async () => {
       setRosterLoading(true);
       try {
-        const roster = await eventService.getEventAttendees(eventId);
+        const roster = await eventService.getEventAttendees(eventId, { viewerId: user?.uid });
         if (!cancelled) setAttendeeRoster(roster);
       } catch (err) {
         if (!cancelled) {
@@ -178,7 +179,7 @@ const EventDetailScreen = () => {
     };
     loadRoster();
     return () => { cancelled = true; };
-  }, [eventId, eventService, event?.updatedAt]);
+  }, [eventId, eventService, event?.updatedAt, user?.uid]);
 
   const resolveTierCoins = useCallback((tier) => {
     if (!tier || event?.tickets?.isFree === true) return 0;
@@ -272,7 +273,7 @@ const EventDetailScreen = () => {
     if (!myTicket || myTicket.status !== 'active') return;
     const ok = await confirm({
       title: 'Request Ticket Refund?',
-      description: `Refund ${Number(myTicket.coinsPaid || 0).toLocaleString()} coins back to your wallet?`,
+      description: `Refund ${formatCountUnknown(myTicket.coinsPaid)} coins back to your wallet?`,
       confirmText: 'Confirm Refund',
       tone: 'danger',
     });
@@ -978,7 +979,7 @@ const EventDetailScreen = () => {
                         {myTicket.ticketCode}
                       </p>
                       <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                        Paid: {Number(myTicket.coinsPaid || 0).toLocaleString()} coins
+                        Paid: {formatCountUnknown(myTicket.coinsPaid)} coins
                       </p>
                       <button
                         type="button"

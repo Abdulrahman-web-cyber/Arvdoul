@@ -23,6 +23,7 @@ import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { formatCount } from '../lib/searchUtils.jsx';
+import { unknownNumber } from '../lib/unknownNumber.js';
 import { resolveActorName, resolveAvatarUrl } from '../services/profileReadModel.js';
 import { shareUrl } from '../utils/shareUtils.js';
 import { formatCoinsAsUsd } from '../shared/levelConfig.cjs';
@@ -476,7 +477,7 @@ export default function LiveScreen() {
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const [stream, earnings] = await Promise.all([
-          svc().getLiveStream(streamId, { forceFresh: true }),
+          svc().getLiveStream(streamId, { forceFresh: true, viewerId: user?.uid }),
           svc().getLiveEarnings(streamId, user.uid).catch(() => null),
         ]);
         setViewerCount(stream?.viewerCount ?? stream?.stats?.totalViewers ?? null);
@@ -572,7 +573,7 @@ export default function LiveScreen() {
     if (!user?.uid || !existingStreamId) return;
     setStarting(true);
     try {
-      const existing = await svc().getLiveStream(existingStreamId, { forceFresh: true });
+      const existing = await svc().getLiveStream(existingStreamId, { forceFresh: true, viewerId: user?.uid });
       if (!existing || existing.status !== 'live') {
         toast.info('That stream is no longer active.');
         checkEligibility();
@@ -816,7 +817,7 @@ export default function LiveScreen() {
     if (loading || !user?.uid) return;
     handledDeepLinkRef.current = deepLinkStreamId;
     svc()
-      .getLiveStream(deepLinkStreamId, { forceFresh: true })
+      .getLiveStream(deepLinkStreamId, { forceFresh: true, viewerId: user?.uid })
       .then((stream) => {
         if (!stream) {
           toast.info('This live broadcast could not be found.');
@@ -975,7 +976,7 @@ export default function LiveScreen() {
     watchPollRef.current = setInterval(async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const fresh = await svc().getLiveStream(watchStreamId, { forceFresh: true });
+        const fresh = await svc().getLiveStream(watchStreamId, { forceFresh: true, viewerId: user?.uid });
         if (fresh && fresh.status === 'live') {
           setWatching((w) => (w ? { ...w, ...fresh } : fresh));
           setWatchViewers(fresh.viewerCount ?? fresh.stats?.totalViewers ?? null);
@@ -2249,10 +2250,10 @@ export default function LiveScreen() {
 
               <div className="grid grid-cols-2 gap-3 mb-5">
                 {[
-                  { label: 'Duration', val: fmtDuration(endedSummary.durationSeconds || 0), icon: Clock },
+                  { label: 'Duration', val: unknownNumber(endedSummary.durationSeconds) == null ? '—' : fmtDuration(endedSummary.durationSeconds), icon: Clock },
                   { label: 'Viewers', val: formatCount(endedSummary.totalViewers), icon: Users },
                   { label: 'Coins Earned', val: formatCount(endedSummary.coinsEarned), icon: Coins },
-                  { label: 'Gifts & Tips', val: formatCount((endedSummary.totalGifts || 0) + (endedSummary.totalTips || 0)), icon: Gift },
+                  { label: 'Gifts & Tips', val: unknownNumber(endedSummary.totalGifts) == null || unknownNumber(endedSummary.totalTips) == null ? '—' : formatCount(Number(endedSummary.totalGifts) + Number(endedSummary.totalTips)), icon: Gift },
                 ].map(({ label, val, icon: Icon }) => (
                   <div key={label} className={isDark ? 'p-3.5 rounded-2xl bg-white/[0.05] border border-white/[0.08]' : 'p-3.5 rounded-2xl bg-slate-50 border border-slate-200'}>
                     <p className={isDark ? 'text-[11px] text-slate-400 flex items-center gap-1' : 'text-[11px] text-slate-500 flex items-center gap-1'}>

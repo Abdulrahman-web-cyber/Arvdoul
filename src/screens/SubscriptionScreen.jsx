@@ -3,6 +3,7 @@
 import { logger as __log } from '../utils/Logger.js';
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
+import { formatMoneyMinor } from '../lib/displayValue.js';
 import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -494,7 +495,7 @@ export default function SubscriptionScreen() {
                     </div>
                     <div className="text-right shrink-0 font-mono tabular-nums">
                       <span className="font-bold block">
-                        ${(Number(inv.grossCents || 0) / 100).toFixed(2)} {inv.currency || 'USD'}
+                        {formatMoneyMinor(inv.grossCents, inv.currency || 'USD')}
                       </span>
                       {Number(inv.taxCents || 0) > 0 && (
                         <span className="text-[10px] text-slate-500 dark:text-slate-400">

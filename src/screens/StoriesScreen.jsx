@@ -32,6 +32,7 @@ import { pickHandle, deriveHandle, resolveActorName } from '../services/profileR
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { copyToClipboard } from '../utils/shareUtils.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import { unknownNumber } from '../lib/unknownNumber.js';
 import {
   calculateVibeDuration,
   getAudienceMeta,
@@ -2635,7 +2636,7 @@ export default function StoriesScreen() {
                               </p>
                               {emojiSlider.voted && (
                                 <span className="text-[11px] font-semibold text-white/75 tabular-nums">
-                                  Avg {Math.round(emojiSlider.data.average || 0)}% ({emojiSlider.data.count || 0})
+                                  Avg {unknownNumber(emojiSlider.data.average) == null ? '—' : `${Math.round(Number(emojiSlider.data.average))}%`} ({unknownNumber(emojiSlider.data.count) == null ? '—' : Number(emojiSlider.data.count).toLocaleString()})
                                 </span>
                               )}
                             </div>
@@ -2646,7 +2647,7 @@ export default function StoriesScreen() {
                                 max="100"
                                 aria-label="Emoji slider rating"
                                 disabled={emojiSlider.voted || emojiSlider.submitting}
-                                value={emojiSlider.voted ? Math.round(emojiSlider.data.average || 0) : emojiSlider.draftValue}
+                                value={emojiSlider.voted ? (unknownNumber(emojiSlider.data.average) == null ? 0 : Math.round(Number(emojiSlider.data.average))) : emojiSlider.draftValue}
                                 onChange={(e) => setEmojiSlider((s) => ({ ...s, draftValue: Number(e.target.value) }))}
                                 className="flex-1 accent-indigo-500 cursor-pointer"
                               />

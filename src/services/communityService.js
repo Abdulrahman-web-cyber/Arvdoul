@@ -91,9 +91,28 @@ class CommunityService {
 
     if (!forceRefresh) {
       const cached = this._communityCache.get(cacheKey);
-      if (cached) return cached;
+      if (cached) {
+        const ownerId = cached.createdBy || cached.ownerId;
+        if (viewerId && ownerId && ownerId !== viewerId) {
+          const hidden = await this._getHiddenAuthors(viewerId);
+          if (hidden.has(ownerId)) {
+            this._communityCache.delete(cacheKey);
+            removeWarmCommunity(viewerId, communityId);
+            return null;
+          }
+        }
+        return cached;
+      }
       const warm = readWarmCommunity(viewerId, communityId);
       if (warm) {
+        const ownerId = warm.createdBy || warm.ownerId;
+        if (viewerId && ownerId && ownerId !== viewerId) {
+          const hidden = await this._getHiddenAuthors(viewerId);
+          if (hidden.has(ownerId)) {
+            removeWarmCommunity(viewerId, communityId);
+            return null;
+          }
+        }
         // Paint the cached community immediately, then refresh silently so the
         // member map/permissions still converge on the server document.
         this._communityCache.set(cacheKey, warm, 60 * 1000);
@@ -118,6 +137,15 @@ class CommunityService {
     }
 
     const community = { id: snap.id, ...snap.data() };
+    if (viewerId) {
+      const ownerId = community.createdBy || community.ownerId;
+      const hidden = await this._getHiddenAuthors(viewerId);
+      if (ownerId && ownerId !== viewerId && hidden.has(ownerId)) {
+        this._communityCache.delete(this._communityKey(communityId, viewerId));
+        removeWarmCommunity(viewerId, communityId);
+        return null;
+      }
+    }
     this._communityCache.set(this._communityKey(communityId, viewerId), community, 60 * 1000);
     writeWarmCommunity(viewerId, communityId, community);
     return community;

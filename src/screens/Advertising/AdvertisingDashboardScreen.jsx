@@ -9,11 +9,9 @@ import { fetchAdminStatus } from '../../services/callableService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { AD_OBJECTIVES, INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
+import { formatMoneyMinor, formatCountUnknown } from '../../lib/displayValue.js';
 
-const formatCurrency = (cents = 0, currency = 'USD') => {
-  const val = (Number(cents || 0) / 100).toFixed(2);
-  return `${currency} ${val}`;
-};
+const formatCurrency = (cents, currency = 'USD') => formatMoneyMinor(cents, currency);
 
 export default function AdvertisingDashboardScreen() {
   const navigate = useNavigate();
@@ -399,15 +397,15 @@ export default function AdvertisingDashboardScreen() {
                     </div>
                     <div>
                       <span className="text-slate-500 dark:text-slate-400 block">Impressions</span>
-                      <span className="font-semibold">{Number(metrics.impressions || 0).toLocaleString()}</span>
+                      <span className="font-semibold">{formatCountUnknown(metrics.impressions)}</span>
                     </div>
                     <div>
                       <span className="text-slate-500 dark:text-slate-400 block">Clicks</span>
-                      <span className="font-semibold">{Number(metrics.clicks || 0).toLocaleString()}</span>
+                      <span className="font-semibold">{formatCountUnknown(metrics.clicks)}</span>
                     </div>
                     <div>
                       <span className="text-slate-500 dark:text-slate-400 block">Conversions</span>
-                      <span className="font-semibold">{Number(metrics.conversions || 0).toLocaleString()}</span>
+                      <span className="font-semibold">{formatCountUnknown(metrics.conversions)}</span>
                     </div>
                   </div>
 

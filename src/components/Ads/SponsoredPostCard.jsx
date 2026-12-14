@@ -206,9 +206,11 @@ export default function SponsoredPostCard({
             network: 'admob',
             adUnitId: nativeRes.adUnitId,
           });
-          const xp = Number(rewardResult?.xpAwarded) || 0;
-          toast.success(xp > 0 ? `You earned +${xp} XP! Rewarded ads are non-cash.` : 'Ad completed. Daily XP cap reached.', {
-            description: 'Reward verified and credited to your balance.',
+          const xp = Number(rewardResult?.xpAwarded);
+          toast.success(Number.isFinite(xp) && xp > 0
+            ? `You earned +${xp} XP! Rewarded ads are non-cash.`
+            : 'Ad completed. No XP was credited for this view.', {
+            description: 'Reward verified by the server.',
           });
           return;
         }
@@ -245,8 +247,10 @@ export default function SponsoredPostCard({
     try {
       const svc = getMonetizationService();
       const rewardResult = await svc.watchAd(placement, ad.id, 15);
-      const xp = Number(rewardResult?.xpAwarded) || 0;
-      toast.success(`You earned +${xp} XP! Rewarded ads are non-cash.`, {
+      const xp = Number(rewardResult?.xpAwarded);
+      toast.success(Number.isFinite(xp) && xp > 0
+        ? `You earned +${xp} XP! Rewarded ads are non-cash.`
+        : 'Ad completed. No XP was credited for this view.', {
         description: 'Rewarded ads grant XP only — no cash or coins.',
       });
       setIsWatchingModalOpen(false);

@@ -12,6 +12,7 @@ import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
+import { formatMoneyMinor } from '../lib/displayValue.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { MIN_CREATOR_PAYOUT_MINOR, MAX_ADS_PER_USER_PER_DAY, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL } from '../shared/levelConfig.cjs';
 
@@ -668,23 +669,23 @@ export default function CoinsScreen() {
               <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
                 <span className={cn("block text-[11px]", colors.secondary)}>Purchased-Allocated</span>
                 <span className="text-base font-bold text-emerald-600 dark:text-emerald-400">
-                  {Number(billingHistory.walletBreakdown.purchasedAllocatedCoins || 0).toLocaleString()} Coins
+                  {unknownNumber(billingHistory.walletBreakdown.purchasedAllocatedCoins)?.toLocaleString() ?? '—'} Coins
                 </span>
                 <span className={cn("block text-[11px]", colors.secondary)}>
-                  ${(Number(billingHistory.walletBreakdown.purchasedRemainingValueMinor || 0) / 100).toFixed(2)} Stripe-backed
+                  {formatMoneyMinor(billingHistory.walletBreakdown.purchasedRemainingValueMinor)} Stripe-backed
                 </span>
               </div>
               <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
                 <span className={cn("block text-[11px]", colors.secondary)}>Promo / Unallocated</span>
                 <span className={cn("text-base font-bold", colors.text)}>
-                  {Number(billingHistory.walletBreakdown.promotionalOrUnallocatedCoins || 0).toLocaleString()} Coins
+                  {unknownNumber(billingHistory.walletBreakdown.promotionalOrUnallocatedCoins)?.toLocaleString() ?? '—'} Coins
                 </span>
                 <span className={cn("block text-[11px]", colors.secondary)}>Non-cash utility balance</span>
               </div>
               <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
                 <span className={cn("block text-[11px]", colors.secondary)}>Locked / Escrow</span>
                 <span className="text-base font-bold text-amber-500">
-                  {Number(billingHistory.walletBreakdown.lockedCoins || 0).toLocaleString()} Coins
+                  {unknownNumber(billingHistory.walletBreakdown.lockedCoins)?.toLocaleString() ?? '—'} Coins
                 </span>
                 <span className={cn("block text-[11px]", colors.secondary)}>Pending holds &amp; milestones</span>
               </div>
@@ -1093,7 +1094,7 @@ export default function CoinsScreen() {
                     </p>
                   </div>
                   <div className="text-right font-mono font-bold tabular-nums shrink-0">
-                    ${(Number(ord.amountMinor || 0) / 100).toFixed(2)} {ord.currency || 'USD'}
+                    {formatMoneyMinor(ord.amountMinor, ord.currency || 'USD')}
                   </div>
                 </div>
               ))}
@@ -1114,7 +1115,7 @@ export default function CoinsScreen() {
                     </p>
                   </div>
                   <div className="text-right font-mono font-bold tabular-nums shrink-0">
-                    ${(Number(inv.grossCents || 0) / 100).toFixed(2)} {inv.currency || 'USD'}
+                    {formatMoneyMinor(inv.grossCents, inv.currency || 'USD')}
                   </div>
                 </div>
               ))}

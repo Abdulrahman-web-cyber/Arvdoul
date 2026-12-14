@@ -190,14 +190,19 @@ class SpacesService {
     }
   }
 
-  async getSpaceById(spaceId) {
+  async getSpaceById(spaceId, viewerId = null) {
     try {
       const firestore = await getFirestoreInstance();
       const { doc, getDoc } = await import('firebase/firestore');
       const docRef = doc(firestore, 'spaces', spaceId);
       const snap = await getDoc(docRef);
       if (snap.exists()) {
-        return { id: snap.id, ...snap.data() };
+        const space = { id: snap.id, ...snap.data() };
+        if (viewerId && space.hostId && space.hostId !== viewerId) {
+          const hidden = await this._getHiddenAuthors(viewerId);
+          if (hidden.has(space.hostId)) return null;
+        }
+        return space;
       }
     } catch (err) {
       log.error('Error getting space by ID', err);
