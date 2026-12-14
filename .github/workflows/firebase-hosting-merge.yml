@@ -77,4 +77,6 @@ jobs:
           }
 
           deploy_rules firestore:rules,firestore:indexes
-          deploy_rules storage
+
+          # Storage rules need the same Firebase Rules Admin role and are
+          # deployed manually until the hosting account is granted it.
