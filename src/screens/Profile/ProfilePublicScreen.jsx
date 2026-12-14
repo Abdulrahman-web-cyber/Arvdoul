@@ -304,6 +304,7 @@ export default function ProfilePublicScreen() {
           profile: currentProfile,
           viewerId: currentUserId,
           isFollowing: Boolean(rel.isFollowing),
+          isMutualFriend: Boolean(rel.isMutualFriend),
           constrainAuthorIsPrivate: currentProfile?.isPrivate ? !rel.isFollowing : true,
           ...(refresh ? { force: true } : {}),
         };

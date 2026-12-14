@@ -28,6 +28,18 @@ const CONFIG = {
   POST_EXPIRY_DAYS: 30,
 };
 
+// A profile viewer who follows the author may list followers-only posts (and a
+// mutual friend friends-only posts) under `postListableShape`. A public-only
+// filter hid exactly that eligible content.
+function postVisibilityWhere(where, options = {}) {
+  const scopes = ['public'];
+  if (options.includeFollowersVisibility === true || options.isFollowing === true) scopes.push('followers');
+  if (options.includeFriendsVisibility === true || options.isMutualFriend === true) scopes.push('friends');
+  return scopes.length === 1
+    ? where('visibility', '==', 'public')
+    : where('visibility', 'in', scopes);
+}
+
 function enhanceError(error, defaultMessage) {
   const errorMap = {
     'permission-denied': 'You do not have permission to perform this action.',
@@ -617,7 +629,9 @@ class EnterpriseFirestoreService {
       const { collection, query, where, getDocs, orderBy, limit, startAfter, doc, getDoc } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
       const viewerId = options.viewerId || null;
-      const isOwnerView = Boolean(viewerId && viewerId === userId);
+      // A perspective preview ("view as public/follower") is not the owner's
+      // unfiltered view even though the session uid is the author.
+      const isOwnerView = Boolean(viewerId && viewerId === userId && !options.viewAs);
       // The list rule admits three shapes (rules are not filters): the owner's
       // own shape (`authorId == uid()`), the public-feed shape
       // (`authorIsPrivate == false` + `visibility == 'public'` +
@@ -641,7 +655,7 @@ class EnterpriseFirestoreService {
         }
         conditions.push(where('status', '==', 'published'));
         conditions.push(where('isDeleted', '==', false));
-        conditions.push(where('visibility', '==', 'public'));
+        conditions.push(postVisibilityWhere(where, options));
       }
 
       // Always bound: a caller that omits `limit` must not pull the author's
@@ -751,7 +765,7 @@ class EnterpriseFirestoreService {
 
       const postsRef = collection(this.firestore, 'posts');
       const viewerId = options.viewerId || null;
-      const isOwnerView = Boolean(viewerId && viewerId === userId);
+      const isOwnerView = Boolean(viewerId && viewerId === userId && !options.viewAs);
       const conditions = [
         where('authorId', '==', userId),
         where('isDeleted', '==', false),
@@ -807,7 +821,7 @@ class EnterpriseFirestoreService {
         }
         conditions.push(where('status', '==', 'published'));
         conditions.push(where('isDeleted', '==', false));
-        conditions.push(where('visibility', '==', 'public'));
+        conditions.push(postVisibilityWhere(where, options));
       }
 
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));
