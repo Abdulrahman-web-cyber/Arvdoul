@@ -1468,6 +1468,19 @@ export function AuthProvider({ children }) {
         // Token refresh listener
         unsubscribeIdTokenRef.current = onIdTokenChanged(auth, async (firebaseUser) => {
           if (!isMounted.current) return;
+          if (firebaseUser && firebaseUser.uid === lastProfileUidRef.current) {
+            // A forced token refresh is how email verification becomes visible
+            // to Firestore rules. `onAuthStateChanged` does not fire for it, so
+            // keep the context user in step or AppStateGuard keeps redirecting
+            // a just-verified account back to /verify-email.
+            setUser((prev) => prev ? {
+              ...prev,
+              emailVerified: firebaseUser.emailVerified,
+              displayName: firebaseUser.displayName ?? prev.displayName,
+              photoURL: firebaseUser.photoURL ?? prev.photoURL,
+            } : prev);
+            return;
+          }
           if (!firebaseUser && lastProfileUidRef.current) {
             try {
               const { getAuth } = firebaseAuth;
@@ -1897,18 +1910,31 @@ export function AuthProvider({ children }) {
     try {
       const result = await authService.checkEmailVerification(userId);
       if (result.verified && result.user) {
+        // The Auth listener does not re-emit on a `reload()`; update the context
+        // identity here so AppStateGuard stops treating a verified account as
+        // unverified on the very next render.
+        setUser((prev) => ({
+          ...(prev || {}),
+          ...result.user,
+          emailVerified: true,
+          authProvider: prev?.authProvider || result.user.authProvider || 'email',
+        }));
+        if (result.profile) {
+          prevProfileRef.current = result.profile;
+          setUserProfile(result.profile);
+        }
         AuthStorageManager.setVerified(userId);
         AuthStorageManager.remove('email_not_verified_user');
         AuthStorageManager.remove('email_auth_data');
         toast.success('Email verified! Welcome back.');
-        return { ...result, hasProfile: !!userProfile, profileComplete: userProfile?.isProfileComplete };
+        return { ...result, hasProfile: !!result.profile, profileComplete: result.profile?.isProfileComplete };
       }
       return result;
     } catch (error) {
       __log.error('❌ Email verification check failed:', error);
       return { verified: false, error: error.message };
     }
-  }, [authService, userProfile]);
+  }, [authService]);
 
   const resendEmailVerification = useCallback(async (userId) => {
     if (!authService) throw new Error('Auth service not ready');

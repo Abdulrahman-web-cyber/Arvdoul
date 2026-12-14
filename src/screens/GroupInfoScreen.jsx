@@ -14,6 +14,7 @@ import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { resolveActorName } from '../services/profileReadModel.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import { formatCountUnknown } from '../lib/displayValue.js';
 import { toast } from 'sonner';
 import {
   Plus,
@@ -866,7 +867,7 @@ export default function GroupInfoScreen() {
                       <div className="min-w-0 flex-1">
                         <p className="font-mono text-[11px] truncate opacity-85">…/join-group?invite={inv.id}</p>
                         <p className="text-[10px] opacity-60 tabular-nums">
-                          Uses: {inv.uses || 0}{inv.maxUses ? ` / ${inv.maxUses}` : ' (unlimited)'}
+                          Uses: {formatCountUnknown(inv.uses)}{inv.maxUses ? ` / ${inv.maxUses}` : ' (unlimited)'}
                         </p>
                       </div>
                       <button

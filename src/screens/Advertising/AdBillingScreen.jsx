@@ -8,9 +8,9 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
 import PaymentModal from '../../components/Shared/PaymentModal.jsx';
+import { formatMoneyMinor } from '../../lib/displayValue.js';
 
-const formatMoney = (cents = 0, currency = 'USD') =>
-  `${currency} ${(Number(cents || 0) / 100).toFixed(2)}`;
+const formatMoney = (cents, currency = 'USD') => formatMoneyMinor(cents, currency);
 
 export default function AdBillingScreen() {
   const navigate = useNavigate();

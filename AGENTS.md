@@ -216,7 +216,10 @@ as failures.
   covered too — a component-level filter alone left mutes unenforced and the realtime path
   unguarded. A surface that renders user content without one of these is the recurring
   N22x bug class (`commentBlockFiltering.test.js`, guards job, pins the three comment
-  paths).
+  paths). Direct detail reads are content surfaces too: `getCommunity`, `getEvent`,
+  `getLiveStream`, `getSpaceById` and the event roster resolve the hidden set against the
+  owner/organizer/host and fail closed; a viewer-scoped cache must be keyed by viewer
+  (`detailSurfaceHonestyGuard.test.js`).
 - **Design system / brand gradient**: `src/design-system/tokens.js` (+ `tokens.css`,
   `tokens.json`) is the single source of truth for the brand. Import `BRAND_GRADIENT`
   (or read the `--arv-*` CSS vars) — never re-declare the gradient literal or the

@@ -680,7 +680,11 @@ class ProfessionalUserService {
           )
         : Promise.resolve(null),
       relationPromise: (requesterId && !isOwnerForReads)
-        ? socialGraphService.getRelationship(requesterId, uidForReads).catch(() => null)
+        ? this._raceTimeout(
+            socialGraphService.getRelationship(requesterId, uidForReads).catch(() => null),
+            6000,
+            null
+          )
         : Promise.resolve(null),
       profileInfoPromise: this._raceTimeout(
         getDoc(doc(this.firestore, 'users', uidForReads, 'profile_info', 'details')).catch((e) => {
@@ -721,9 +725,13 @@ class ProfessionalUserService {
       : null;
 
     try {
+      // This is the one mandatory read behind every profile surface. A 3.5 s
+      // cutoff turned an ordinary high-latency (cross-region / mobile) read
+      // into a hard "profile not found"; keep a bound, but one that reflects a
+      // real network round trip rather than a local cache hit.
       snap = await Promise.race([
         getDoc(doc(this.firestore, 'users', resolvedUserId)),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('User fetch timeout')), 3500))
+        new Promise((_, reject) => setTimeout(() => reject(new Error('User fetch timeout')), 12000))
       ]);
 
       if (!snap || !snap.exists()) {

@@ -598,7 +598,8 @@ class UltimateLiveService {
 
   async getLiveStream(streamId, options = {}) {
     try {
-      const cacheKey = `stream_${streamId}`;
+      const viewerId = options?.viewerId || null;
+      const cacheKey = `stream_${streamId}_${viewerId || 'anon'}`;
       if (!options?.forceFresh) {
         const cached = this.cache.get(cacheKey);
         if (cached) return cached;
@@ -620,6 +621,10 @@ class UltimateLiveService {
         endTime: snap.data().endTime?.toDate?.()?.toISOString(),
         createdAt: snap.data().createdAt?.toDate?.()?.toISOString(),
       };
+      if (viewerId && stream.userId && stream.userId !== viewerId) {
+        const hidden = await this._getHiddenAuthors(viewerId);
+        if (hidden.has(stream.userId)) return null;
+      }
       await countersManager.apply({ data: stream, docPath: `live_streams/${streamId}`, fields: ['viewerCount'], scope: 'top' });
       // `stats.totalViewers` is the cumulative distinct-viewer total, written by
       // the `onLiveViewerCreate` trigger (the stream doc is owner-write-only, so

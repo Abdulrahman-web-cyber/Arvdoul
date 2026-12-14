@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import advertisingService from '../../services/advertisingService.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
+import { formatMoneyMinor } from '../../lib/displayValue.js';
 
 export default function AdReviewQueueScreen() {
   const navigate = useNavigate();
@@ -198,7 +199,7 @@ export default function AdReviewQueueScreen() {
                         </p>
                       </div>
                       <span className="text-sm font-bold tabular-nums">
-                        USD {(Number(d.requestedAmountCents || 0) / 100).toFixed(2)}
+                        {formatMoneyMinor(d.requestedAmountCents)}
                       </span>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2">

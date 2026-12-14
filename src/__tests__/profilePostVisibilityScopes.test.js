@@ -8,6 +8,9 @@
  * @jest-environment node
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { jest } from '@jest/globals';
 
 jest.unstable_mockModule('../utils/OfflineQueue.js', () => ({
@@ -81,4 +84,35 @@ test('viewing your own profile as public does not use the owner unfiltered shape
   expect(visibility.op).toBe('==');
   expect(visibility.value).toBe('public');
   expect(whereCalls.some((c) => c.field === 'authorIsPrivate')).toBe(true);
+});
+
+test('the profile post count uses the same follower/friend visibility scopes', async () => {
+  const svc = getFirestoreService();
+  const whereCalls = installFakeFirestore(svc);
+  svc.firestoreMethods.getCountFromServer = async (q) => {
+    whereCalls.push(...q.constraints.filter((c) => c.field));
+    return { data: () => ({ count: 1 }) };
+  };
+  svc.cache.clear();
+
+  await svc.getUserPostsCount('author-1', {
+    viewerId: 'viewer-1',
+    isFollowing: true,
+    isMutualFriend: true,
+  });
+
+  const visibility = whereCalls.find((c) => c.field === 'visibility');
+  expect(visibility.op).toBe('in');
+  expect(visibility.value).toEqual(['public', 'followers', 'friends']);
+});
+
+test('the list rules authorize the friends-only scope the profile query requests', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  const start = rules.indexOf('function postListableShape()');
+  expect(start).toBeGreaterThan(-1);
+  const body = rules.slice(start, rules.indexOf('\n    }', start));
+
+  expect(body).toMatch(/visibility == 'friends'/);
+  expect(body).toMatch(/followEdgeExists\(uid\(\), resource\.data\.authorId\)[\s\S]*followEdgeExists\(resource\.data\.authorId, uid\(\)\)/);
 });

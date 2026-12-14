@@ -55,33 +55,44 @@ class MarketplaceService {
 
       const hiddenAuthors = await this._getHiddenAuthors(viewerId);
       const colRef = collection(firestore, 'marketplace_items');
-      let q = query(colRef, orderBy('createdAt', 'desc'));
 
-      if (category && category !== 'All') {
-        // Keep the same recency order as the unfiltered page. Without the
-        // orderBy Firestore returned an arbitrary document order.
-        q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'));
+      let nextCursorId = cursorId || null;
+      let items = [];
+      let snap = null;
+      // A page can be entirely hidden/removed; keep paging (bounded) so the
+      // caller does not receive a false "no more products" empty page.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        let q = query(colRef, orderBy('createdAt', 'desc'));
+
+        if (category && category !== 'All') {
+          // Keep the same recency order as the unfiltered page. Without the
+          // orderBy Firestore returned an arbitrary document order.
+          q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'));
+        }
+
+        if (nextCursorId) {
+          const cursorSnap = await getDoc(doc(firestore, 'marketplace_items', nextCursorId));
+          if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
+        }
+        q = query(q, limit(pageSize));
+
+        snap = await getDocs(q);
+        snap.forEach(docSnap => {
+          const data = docSnap.data();
+          if (hiddenAuthors.has(data.creatorId)) return;
+          if (data.isDeleted === true || data.status === 'removed') return;
+          items.push({ id: docSnap.id, ...data });
+        });
+
+        if (items.length > 0 || snap.size < pageSize) break;
+        nextCursorId = snap.docs[snap.docs.length - 1]?.id || null;
+        if (!nextCursorId) break;
       }
-
-      if (cursorId) {
-        const cursorSnap = await getDoc(doc(firestore, 'marketplace_items', cursorId));
-        if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
-      }
-      q = query(q, limit(pageSize));
-
-      const snap = await getDocs(q);
-      const items = [];
-      snap.forEach(docSnap => {
-        const data = docSnap.data();
-        if (hiddenAuthors.has(data.creatorId)) return;
-        if (data.isDeleted === true || data.status === 'removed') return;
-        items.push({ id: docSnap.id, ...data });
-      });
 
       return {
         items,
-        hasMore: snap.size === pageSize,
-        nextCursor: snap.size ? snap.docs[snap.size - 1].id : null,
+        hasMore: snap?.size === pageSize,
+        nextCursor: snap?.size ? snap.docs[snap.size - 1].id : null,
       };
     } catch (err) {
       log.error('Error fetching marketplace products', err);

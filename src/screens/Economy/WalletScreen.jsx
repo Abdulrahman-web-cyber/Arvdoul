@@ -15,6 +15,7 @@ import { Coins, ArrowUpRight, ArrowDownLeft, AlertCircle, Plus, Building, Refres
 import { toast } from 'sonner';
 import { MIN_CREATOR_PAYOUT_MINOR, formatCoinsAsUsd, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, LEVEL_GATES, getCreatorCapabilities } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
+import { formatMoneyMinor } from '../../lib/displayValue.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
 import { readWarmEconomy, writeWarmEconomy } from '../../utils/localContentCache.js';
@@ -413,7 +414,7 @@ export default function WalletScreen() {
                   <span>Reserve Backing Breakdown</span>
                 </span>
                 <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                  Backed: ${(Number(billingHistory.walletBreakdown.purchasedRemainingValueMinor || 0) / 100).toFixed(2)} USD
+                  Backed: {formatMoneyMinor(billingHistory.walletBreakdown.purchasedRemainingValueMinor)}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
@@ -645,10 +646,10 @@ export default function WalletScreen() {
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
                     <span className="font-mono font-bold block text-slate-900 dark:text-white">
-                      ${(Number(ord.amountMinor || 0) / 100).toFixed(2)} {ord.currency || 'USD'}
+                      {formatMoneyMinor(ord.amountMinor, ord.currency || 'USD')}
                     </span>
                     <span className="text-[10px] uppercase font-mono text-slate-500 dark:text-slate-400">
-                      {ord.status}{Number(ord.taxMinor || 0) > 0 ? ` · tax $${(ord.taxMinor / 100).toFixed(2)}` : ''}
+                      {ord.status}{unknownNumber(ord.taxMinor) > 0 ? ` · tax ${formatMoneyMinor(ord.taxMinor, ord.currency || 'USD')}` : ''}
                     </span>
                   </div>
                 </div>
@@ -665,7 +666,7 @@ export default function WalletScreen() {
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
                     <span className="font-mono font-bold block text-slate-900 dark:text-white">
-                      ${(Number(inv.grossCents || 0) / 100).toFixed(2)} {inv.currency || 'USD'}
+                      {formatMoneyMinor(inv.grossCents, inv.currency || 'USD')}
                     </span>
                     <span className="text-[10px] uppercase font-mono text-slate-500 dark:text-slate-400">
                       {inv.billingReason || 'subscription'}

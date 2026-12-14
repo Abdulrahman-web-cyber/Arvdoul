@@ -1228,7 +1228,7 @@ const VideoCard = memo(({
                 role="slider"
                 aria-label="Seek video"
                 aria-valuemin={0}
-                aria-valuemax={Math.round(duration) || 0}
+                aria-valuemax={duration > 0 ? Math.round(duration) : 1}
                 aria-valuenow={Math.round(currentTime)}
                 tabIndex={0}
                 onKeyDown={(e) => {
@@ -1277,7 +1277,7 @@ const VideoCard = memo(({
               </div>
 
               <span className="text-white/90 text-xs font-mono font-bold tabular-nums shrink-0">
-                {formatDuration(duration)}
+                {duration > 0 ? formatDuration(duration) : '—'}
               </span>
 
               <button

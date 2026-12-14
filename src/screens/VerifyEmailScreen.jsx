@@ -626,7 +626,7 @@ export default function EmailVerification() {
     ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
     : theme;
 
-  const { user, checkEmailVerification, resendEmailVerification, signOut, authInitialized, loading: authLoading } = useAuth();
+  const { user, userProfile, checkEmailVerification, resendEmailVerification, signOut, authInitialized, loading: authLoading } = useAuth();
 
   const [verificationStatus, setVerificationStatus] = useState("sent");
   const [resendCooldown, setResendCooldown] = useState(60);
@@ -640,12 +640,14 @@ export default function EmailVerification() {
   const intervalRef = useRef(null);
   const isMounted = useRef(true);
   const checkVerificationRef = useRef();
+  const verifiedProfileRef = useRef(null);
 
   const triggerSuccess = useCallback(() => {
     if (typeof navigator !== "undefined" && navigator.deviceMemory >= 4) setShowConfetti(true);
     const uid = userId || user?.uid;
     const mode = new URLSearchParams(location.search).get("mode");
-    const isProfileComplete = user?.isProfileComplete === true && !user?.requiresProfileCompletion;
+    const verifiedProfile = verifiedProfileRef.current || userProfile || user;
+    const isProfileComplete = verifiedProfile?.isProfileComplete === true && !verifiedProfile?.requiresProfileCompletion;
     const isNew = location.state?.fromSignup === true || location.state?.isNewUser === true || mode === "signup" || !!getOnboardingSession(uid);
     const goToSetup = !isProfileComplete || isNew;
     if (!goToSetup) {
@@ -669,7 +671,7 @@ export default function EmailVerification() {
       }
       navigate("/home", { replace: true, state: { welcomeMessage: true } });
     }, 1200);
-  }, [email, userId, user, location.state, location.search, navigate]);
+  }, [email, userId, user, userProfile, location.state, location.search, navigate]);
 
   const triggerSuccessRef = useRef(null);
   useEffect(() => {
@@ -694,7 +696,8 @@ export default function EmailVerification() {
           setVerificationStatus("checking");
           const { getAuthService } = await import("../services/authService.js");
           await getAuthService().applyEmailActionCode(oobCode);
-          if (isMounted.current) {
+          const verified = await checkVerificationRef.current?.();
+          if (!verified && isMounted.current) {
             setVerificationStatus("verified");
             toast.success("Email successfully verified!");
             triggerSuccessRef.current?.();
@@ -762,6 +765,7 @@ export default function EmailVerification() {
 
       if (result.verified) {
         if (intervalRef.current) clearInterval(intervalRef.current);
+        if (result.profile) verifiedProfileRef.current = result.profile;
         setVerificationStatus("verified");
         triggerSuccessRef.current?.();
         return true;

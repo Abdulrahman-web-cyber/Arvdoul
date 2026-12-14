@@ -21,6 +21,8 @@ import {
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
+import { formatMoneyMinor, formatCountUnknown } from '../../lib/displayValue.js';
+import { unknownNumber } from '../../lib/unknownNumber.js';
 
 const STATUS_COLORS = {
   draft: { bg: 'bg-gray-500/20', text: 'text-gray-400', label: 'Draft' },
@@ -352,7 +354,7 @@ export default function ProjectDashboardScreen() {
     try {
       const res = await collaborationService.fundCollaborationMilestone({ partnershipId, milestoneId });
       toast.success(
-        `Milestone escrowed (${Number(res?.coinUnits || 0).toLocaleString()} coins · $${(Number(res?.escrowedValueMinor || 0) / 100).toFixed(2)})`
+        `Milestone escrowed (${formatCountUnknown(res?.coinUnits)} coins · ${formatMoneyMinor(res?.escrowedValueMinor)})`
       );
       await loadPartnershipsAndAuth();
     } catch (err) {
@@ -368,7 +370,7 @@ export default function ProjectDashboardScreen() {
     try {
       const res = await collaborationService.releaseCollaborationMilestone({ partnershipId, milestoneId });
       toast.success(
-        `Escrow released to creator (${res?.currency || 'USD'} ${(Number(res?.creatorEarningsMinor || 0) / 100).toFixed(2)})`
+        `Escrow released to creator (${formatMoneyMinor(res?.creatorEarningsMinor, res?.currency || 'USD')})`
       );
       await loadPartnershipsAndAuth();
     } catch (err) {
@@ -937,7 +939,8 @@ export default function ProjectDashboardScreen() {
                                 const isSponsor = p.brandId === user?.uid;
                                 const isDistinctAccounts = p.brandId && p.creatorId && p.brandId !== p.creatorId;
                                 const mBusy = milestoneBusyId === m.id;
-                                const estUsd = (Number(m.coinAmount || 0) / COINS_PER_DOLLAR).toFixed(2);
+                                const coinAmount = unknownNumber(m.coinAmount);
+                                const estUsd = coinAmount == null ? '—' : (coinAmount / COINS_PER_DOLLAR).toFixed(2);
                                 return (
                                   <div
                                     key={m.id}
@@ -951,7 +954,7 @@ export default function ProjectDashboardScreen() {
                                         {m.title}
                                       </p>
                                       <p className="text-slate-500 dark:text-slate-400 tabular-nums">
-                                        {Number(m.coinAmount || 0).toLocaleString()} coins (ref ~${estUsd}) · Status: <span className="font-semibold capitalize">{String(m.status || 'pending_funding').replace(/_/g, ' ')}</span>
+                                        {formatCountUnknown(m.coinAmount)} coins (ref ~${estUsd}) · Status: <span className="font-semibold capitalize">{String(m.status || 'pending_funding').replace(/_/g, ' ')}</span>
                                         {m.status === 'released' && typeof m.creatorEarningsMinor === 'number'
                                           ? ` · Creator credited $${(m.creatorEarningsMinor / 100).toFixed(2)}`
                                           : ''}
@@ -967,7 +970,7 @@ export default function ProjectDashboardScreen() {
                                           className="min-h-[44px] px-3 py-1.5 rounded-xl text-white font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                                         >
                                           {mBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                                          <span>Fund Escrow ({Number(m.coinAmount || 0).toLocaleString()})</span>
+                                          <span>Fund Escrow ({formatCountUnknown(m.coinAmount)})</span>
                                         </button>
                                       )}
                                       {m.status === 'funded' && isSponsor && (

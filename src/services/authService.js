@@ -638,7 +638,7 @@ class ProductionAuthService {
       const { getUserProfile, createUserProfile } = await import('./userService.js');
       let profile = null;
       try {
-        profile = await getUserProfile(user.uid);
+        profile = await getUserProfile(user.uid, user.uid, { forSelf: true });
       } catch (err) {
         logger.warn('Profile lookup after email verification failed', { uid: user.uid, error: err?.message });
       }
@@ -648,7 +648,7 @@ class ProductionAuthService {
         if (pending) {
           try {
             await createUserProfile(user.uid, pending);
-            profile = await getUserProfile(user.uid);
+            profile = await getUserProfile(user.uid, user.uid, { forSelf: true });
             this._clearPendingProfile(user.uid);
             logger.warn('// Pending profile recovered');
           } catch (e) {
@@ -707,7 +707,7 @@ class ProductionAuthService {
         await user.getIdToken(true).catch(logIgnored('src/services/authService.js:572'));
         const { getUserProfile, createUserProfile } = await import('./userService.js');
         let profile = null;
-        try { profile = await getUserProfile(user.uid); } catch (e) {
+        try { profile = await getUserProfile(user.uid, user.uid, { forSelf: true }); } catch (e) {
           logger.warn('Profile lookup after email verification failed', { uid: user.uid, error: e?.message });
         }
         if (!profile) {
@@ -715,6 +715,7 @@ class ProductionAuthService {
           if (pending) {
             try {
               await createUserProfile(user.uid, pending);
+              profile = await getUserProfile(user.uid, user.uid, { forSelf: true });
               this._clearPendingProfile(user.uid);
               this._sendWelcomeNotification(user.uid, pending.displayName || user.email?.split('@')[0] || '');
             } catch (e) {
@@ -724,17 +725,23 @@ class ProductionAuthService {
             }
           }
         }
+        return {
+          verified: true,
+          profile,
+          user: {
+            uid: user.uid,
+            userId: user.uid,
+            email: user.email,
+            emailVerified: true,
+            displayName: user.displayName,
+            authProvider: 'email'
+          }
+        };
       }
       return {
-        verified: user.emailVerified,
-        user: user.emailVerified ? {
-          uid: user.uid,
-          userId: user.uid,
-          email: user.email,
-          emailVerified: true,
-          displayName: user.displayName,
-          authProvider: 'email'
-        } : null
+        verified: false,
+        profile: null,
+        user: null
       };
     } catch (error) {
       logger.error('Email verification check failed:', error);
@@ -2109,6 +2116,11 @@ class ProductionAuthService {
     await applyActionCode(this.auth, oobCode);
     const current = this.auth?.currentUser;
     if (current?.reload) await current.reload();
+    // Rules read `email_verified` from the ID token, not from the local user
+    // record. Refresh it before the caller tries to create the profile.
+    if (current?.emailVerified) {
+      await current.getIdToken(true).catch(logIgnored('src/services/authService.js:applyEmailActionCode'));
+    }
     return true;
   }
 

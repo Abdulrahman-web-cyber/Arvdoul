@@ -416,6 +416,13 @@ Scope: (1) Authoritative O(1) `friendCount`, demand-driven cache-first Connectio
   - `src/screens/CreatorPayoutScreen.jsx`: interactive payout jurisdiction `<select>` (replacing hardcoded `'US'`), Creator Tax Classification & Declaration card (`updateCreatorTaxProfile`), and CSV export for payouts & earnings ledger.
   - `src/screens/Admin/AdminEconomyScreen.jsx`: RBAC role visibility/action gating, Modeled Mux Media Cost Telemetry panel, Reconciliation Findings triage workflow, and User Finance Inspector tab.
 
+### Detail-Surface Honesty Batch (N814-N835)
+
+- **Block/mute gates on detail reads**: `communityService.getCommunity`, `eventService.getEvent`, `liveService.getLiveStream` and `spacesService.getSpaceById` now resolve `getHiddenAuthorIds(viewer)` and return `null` when the community owner, event organizer, live host or space host is blocked/muted. The live-stream cache key is viewer-scoped, and the event/community cached + warm paths are gated too. The event attendee roster filters blocked/muted rows.
+- **Marketplace paging**: `getProductsPage` advances the raw cursor through at most three fully-hidden/removed pages instead of returning a false empty page.
+- **Honest money/count rendering**: `src/lib/displayValue.js` adds `formatMoneyMinor` / `formatCountUnknown`; rewarded-ad XP, admin payouts, wallet orders/tax/invoices, coin reserve breakdown, subscription invoices, ad dashboard/analytics/billing/review, collaboration escrow, event tickets, live ended summary, poll voters, emoji slider, group invite uses, admin media telemetry and Spark duration no longer coerce an absent server value to `0` / `$0.00`.
+- **Guard**: `src/__tests__/detailSurfaceHonestyGuard.test.js` (hard-failing `guards` job) pins both classes.
+
 ### Verification
 
 - `npm run sync:shared` + `node --check functions/*.js` + `node scripts/firebaseCostAnalyzer.cjs` → exit 0.

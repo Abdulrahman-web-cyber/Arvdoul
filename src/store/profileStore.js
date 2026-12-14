@@ -1879,7 +1879,7 @@ export const useProfileStore = create(
             typeof storyService.getUserStories === 'function'
               ? storyService.getUserStories(userId, viewerUid ? { viewerId: viewerUid } : {})
               : storyService.getStoriesFeed(userId, {}),
-            6000,
+            12000,
             'stories'
           );
 

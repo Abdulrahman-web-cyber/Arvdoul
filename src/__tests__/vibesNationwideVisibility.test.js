@@ -22,8 +22,16 @@ jest.unstable_mockModule('../utils/AuditLogger.js', () => ({
 }));
 
 jest.unstable_mockModule('../services/socialGraphService.js', () => ({
-  getSocialGraphService: () => ({ listEdges, getEdgeSet }),
-  socialGraphService: { listEdges, getEdgeSet },
+  getSocialGraphService: () => ({
+    listEdges,
+    getEdgeSet,
+    getHiddenAuthorIds: async () => new Set(),
+  }),
+  socialGraphService: {
+    listEdges,
+    getEdgeSet,
+    getHiddenAuthorIds: async () => new Set(),
+  },
 }));
 
 const { getStoryService } = await import('../services/storyService.js');
@@ -87,4 +95,47 @@ test('a mutual friend beyond the old 60/30 windows still contributes connections
   expect(getEdgeSet).not.toHaveBeenCalled();
   expect(result.map((s) => s.id)).toEqual(expect.arrayContaining(['vibe-friend0', 'vibe-friend80']));
   svc.destroy();
+});
+
+test('a stale service auth object still reads peer Vibes from the live window session', async () => {
+  listEdges.mockResolvedValue({ ids: ['friend0'] });
+  getEdgeSet.mockResolvedValue(new Map());
+
+  const svc = getStoryService();
+  svc.initialized = true;
+  svc.firestore = {};
+  svc.auth = null;
+  global.window = { _arvdoul_auth: { currentUser: { uid: 'viewer' } } };
+  svc.fs = makeFs([
+    { id: 'vibe-friend0', data: () => ({ userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 1 }) },
+  ]);
+  svc._getHiddenAuthors = async () => new Set();
+  svc.feedCache.clear();
+
+  try {
+    const result = await svc._fetchPeerAudienceVibesFallback('viewer', { pageSize: 24 });
+    expect(result.map((s) => s.id)).toContain('vibe-friend0');
+  } finally {
+    delete global.window;
+    svc.destroy();
+  }
+});
+
+test('public Vibes still load when the service auth object has not caught up', async () => {
+  const svc = getStoryService();
+  svc.initialized = true;
+  svc.firestore = {};
+  svc.auth = null;
+  global.window = { _arvdoul_auth: { currentUser: { uid: 'viewer' } } };
+  svc.fs = makeFs([
+    { id: 'vibe-public', data: () => ({ userId: 'stranger', visibility: 'public', isDeleted: false, createdAt: 1 }) },
+  ]);
+
+  try {
+    const result = await svc._fetchPublicVibesFallback('viewer', 24);
+    expect(result.map((s) => s.id)).toContain('vibe-public');
+  } finally {
+    delete global.window;
+    svc.destroy();
+  }
 });
