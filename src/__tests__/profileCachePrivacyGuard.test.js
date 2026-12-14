@@ -91,7 +91,8 @@ describe('profile cache and unknown-value isolation', () => {
 
   test('owner-only local posts are excluded from public/follower perspective previews', () => {
     expect(store).toMatch(/viewerId === userId && \(!options\.viewAs \|\| options\.viewAs === 'owner'\)/);
-    expect(ownerProfile).toContain('store.loadPosts(uid, { limit: PREVIEW_POST_LIMIT, viewAs: mode })');
+    expect(ownerProfile).toMatch(/store\.loadPosts\(uid, \{[\s\S]*viewAs: mode/);
+    expect(ownerProfile).toContain("isFollowing: mode === 'follower' || mode === 'connection'");
   });
 
   test('profile story hydration requires an explicit matching author', () => {

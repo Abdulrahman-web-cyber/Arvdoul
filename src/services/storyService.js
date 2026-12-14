@@ -1096,9 +1096,16 @@ class UltimateStoryService {
   async getStoriesFeed(userId, options = {}) {
     await this.ensureInitialized();
     const { limit: feedLimit = STORY_CONFIG.FEED.LIMIT, lastDocId = null, cacheFirst = true } = options;
-    const authUid = this.auth?.currentUser?.uid || null;
+    const authUid = this.auth?.currentUser?.uid
+      || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null)
+      || null;
     const effectiveUid = userId || authUid || null;
-    if (!effectiveUid || !authUid || effectiveUid !== authUid) {
+    // Do not require the service's cached auth object to have caught up with
+    // the session: `AuthContext` can render the signed-in user before this
+    // singleton observes `currentUser`, and the old check returned an empty
+    // feed (no friends' Vibes) instead of letting Firestore rules authorize the
+    // read. A caller still cannot request another account's feed.
+    if (!effectiveUid || (authUid && effectiveUid !== authUid)) {
       return {
         success: true,
         groups: [],
@@ -1265,7 +1272,12 @@ class UltimateStoryService {
 
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const sg = getSocialGraphService();
-      const [hiddenSet, friendPairsRes, followingRes] = await Promise.all([
+      // The write-side fan-out is the primary Vibe delivery path, but it is a
+      // Cloud Function and does not exist on a Spark deployment. This pull leg
+      // must therefore resolve the whole viewer graph itself. Reading only the
+      // 60 most recent follows hid every friend beyond that window; use the
+      // bounded edge lists (300) and intersect them for mutual follows.
+      const [hiddenSet, friendPairsRes, followingRes, followersRes, targetedEdges] = await Promise.all([
         hiddenAuthors instanceof Set
           ? Promise.resolve(hiddenAuthors)
           : this._getHiddenAuthors(viewerId),
@@ -1273,12 +1285,18 @@ class UltimateStoryService {
           this.fs.query(
             this.fs.collection(this.firestore, 'friend_pairs'),
             this.fs.where('participants', 'array-contains', viewerId),
-            this.fs.limit(60)
+            this.fs.limit(300)
           )
         ).catch(() => ({ docs: [] })),
         isTargeted
-          ? Promise.resolve({ ids: targetUserIds })
-          : sg.listFollowingIdsByRecency(viewerId, { limit: 60 }).catch(() => ({ ids: [] })),
+          ? Promise.resolve({ ids: [] })
+          : sg.listEdges(viewerId, 'following', { limit: 300 }).catch(() => ({ ids: [] })),
+        isTargeted
+          ? Promise.resolve({ ids: [] })
+          : sg.listEdges(viewerId, 'followers', { limit: 300 }).catch(() => ({ ids: [] })),
+        isTargeted
+          ? sg.getEdgeSet(viewerId, targetUserIds, { include: ['follow'] }).catch(() => new Map())
+          : Promise.resolve(new Map()),
       ]);
 
       const hidden = hiddenSet instanceof Set ? hiddenSet : new Set(hiddenSet || []);
@@ -1296,33 +1314,44 @@ class UltimateStoryService {
         });
       });
 
+      const followingIds = new Set(
+        (Array.isArray(followingRes?.ids) ? followingRes.ids : [])
+          .filter((id) => id && id !== viewerId && !hidden.has(id))
+      );
+      const followerIds = new Set(
+        (Array.isArray(followersRes?.ids) ? followersRes.ids : [])
+          .filter((id) => id && id !== viewerId && !hidden.has(id))
+      );
+      if (isTargeted) {
+        targetedEdges.forEach((edge, peerId) => {
+          if (!peerId || hidden.has(peerId)) return;
+          if (edge?.isFollowing) followingIds.add(peerId);
+          if (edge?.isFollower) followerIds.add(peerId);
+        });
+      }
+
       const basePeerPool = [
         ...new Set([
           ...friendPairIds,
-          ...((followingRes?.ids || []).filter((id) => id && id !== viewerId && !hidden.has(id))),
+          ...followingIds,
           ...(targetFilter ? [...targetFilter] : []),
         ]),
-      ].slice(0, 60);
-
-      let edgeMap = new Map();
-      if (basePeerPool.length > 0) {
-        edgeMap = await sg.getEdgeSet(viewerId, basePeerPool, { include: ['follow'] }).catch(() => new Map());
-      }
+      ].slice(0, 300);
 
       const confirmedPairConnections = [];
       const legacyMutualConnections = [];
       const followerEligibleIds = [];
       for (const peerId of basePeerPool) {
         if (targetFilter && !targetFilter.has(peerId)) continue;
-        const edge = edgeMap.get(peerId);
         const isPair = friendPairIds.has(peerId);
-        const isMutualFollow = Boolean(edge?.isMutualFriend || (edge?.isFollowing && edge?.isFollower));
+        const isFollowing = followingIds.has(peerId);
+        const isMutualFollow = isFollowing && followerIds.has(peerId);
         if (isPair) {
           confirmedPairConnections.push(peerId);
         } else if (isMutualFollow) {
           legacyMutualConnections.push(peerId);
         }
-        if (edge?.isFollowing) {
+        if (isFollowing) {
           followerEligibleIds.push(peerId);
         }
       }
@@ -1331,7 +1360,10 @@ class UltimateStoryService {
       const runAudienceChunks = async (ids, visibilityValue, chunkLimit) => {
         if (!ids.length) return [];
         const chunks = [];
-        for (let i = 0; i < Math.min(ids.length, 30); i += 10) {
+        // 90 ids = 9 `in` queries. The previous 30-id cap silently dropped every
+        // friend past the thirtieth, so a large friend list never saw their
+        // connections-only Vibes on a Spark deployment (no server fan-out).
+        for (let i = 0; i < Math.min(ids.length, 90); i += 10) {
           chunks.push(ids.slice(i, i + 10));
         }
         const snaps = await Promise.all(
@@ -2929,7 +2961,7 @@ class UltimateStoryService {
 
       // Check any remaining requested peers via BOTH viewer's feed fan-out entries
       // and active public Vibes so peer rings light up across Profiles, Search, and Connections.
-      const remaining = requested.filter((id) => id !== uid && !ringMap.has(id)).slice(0, 60);
+      const remaining = requested.filter((id) => id !== uid && !ringMap.has(id)).slice(0, 120);
       if (remaining.length > 0) {
         const feedCol = this.fs.collection(this.firestore, 'users', uid, 'feeds');
         const storiesCol = this.fs.collection(this.firestore, 'stories');
@@ -2978,9 +3010,10 @@ class UltimateStoryService {
             ? this._fetchStoriesBatch(extraStoryIds, uid).catch(() => [])
             : Promise.resolve([]),
           this._fetchPeerAudienceVibesFallback(uid, { targetUserIds: remaining }).catch(() => []),
-          publicFallbackStories.length > 0
-            ? this._getHiddenAuthors(uid).catch(() => new Set())
-            : Promise.resolve(new Set()),
+          // Read the safety set even when no public fallback rows came back;
+          // peer ring rows also need it, and the old conditional left mutes
+          // unenforced whenever the public query was empty.
+          this._getHiddenAuthors(uid).catch(() => null),
         ]);
         const combinedById = new Map();
         batchVisible.forEach((s) => {
@@ -2988,13 +3021,14 @@ class UltimateStoryService {
             combinedById.set(s.id, s);
           }
         });
+        const hiddenSet = hiddenAuthors instanceof Set ? hiddenAuthors : null;
         peerRingStories.forEach((s) => {
-          if (s?.id && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenAuthors.has(s.userId)) {
+          if (s?.id && hiddenSet && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenSet.has(s.userId)) {
             combinedById.set(s.id, s);
           }
         });
         publicFallbackStories.forEach((s) => {
-          if (s?.id && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenAuthors.has(s.userId)) {
+          if (s?.id && hiddenSet && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenSet.has(s.userId)) {
             combinedById.set(s.id, s);
           }
         });

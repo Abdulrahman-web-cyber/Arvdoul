@@ -91,6 +91,7 @@ const initialState = {
   postsLoading: false,
   postsHasMore: true,
   postsCursor: null,
+  postsViewAs: null,
   postsError: null,
   friendCount: null,
   
@@ -757,6 +758,7 @@ export const useProfileStore = create(
           state.postsLikesCount = null;
           state.postsHasMore = true;
           state.postsCursor = null;
+          state.postsViewAs = null;
           state.postsError = null;
           state.highlights = [];
           state.stories = [];
@@ -1324,6 +1326,12 @@ export const useProfileStore = create(
             limit: options.limit || 12,
             viewerId,
             ...options,
+            isFollowing: typeof options.isFollowing === 'boolean'
+              ? options.isFollowing
+              : get().followStatus?.isFollowing === true,
+            isMutualFriend: typeof options.isMutualFriend === 'boolean'
+              ? options.isMutualFriend
+              : get().followStatus?.isMutualFriend === true,
             constrainAuthorIsPrivate,
             ...(options.force ? { cacheFirst: false, forceRefresh: true } : {}),
           };
@@ -1443,6 +1451,7 @@ export const useProfileStore = create(
             state.postsLoading = false;
             state.postsHasMore = result.hasMore || false;
             state.postsCursor = result.nextCursor || null;
+            state.postsViewAs = options.viewAs || null;
             state.postsError = null;
           });
           syncActiveSwrCache(userId, {
@@ -1594,11 +1603,23 @@ export const useProfileStore = create(
       try {
         const fsSvc = (await import('../services/firestoreService.js')).firestoreService;
 
+        const postsViewAs = get().postsViewAs || null;
+        const isFollowing = postsViewAs
+          ? postsViewAs === 'follower' || postsViewAs === 'connection'
+          : get().followStatus?.isFollowing === true;
+        const isMutualFriend = postsViewAs
+          ? postsViewAs === 'connection'
+          : get().followStatus?.isMutualFriend === true;
         const result = await fsSvc.getPostsByUser(userId, {
           limit: 12,
           cursor: postsCursor,
           viewerId: get().viewerUid || useAppStore.getState().currentUser?.uid || null,
-          constrainAuthorIsPrivate: !isApprovedFollowerView(get, userId, {}),
+          ...(postsViewAs ? { viewAs: postsViewAs } : {}),
+          isFollowing,
+          isMutualFriend,
+          constrainAuthorIsPrivate: postsViewAs
+            ? !isFollowing
+            : !isApprovedFollowerView(get, userId, {}),
         });
 
         if (!get()._isLoadCurrent('posts', __seq)) return;

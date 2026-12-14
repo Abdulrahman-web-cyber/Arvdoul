@@ -6,7 +6,7 @@ import { getMonetizationService } from './monetizationService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
 import { countersManager } from '../utils/CountersManager.js';
-import { collection, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter } from "firebase/firestore";
+import { collection, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter, documentId } from "firebase/firestore";
 
 function enhanceError(error, defaultMessage) {
   const code = error?.code || 'unknown';
@@ -665,12 +665,39 @@ class UltimateSearchService {
     const firestoreWindowSize = Math.min(hitsPerPage * firestoreWindowPages, SEARCH_CONFIG.MAX_HITS_PER_PAGE * windowPages);
 
     try {
-      const algoliaSupported = indices.every((idx) => ['users', 'posts', 'videos'].includes(idx));
-      if (this.client && algoliaSupported) {
+      // The users directory is Firestore-authoritative. Algolia is only an
+      // optional ranking layer for posts/videos: a Spark deployment has no
+      // Functions indexer, so a users index can be stale or partial and would
+      // hide real accounts (and their content) outside the indexed region.
+      const hasFallbackCursor = Boolean(cursorByIndex && Object.keys(cursorByIndex).length > 0);
+      const algoliaSupported = indices.length > 0 && indices.every((idx) => ['posts', 'videos'].includes(idx));
+      if (this.client && algoliaSupported && !hasFallbackCursor) {
         try {
           resultsByType = await this._algoliaSearch(query, indices, windowPage, windowSize, filters, facetFilters, sortBy, userId, resolvedIndexMap);
           if (isStale()) return { success: false, aborted: true, items: [] };
           source = 'algolia';
+
+          // An empty Algolia index is not proof that nothing matches. Fill each
+          // empty index from Firestore so a stale index cannot make real posts
+          // or videos disappear from search.
+          const emptyIndices = indices.filter((idx) => !Array.isArray(resultsByType[idx]) || resultsByType[idx].length === 0);
+          if (emptyIndices.length > 0 && SEARCH_CONFIG.FIRESTORE_FALLBACK.ENABLED) {
+            const supplement = await this._firestoreFallbackSearch(query, emptyIndices, {
+              hitsPerPage: firestoreWindowSize,
+              cursorByIndex,
+              filters,
+              facetFilters,
+              sortBy,
+            });
+            if (isStale()) return { success: false, aborted: true, items: [] };
+            for (const idx of emptyIndices) {
+              resultsByType[idx] = supplement.resultsByType[idx] || [];
+              const metaKey = `_${idx}_metadata`;
+              if (supplement.resultsByType[metaKey]) resultsByType[metaKey] = supplement.resultsByType[metaKey];
+            }
+            nextCursorByIndex = { ...(nextCursorByIndex || {}), ...(supplement.nextCursorByIndex || {}) };
+            source = 'firestore';
+          }
         } catch (algoliaError) {
           if (isStale()) return { success: false, aborted: true, items: [] };
           if (SEARCH_CONFIG.FIRESTORE_FALLBACK.ENABLED) {
@@ -1044,93 +1071,136 @@ class UltimateSearchService {
           })
       : Promise.resolve(null);
 
-    if (tokens.length > 0 && !isStringScanCursor) {
-      const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
-      const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
-      const userQueries = [
-        ...(searchToken.length >= 2
-          ? [{
-              label: 'token',
-              run: () => {
-                const constraints = [where('searchTokens', 'array-contains', searchToken)];
-                if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
-                constraints.push(firestoreLimit(limitCount));
-                return getDocs(firestoreQuery(usersRef, ...constraints));
-              },
-            }]
-          : []),
-        {
-          label: 'usernameLower prefix',
-          run: () => {
-            const constraints = [where('usernameLower', '>=', tokens[0]), where('usernameLower', '<=', tokens[0] + '\uf8ff'), orderBy('usernameLower')];
-            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
-            constraints.push(firestoreLimit(limitCount));
-            return getDocs(firestoreQuery(usersRef, ...constraints));
-          },
-        },
-        {
-          label: 'displayNameLower prefix',
-          run: () => {
-            const constraints = [where('displayNameLower', '>=', tokens[0]), where('displayNameLower', '<=', tokens[0] + '\uf8ff'), orderBy('displayNameLower')];
-            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
-            constraints.push(firestoreLimit(limitCount));
-            return getDocs(firestoreQuery(usersRef, ...constraints));
-          },
-        },
-        {
-          label: 'username prefix',
-          run: () => {
-            const constraints = [where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username')];
-            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
-            constraints.push(firestoreLimit(limitCount));
-            return getDocs(firestoreQuery(usersRef, ...constraints));
-          },
-        },
-        {
-          label: 'displayName prefix',
-          run: () => {
-            const constraints = [where('displayName', '>=', tokens[0]), where('displayName', '<=', tokens[0] + '\uf8ff'), orderBy('displayName')];
-            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
-            constraints.push(firestoreLimit(limitCount));
-            return getDocs(firestoreQuery(usersRef, ...constraints));
-          },
-        },
-      ];
-      if (capPrefix !== tokens[0]) {
+    // A bounded directory sweep over `users` ordered by document id. This is the
+    // Spark-safe replacement for the server callable: it reaches accounts whose
+    // legacy documents never received `searchTokens`/`displayNameLower`, and it
+    // paginates with the same cursor the caller stores in `nextCursorByIndex`.
+    const scanPageSize = Math.min(Math.max(limitCount, 50), 100);
+    const scanDirectoryPage = async (afterId = null) => {
+      try {
+        const constraints = [orderBy(documentId())];
+        if (afterId) constraints.push(startAfter(afterId));
+        constraints.push(firestoreLimit(scanPageSize));
+        const snap = await getDocs(firestoreQuery(usersRef, ...constraints));
+        addDocs(snap.docs);
+        const lastId = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1].id : null;
+        return { size: snap.docs.length, lastId };
+      } catch (err) {
+        logger.debug('[Search] global user directory scan failed', { error: err?.message });
+        // `-1` means "unknown": do not let a failed sweep claim the directory
+        // is exhausted and cut off the indexed-query pages.
+        return { size: -1, lastId: null };
+      }
+    };
+
+    const applyCallableResult = (callableRes) => {
+      if (!callableRes?.success || !Array.isArray(callableRes.users)) return;
+      callableRes.users.forEach((u) => {
+        const uidKey = u?.id || u?.uid || u?.objectID;
+        if (uidKey) callableHitMap.set(uidKey, { ...u, objectID: uidKey, id: uidKey });
+      });
+      if (callableRes.nextCursor) globalNextCursor = callableRes.nextCursor;
+      if (typeof callableRes.hasMore === 'boolean') globalHasMore = callableRes.hasMore;
+    };
+
+    if (isStringScanCursor) {
+      // Page N: the callable may serve it, but the client sweep must run even
+      // when Functions are not deployed. Previously this branch only awaited
+      // the callable, so "load more" returned an empty page on Spark.
+      const [callableRes, scan] = await Promise.all([
+        callableTask,
+        scanDirectoryPage(cursorSnapshot),
+      ]);
+      applyCallableResult(callableRes);
+      if (scan.size > 0) {
+        globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
+        globalHasMore = Boolean(globalNextCursor);
+      } else if (scan.size === 0 && !globalNextCursor) {
+        globalHasMore = false;
+      }
+    } else {
+      const userQueries = [];
+      if (tokens.length > 0) {
+        const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
+        const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
+        if (searchToken.length >= 2) {
+          userQueries.push({
+            label: 'token',
+            run: () => {
+              const constraints = [where('searchTokens', 'array-contains', searchToken)];
+              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              constraints.push(firestoreLimit(limitCount));
+              return getDocs(firestoreQuery(usersRef, ...constraints));
+            },
+          });
+        }
         userQueries.push(
           {
-            label: 'capitalized username prefix',
+            label: 'usernameLower prefix',
             run: () => {
-              const constraints = [where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username')];
+              const constraints = [where('usernameLower', '>=', tokens[0]), where('usernameLower', '<=', tokens[0] + '\uf8ff'), orderBy('usernameLower')];
               if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
           },
           {
-            label: 'capitalized displayName prefix',
+            label: 'displayNameLower prefix',
             run: () => {
-              const constraints = [where('displayName', '>=', capPrefix), where('displayName', '<=', capPrefix + '\uf8ff'), orderBy('displayName')];
+              const constraints = [where('displayNameLower', '>=', tokens[0]), where('displayNameLower', '<=', tokens[0] + '\uf8ff'), orderBy('displayNameLower')];
+              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              constraints.push(firestoreLimit(limitCount));
+              return getDocs(firestoreQuery(usersRef, ...constraints));
+            },
+          },
+          {
+            label: 'username prefix',
+            run: () => {
+              const constraints = [where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username')];
+              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              constraints.push(firestoreLimit(limitCount));
+              return getDocs(firestoreQuery(usersRef, ...constraints));
+            },
+          },
+          {
+            label: 'displayName prefix',
+            run: () => {
+              const constraints = [where('displayName', '>=', tokens[0]), where('displayName', '<=', tokens[0] + '\uf8ff'), orderBy('displayName')];
               if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
           }
         );
+        if (capPrefix !== tokens[0]) {
+          userQueries.push(
+            {
+              label: 'capitalized username prefix',
+              run: () => {
+                const constraints = [where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username')];
+                if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+                constraints.push(firestoreLimit(limitCount));
+                return getDocs(firestoreQuery(usersRef, ...constraints));
+              },
+            },
+            {
+              label: 'capitalized displayName prefix',
+              run: () => {
+                const constraints = [where('displayName', '>=', capPrefix), where('displayName', '<=', capPrefix + '\uf8ff'), orderBy('displayName')];
+                if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+                constraints.push(firestoreLimit(limitCount));
+                return getDocs(firestoreQuery(usersRef, ...constraints));
+              },
+            }
+          );
+        }
       }
 
       const [callableRes, settled] = await Promise.all([
         callableTask,
         Promise.allSettled(userQueries.map((queryDef) => queryDef.run())),
       ]);
-      if (callableRes?.success && Array.isArray(callableRes.users)) {
-        callableRes.users.forEach((u) => {
-          const uidKey = u?.id || u?.uid || u?.objectID;
-          if (uidKey) callableHitMap.set(uidKey, { ...u, objectID: uidKey, id: uidKey });
-        });
-        globalNextCursor = callableRes.nextCursor || null;
-        if (typeof callableRes.hasMore === 'boolean') globalHasMore = callableRes.hasMore;
-      }
+      applyCallableResult(callableRes);
 
       settled.forEach((outcome, index) => {
         if (outcome.status !== 'fulfilled' || !outcome.value) {
@@ -1145,73 +1215,18 @@ class UltimateSearchService {
         if (!lastSnapshot) lastSnapshot = snap.docs[snap.docs.length - 1];
       });
 
-      // Supplement with a bounded page scan only when both index queries and
-      // global callable returned nothing (e.g. offline/emulator without Functions).
-      if (docMap.size === 0 && callableHitMap.size === 0) {
-        const scanLimit = Math.min(Math.max(limitCount * 4, 80), 120);
-        try {
-          const scanQ = firestoreDocCursor
-            ? firestoreQuery(usersRef, startAfter(firestoreDocCursor), firestoreLimit(scanLimit))
-            : firestoreQuery(usersRef, firestoreLimit(scanLimit));
-          const scanSnap = await getDocs(scanQ);
-          addDocs(scanSnap.docs);
-          if (!lastSnapshot && scanSnap.docs.length === scanLimit) {
-            lastSnapshot = scanSnap.docs[scanSnap.docs.length - 1];
-          }
-        } catch (_e) {
-          logger.debug('[Search] supplementary user scan skipped', { error: _e?.message });
-        }
-      }
-    } else if (isStringScanCursor) {
-      const callableRes = await callableTask;
-      if (callableRes?.success && Array.isArray(callableRes.users)) {
-        callableRes.users.forEach((u) => {
-          const uidKey = u?.id || u?.uid || u?.objectID;
-          if (uidKey) callableHitMap.set(uidKey, { ...u, objectID: uidKey, id: uidKey });
-        });
-        globalNextCursor = callableRes.nextCursor || null;
-        if (typeof callableRes.hasMore === 'boolean') globalHasMore = callableRes.hasMore;
-      }
-    } else if (sortBy === 'followers_desc') {
-      try {
-        const [callableRes, creatorsSnap] = await Promise.all([
-          callableTask,
-          getDocs(
-            firestoreDocCursor
-              ? firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), startAfter(firestoreDocCursor), firestoreLimit(limitCount))
-              : firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), firestoreLimit(limitCount))
-          ).catch(() => null),
-        ]);
-        if (callableRes?.success && Array.isArray(callableRes.users)) {
-          callableRes.users.forEach((u) => {
-            const uidKey = u?.id || u?.uid || u?.objectID;
-            if (uidKey) callableHitMap.set(uidKey, { ...u, objectID: uidKey, id: uidKey });
-          });
-          globalNextCursor = callableRes.nextCursor || null;
-          if (typeof callableRes.hasMore === 'boolean') globalHasMore = callableRes.hasMore;
-        }
-        if (creatorsSnap && !creatorsSnap.empty) {
-          addDocs(creatorsSnap.docs);
-          lastSnapshot = creatorsSnap.docs.length === limitCount ? creatorsSnap.docs[creatorsSnap.docs.length - 1] : null;
-        }
-      } catch (_e) {
-        logger.debug('[Search] trending creators query fallback', { error: _e?.message });
-      }
-    } else {
-      await callableTask.catch(() => null);
-    }
-
-    if (docMap.size === 0 && callableHitMap.size === 0 && !isStringScanCursor) {
-      const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 4, 80), 120) : limitCount;
-      try {
-        const q = firestoreDocCursor
-          ? firestoreQuery(usersRef, startAfter(firestoreDocCursor), firestoreLimit(scanLimit))
-          : firestoreQuery(usersRef, firestoreLimit(scanLimit));
-        const snap = await getDocs(q);
-        addDocs(snap.docs);
-        lastSnapshot = snap.docs.length === scanLimit ? snap.docs[snap.docs.length - 1] : null;
-      } catch (_e) {
-        logger.debug('[Search] fallback page query failed; returning empty', { error: _e?.message });
+      // Always sweep one directory page. Indexed queries only find accounts
+      // whose denormalised fields exist; a legacy account with no
+      // `searchTokens`/`displayNameLower` (and every account on a Spark
+      // deployment where the global callable is not deployed) is only reachable
+      // through this cursor-paged sweep. The scan also supplies the pagination
+      // cursor, so deeper pages keep working without Functions.
+      const scan = await scanDirectoryPage(globalNextCursor || null);
+      if (scan.size > 0) {
+        globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
+        globalHasMore = Boolean(globalNextCursor);
+      } else if (scan.size === 0 && !globalNextCursor) {
+        globalHasMore = false;
       }
     }
 
@@ -1222,10 +1237,12 @@ class UltimateSearchService {
       let score = 0;
       const uName = String(data.username || '').toLowerCase();
       const dName = String(data.displayName || data.name || '').toLowerCase();
+      const first = String(data.firstName || '').toLowerCase();
+      const last = String(data.lastName || '').toLowerCase();
       const bio = String(data.bio || '').toLowerCase();
       const prof = String(data.profession || '').toLowerCase();
       const loc = String(data.location || '').toLowerCase();
-      const text = `${uName} ${dName} ${bio} ${prof} ${loc}`;
+      const text = `${uName} ${dName} ${first} ${last} ${bio} ${prof} ${loc}`;
 
       if (cleanQ) {
         if (uName === cleanQ) score += 30;
@@ -1240,8 +1257,8 @@ class UltimateSearchService {
       }
       if (tokens.length === 0) score = 1 + Math.log10((data.followerCount || 0) + 1);
 
-      // The fallback reads the raw users doc, which carries bio/location even
-      // when `profileInfo` is scoped to followers/only-me. Do not republish it.
+      // The fallback reads the raw users doc, which may still carry legacy
+      // bio/location even when `profileInfo` is scoped to followers/only-me.
       const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
       const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
       const localHit = {
@@ -1272,8 +1289,8 @@ class UltimateSearchService {
       matched = matched.filter((h) => h.isVerified === true);
     }
     const limited = matched.slice(0, limitCount);
-    // Anchor the next page on the global scan cursor when available, else on
-    // the last Firestore snapshot returned so deeper users remain reachable.
+    // Anchor the next page on the directory cursor when available, else on the
+    // last Firestore snapshot returned so deeper users remain reachable.
     if (globalNextCursor) {
       lastSnapshot = globalNextCursor;
     } else if (limited.length > 0) {
@@ -1283,7 +1300,7 @@ class UltimateSearchService {
     return {
       hits: limited,
       lastSnapshot,
-      ...(globalHasMore !== null ? { hasMore: globalHasMore || Boolean(globalNextCursor) } : {}),
+      ...(globalHasMore !== null ? { hasMore: Boolean(globalHasMore || globalNextCursor) } : {}),
     };
   }
 

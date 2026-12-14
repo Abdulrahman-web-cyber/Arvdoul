@@ -853,7 +853,12 @@ export default function ProfileMyScreen() {
       : store.loadProfile(uid, uid, { viewAs: mode })));
     add('posts', () => (isOwnerCtx
       ? store.loadPosts(uid, refresh ? { force: true } : {})
-      : store.loadPosts(uid, { limit: PREVIEW_POST_LIMIT, viewAs: mode })));
+      : store.loadPosts(uid, {
+          limit: PREVIEW_POST_LIMIT,
+          viewAs: mode,
+          isFollowing: mode === 'follower' || mode === 'connection',
+          isMutualFriend: mode === 'connection',
+        })));
     if (only?.includes('tagged')) {
       add('tagged', () => store.loadTaggedPosts(uid, { limit: 24, viewerId: uid, force: refresh }));
     }

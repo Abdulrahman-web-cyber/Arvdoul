@@ -1,0 +1,188 @@
+/**
+ * src/__tests__/nationwideDiscoverySearch.test.js
+ *
+ * Cross-state discovery (Kaduna viewer -> Niger account) must not depend on a
+ * Cloud Functions deployment or a complete Algolia users index. Firebase Spark
+ * has neither, so the client fallback has to page the whole `users` directory
+ * and every page of that sweep must remain reachable.
+ *
+ * @jest-environment node
+ */
+
+import { jest } from '@jest/globals';
+
+jest.unstable_mockModule('../utils/OfflineQueue.js', () => ({
+  offlineQueue: { enqueue: async () => {}, process: async () => {} },
+  OfflineQueue: class {},
+}));
+
+jest.unstable_mockModule('../utils/CountersManager.js', () => ({
+  countersManager: { applyAll: async () => {}, apply: async () => {}, get: async () => 0 },
+  CountersManager: class {},
+}));
+
+const collections = { users: [], posts: [] };
+
+const matches = (data, constraint) => {
+  const { field, op, value } = constraint;
+  const current = field === '__name__' ? data.__id : data[field];
+  if (op === 'array-contains') return Array.isArray(current) && current.includes(value);
+  if (op === '==') return current === value;
+  if (op === '>=') return String(current || '') >= String(value);
+  if (op === '<=') return String(current || '') <= String(value);
+  return true;
+};
+
+const sortValue = (doc, field) => (field === '__name__' ? doc.id : doc.data()[field]);
+const toComparable = (value) => {
+  if (value && typeof value.toMillis === 'function') return value.toMillis();
+  if (value && typeof value.seconds === 'number') return value.seconds * 1000;
+  if (value instanceof Date) return value.getTime();
+  return value;
+};
+
+const actualFirestore = await import('firebase/firestore');
+
+jest.unstable_mockModule('firebase/firestore', () => ({
+  ...actualFirestore,
+  collection: (_db, name) => ({ name }),
+  query: (ref, ...constraints) => ({ ref, constraints }),
+  where: (field, op, value) => ({ type: 'where', field, op, value }),
+  orderBy: (field, direction = 'asc') => ({ type: 'orderBy', field, direction }),
+  limit: (value) => ({ type: 'limit', value }),
+  startAfter: (value) => ({ type: 'startAfter', value }),
+  documentId: () => '__name__',
+  getDocs: async (q) => {
+    let rows = [...(collections[q.ref.name] || [])];
+    const constraints = q.constraints || [];
+    for (const c of constraints.filter((x) => x.type === 'where')) {
+      rows = rows.filter((d) => matches({ ...d.data(), __id: d.id }, c));
+    }
+    const order = constraints.find((x) => x.type === 'orderBy');
+    if (order) {
+      const dir = order.direction === 'desc' ? -1 : 1;
+      rows.sort((a, b) => {
+        const av = toComparable(sortValue(a, order.field));
+        const bv = toComparable(sortValue(b, order.field));
+        if (av === bv) return 0;
+        return av > bv ? dir : -dir;
+      });
+    }
+    const after = constraints.find((x) => x.type === 'startAfter');
+    if (after) {
+      const afterId = typeof after.value === 'string' ? after.value : after.value?.id;
+      const idx = rows.findIndex((d) => d.id === afterId);
+      if (idx >= 0) rows = rows.slice(idx + 1);
+    }
+    const cap = constraints.find((x) => x.type === 'limit');
+    if (cap) rows = rows.slice(0, cap.value);
+    return {
+      docs: rows,
+      empty: rows.length === 0,
+      size: rows.length,
+      forEach: (fn) => rows.forEach(fn),
+    };
+  },
+}));
+
+const { getSearchService } = await import('../services/searchService.js');
+
+const resetCollections = () => {
+  collections.users.length = 0;
+  collections.posts.length = 0;
+};
+
+const makeUser = (id, data) => ({ id, data: () => data });
+
+beforeEach(() => {
+  resetCollections();
+  const svc = getSearchService();
+  svc.client = null;
+  svc.firestore = {};
+  svc.localCache?.clear?.();
+  svc.fallbackCursorCache.clear();
+  svc.blockCache.clear();
+});
+
+test('a legacy account without searchTokens is reachable by paging the directory sweep', async () => {
+  for (let i = 0; i < 119; i += 1) {
+    collections.users.push(makeUser(`u${String(i).padStart(3, '0')}`, {
+      username: `user${i}`,
+      displayName: `User ${i}`,
+      displayNameLower: `user ${i}`,
+      searchTokens: ['user'],
+      accountStatus: 'active',
+      isPrivate: false,
+    }));
+  }
+  // The Niger account: no searchTokens/displayNameLower, and its uid sorts
+  // after the first two sweep pages. This is the legacy/partial-index case.
+  collections.users.push(makeUser('u119', {
+    firstName: 'Niger',
+    lastName: 'Resident',
+    accountStatus: 'active',
+    isPrivate: false,
+  }));
+
+  const svc = getSearchService();
+  const page1 = await svc._firestoreSearchUsers('niger resident', 20, null);
+  expect(page1.hits).toEqual([]);
+  expect(page1.hasMore).toBe(true);
+  expect(typeof page1.lastSnapshot).toBe('string');
+
+  const page2 = await svc._firestoreSearchUsers('niger resident', 20, page1.lastSnapshot);
+  expect(page2.hits).toEqual([]);
+  expect(page2.hasMore).toBe(true);
+
+  const page3 = await svc._firestoreSearchUsers('niger resident', 20, page2.lastSnapshot);
+  expect(page3.hits.map((h) => h.id)).toContain('u119');
+  expect(page3.hasMore).toBe(false);
+});
+
+test('user search is served by Firestore even when an Algolia client exists', async () => {
+  collections.users.push(makeUser('u000', {
+    username: 'nigerresident',
+    displayName: 'Niger Resident',
+    displayNameLower: 'niger resident',
+    searchTokens: ['niger', 'resident'],
+    accountStatus: 'active',
+    isPrivate: false,
+  }));
+
+  const svc = getSearchService();
+  const multipleQueries = jest.fn(async () => ({ results: [] }));
+  svc.client = { multipleQueries };
+
+  const res = await svc.search('niger', { indices: ['users'], hitsPerPage: 20, cache: false });
+
+  expect(multipleQueries).not.toHaveBeenCalled();
+  expect(res.success).toBe(true);
+  expect(res.source).toBe('firestore');
+  expect(res.items.map((i) => i.id)).toContain('u000');
+});
+
+test('an empty Algolia index is backfilled from Firestore instead of returning no results', async () => {
+  collections.posts.push(makeUser('post_niger', {
+    authorId: 'u000',
+    authorName: 'Niger Resident',
+    content: 'Niger community update',
+    searchTokens: ['niger', 'community', 'update'],
+    authorIsPrivate: false,
+    visibility: 'public',
+    status: 'published',
+    isDeleted: false,
+    createdAt: 1700000000000,
+  }));
+
+  const svc = getSearchService();
+  const multipleQueries = jest.fn(async (requests) => ({
+    results: requests.map(() => ({ hits: [], nbHits: 0, page: 0, hitsPerPage: 100 })),
+  }));
+  svc.client = { multipleQueries };
+
+  const res = await svc.search('niger', { indices: ['posts'], hitsPerPage: 20, cache: false });
+
+  expect(multipleQueries).toHaveBeenCalledTimes(1);
+  expect(res.success).toBe(true);
+  expect(res.items.map((i) => i.id)).toContain('post_niger');
+});

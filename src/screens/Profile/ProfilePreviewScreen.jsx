@@ -6,7 +6,7 @@
  * @component
  */
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -67,6 +67,7 @@ export default function ProfilePreviewScreen({
 
   const [activeTab, setActiveTab] = useState('posts');
   const [viewPerspective, setViewPerspective] = useState('owner'); // 'owner' | 'public' | 'follower' | 'connection'
+  const postsPerspectiveRef = useRef(null);
   const [viewMode, setViewMode] = useState(() => {
     try {
       return localStorage.getItem('arvdoul_profile_view_mode') || 'grid';
@@ -106,8 +107,16 @@ export default function ProfilePreviewScreen({
     if (!rawProfile || !matchesOwner) {
       loadProfile(currentUserId, currentUserId);
     }
-    if (!matchesOwner || (!snap.posts?.length && !snap.postsLoading && snap.postsCount === null)) {
-      loadPosts(currentUserId, { limit: 12 });
+    const perspectiveChanged = postsPerspectiveRef.current !== viewPerspective;
+    if (perspectiveChanged || !matchesOwner || (!snap.posts?.length && !snap.postsLoading && snap.postsCount === null)) {
+      loadPosts(currentUserId, {
+        limit: 12,
+        ...(perspectiveChanged ? { force: true } : {}),
+        viewAs: viewPerspective === 'owner' ? null : viewPerspective,
+        isFollowing: viewPerspective === 'follower' || viewPerspective === 'connection',
+        isMutualFriend: viewPerspective === 'connection',
+      });
+      postsPerspectiveRef.current = viewPerspective;
     }
     if (!matchesOwner || (!snap.highlights?.length && !snap.highlightsLoading)) {
       loadHighlights(currentUserId);
@@ -115,7 +124,7 @@ export default function ProfilePreviewScreen({
     if (!matchesOwner || (!snap.stories?.length && !snap.storiesLoading)) {
       loadStories(currentUserId);
     }
-  }, [rawProfile, currentUserId, loadProfile, loadPosts, loadHighlights, loadStories]);
+  }, [rawProfile, currentUserId, viewPerspective, loadProfile, loadPosts, loadHighlights, loadStories]);
 
   const effectiveProfile = useMemo(() => {
     if (!rawProfile && !currentUserId) return null;
