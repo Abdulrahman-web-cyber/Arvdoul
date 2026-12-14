@@ -1848,7 +1848,7 @@ service cloud.firestore {
             // and only content/edit/delete bookkeeping may change. Moderation
             // status is server-owned.
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'content', 'isEdited', 'editedAt', 'editedBy', 'updatedAt',
+              'content', 'text', 'isEdited', 'editedAt', 'editedBy', 'updatedAt',
               'isDeleted', 'deletedAt', 'deletedBy'
             ]) &&
             (
