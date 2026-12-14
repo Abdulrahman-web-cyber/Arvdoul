@@ -212,6 +212,13 @@ const CreatorCard = memo(({
             )}>
               @{handle}
             </p>
+          ) : creator.creatorCategory ? (
+            <p className={cn(
+              'text-xs mb-2 truncate',
+              isDark ? 'text-slate-400' : 'text-slate-500'
+            )}>
+              {creator.creatorCategory}
+            </p>
           ) : (
             <div className="h-4 mb-2" aria-hidden="true" />
           )}
@@ -230,7 +237,7 @@ const CreatorCard = memo(({
           onClick={handleFollow}
           aria-label={`${followLabel} ${displayName || 'creator'}`}
           className={cn(
-            'w-full min-h-[44px] py-2 px-3 rounded-full font-semibold text-sm flex items-center justify-center gap-1.5 disabled:opacity-60',
+            'w-full min-h-[44px] py-2 px-3 rounded-full font-semibold text-sm whitespace-nowrap flex items-center justify-center gap-1.5 disabled:opacity-60',
             'transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
             creator.isFollowing || isRequested
               ? isDark

@@ -1037,8 +1037,10 @@ class ProfessionalUserService {
     const profile = {
       uid: userId,
       username,
+      usernameLower: username.toLowerCase(),
       email: profileData.email || '',
       displayName: sanitise(profileData.displayName || ''),
+      displayNameLower: sanitise(profileData.displayName || '').toLowerCase(),
       firstName: sanitise(profileData.firstName || ''),
       lastName: sanitise(profileData.lastName || ''),
       phoneNumber: profileData.phoneNumber || '',
@@ -1187,10 +1189,16 @@ class ProfessionalUserService {
           if (isComplete) {
             userUpdate.profileCompletedAt = serverTimestamp();
           }
-          if (publicFields.displayName !== undefined && publicFields.displayName) userUpdate.displayName = publicFields.displayName;
+          if (publicFields.displayName !== undefined && publicFields.displayName) {
+            userUpdate.displayName = publicFields.displayName;
+            userUpdate.displayNameLower = String(publicFields.displayName).toLowerCase();
+          }
           if (publicFields.firstName !== undefined) userUpdate.firstName = publicFields.firstName;
           if (publicFields.lastName !== undefined) userUpdate.lastName = publicFields.lastName;
-          if (publicFields.username !== undefined && publicFields.username) userUpdate.username = publicFields.username;
+          if (publicFields.username !== undefined && publicFields.username) {
+            userUpdate.username = publicFields.username;
+            userUpdate.usernameLower = String(publicFields.username).toLowerCase();
+          }
           if (publicFields.photoURL !== undefined && publicFields.photoURL) userUpdate.photoURL = publicFields.photoURL;
           const mergedForTokens = {
             ...(existingUser.data() || {}),
@@ -1371,7 +1379,12 @@ class ProfessionalUserService {
           } else {
             transaction.set(newDoc, { userId, username: newUsername, updatedAt: serverTimestamp() });
           }
-          transaction.update(userDoc, { username: newUsername, updatedAt: serverTimestamp(), 'metadata.usernameUpdatedAt': serverTimestamp() });
+          transaction.update(userDoc, {
+            username: newUsername,
+            usernameLower: newUsername.toLowerCase(),
+            updatedAt: serverTimestamp(),
+            'metadata.usernameUpdatedAt': serverTimestamp(),
+          });
         });
         resolvedRenamedUsername = newUsername;
         delete sanitizedUpdates.username;
@@ -1453,6 +1466,13 @@ class ProfessionalUserService {
         creatorWrites[field] = value === null ? deleteField() : value;
       }
       await setDoc(creatorInfoRef, { ...creatorWrites, updatedAt: serverTimestamp() }, { merge: true });
+    }
+
+    if (typeof publicUpdates.displayName === 'string') {
+      publicUpdates.displayNameLower = publicUpdates.displayName.toLowerCase();
+    }
+    if (typeof publicUpdates.username === 'string') {
+      publicUpdates.usernameLower = publicUpdates.username.toLowerCase();
     }
 
     const updatePayload = {

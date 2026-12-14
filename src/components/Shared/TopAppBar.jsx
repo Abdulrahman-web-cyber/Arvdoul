@@ -641,6 +641,7 @@ export const TopAppBar = ({
     if (path.startsWith("/spaces")) return "Audio Spaces";
     if (path.startsWith("/sounds")) return "Sounds & Music";
     if (path.startsWith("/help")) return "Help Center";
+    if (path.startsWith("/explore") || path.startsWith("/discover")) return "Explore";
     if (path.startsWith("/search")) return "Search";
     if (path === "/messages") return "Messages";
     if (path === "/messages/new") return "New Conversation";

@@ -130,7 +130,7 @@ export default function StoriesScreen() {
   const location = useLocation();
   const { highlightId: routeHighlightId, storyId: routeStoryId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
@@ -331,8 +331,8 @@ export default function StoriesScreen() {
         ]);
         creators = new Map(profiles.map((p) => [p.id, p]));
         follows = edges;
-      } catch {
-        toast.error('Some creator details could not be loaded.');
+      } catch (hydErr) {
+        __log.warn('[Vibes] Creator profile hydration partial:', hydErr?.message);
       }
     }
 
@@ -429,16 +429,23 @@ export default function StoriesScreen() {
 
   // Load Vibes from storyService (instant cached SWR snapshot + warm cache + live refresh)
   useEffect(() => {
+    if (authLoading) return undefined;
+    if (!user?.uid) {
+      setStoriesLoading(false);
+      setInitialFeedSettled(true);
+      setStoriesError(null);
+      return undefined;
+    }
     let cancelled = false;
     const svc = getStoryService();
-    const warmDirectory = user?.uid ? readWarmStories(user.uid, 'directory') : null;
+    const warmDirectory = readWarmStories(user.uid, 'directory');
     let hasInstantSnapshot = Array.isArray(warmDirectory) && warmDirectory.length > 0;
     if (hasInstantSnapshot) {
       setStories(warmDirectory);
       setStoriesLoading(false);
     }
 
-    const cachedSnapshot = svc.getCachedFeedSnapshot?.(user?.uid || '', { limit: 24 });
+    const cachedSnapshot = svc.getCachedFeedSnapshot?.(user.uid, { limit: 24 });
     if (cachedSnapshot?.groups?.length) {
       hasInstantSnapshot = true;
       hydrateCreatorGroups(cachedSnapshot.groups).then((mapped) => {
@@ -447,7 +454,7 @@ export default function StoriesScreen() {
         setFeedHasMore(Boolean(cachedSnapshot.hasMore));
         setFeedLastDocId(cachedSnapshot.lastDocId || null);
         setStoriesLoading(false);
-        if (user?.uid) writeWarmStories(user.uid, mapped, 'directory');
+        writeWarmStories(user.uid, mapped, 'directory');
       });
     }
 
@@ -455,7 +462,7 @@ export default function StoriesScreen() {
       try {
         if (!hasInstantSnapshot) setStoriesLoading(true);
         setStoriesError(null);
-        const feed = await svc.getStoriesFeed(user?.uid || '', { cacheFirst: false, limit: 24 });
+        const feed = await svc.getStoriesFeed(user.uid, { cacheFirst: false, limit: 24 });
         if (cancelled) return;
         const groups = feed?.groups || [];
         const mapped = await hydrateCreatorGroups(groups);
@@ -464,7 +471,7 @@ export default function StoriesScreen() {
         setStories(mapped);
         setFeedHasMore(Boolean(feed?.hasMore));
         setFeedLastDocId(feed?.lastDocId || null);
-        if (user?.uid) writeWarmStories(user.uid, mapped, 'directory');
+        writeWarmStories(user.uid, mapped, 'directory');
       } catch (err) {
         if (!cancelled && !hasInstantSnapshot) {
           setStoriesError(err?.message || 'Could not load Vibes.');
@@ -479,13 +486,13 @@ export default function StoriesScreen() {
     };
     load();
     return () => { cancelled = true; };
-  }, [user?.uid, storiesNonce, hydrateCreatorGroups]);
+  }, [authLoading, user?.uid, storiesNonce, hydrateCreatorGroups]);
 
   const handleLoadMoreFeed = async () => {
-    if (!feedHasMore || loadingMore || !feedLastDocId) return;
+    if (!user?.uid || !feedHasMore || loadingMore || !feedLastDocId) return;
     setLoadingMore(true);
     try {
-      const next = await getStoryService().getStoriesFeed(user?.uid || '', {
+      const next = await getStoryService().getStoriesFeed(user.uid, {
         cacheFirst: false,
         limit: 24,
         lastDocId: feedLastDocId,
@@ -555,11 +562,13 @@ export default function StoriesScreen() {
           eventData: st.eventData || null,
           music: st.music || null,
           stickers: st.stickers || null,
+          isHighlight: true,
         })).filter((st) => st.url || st.type === 'text' || st.type === 'event');
         if (!items.length) return;
         const first = res.stories[0];
         setHighlightGroup({
           id: `highlight_${targetId}`,
+          isHighlight: true,
           user: {
             id: first.userId || '',
             name: first.authorName || 'Highlight',
@@ -853,10 +862,17 @@ export default function StoriesScreen() {
     return true;
   }, [isOwnStory, user?.uid, activeCreatorRel, inCloseCircle, currentStory?.user?.isFollowing, currentStory?.user?.isFriend]);
 
-  const canReactToCurrent = !archivedPreviewGroup && currentItem?.allowReactions !== false && viewerSatisfiesPolicy(currentItem?.whoCanReact, currentItem);
-  const canReplyToCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowReplies !== false && currentItem?.allowComments !== false && viewerSatisfiesPolicy(currentItem?.whoCanReply, currentItem);
+  const isReadOnlySnapshot = Boolean(
+    archivedPreviewGroup ||
+    highlightGroup ||
+    currentStory?.isHighlight ||
+    currentItem?.isHighlight ||
+    currentItem?.isArchived
+  );
+  const canReactToCurrent = !isReadOnlySnapshot && currentItem?.allowReactions !== false && viewerSatisfiesPolicy(currentItem?.whoCanReact, currentItem);
+  const canReplyToCurrent = !isOwnStory && !isReadOnlySnapshot && currentItem?.allowReplies !== false && currentItem?.allowComments !== false && viewerSatisfiesPolicy(currentItem?.whoCanReply, currentItem);
   const canShareCurrent = !archivedPreviewGroup && currentItem?.visibility !== 'private' && viewerSatisfiesPolicy(currentItem?.whoCanShare, currentItem);
-  const canGiftCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowGifts !== false && viewerSatisfiesPolicy(currentItem?.whoCanSendGifts, currentItem);
+  const canGiftCurrent = !isOwnStory && !isReadOnlySnapshot && currentItem?.allowGifts !== false && viewerSatisfiesPolicy(currentItem?.whoCanSendGifts, currentItem);
   const effectivePaused = isPaused || viewersOpen || highlightSheetOpen || giftSheetOpen || shareSheetOpen || confirmDeleteStory;
   const pollSticker = (currentItem?.stickers || []).find((s) => s.type === 'poll' && s.data?.pollId) || null;
   const quizSticker = (currentItem?.stickers || []).find((s) => s.type === 'quiz' && (s.data?.quizId || s.data?.id)) || null;
@@ -904,7 +920,7 @@ export default function StoriesScreen() {
   // Report view & mark item seen in state once per opened active item
   useEffect(() => {
     const storyId = currentItem?.id;
-    if (activeStoryIndex === null || !storyId || !user?.uid || archivedPreviewGroup) return;
+    if (activeStoryIndex === null || !storyId || !user?.uid || isReadOnlySnapshot) return;
     if (viewedIdsRef.current.has(storyId)) return;
     viewedIdsRef.current.add(storyId);
 
@@ -945,7 +961,7 @@ export default function StoriesScreen() {
     getStoryService()
       .reportStoryView(storyId, user.uid)
       .catch((err) => __log.warn('[Vibes] view report failed:', err?.message || err));
-  }, [activeStoryIndex, currentItem?.id, currentItem?.isSponsored, currentItem?.campaignId, currentStory?.id, currentStory?.isSponsored, currentStory?.campaignId, user?.uid, archivedPreviewGroup]);
+  }, [activeStoryIndex, currentItem?.id, currentItem?.isSponsored, currentItem?.campaignId, currentStory?.id, currentStory?.isSponsored, currentStory?.campaignId, user?.uid, isReadOnlySnapshot]);
 
   // Countdown ticker when countdown sticker is active
   useEffect(() => {
@@ -1079,7 +1095,10 @@ export default function StoriesScreen() {
           ctaText: st.ctaText || '',
           ctaUrl: st.ctaUrl || '',
           eventData: st.eventData || null,
+          music: st.music || null,
+          stickers: st.stickers || null,
           seen: true,
+          isArchived: true,
         },
       ],
     });
@@ -1305,7 +1324,7 @@ export default function StoriesScreen() {
   const currentPollSticker = (currentItem?.stickers || []).find((s) => s.type === 'poll' && s.data?.pollId);
   const currentPollId = currentPollSticker?.data?.pollId || null;
   useEffect(() => {
-    if (!currentPollId || !currentItem?.id || !user?.uid) {
+    if (!currentPollId || !currentItem?.id || !user?.uid || isReadOnlySnapshot) {
       setPoll({ loading: false, data: null, voted: null, error: null });
       return;
     }
@@ -1321,7 +1340,7 @@ export default function StoriesScreen() {
         if (!cancelled) setPoll({ loading: false, data: null, voted: null, error: err?.message || 'Could not load the poll.' });
       });
     return () => { cancelled = true; };
-  }, [currentItem?.id, currentPollId, user?.uid]);
+  }, [currentItem?.id, currentPollId, user?.uid, isReadOnlySnapshot]);
 
   const handleVotePoll = async (optionIndex) => {
     if (!poll.data || poll.voted !== null || !currentItem?.id || poll.data.id == null) return;
@@ -1343,7 +1362,7 @@ export default function StoriesScreen() {
   // Load current item's quiz
   const currentQuizId = quizSticker?.data?.quizId || quizSticker?.data?.id || null;
   useEffect(() => {
-    if (!currentQuizId || !currentItem?.id || !user?.uid) {
+    if (!currentQuizId || !currentItem?.id || !user?.uid || isReadOnlySnapshot) {
       setQuiz({ loading: false, data: null, answered: null, reward: 0, error: null });
       return;
     }
@@ -1359,7 +1378,7 @@ export default function StoriesScreen() {
         if (!cancelled) setQuiz({ loading: false, data: null, answered: null, reward: 0, error: err?.message || 'Could not load the quiz.' });
       });
     return () => { cancelled = true; };
-  }, [currentItem?.id, currentQuizId, user?.uid]);
+  }, [currentItem?.id, currentQuizId, user?.uid, isReadOnlySnapshot]);
 
   const handleAnswerQuiz = async (optionIndex) => {
     if (!quiz.data || quiz.answered !== null || !currentItem?.id || quiz.data.id == null) return;
@@ -1393,7 +1412,7 @@ export default function StoriesScreen() {
   // Load current item's emoji slider
   const currentSliderId = emojiSliderSticker?.data?.sliderId || emojiSliderSticker?.data?.id || null;
   useEffect(() => {
-    if (!currentSliderId || !currentItem?.id || !user?.uid) {
+    if (!currentSliderId || !currentItem?.id || !user?.uid || isReadOnlySnapshot) {
       setEmojiSlider({ loading: false, data: null, voted: false, draftValue: 65, submitting: false, error: null });
       return;
     }
@@ -1419,7 +1438,7 @@ export default function StoriesScreen() {
         }
       });
     return () => { cancelled = true; };
-  }, [currentItem?.id, currentSliderId, user?.uid]);
+  }, [currentItem?.id, currentSliderId, user?.uid, isReadOnlySnapshot]);
 
   const handleSubmitEmojiSlider = async () => {
     if (!emojiSlider.data || emojiSlider.voted || emojiSlider.submitting || !currentItem?.id || !emojiSlider.data.id) return;
@@ -1474,7 +1493,7 @@ export default function StoriesScreen() {
       const pct = Math.min(100, (elapsedMs / durationMs) * 100);
       setStoryProgress(pct);
       if (pct >= 100) {
-        if (currentItem?.id) {
+        if (currentItem?.id && !isReadOnlySnapshot && !currentItem?.isSponsored && !String(currentItem.id).startsWith('camp_')) {
           getStoryService().reportStoryCompletion(currentItem.id).catch((e) => {
             __log.warn('[Vibes] completion not reported:', e?.message);
           });
@@ -1491,7 +1510,7 @@ export default function StoriesScreen() {
     };
     // Intentionally depend on slide change / pause / buffering, not storyProgress itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeStoryIndex, activeItemIndex, effectivePaused, isVideoBuffering, currentStory?.id, currentItem?.id, currentItem?.type, advanceItemOrGroup]);
+  }, [activeStoryIndex, activeItemIndex, effectivePaused, isVideoBuffering, currentStory?.id, currentItem?.id, currentItem?.type, isReadOnlySnapshot, advanceItemOrGroup]);
 
   // Background music playback for non-audio Vibes (standalone audio Vibes play inside VibeRenderer)
   useEffect(() => {
@@ -1575,15 +1594,16 @@ export default function StoriesScreen() {
     const rect = e.currentTarget.getBoundingClientRect();
     const isRight = (endX - rect.left) > rect.width / 2;
     const svc = getStoryService();
+    const canTrackAnalytics = Boolean(currentItem?.id && !isReadOnlySnapshot && !currentItem?.isSponsored && !String(currentItem.id).startsWith('camp_'));
     if (isRight) {
-      if (currentItem?.id) {
+      if (canTrackAnalytics) {
         svc.trackStoryAnalytics(currentItem.id, 'forward').catch((err) => {
           __log.warn('Vibe forward analytics not buffered', err?.message);
         });
       }
       advanceItemOrGroup();
     } else {
-      if (currentItem?.id) {
+      if (canTrackAnalytics) {
         svc.trackStoryAnalytics(currentItem.id, 'back').catch((err) => {
           __log.warn('Vibe back analytics not buffered', err?.message);
         });
@@ -2346,7 +2366,7 @@ export default function StoriesScreen() {
                       <Bookmark className="w-4 h-4" />
                     </button>
                   )}
-                  {isOwnStory && !archivedPreviewGroup && (
+                  {isOwnStory && !isReadOnlySnapshot && (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteStory(true)}
@@ -2416,7 +2436,7 @@ export default function StoriesScreen() {
                     onVideoBuffering={setIsVideoBuffering}
                     onVideoProgress={({ progressPercent }) => setStoryProgress(progressPercent)}
                     onVideoEnded={() => {
-                      if (currentItem?.id) {
+                      if (currentItem?.id && !isReadOnlySnapshot && !currentItem?.isSponsored && !String(currentItem.id).startsWith('camp_')) {
                         getStoryService().reportStoryCompletion(currentItem.id).catch((e) => {
                           __log.warn('[Vibes] completion not reported:', e?.message);
                         });

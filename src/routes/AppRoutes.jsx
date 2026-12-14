@@ -59,6 +59,7 @@ const LevelRoadmapScreen = lazyWithRetry(() => import("../screens/Profile/LevelR
 const PostDetails = lazyWithRetry(() => import("../screens/PostDetails.jsx"), "PostDetails");
 const SettingsScreen = lazyWithRetry(() => import("../screens/SettingsScreen.jsx"), "SettingsScreen");
 const SearchScreen = lazyWithRetry(() => import("../screens/SearchScreen.jsx"), "SearchScreen");
+const ExploreScreen = lazyWithRetry(() => import("../screens/ExploreScreen.jsx"), "ExploreScreen");
 const SavedScreen = lazyWithRetry(() => import("../screens/SavedScreen.jsx"), "SavedScreen");
 const CollectionsScreen = lazyWithRetry(() => import("../screens/CollectionsScreen.jsx"), "CollectionsScreen");
 const LiveScreen = lazyWithRetry(() => import("../screens/LiveScreen.jsx"), "LiveScreen");
@@ -1474,8 +1475,24 @@ export default function AppRoutes() {
       <Route path="/challenges" element={<Navigate to="/rankings" replace />} />
       <Route path="/change-password" element={<Navigate to="/settings" replace />} />
       <Route path="/create-highlight" element={<Navigate to="/profile/highlights" replace />} />
-      <Route path="/explore" element={<Navigate to="/search" replace />} />
-      <Route path="/discover" element={<Navigate to="/search" replace />} />
+      <Route path="/explore" element={
+        <ProtectedRoute>
+          <SectionErrorBoundary sectionName="Explore">
+            <Suspense fallback={<RouteFallback />}>
+              <ExploreScreen />
+            </Suspense>
+          </SectionErrorBoundary>
+        </ProtectedRoute>
+      } />
+      <Route path="/discover" element={
+        <ProtectedRoute>
+          <SectionErrorBoundary sectionName="Explore">
+            <Suspense fallback={<RouteFallback />}>
+              <ExploreScreen />
+            </Suspense>
+          </SectionErrorBoundary>
+        </ProtectedRoute>
+      } />
       <Route path="/trending" element={<Navigate to="/home" replace />} />
       <Route path="/email-verification" element={<Navigate to="/verify-email" replace />} />
       <Route path="/analytics" element={<Navigate to="/profile/analytics" replace />} />

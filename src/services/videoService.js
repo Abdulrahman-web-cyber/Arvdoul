@@ -1385,11 +1385,14 @@ class UltimateVideoService {
       const servedIds = new Set(pageItems.map((item) => item.id));
       const servedPostDocs = postDocs.filter((d) => servedIds.has(d.id));
       const servedVideoDocs = legacyDocs.filter((d) => servedIds.has(d.id));
-      const lastServedPostDoc = servedPostDocs[servedPostDocs.length - 1] || null;
-      const lastServedVideoDoc = servedVideoDocs[servedVideoDocs.length - 1] || null;
+      const lastServedPostDoc = servedPostDocs[servedPostDocs.length - 1]
+        || (pageItems.length === 0 && postDocs.length > 0 ? postDocs[postDocs.length - 1] : null);
+      const lastServedVideoDoc = servedVideoDocs[servedVideoDocs.length - 1]
+        || (pageItems.length === 0 && legacyDocs.length > 0 ? legacyDocs[legacyDocs.length - 1] : null);
       // The token always carries both anchors. A source with no served doc
       // keeps its previous anchor (null on page 1), so unserved-but-fetched
-      // rows are retried instead of skipped.
+      // rows are retried instead of skipped — unless the whole page was filtered
+      // out, in which case we advance past the scanned batch so scrolling never stalls.
       const nextCursor = encodeVideoCursor(lastServedPostDoc?.id, lastServedVideoDoc?.id);
       return {
         success: true,

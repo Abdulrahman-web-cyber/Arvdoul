@@ -16,7 +16,9 @@ const functions = require('firebase-functions');
 const { log, logger } = require('./logger');
 const admin = require('firebase-admin');
 const algoliasearch = require('algoliasearch');
-const { getRuntimeConfig } = require('./auth');
+const { getRuntimeConfig, getUserIdFromContext } = require('./auth');
+const { checkRateLimit } = require('./rateLimit');
+const { readMutualBlockIds, readAllEdgeIds } = require('./graphHelpers');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -329,3 +331,212 @@ exports.batchReindex = functions.pubsub
     log('info', 'Reindex completed', { users, posts, videos });
     return null;
   });
+
+// ----------------------------------------------------------------------
+//  5. searchGlobalUsers – authenticated worldwide user discovery callable
+// ----------------------------------------------------------------------
+function projectPublicUserHit(userId, data = {}, viewerId = null, score = 0) {
+  const infoScope = data?.privacy?.profileInfo || data?.profile?.privacy?.profileInfo || 'EVERYONE';
+  const infoPublic = userId === viewerId || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+  return {
+    objectID: userId,
+    id: userId,
+    uid: userId,
+    type: 'user',
+    username: data.username || '',
+    displayName: data.displayName || data.name || '',
+    photoURL: data.photoURL || null,
+    followerCount: Number(data.followerCount) || 0,
+    followingCount: Number(data.followingCount) || 0,
+    isVerified: Boolean(data.isVerified),
+    isCreator: Boolean(data.isCreator),
+    isPrivate: data.isPrivate === true,
+    creatorCategory: data.creatorCategory || null,
+    bio: infoPublic ? (data.bio || '') : '',
+    location: infoPublic ? (data.location || '') : '',
+    website: infoPublic ? (data.website || '') : '',
+    tagline: infoPublic ? (data.tagline || '') : '',
+    profession: infoPublic ? (data.profession || '') : '',
+    links: infoPublic && Array.isArray(data.links) ? data.links : [],
+    _score: score,
+  };
+}
+
+function scoreUserMatch(data = {}, cleanQ = '', tokens = [], viewerId = null, userId = null) {
+  const infoScope = data?.privacy?.profileInfo || data?.profile?.privacy?.profileInfo || 'EVERYONE';
+  const infoPublic = userId === viewerId || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+  const uName = String(data.username || '').toLowerCase();
+  const dName = String(data.displayName || data.name || '').toLowerCase();
+  const category = String(data.creatorCategory || '').toLowerCase();
+  const extra = infoPublic
+    ? `${data.bio || ''} ${data.profession || ''} ${data.location || ''} ${data.firstName || ''} ${data.lastName || ''}`.toLowerCase()
+    : '';
+  const combined = `${uName} ${dName} ${category} ${extra}`;
+
+  if (!cleanQ && tokens.length === 0) {
+    return 1 + Math.log10((Number(data.followerCount) || 0) + 1) + (data.isVerified ? 1.5 : 0) + (data.isCreator ? 1 : 0);
+  }
+
+  let score = 0;
+  if (cleanQ) {
+    if (uName === cleanQ) score += 30;
+    else if (uName.startsWith(cleanQ)) score += 20;
+    else if (uName.includes(cleanQ)) score += 10;
+
+    if (dName === cleanQ) score += 24;
+    else if (dName.startsWith(cleanQ)) score += 16;
+    else if (dName.includes(cleanQ)) score += 9;
+  }
+
+  let matchedTokenCount = 0;
+  for (const tok of tokens) {
+    if (combined.includes(tok)) {
+      matchedTokenCount += 1;
+      score += 4;
+    }
+  }
+  if (tokens.length > 1 && matchedTokenCount === tokens.length) {
+    score += 6;
+  }
+  if (score <= 0) return 0;
+  if (data.isVerified) score += 1.5;
+  if (data.isCreator) score += 0.75;
+  score += Math.min(3, Math.log10((Number(data.followerCount) || 0) + 1) * 0.6);
+  return score;
+}
+
+exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'searchGlobalUsers', 60, 60000);
+
+  const rawQuery = typeof data?.query === 'string' ? data.query.trim().slice(0, 120) : '';
+  const cleanQ = rawQuery.toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ').trim();
+  const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, 8);
+  const limitCount = Math.min(Math.max(Number(data?.limit) || 20, 1), 50);
+  const verifiedOnly = Boolean(data?.verifiedOnly);
+  const sortBy = typeof data?.sortBy === 'string' ? data.sortBy : 'relevance';
+  const scanCursor = typeof data?.scanCursor === 'string' ? data.scanCursor.trim().slice(0, 128) : '';
+
+  const [blockedIds, mutedIds] = await Promise.all([
+    readMutualBlockIds(uid),
+    readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
+  ]);
+  const hiddenIds = new Set([...blockedIds, ...mutedIds]);
+
+  const db = admin.firestore();
+  const usersRef = db.collection('users');
+  const candidateMap = new Map();
+  const fetchCap = Math.min(limitCount * 2, 60);
+
+  const addCandidate = (id, docData, explicitScore = null) => {
+    if (!id || !docData) return;
+    if (hiddenIds.has(id)) return;
+    if (docData.isDeleted === true) return;
+    const acctStatus = String(docData.accountStatus || 'active').toLowerCase();
+    if (acctStatus === 'deleted' || acctStatus === 'banned' || acctStatus === 'suspended') return;
+    if (verifiedOnly && docData.isVerified !== true) return;
+
+    const computedScore = explicitScore !== null
+      ? explicitScore
+      : scoreUserMatch(docData, cleanQ, tokens, uid, id);
+    if (tokens.length > 0 && computedScore <= 0) return;
+
+    const existing = candidateMap.get(id);
+    if (!existing || computedScore > existing._score) {
+      candidateMap.set(id, projectPublicUserHit(id, docData, uid, computedScore));
+    }
+  };
+
+  // 1. Query Algolia users index if configured and initial page
+  if (userIndex && !scanCursor) {
+    try {
+      const algoliaRes = await userIndex.search(cleanQ, {
+        hitsPerPage: fetchCap,
+        ...(verifiedOnly ? { filters: 'isVerified:true' } : {}),
+      });
+      for (const hit of algoliaRes?.hits || []) {
+        const hitId = hit.objectID || hit.id;
+        addCandidate(hitId, hit);
+      }
+    } catch (err) {
+      logger.warn('searchGlobalUsers Algolia fallback triggered', { error: err?.message });
+    }
+  }
+
+  // 2. Indexed Firestore queries (lowercase prefixes, searchTokens, legacy casing)
+  if (!scanCursor) {
+    const queryTasks = [];
+    if (tokens.length > 0) {
+      const firstToken = tokens[0];
+      const searchToken = firstToken.replace(/[^a-z0-9]/g, '') || firstToken;
+      if (searchToken.length >= 2) {
+        queryTasks.push(usersRef.where('searchTokens', 'array-contains', searchToken).limit(fetchCap).get());
+      }
+      queryTasks.push(
+        usersRef.where('usernameLower', '>=', firstToken).where('usernameLower', '<=', `${firstToken}\uf8ff`).orderBy('usernameLower').limit(fetchCap).get(),
+        usersRef.where('displayNameLower', '>=', firstToken).where('displayNameLower', '<=', `${firstToken}\uf8ff`).orderBy('displayNameLower').limit(fetchCap).get(),
+        usersRef.where('username', '>=', firstToken).where('username', '<=', `${firstToken}\uf8ff`).orderBy('username').limit(fetchCap).get(),
+        usersRef.where('displayName', '>=', firstToken).where('displayName', '<=', `${firstToken}\uf8ff`).orderBy('displayName').limit(fetchCap).get(),
+      );
+      const capFirst = firstToken.charAt(0).toUpperCase() + firstToken.slice(1);
+      if (capFirst !== firstToken) {
+        queryTasks.push(
+          usersRef.where('username', '>=', capFirst).where('username', '<=', `${capFirst}\uf8ff`).orderBy('username').limit(fetchCap).get(),
+          usersRef.where('displayName', '>=', capFirst).where('displayName', '<=', `${capFirst}\uf8ff`).orderBy('displayName').limit(fetchCap).get(),
+        );
+      }
+    } else if (sortBy === 'newest') {
+      queryTasks.push(usersRef.orderBy('createdAt', 'desc').limit(fetchCap).get());
+    } else {
+      queryTasks.push(usersRef.orderBy('followerCount', 'desc').limit(fetchCap).get());
+    }
+
+    const settled = await Promise.allSettled(queryTasks);
+    for (const outcome of settled) {
+      if (outcome.status !== 'fulfilled' || !outcome.value) continue;
+      outcome.value.docs.forEach((docSnap) => addCandidate(docSnap.id, docSnap.data()));
+    }
+  }
+
+  // 3. Global bounded directory sweep for distant/legacy profiles without searchTokens
+  let nextScanCursor = null;
+  if (tokens.length > 0 && (scanCursor || candidateMap.size < limitCount)) {
+    const SCAN_PAGE_SIZE = 200;
+    const MAX_SCAN_PAGES = 3;
+    let cursorId = scanCursor || null;
+    for (let pageIdx = 0; pageIdx < MAX_SCAN_PAGES; pageIdx++) {
+      let sweepQuery = usersRef.orderBy(admin.firestore.FieldPath.documentId()).limit(SCAN_PAGE_SIZE);
+      if (cursorId) sweepQuery = sweepQuery.startAfter(cursorId);
+      const sweepSnap = await sweepQuery.get();
+      if (sweepSnap.empty) {
+        nextScanCursor = null;
+        break;
+      }
+      sweepSnap.docs.forEach((docSnap) => addCandidate(docSnap.id, docSnap.data()));
+      const lastDoc = sweepSnap.docs[sweepSnap.docs.length - 1];
+      if (sweepSnap.size < SCAN_PAGE_SIZE) {
+        nextScanCursor = null;
+        break;
+      }
+      cursorId = lastDoc.id;
+      nextScanCursor = cursorId;
+      if (candidateMap.size >= limitCount) break;
+    }
+  }
+
+  const users = Array.from(candidateMap.values());
+  if (sortBy === 'followers_desc' || sortBy === 'popular') {
+    users.sort((a, b) => (b.followerCount || 0) - (a.followerCount || 0) || b._score - a._score);
+  } else {
+    users.sort((a, b) => b._score - a._score || (b.followerCount || 0) - (a.followerCount || 0));
+  }
+
+  const sliced = users.slice(0, limitCount);
+  const hasMore = Boolean(nextScanCursor) || users.length > limitCount;
+  return {
+    success: true,
+    users: sliced,
+    nextCursor: nextScanCursor,
+    hasMore,
+  };
+});

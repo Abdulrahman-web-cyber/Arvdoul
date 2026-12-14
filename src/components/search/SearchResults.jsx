@@ -87,6 +87,7 @@ const SearchResults = memo(({
   activeFilterCount = 0,
   onClearSearch,
   onOpenFilters,
+  onExploreClick = null,
   vibeRingMap = null,
   onStoryPress = null,
 }) => {
@@ -240,12 +241,12 @@ const SearchResults = memo(({
                   type="button"
                   onClick={onClearSearch}
                   className={cn(
-                    'min-h-[44px] px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 font-semibold cursor-pointer',
+                    'min-h-[44px] px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 font-semibold whitespace-nowrap cursor-pointer',
                     isDark ? 'bg-white/[0.06] text-slate-300 hover:bg-white/10 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                   )}
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
-                  <span>Explore</span>
+                  <span>Reset</span>
                 </button>
               )}
             </div>
@@ -261,6 +262,8 @@ const SearchResults = memo(({
           icon={Search}
           title="No results found"
           description={query ? `No results for "${query}"` : "Try a different search term or browse another category"}
+          actionLabel={onExploreClick ? "Open Explore Hub" : undefined}
+          onAction={onExploreClick || undefined}
         />
       ) : (
         <div className="space-y-3">
@@ -469,12 +472,14 @@ const UserResult = memo(({
             <CheckCircle2 className="w-4 h-4 text-sky-400 flex-shrink-0" aria-label="Verified" />
           )}
         </div>
-        {handle && (
+        {(handle || result.creatorCategory || result.profession) && (
           <p className={cn(
             'text-xs sm:text-sm truncate',
             isDark ? 'text-slate-400' : 'text-slate-500'
           )}>
-            @{handle}
+            {handle ? `@${handle}` : ''}
+            {handle && (result.creatorCategory || result.profession) ? ' · ' : ''}
+            {result.creatorCategory || result.profession || ''}
           </p>
         )}
         {result.bio && (
@@ -502,7 +507,7 @@ const UserResult = memo(({
           }}
           aria-label={`${followLabel} ${displayName}`}
           className={cn(
-            'min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+            'min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
             resolvedState === 'following' || resolvedState === 'requested'
               ? isDark
                 ? 'bg-white/10 border border-white/15 text-white hover:bg-white/15'
@@ -757,8 +762,8 @@ const DefaultResult = memo(({ result, isDark }) => {
             </span>
           ) : result.type ? (
             <span className={cn(
-              'text-[11px] font-medium px-2 py-0.5 rounded-full capitalize shrink-0',
-              isDark ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-600'
+              'text-[11px] font-semibold uppercase tracking-wide shrink-0',
+              isDark ? 'text-slate-400' : 'text-slate-500'
             )}>
               {result.type}
             </span>

@@ -319,13 +319,15 @@ class AnalyticsBuffer {
 // carry a whole community `members` map or an event `attendees` map, so only
 // display/authorization fields leave the service.
 const SEARCH_RAW_FIELDS = new Set([
-  'objectID', 'id', 'type', 'authorId', 'authorName', 'authorPhoto', 'authorIsPrivate',
+  'objectID', 'id', 'uid', 'type', 'authorId', 'authorName', 'authorPhoto', 'authorIsPrivate',
   'userId', 'creatorId', 'createdBy', 'organizerId', 'displayName', 'name', 'username',
-  'handle', 'photoURL', 'title', 'text', 'content', 'caption', 'description', 'bio',
+  'handle', 'photoURL', 'title', 'text', 'content', 'caption', 'description', 'bio', 'tagline',
+  'website', 'profession', 'creatorCategory', 'isPrivate',
   'mediaURL', 'mediaUrl', 'thumbnailUrl', 'image', 'images', 'videoUrl', 'audioUrl',
   'createdAt', 'updatedAt', 'startDate', 'endDate', 'location', 'event', 'hashtags',
-  'tags', 'category', 'communityId', 'memberCount', 'membersCount', 'likeCount',
-  'commentCount', 'shareCount', 'viewCount', 'likes', 'comments', 'shares', 'views',
+  'tags', 'category', 'communityId', 'memberCount', 'membersCount', 'followerCount',
+  'followers', 'followingCount', 'likeCount', 'commentCount', 'shareCount', 'viewCount',
+  'likes', 'comments', 'shares', 'views',
   'isVerified', 'isCreator', 'status', 'visibility', 'price', 'currency', 'url',
   'slug', 'coverImage', 'score', '_score', '_isSponsored', 'sponsored',
   '_highlightResult', 'highlight', 'reason',
@@ -923,13 +925,18 @@ class UltimateSearchService {
     const indexTasks = indices.map(async (baseIndex) => {
       let hits = [];
       let lastSnapshot = null;
+      let hasMoreOverride = null;
       const indexCursor = cursorByIndex?.[baseIndex] || null;
 
       switch (baseIndex) {
         case SEARCH_CONFIG.BASE_INDICES.USERS:
-        case 'people':
-          ({ hits, lastSnapshot } = await this._firestoreSearchUsers(query, limitCount, indexCursor, filterOpts));
+        case 'people': {
+          const userRes = await this._firestoreSearchUsers(query, limitCount, indexCursor, filterOpts);
+          hits = userRes.hits;
+          lastSnapshot = userRes.lastSnapshot;
+          if (typeof userRes.hasMore === 'boolean') hasMoreOverride = userRes.hasMore;
           break;
+        }
         case SEARCH_CONFIG.BASE_INDICES.POSTS:
           ({ hits, lastSnapshot } = await this._firestoreSearchPosts(query, limitCount, indexCursor, filterOpts));
           break;
@@ -965,13 +972,13 @@ class UltimateSearchService {
       }
       const rawCount = hits.length;
       hits = this._applySortAndFilters(hits, filterOpts);
-      return { baseIndex, hits, lastSnapshot, rawCount };
+      return { baseIndex, hits, lastSnapshot, rawCount, hasMoreOverride };
     });
 
     const settled = await Promise.allSettled(indexTasks);
     for (const outcome of settled) {
       if (outcome.status !== 'fulfilled' || !outcome.value) continue;
-      const { baseIndex, hits, lastSnapshot, rawCount } = outcome.value;
+      const { baseIndex, hits, lastSnapshot, rawCount, hasMoreOverride } = outcome.value;
       const type = SEARCH_CONFIG.TYPE_MAP[baseIndex] || (baseIndex === 'people' ? 'user' : baseIndex.slice(0, -1));
       const maxScore = Math.max(...(hits.map(h => h._score || 0.1).concat(0.1)));
       resultsByType[baseIndex] = hits.map(hit => ({
@@ -986,18 +993,27 @@ class UltimateSearchService {
       // Pagination is driven by what Firestore returned, not by client-side
       // facet/visibility filtering; otherwise a page whose filtered hits are
       // few reports hasMore:false and the remaining results are unreachable.
-      resultsByType[`_${baseIndex}_metadata`] = { nbHits: null, maxScore, hasMore: rawCount === limitCount };
+      resultsByType[`_${baseIndex}_metadata`] = {
+        nbHits: null,
+        maxScore,
+        hasMore: typeof hasMoreOverride === 'boolean' ? hasMoreOverride : rawCount === limitCount,
+      };
     }
     return { resultsByType, nextCursorByIndex };
   }
 
   async _firestoreSearchUsers(queryStr, limitCount, cursorSnapshot, { facetFilters, sortBy } = {}) {
     const usersRef = collection(this.firestore, 'users');
-    const cleanQ = String(queryStr || '').trim().toLowerCase().replace(/^@/, '');
+    const cleanQ = String(queryStr || '').trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const verifiedOnly = Array.isArray(facetFilters) && facetFilters.includes('isVerified:true');
+    const isStringScanCursor = typeof cursorSnapshot === 'string' && cursorSnapshot.length > 0;
+    const firestoreDocCursor = isStringScanCursor ? null : cursorSnapshot;
+    const viewerId = this._resolveViewerId();
+
     const docMap = new Map();
     const snapshotById = new Map();
+    const callableHitMap = new Map();
     const addDocs = (arr) => {
       if (!Array.isArray(arr)) return;
       for (const d of arr) {
@@ -1006,16 +1022,57 @@ class UltimateSearchService {
       }
     };
     let lastSnapshot = null;
+    let globalNextCursor = null;
+    let globalHasMore = null;
 
-    if (tokens.length > 0) {
+    // Server-side global user directory search reaches every user on Arvdoul
+    // regardless of distance, scan cap, or legacy missing searchTokens.
+    const callableTask = viewerId && (tokens.length > 0 || sortBy === 'followers_desc' || isStringScanCursor)
+      ? import('./callableService.js')
+          .then(({ callFunction, FUNCTIONS }) =>
+            callFunction(FUNCTIONS.SEARCH_GLOBAL_USERS, {
+              query: queryStr || '',
+              limit: limitCount,
+              verifiedOnly,
+              sortBy: sortBy || 'relevance',
+              scanCursor: isStringScanCursor ? cursorSnapshot : null,
+            })
+          )
+          .catch((err) => {
+            logger.debug('[Search] global user callable unavailable; using client Firestore index queries', { error: err?.message });
+            return null;
+          })
+      : Promise.resolve(null);
+
+    if (tokens.length > 0 && !isStringScanCursor) {
       const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
       const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
       const userQueries = [
+        ...(searchToken.length >= 2
+          ? [{
+              label: 'token',
+              run: () => {
+                const constraints = [where('searchTokens', 'array-contains', searchToken)];
+                if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+                constraints.push(firestoreLimit(limitCount));
+                return getDocs(firestoreQuery(usersRef, ...constraints));
+              },
+            }]
+          : []),
         {
-          label: 'token',
+          label: 'usernameLower prefix',
           run: () => {
-            const constraints = [where('searchTokens', 'array-contains', searchToken)];
-            if (cursorSnapshot) constraints.push(startAfter(cursorSnapshot));
+            const constraints = [where('usernameLower', '>=', tokens[0]), where('usernameLower', '<=', tokens[0] + '\uf8ff'), orderBy('usernameLower')];
+            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+            constraints.push(firestoreLimit(limitCount));
+            return getDocs(firestoreQuery(usersRef, ...constraints));
+          },
+        },
+        {
+          label: 'displayNameLower prefix',
+          run: () => {
+            const constraints = [where('displayNameLower', '>=', tokens[0]), where('displayNameLower', '<=', tokens[0] + '\uf8ff'), orderBy('displayNameLower')];
+            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
             constraints.push(firestoreLimit(limitCount));
             return getDocs(firestoreQuery(usersRef, ...constraints));
           },
@@ -1024,27 +1081,57 @@ class UltimateSearchService {
           label: 'username prefix',
           run: () => {
             const constraints = [where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username')];
-            if (cursorSnapshot) constraints.push(startAfter(cursorSnapshot));
+            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+            constraints.push(firestoreLimit(limitCount));
+            return getDocs(firestoreQuery(usersRef, ...constraints));
+          },
+        },
+        {
+          label: 'displayName prefix',
+          run: () => {
+            const constraints = [where('displayName', '>=', tokens[0]), where('displayName', '<=', tokens[0] + '\uf8ff'), orderBy('displayName')];
+            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
             constraints.push(firestoreLimit(limitCount));
             return getDocs(firestoreQuery(usersRef, ...constraints));
           },
         },
       ];
       if (capPrefix !== tokens[0]) {
-        userQueries.push({
-          label: 'capitalized username prefix',
-          run: () => {
-            const constraints = [where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username')];
-            if (cursorSnapshot) constraints.push(startAfter(cursorSnapshot));
-            constraints.push(firestoreLimit(limitCount));
-            return getDocs(firestoreQuery(usersRef, ...constraints));
+        userQueries.push(
+          {
+            label: 'capitalized username prefix',
+            run: () => {
+              const constraints = [where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username')];
+              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              constraints.push(firestoreLimit(limitCount));
+              return getDocs(firestoreQuery(usersRef, ...constraints));
+            },
           },
-        });
+          {
+            label: 'capitalized displayName prefix',
+            run: () => {
+              const constraints = [where('displayName', '>=', capPrefix), where('displayName', '<=', capPrefix + '\uf8ff'), orderBy('displayName')];
+              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              constraints.push(firestoreLimit(limitCount));
+              return getDocs(firestoreQuery(usersRef, ...constraints));
+            },
+          }
+        );
       }
 
-      // Run the independent lookups together. They were sequential, so a cold
-      // search paid three round trips before the supplementary scan even began.
-      const settled = await Promise.allSettled(userQueries.map((queryDef) => queryDef.run()));
+      const [callableRes, settled] = await Promise.all([
+        callableTask,
+        Promise.allSettled(userQueries.map((queryDef) => queryDef.run())),
+      ]);
+      if (callableRes?.success && Array.isArray(callableRes.users)) {
+        callableRes.users.forEach((u) => {
+          const uidKey = u?.id || u?.uid || u?.objectID;
+          if (uidKey) callableHitMap.set(uidKey, { ...u, objectID: uidKey, id: uidKey });
+        });
+        globalNextCursor = callableRes.nextCursor || null;
+        if (typeof callableRes.hasMore === 'boolean') globalHasMore = callableRes.hasMore;
+      }
+
       settled.forEach((outcome, index) => {
         if (outcome.status !== 'fulfilled' || !outcome.value) {
           if (outcome.status === 'rejected') {
@@ -1058,13 +1145,13 @@ class UltimateSearchService {
         if (!lastSnapshot) lastSnapshot = snap.docs[snap.docs.length - 1];
       });
 
-      // Supplement with a bounded page scan only when the index queries found
-      // nothing, so a normal query does not pay for a 120-doc scan every time.
-      if (docMap.size === 0) {
+      // Supplement with a bounded page scan only when both index queries and
+      // global callable returned nothing (e.g. offline/emulator without Functions).
+      if (docMap.size === 0 && callableHitMap.size === 0) {
         const scanLimit = Math.min(Math.max(limitCount * 4, 80), 120);
         try {
-          const scanQ = cursorSnapshot
-            ? firestoreQuery(usersRef, startAfter(cursorSnapshot), firestoreLimit(scanLimit))
+          const scanQ = firestoreDocCursor
+            ? firestoreQuery(usersRef, startAfter(firestoreDocCursor), firestoreLimit(scanLimit))
             : firestoreQuery(usersRef, firestoreLimit(scanLimit));
           const scanSnap = await getDocs(scanQ);
           addDocs(scanSnap.docs);
@@ -1075,26 +1162,50 @@ class UltimateSearchService {
           logger.debug('[Search] supplementary user scan skipped', { error: _e?.message });
         }
       }
+    } else if (isStringScanCursor) {
+      const callableRes = await callableTask;
+      if (callableRes?.success && Array.isArray(callableRes.users)) {
+        callableRes.users.forEach((u) => {
+          const uidKey = u?.id || u?.uid || u?.objectID;
+          if (uidKey) callableHitMap.set(uidKey, { ...u, objectID: uidKey, id: uidKey });
+        });
+        globalNextCursor = callableRes.nextCursor || null;
+        if (typeof callableRes.hasMore === 'boolean') globalHasMore = callableRes.hasMore;
+      }
     } else if (sortBy === 'followers_desc') {
       try {
-        const creatorsQ = cursorSnapshot
-          ? firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
-          : firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), firestoreLimit(limitCount));
-        const creatorsSnap = await getDocs(creatorsQ);
-        if (!creatorsSnap.empty) {
+        const [callableRes, creatorsSnap] = await Promise.all([
+          callableTask,
+          getDocs(
+            firestoreDocCursor
+              ? firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), startAfter(firestoreDocCursor), firestoreLimit(limitCount))
+              : firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), firestoreLimit(limitCount))
+          ).catch(() => null),
+        ]);
+        if (callableRes?.success && Array.isArray(callableRes.users)) {
+          callableRes.users.forEach((u) => {
+            const uidKey = u?.id || u?.uid || u?.objectID;
+            if (uidKey) callableHitMap.set(uidKey, { ...u, objectID: uidKey, id: uidKey });
+          });
+          globalNextCursor = callableRes.nextCursor || null;
+          if (typeof callableRes.hasMore === 'boolean') globalHasMore = callableRes.hasMore;
+        }
+        if (creatorsSnap && !creatorsSnap.empty) {
           addDocs(creatorsSnap.docs);
           lastSnapshot = creatorsSnap.docs.length === limitCount ? creatorsSnap.docs[creatorsSnap.docs.length - 1] : null;
         }
       } catch (_e) {
         logger.debug('[Search] trending creators query fallback', { error: _e?.message });
       }
+    } else {
+      await callableTask.catch(() => null);
     }
 
-    if (docMap.size === 0) {
+    if (docMap.size === 0 && callableHitMap.size === 0 && !isStringScanCursor) {
       const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 4, 80), 120) : limitCount;
       try {
-        const q = cursorSnapshot
-          ? firestoreQuery(usersRef, startAfter(cursorSnapshot), firestoreLimit(scanLimit))
+        const q = firestoreDocCursor
+          ? firestoreQuery(usersRef, startAfter(firestoreDocCursor), firestoreLimit(scanLimit))
           : firestoreQuery(usersRef, firestoreLimit(scanLimit));
         const snap = await getDocs(q);
         addDocs(snap.docs);
@@ -1105,7 +1216,8 @@ class UltimateSearchService {
     }
 
     const docs = Array.from(docMap.values());
-    const hits = docs.map(doc => {
+    const mergedHitMap = new Map(callableHitMap);
+    for (const doc of docs) {
       const data = doc.data();
       let score = 0;
       const uName = String(data.username || '').toLowerCase();
@@ -1116,13 +1228,15 @@ class UltimateSearchService {
       const text = `${uName} ${dName} ${bio} ${prof} ${loc}`;
 
       if (cleanQ) {
-        if (uName.startsWith(cleanQ)) score += 10;
-        else if (uName.includes(cleanQ)) score += 5;
-        if (dName.startsWith(cleanQ)) score += 8;
-        else if (dName.includes(cleanQ)) score += 4;
+        if (uName === cleanQ) score += 30;
+        else if (uName.startsWith(cleanQ)) score += 20;
+        else if (uName.includes(cleanQ)) score += 10;
+        if (dName === cleanQ) score += 24;
+        else if (dName.startsWith(cleanQ)) score += 16;
+        else if (dName.includes(cleanQ)) score += 8;
       }
       for (const token of tokens) {
-        if (text.includes(token)) score += 2;
+        if (text.includes(token)) score += 4;
       }
       if (tokens.length === 0) score = 1 + Math.log10((data.followerCount || 0) + 1);
 
@@ -1130,7 +1244,7 @@ class UltimateSearchService {
       // when `profileInfo` is scoped to followers/only-me. Do not republish it.
       const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
       const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
-      return {
+      const localHit = {
         objectID: doc.id,
         id: doc.id,
         ...data,
@@ -1141,26 +1255,36 @@ class UltimateSearchService {
         links: infoPublic ? (data.links || []) : [],
         _score: score,
       };
-    });
+      const existing = mergedHitMap.get(doc.id);
+      if (!existing || localHit._score > (existing._score || 0)) {
+        mergedHitMap.set(doc.id, existing ? { ...existing, ...localHit, _score: Math.max(localHit._score, existing._score || 0) } : localHit);
+      }
+    }
 
+    const hits = Array.from(mergedHitMap.values());
     if (tokens.length > 0) {
-      hits.sort((a, b) => b._score - a._score);
+      hits.sort((a, b) => (b._score || 0) - (a._score || 0) || (b.followerCount || 0) - (a.followerCount || 0));
     } else {
       hits.sort((a, b) => (b.followerCount || 0) - (a.followerCount || 0));
     }
-    let matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
+    let matched = tokens.length > 0 ? hits.filter((h) => (h._score || 0) > 0) : hits;
     if (verifiedOnly) {
       matched = matched.filter((h) => h.isVerified === true);
     }
     const limited = matched.slice(0, limitCount);
-    // Anchor the next page on the last result actually returned, not on
-    // whichever index query happened to fill the window last. The old cursor
-    // could sit past the returned rows and silently skip matches.
-    if (limited.length > 0) {
+    // Anchor the next page on the global scan cursor when available, else on
+    // the last Firestore snapshot returned so deeper users remain reachable.
+    if (globalNextCursor) {
+      lastSnapshot = globalNextCursor;
+    } else if (limited.length > 0) {
       const lastReturned = limited[limited.length - 1];
       lastSnapshot = snapshotById.get(lastReturned.id) || lastSnapshot;
     }
-    return { hits: limited, lastSnapshot };
+    return {
+      hits: limited,
+      lastSnapshot,
+      ...(globalHasMore !== null ? { hasMore: globalHasMore || Boolean(globalNextCursor) } : {}),
+    };
   }
 
   async _firestoreSearchPosts(queryStr, limitCount, cursorSnapshot, { typeFilter, filters } = {}) {

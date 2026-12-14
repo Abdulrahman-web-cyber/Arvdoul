@@ -988,6 +988,25 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
 
 const HomeVirtuosoFooter = React.memo(({ context }) => {
   if (!context) return null;
+  if (context.status === STATUS.ERROR && context.hasFeed) {
+    return (
+      <div className="flex flex-col items-center gap-2 py-6 px-4 text-center">
+        <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+          Could not load more posts
+        </p>
+        {typeof context.onRetryMore === 'function' && (
+          <button
+            type="button"
+            onClick={context.onRetryMore}
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-white bg-arvdoul-gradient shadow-sm hover:opacity-95 transition-opacity inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Tap to retry</span>
+          </button>
+        )}
+      </div>
+    );
+  }
   if (context.status === STATUS.LOADING_MORE || context.status === STATUS.PRELOADING || context.hasMore) {
     return (
       <div className="flex justify-center py-6">
@@ -1108,6 +1127,7 @@ export default function HomeScreen() {
   const retryCountRef = useRef(0);
   const mountedRef = useRef(true);
   const loadMoreLockRef = useRef(false);
+  const emptyAdvanceCountRef = useRef(0);
   const safetyTimeoutRef = useRef(null);
   const retryTimersRef = useRef([]);
   const cacheWriteDebounceRef = useRef(null);
@@ -1473,6 +1493,7 @@ export default function HomeScreen() {
       if (reset) {
         setError(null);
         setFallbackMode(false);
+        emptyAdvanceCountRef.current = 0;
         nextCursorRef.current = null;
         if (silent && feedRef.current.length > 0) {
           setStatus(STATUS.SUCCESS);
@@ -1480,6 +1501,7 @@ export default function HomeScreen() {
           setStatus(feedRef.current.length > 0 ? STATUS.REFRESHING : STATUS.LOADING);
         }
       } else if (!isPreload && !reset) {
+        setError(null);
         setStatus(STATUS.LOADING_MORE);
         loadMoreLockRef.current = true;
       } else if (isPreload) {
@@ -1528,6 +1550,7 @@ export default function HomeScreen() {
           newPosts = diverse;
 
           if (result.success) {
+            setError(null);
             if (reset) {
               // Merge local posts (e.g. freshly published) at the very top of the feed
               let localPosts = [];
@@ -1543,6 +1566,13 @@ export default function HomeScreen() {
                   .filter(p => p && p.id && p.visibility !== 'community' && !existingIds.has(p.id) && !blockedIds.has(p.authorId) && isSafeFeedItem(p))
                   .map(p => hydratePost(p));
                 newPosts = [...freshLocal, ...newPosts];
+              }
+
+              // Silent background sync must never wipe an already-populated feed
+              // with an empty response and dump the reader onto an empty state.
+              if (silent && newPosts.length === 0 && feedRef.current.length > 0) {
+                if (!isPreload) setStatus(STATUS.SUCCESS);
+                return result;
               }
 
               dispatchFeed({ type: 'SET_FEED', payload: newPosts });
@@ -1563,12 +1593,15 @@ export default function HomeScreen() {
               }
               setFallbackMode(false);
             } else {
-              dispatchFeed({ type: 'APPEND_FEED', payload: newPosts });
-              if (!skipCache && effectiveUserId !== 'guest_user' && feedRef.current.length + newPosts.length > ACTIVE_FEED_LIMIT) {
-                if (cacheWriteDebounceRef.current) clearTimeout(cacheWriteDebounceRef.current);
-                cacheWriteDebounceRef.current = setTimeout(() => {
-                  setCachedFeed(effectiveUserId, feedRef.current, WARM_FEED_LIMIT);
-                }, CACHE_WRITE_DEBOUNCE_MS);
+              if (newPosts.length > 0) {
+                emptyAdvanceCountRef.current = 0;
+                dispatchFeed({ type: 'APPEND_FEED', payload: newPosts });
+                if (!skipCache && effectiveUserId !== 'guest_user' && feedRef.current.length + newPosts.length > ACTIVE_FEED_LIMIT) {
+                  if (cacheWriteDebounceRef.current) clearTimeout(cacheWriteDebounceRef.current);
+                  cacheWriteDebounceRef.current = setTimeout(() => {
+                    setCachedFeed(effectiveUserId, feedRef.current, WARM_FEED_LIMIT);
+                  }, CACHE_WRITE_DEBOUNCE_MS);
+                }
               }
             }
             // hasMore: prioritise nextCursor
@@ -1576,11 +1609,12 @@ export default function HomeScreen() {
             hasMoreRef.current = more;
             setHasMore(more);
             setInitialNetworkSyncDone(true);
-            nextCursorRef.current = result.nextCursor || null;
+            nextCursorRef.current = result.nextCursor || (!reset ? nextCursorRef.current : null);
             if (!isPreload) setStatus(STATUS.SUCCESS);
             retryCountRef.current = 0;
             telemetryRef.current.endFeedLoad();
-            if (!reset && newPosts.length === 0 && more && mountedRef.current) {
+            if (!reset && newPosts.length === 0 && more && mountedRef.current && emptyAdvanceCountRef.current < 3) {
+              emptyAdvanceCountRef.current += 1;
               setTimeout(() => {
                 if (mountedRef.current && hasMoreRef.current && !isLoadingRef.current && !preloadLockRef.current) {
                   loadFeedRef.current?.(false, false, isPreload);
@@ -1610,7 +1644,7 @@ export default function HomeScreen() {
                 return null;
               }
               setError('You are offline and no cached feed is available.');
-              setStatus(STATUS.ERROR);
+              setStatus(feedRef.current.length > 0 ? STATUS.ERROR : STATUS.ERROR);
               setFallbackMode(false);
             } else if (retryCountRef.current < RETRY_MAX) {
               retryCountRef.current++;
@@ -1640,7 +1674,9 @@ export default function HomeScreen() {
               if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
             } else {
               preloadLockRef.current = false;
-              setStatus(STATUS.SUCCESS);
+              if (statusRef.current === STATUS.PRELOADING) {
+                setStatus(STATUS.SUCCESS);
+              }
             }
           } else {
             pendingRequestPromisesRef.current.delete(requestKey);
@@ -1801,6 +1837,14 @@ export default function HomeScreen() {
     sessionIdRef.current = Date.now();
     setStatus(STATUS.LOADING);
     loadFeedRef.current?.(true, true);
+  }, []);
+
+  const handleRetryLoadMore = useCallback(() => {
+    if (isLoadingRef.current) return;
+    setError(null);
+    retryCountRef.current = 0;
+    setStatus(STATUS.LOADING_MORE);
+    loadFeedRef.current?.(false, true);
   }, []);
 
   const hasFeed = feed.length > 0;
@@ -2371,8 +2415,11 @@ export default function HomeScreen() {
                   setActiveFeedTab,
                   status,
                   hasMore,
+                  hasFeed,
+                  error,
                   isTrulyIdle,
                   onRefresh: handleRefresh,
+                  onRetryMore: handleRetryLoadMore,
                 }}
                 itemContent={(index, post) => (
                   <div className="px-4 pb-4">

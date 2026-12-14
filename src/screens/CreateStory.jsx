@@ -21,11 +21,11 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { cn } from '../lib/utils';
 import {
-  X, Zap, RefreshCw, Sliders, Type, Smile, Music, BarChart2, HelpCircle,
+  X, Zap, RefreshCw, RotateCcw, Sliders, Type, Smile, Music, BarChart2, HelpCircle,
   AtSign, MapPin, Link2, Timer, ChevronRight, Sparkles, Send, Check,
   Video, Square, Image as ImageIcon, Mic, Camera, Eye, Scissors,
   Brush, Shield, Save, FolderOpen, Trash2, AlignLeft, AlignCenter, AlignRight, Calendar,
-  Award, SlidersHorizontal
+  Award, SlidersHorizontal, Play, Pause
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
 import settingsService from '../services/settingsService.js';
@@ -181,6 +181,7 @@ export default function CreateStory() {
   const [musicTracks, setMusicTracks] = useState([]);
   const [musicLoading, setMusicLoading] = useState(false);
   const [musicError, setMusicError] = useState(null);
+  const [previewMusicId, setPreviewMusicId] = useState(null);
   const [selectedGif, setSelectedGif] = useState(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [storyLocation, setStoryLocation] = useState('');
@@ -227,6 +228,7 @@ export default function CreateStory() {
 
   const videoRef = useRef(null);
   const previewVideoRef = useRef(null);
+  const musicPreviewAudioRef = useRef(null);
   const fileInputRef = useRef(null);
   const timerRef = useRef(null);
   const holdTimeoutRef = useRef(null);
@@ -440,18 +442,74 @@ export default function CreateStory() {
     }
   }, [activeMode, facingMode, stopCameraStream]);
 
-  // Cleanup camera, mic & blob URLs on unmount
+  const stopMusicPreview = useCallback(() => {
+    const audioEl = musicPreviewAudioRef.current;
+    if (audioEl) {
+      try {
+        audioEl.pause();
+        audioEl.src = '';
+      } catch { /* noop */ }
+      musicPreviewAudioRef.current = null;
+    }
+    setPreviewMusicId(null);
+  }, []);
+
+  const toggleMusicPreview = useCallback((track) => {
+    if (!track) return;
+    const trackSrc = track.previewUrl || track.audioUrl || track.url || '';
+    if (!trackSrc) {
+      toast.info('Audio preview unavailable for this track');
+      return;
+    }
+    if (previewMusicId === track.id) {
+      stopMusicPreview();
+      return;
+    }
+    stopMusicPreview();
+    try {
+      const audio = new Audio(trackSrc);
+      audio.volume = 0.85;
+      audio.onended = () => setPreviewMusicId(null);
+      audio.onerror = () => setPreviewMusicId(null);
+      musicPreviewAudioRef.current = audio;
+      setPreviewMusicId(track.id);
+      audio.play().catch(() => setPreviewMusicId(null));
+    } catch {
+      setPreviewMusicId(null);
+    }
+  }, [previewMusicId, stopMusicPreview]);
+
+  useEffect(() => {
+    if (activeTool !== 'music') {
+      stopMusicPreview();
+    }
+  }, [activeTool, stopMusicPreview]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (previewOpen) setPreviewOpen(false);
+      else if (audienceModalOpen) setAudienceModalOpen(false);
+      else if (draftsDrawerOpen) setDraftsDrawerOpen(false);
+      else if (activeTool) setActiveTool(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTool, audienceModalOpen, draftsDrawerOpen, previewOpen]);
+
+  // Cleanup camera, mic, preview audio & blob URLs on unmount
   useEffect(() => {
     return () => {
       stopCameraStream();
       stopAudioStream();
+      stopMusicPreview();
       if (timerRef.current) clearInterval(timerRef.current);
       if (holdTimeoutRef.current) clearTimeout(holdTimeoutRef.current);
       if (previewUrlRef.current && previewUrlRef.current.startsWith('blob:')) {
         URL.revokeObjectURL(previewUrlRef.current);
       }
     };
-  }, [stopCameraStream, stopAudioStream]);
+  }, [stopCameraStream, stopAudioStream, stopMusicPreview]);
 
   const handleFlipCamera = () => {
     const next = facingMode === 'user' ? 'environment' : 'user';
@@ -670,7 +728,15 @@ export default function CreateStory() {
     canvas.height = videoRef.current.videoHeight || 1920;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+    if (facingMode === 'user') {
+      ctx.save();
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    } else {
+      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+    }
     canvas.toBlob(
       (blob) => {
         if (!blob) {
@@ -689,7 +755,7 @@ export default function CreateStory() {
       'image/jpeg',
       0.92
     );
-  }, [cameraActive, requestCameraAccess, setPreviewSafely]);
+  }, [cameraActive, facingMode, requestCameraAccess, setPreviewSafely]);
 
   const handleSelectCaptureMode = useCallback((mode) => {
     if (isRecording) {
@@ -697,6 +763,9 @@ export default function CreateStory() {
       else stopVideoRecording();
     }
     setActiveMode(mode);
+    if ((mode === 'TEXT' || mode === 'AUDIO') && activeTool === 'adjust') {
+      setActiveTool(null);
+    }
     if (mode === 'TEXT' || mode === 'AUDIO' || mode === 'EVENT') {
       stopCameraStream();
       setCameraPermission('idle');
@@ -706,7 +775,7 @@ export default function CreateStory() {
         requestCameraAccess(facingMode, mode);
       }
     }
-  }, [activeMode, cameraActive, facingMode, isRecording, requestCameraAccess, stopAudioRecording, stopCameraStream, stopVideoRecording]);
+  }, [activeMode, activeTool, cameraActive, facingMode, isRecording, requestCameraAccess, stopAudioRecording, stopCameraStream, stopVideoRecording]);
 
   const handleShutterClick = () => {
     if (holdActiveRef.current) {
@@ -1280,6 +1349,7 @@ export default function CreateStory() {
     }
 
     publishLockRef.current = true;
+    stopMusicPreview();
     setPreviewOpen(false);
     setUploadError(null);
     setUploadProgress(6);
@@ -1465,12 +1535,12 @@ export default function CreateStory() {
   };
 
   const liveVideoZoomStyle = {
-    transform: zoomLevel === '0.5' ? 'scale(0.88)' : zoomLevel === '2' ? 'scale(1.25)' : 'scale(1)',
+    transform: `${facingMode === 'user' ? 'scaleX(-1) ' : ''}${zoomLevel === '0.5' ? 'scale(0.88)' : zoomLevel === '2' ? 'scale(1.25)' : 'scale(1)'}`,
     transition: 'transform 200ms ease-out',
   };
 
   const isBrushActive = activeTool === 'freehand';
-  const isEditingOverlays = activeTool === 'overlays' || textOverlays.length > 0;
+  const isEditingOverlays = !isBrushActive && (activeTool === 'overlays' || (!activeTool && textOverlays.length > 0));
   const audienceMeta = getAudienceMeta(audience);
   const interactionControls = [
     {
@@ -1621,7 +1691,7 @@ export default function CreateStory() {
             style={isTextMode || isEventMode || mediaType === 'audio' ? { background: backgroundGradient } : undefined}
           >
             {isEventMode ? (
-              <div className="relative w-full h-full flex flex-col justify-start sm:justify-center px-5 pt-28 pb-56 lg:pt-20 lg:pb-48 overflow-y-auto">
+              <div className="relative w-full h-full flex flex-col justify-start sm:justify-center px-5 pt-24 pb-60 lg:pt-20 lg:pb-48 overflow-y-auto">
                 {capturedPreview && (
                   <>
                     <LazyImage
@@ -1667,15 +1737,29 @@ export default function CreateStory() {
                     className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/20 text-sm font-bold text-white placeholder:text-white/55 outline-none focus:border-white/50"
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      aria-label="Event date and time"
-                      type="text"
-                      maxLength={64}
-                      value={eventStartsAt}
-                      onChange={(e) => setEventStartsAt(e.target.value)}
-                      placeholder="Date & time (e.g. Fri 8 PM)"
-                      className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus:border-white/40"
-                    />
+                    <div className="space-y-1.5">
+                      <input
+                        aria-label="Event date and time"
+                        type="text"
+                        maxLength={64}
+                        value={eventStartsAt}
+                        onChange={(e) => setEventStartsAt(e.target.value)}
+                        placeholder="Date & time (e.g. Fri 8 PM)"
+                        className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus:border-white/40"
+                      />
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {['Tonight 8 PM', 'Tomorrow', 'This Weekend'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setEventStartsAt(preset)}
+                            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white/80 cursor-pointer"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <input
                       aria-label="Event location"
                       type="text"
@@ -1683,7 +1767,7 @@ export default function CreateStory() {
                       value={eventLocation}
                       onChange={(e) => setEventLocation(e.target.value)}
                       placeholder="Venue or City"
-                      className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus:border-white/40"
+                      className="w-full self-start px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus:border-white/40"
                     />
                   </div>
                   <textarea
@@ -1924,63 +2008,108 @@ export default function CreateStory() {
               </div>
             )}
 
-            {/* Sticker Preview Chips on Canvas (hidden while top tool popovers are open to avoid collision) */}
+            {/* Sticker Preview Chips on Canvas (tappable to edit or clear) */}
             {!['adjust', 'overlays', 'freehand', 'poll', 'quiz', 'emoji_slider', 'stickers', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
-            <div className={cn('absolute left-4 right-4 z-10 flex flex-wrap gap-2 pointer-events-none', topOverlayOffset)}>
+            <div className={cn('absolute left-4 right-4 z-10 flex flex-wrap gap-2 pointer-events-auto', topOverlayOffset)}>
               {selectedMusic && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <Music className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="truncate max-w-[160px]">{selectedMusic.title}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => { setActiveTool('music'); if (musicTracks.length === 0) loadMusicTracks(); }} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <Music className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="truncate max-w-[140px]">{selectedMusic.title}</span>
+                  </button>
+                  <button type="button" onClick={() => setSelectedMusic(null)} aria-label="Remove soundtrack" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {storyLocation.trim() && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{storyLocation.trim()}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('location')} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="truncate max-w-[140px]">{storyLocation.trim()}</span>
+                  </button>
+                  <button type="button" onClick={() => setStoryLocation('')} aria-label="Remove location sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {mentionHandle.trim() && (
-                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <span>@{mentionHandle.trim().replace(/^@/, '')}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('mention')} className="cursor-pointer">
+                    <span>@{mentionHandle.trim().replace(/^@/, '')}</span>
+                  </button>
+                  <button type="button" onClick={() => setMentionHandle('')} aria-label="Remove mention sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {pollQuestion.trim() && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <BarChart2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="truncate max-w-[160px]">{pollQuestion.trim()}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('poll')} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <BarChart2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="truncate max-w-[140px]">{pollQuestion.trim()}</span>
+                  </button>
+                  <button type="button" onClick={() => { setPollQuestion(''); setPollOption1('Yes'); setPollOption2('No'); }} aria-label="Remove poll sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {quizQuestion.trim() && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <Award className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                  <span className="truncate max-w-[160px]">{quizQuestion.trim()}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('quiz')} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <Award className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                    <span className="truncate max-w-[140px]">{quizQuestion.trim()}</span>
+                  </button>
+                  <button type="button" onClick={() => { setQuizQuestion(''); setQuizOptions(['', '']); setQuizCorrectOption(0); }} aria-label="Remove quiz sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {sliderPrompt.trim() && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <span>{sliderEmoji || '🔥'}</span>
-                  <span className="truncate max-w-[160px]">{sliderPrompt.trim()}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('emoji_slider')} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <span>{sliderEmoji || '🔥'}</span>
+                    <span className="truncate max-w-[140px]">{sliderPrompt.trim()}</span>
+                  </button>
+                  <button type="button" onClick={() => setSliderPrompt('')} aria-label="Remove emoji slider sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {questionPrompt.trim() && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="truncate max-w-[160px]">{questionPrompt.trim()}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('question')} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="truncate max-w-[140px]">{questionPrompt.trim()}</span>
+                  </button>
+                  <button type="button" onClick={() => setQuestionPrompt('')} aria-label="Remove Q&A sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {storyTimer > 0 && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <Timer className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="truncate max-w-[140px]">
-                    {countdownTitle.trim() ? `${countdownTitle.trim()} • ${storyTimer}s` : `${storyTimer}s`}
-                  </span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('timer')} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="truncate max-w-[130px]">
+                      {countdownTitle.trim() ? `${countdownTitle.trim()} • ${storyTimer}s` : `${storyTimer}s`}
+                    </span>
+                  </button>
+                  <button type="button" onClick={() => { setStoryTimer(0); setCountdownTitle(''); }} aria-label="Remove countdown sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
               {linkUrl.trim() && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="truncate max-w-[150px]">{linkUrl.trim()}</span>
-                </span>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <button type="button" onClick={() => setActiveTool('link')} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="truncate max-w-[130px]">{linkUrl.trim()}</span>
+                  </button>
+                  <button type="button" onClick={() => setLinkUrl('')} aria-label="Remove link sticker" className="p-0.5 rounded hover:bg-white/15 text-white/70 hover:text-white cursor-pointer">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
             </div>
             )}
@@ -2036,16 +2165,27 @@ export default function CreateStory() {
 
             {activeTool === 'poll' && (
               <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Poll Sticker</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close poll editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {pollQuestion.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => { setPollQuestion(''); setPollOption1('Yes'); setPollOption2('No'); }}
+                        className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close poll editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Poll question"
@@ -2071,21 +2211,40 @@ export default function CreateStory() {
                   aria-label="Poll option 2"
                   className="w-full p-2.5 rounded-xl bg-white/10 text-xs font-semibold text-center border border-white/10 outline-none focus:border-white/40"
                 />
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
             {activeTool === 'quiz' && (
               <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5 max-h-[60%] overflow-y-auto', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Quiz Sticker</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close quiz editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {quizQuestion.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => { setQuizQuestion(''); setQuizOptions(['', '']); setQuizCorrectOption(0); }}
+                        className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close quiz editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Quiz question"
@@ -2151,21 +2310,40 @@ export default function CreateStory() {
                     + Add option ({quizOptions.length}/4)
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
             {activeTool === 'emoji_slider' && (
               <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Emoji Slider</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close emoji slider editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {sliderPrompt.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSliderPrompt('')}
+                        className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close emoji slider editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Emoji slider prompt"
@@ -2192,6 +2370,14 @@ export default function CreateStory() {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
@@ -2201,7 +2387,7 @@ export default function CreateStory() {
                   <span className="text-xs font-bold uppercase tracking-wider text-white/80">Soundtrack</span>
                   <div className="flex items-center gap-2">
                     {selectedMusic && (
-                      <button type="button" onClick={() => setSelectedMusic(null)} className="min-h-[44px] px-2 text-xs text-white/70 hover:text-white cursor-pointer">
+                      <button type="button" onClick={() => setSelectedMusic(null)} className="min-h-[44px] px-2 text-xs text-rose-300 hover:text-rose-200 cursor-pointer">
                         Clear
                       </button>
                     )}
@@ -2222,44 +2408,66 @@ export default function CreateStory() {
                 ) : musicTracks.length === 0 ? (
                   <p className="text-xs text-white/60 px-1 py-2">No tracks available yet.</p>
                 ) : (
-                  <div className="max-h-40 overflow-y-auto space-y-1">
-                    {musicTracks.slice(0, 20).map((track) => (
-                      <button
-                        type="button"
-                        key={track.id}
-                        onClick={() => { setSelectedMusic(track); setActiveTool(null); }}
-                        className={cn(
-                          'w-full min-h-[44px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer',
-                          selectedMusic?.id === track.id
-                            ? 'text-white font-semibold'
-                            : 'text-white/80 hover:bg-white/10'
-                        )}
-                        style={selectedMusic?.id === track.id ? { background: BRAND_GRADIENT } : undefined}
-                      >
-                        <Music className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
-                        <span className="truncate">
-                          {track.title || 'Untitled'}
-                          {track.artist ? ` — ${track.artist}` : ''}
-                        </span>
-                      </button>
-                    ))}
+                  <div className="max-h-44 overflow-y-auto space-y-1">
+                    {musicTracks.slice(0, 20).map((track) => {
+                      const hasAudioPreview = Boolean(track.previewUrl || track.audioUrl || track.url);
+                      const isPlayingThis = previewMusicId === track.id;
+                      return (
+                        <div key={track.id} className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => { setSelectedMusic(track); setActiveTool(null); }}
+                            className={cn(
+                              'flex-1 min-w-0 min-h-[44px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer',
+                              selectedMusic?.id === track.id
+                                ? 'text-white font-semibold'
+                                : 'text-white/80 hover:bg-white/10'
+                            )}
+                            style={selectedMusic?.id === track.id ? { background: BRAND_GRADIENT } : undefined}
+                          >
+                            <Music className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                            <span className="truncate">
+                              {track.title || 'Untitled'}
+                              {track.artist ? ` — ${track.artist}` : ''}
+                            </span>
+                          </button>
+                          {hasAudioPreview && (
+                            <button
+                              type="button"
+                              onClick={() => toggleMusicPreview(track)}
+                              aria-label={isPlayingThis ? `Pause preview of ${track.title}` : `Preview ${track.title}`}
+                              className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              {isPlayingThis ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
             )}
 
             {activeTool === 'text' && !isTextMode && !isEventMode && (
-              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Caption</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close text tool"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {storyText.trim() && (
+                      <button type="button" onClick={() => setStoryText('')} className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close text tool"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Caption text"
@@ -2269,6 +2477,14 @@ export default function CreateStory() {
                   placeholder="Add a caption..."
                   className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
@@ -2324,17 +2540,24 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'link' && (
-              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Link Sticker</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close link editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {linkUrl.trim() && (
+                      <button type="button" onClick={() => setLinkUrl('')} className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close link editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Link URL"
@@ -2344,21 +2567,36 @@ export default function CreateStory() {
                   placeholder="https://…"
                   className="w-full text-sm bg-transparent border-b border-white/20 pb-2 outline-none"
                 />
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
             {activeTool === 'location' && (
-              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Location Sticker</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close location editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {storyLocation.trim() && (
+                      <button type="button" onClick={() => setStoryLocation('')} className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close location editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Add a location"
@@ -2368,21 +2606,36 @@ export default function CreateStory() {
                   placeholder="City, venue, or landmark"
                   className="w-full text-sm bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
             {activeTool === 'mention' && (
-              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Mention Creator</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close mention editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {mentionHandle.trim() && (
+                      <button type="button" onClick={() => { setMentionHandle(''); setMentionSuggestions([]); }} className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close mention editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Mention username"
@@ -2409,7 +2662,7 @@ export default function CreateStory() {
                             setMentionSuggestions([]);
                             setActiveTool(null);
                           }}
-                          className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-white/10 transition-colors text-xs"
+                          className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-white/10 transition-colors text-xs cursor-pointer"
                         >
                           <span className="font-semibold text-white truncate">{display}</span>
                           {handle && <span className="text-sky-300 shrink-0">@{handle}</span>}
@@ -2418,21 +2671,36 @@ export default function CreateStory() {
                     })}
                   </div>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
             {activeTool === 'question' && (
-              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Q&amp;A Sticker</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close Q&A editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {questionPrompt.trim() && (
+                      <button type="button" onClick={() => setQuestionPrompt('')} className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close Q&A editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Ask me a question"
@@ -2442,21 +2710,36 @@ export default function CreateStory() {
                   placeholder="Ask me anything…"
                   className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
             {activeTool === 'timer' && (
-              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
-                <div className="flex items-center justify-between">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Countdown Sticker</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool(null)}
-                    aria-label="Close countdown editor"
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {storyTimer > 0 && (
+                      <button type="button" onClick={() => { setStoryTimer(0); setCountdownTitle(''); }} className="min-h-[44px] px-2.5 text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(null)}
+                      aria-label="Close countdown editor"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <input
                   aria-label="Countdown title"
@@ -2475,10 +2758,35 @@ export default function CreateStory() {
                     max="86400"
                     value={storyTimer}
                     onChange={(e) => setStoryTimer(Math.max(0, Math.min(86400, Number(e.target.value) || 0)))}
-                    className="w-24 text-sm bg-transparent border-b border-white/20 pb-2 outline-none text-center"
+                    className="w-24 text-sm bg-transparent border-b border-white/20 pb-2 outline-none text-center tabular-nums"
                   />
                   <span className="text-xs text-white/70">seconds</span>
                 </div>
+                <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                  {[
+                    { label: '5m', secs: 300 },
+                    { label: '1h', secs: 3600 },
+                    { label: '12h', secs: 43200 },
+                    { label: '24h', secs: 86400 },
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => setStoryTimer(p.secs)}
+                      className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTool(null)}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
@@ -2536,7 +2844,7 @@ export default function CreateStory() {
                   <span>{queueStatus.pending} queued</span>
                 </button>
               )}
-              {(canPublish || textOverlays.length > 0 || drawingPaths.length > 0) && (
+              {(canPublish || textOverlays.length > 0 || drawingPaths.length > 0 || Boolean(selectedMusic || pollQuestion.trim() || quizQuestion.trim() || questionPrompt.trim())) && (
                 <button
                   type="button"
                   onClick={() => handleSaveDraft()}
@@ -2770,7 +3078,7 @@ export default function CreateStory() {
                 >
                   <div className="w-full h-full rounded-full bg-white flex items-center justify-center">
                     {capturedPreview ? (
-                      <Check className="w-6 h-6 text-slate-900" aria-hidden="true" />
+                      <RotateCcw className="w-6 h-6 text-slate-900" aria-hidden="true" />
                     ) : isAudioMode ? (
                       isRecording ? (
                         <Square className="w-5 h-5 text-rose-600 fill-rose-600" aria-hidden="true" />

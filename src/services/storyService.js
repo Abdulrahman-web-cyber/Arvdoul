@@ -416,7 +416,9 @@ class UltimateStoryService {
 
   async _incrementAnalyticsShard(storyId, field, amount) {
     try {
+      if (!storyId || String(storyId).startsWith('camp_')) return;
       await this.ensureInitialized();
+      if (!this.auth?.currentUser?.uid) return;
       const shardId = Math.floor(Math.random() * STORY_CONFIG.SHARDED_COUNTERS.VIEW_SHARDS);
       const shardRef = this.fs.doc(this.firestore, 'stories', storyId, 'analytics_shards', `shard_${shardId}`);
       try {
@@ -428,7 +430,7 @@ class UltimateStoryService {
       }
     } catch (err) {
       // Rules may deny (expired/removed stories) — drop silently, never spam.
-      logger.warn('[Vibes] analytics flush skipped', { error: err?.message });
+      logger.debug('[Vibes] analytics flush skipped', { error: err?.message });
     }
   }
 
@@ -1088,7 +1090,19 @@ class UltimateStoryService {
   async getStoriesFeed(userId, options = {}) {
     await this.ensureInitialized();
     const { limit: feedLimit = STORY_CONFIG.FEED.LIMIT, lastDocId = null, cacheFirst = true } = options;
-    const cacheKey = `feed_${userId}_${feedLimit}_${lastDocId || 'none'}`;
+    const authUid = this.auth?.currentUser?.uid || null;
+    const effectiveUid = userId || authUid || null;
+    if (!effectiveUid || !authUid || effectiveUid !== authUid) {
+      return {
+        success: true,
+        groups: [],
+        hasMore: false,
+        lastDocId: null,
+        count: 0,
+      };
+    }
+
+    const cacheKey = `feed_${effectiveUid}_${feedLimit}_${lastDocId || 'none'}`;
     if (cacheFirst) {
       const cached = this.feedCache.get(cacheKey);
       if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
@@ -1098,27 +1112,36 @@ class UltimateStoryService {
     }
     this.metrics.cacheMisses++;
 
-    const feedRef = this.fs.collection(this.firestore, 'users', userId, 'feeds');
+    const feedRef = this.fs.collection(this.firestore, 'users', effectiveUid, 'feeds');
     const loadFeedPage = async () => {
-      let q = this.fs.query(feedRef,
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(feedLimit + 20));
-      if (lastDocId) {
-        const lastDocSnapshot = await this.fs.getDoc(this.fs.doc(this.firestore, 'users', userId, 'feeds', lastDocId));
-        if (lastDocSnapshot.exists()) {
-          q = this.fs.query(q, this.fs.startAfter(lastDocSnapshot));
+      try {
+        let q = this.fs.query(feedRef,
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(feedLimit + 20));
+        if (lastDocId) {
+          const lastDocSnapshot = await this.fs
+            .getDoc(this.fs.doc(this.firestore, 'users', effectiveUid, 'feeds', lastDocId))
+            .catch(() => null);
+          if (lastDocSnapshot?.exists?.()) {
+            q = this.fs.query(q, this.fs.startAfter(lastDocSnapshot));
+          }
         }
+        return await this.fs.getDocs(q);
+      } catch (feedErr) {
+        logger.warn('[StoryService] feeds fanout page unavailable; falling back to pull leg', {
+          error: feedErr?.message,
+        });
+        return { docs: [] };
       }
-      return this.fs.getDocs(q);
     };
 
     // These four reads are independent; awaiting them in series added three
     // round trips to every first Vibe paint.
     const [hiddenAuthors, feedSnap, ownStories, pulled] = await Promise.all([
-      this._getHiddenAuthors(userId),
+      this._getHiddenAuthors(effectiveUid),
       loadFeedPage(),
-      !lastDocId ? this.getUserStories(userId, { viewerId: userId, limit: 20 }).catch(() => []) : Promise.resolve([]),
-      !lastDocId ? this._fetchPersonalizedVibes(userId, feedLimit) : Promise.resolve([]),
+      !lastDocId ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
+      !lastDocId ? this._fetchPersonalizedVibes(effectiveUid, feedLimit) : Promise.resolve([]),
     ]);
     const feedEntries = feedSnap.docs
       .map(d => ({ id: d.id, ...d.data() }))
@@ -1218,21 +1241,14 @@ class UltimateStoryService {
    */
   async _fetchPublicVibesFallback(userId, pageSize) {
     try {
+      if (!this.auth?.currentUser?.uid) return [];
       const hiddenPromise = userId
         ? import('./socialGraphService.js')
             .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(userId))
         : Promise.resolve(new Set());
       const maxRows = Math.min(60, Math.max(pageSize, 20));
       const storiesCol = this.fs.collection(this.firestore, 'stories');
-      const publicQuery = this.fs.query(
-        storiesCol,
-        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.where('expiresAt', '>', new Date()),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(maxRows)
-      );
-      const publicOrderedFallbackQ = this.fs.query(
+      const publicOrderedQ = this.fs.query(
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
@@ -1246,10 +1262,8 @@ class UltimateStoryService {
         this.fs.limit(maxRows)
       );
       const [snap, hiddenAuthors] = await Promise.all([
-        this.fs.getDocs(publicQuery).catch(() =>
-          this.fs.getDocs(publicOrderedFallbackQ).catch(() =>
-            this.fs.getDocs(publicUnorderedFallbackQ)
-          )
+        this.fs.getDocs(publicOrderedQ).catch(() =>
+          this.fs.getDocs(publicUnorderedFallbackQ)
         ),
         hiddenPromise,
       ]);
@@ -1362,6 +1376,9 @@ class UltimateStoryService {
   }
 
   subscribeToFeed(userId, callback) {
+    if (!userId || !this.auth?.currentUser?.uid || userId !== this.auth.currentUser.uid) {
+      return () => {};
+    }
     if (this.feedListeners.has(userId)) this.feedListeners.get(userId)();
     const feedRef = this.fs.collection(this.firestore, 'users', userId, 'feeds');
     const q = this.fs.query(feedRef,
@@ -1451,7 +1468,7 @@ class UltimateStoryService {
   async recordVibeEngagement(storyId, eventType = 'view') {
     await this.ensureInitialized();
     const uid = this.auth.currentUser?.uid;
-    if (!uid || !storyId) return { success: false };
+    if (!uid || !storyId || String(storyId).startsWith('camp_')) return { success: false };
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const res = await callFunction(FUNCTIONS.RECORD_VIBE_ENGAGEMENT, {
@@ -1468,7 +1485,8 @@ class UltimateStoryService {
   async reportStoryView(storyId, viewerId = null) {
     await this.ensureInitialized();
     const uid = viewerId || this.auth.currentUser?.uid;
-    if (!uid || !storyId) return { success: false };
+    if (!uid || !storyId || String(storyId).startsWith('camp_')) return { success: false };
+    if (this.auth?.currentUser?.uid && uid !== this.auth.currentUser.uid) return { success: false };
     try {
       await this._markStorySeen(uid, storyId);
     } catch (seenErr) {
@@ -1482,8 +1500,12 @@ class UltimateStoryService {
     try {
       const res = await this.recordVibeEngagement(storyId, 'view');
       if (res?.success) return res;
-      const storyDoc = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId));
-      if (storyDoc.exists() && storyDoc.data().userId !== uid && STORY_CONFIG.VIEW_TRACKING.ENABLED) {
+      const errCode = String(res?.error || '').toLowerCase();
+      if (errCode.includes('permission-denied') || errCode.includes('no longer available') || errCode.includes('not-found')) {
+        return { success: false, unavailable: true };
+      }
+      const storyDoc = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId)).catch(() => null);
+      if (storyDoc?.exists?.() && storyDoc.data().userId !== uid && STORY_CONFIG.VIEW_TRACKING.ENABLED) {
         await this._recordStoryViewSharded(storyId, uid);
       }
       return { success: true };
@@ -1782,6 +1804,10 @@ class UltimateStoryService {
   async isInCloseCircle(ownerId, memberId) {
     if (!ownerId || !memberId) return false;
     await this.ensureInitialized();
+    const currentUid = this.auth?.currentUser?.uid;
+    if (!currentUid || (currentUid !== ownerId && currentUid !== memberId)) {
+      return false;
+    }
     try {
       const snap = await this.fs.getDoc(
         this.fs.doc(this.firestore, 'users', ownerId, 'close_circle', memberId)
@@ -1882,7 +1908,7 @@ class UltimateStoryService {
   }
 
   async trackStoryAnalytics(storyId, eventType) {
-    if (!STORY_CONFIG.ANALYTICS.ENABLED) return;
+    if (!STORY_CONFIG.ANALYTICS.ENABLED || !storyId || String(storyId).startsWith('camp_')) return;
     // Buffered + batched (spec §57/58) — no per-tap story-doc writes.
     if (eventType === 'forward') {
       this._analyticsBuffer.forwardTaps.set(storyId, (this._analyticsBuffer.forwardTaps.get(storyId) || 0) + 1);
@@ -1892,7 +1918,7 @@ class UltimateStoryService {
   }
 
   async reportStoryCompletion(storyId) {
-    if (!STORY_CONFIG.ANALYTICS.TRACK_COMPLETION_RATE) return;
+    if (!STORY_CONFIG.ANALYTICS.TRACK_COMPLETION_RATE || !storyId || String(storyId).startsWith('camp_')) return;
     this._analyticsBuffer.completions.set(storyId, (this._analyticsBuffer.completions.get(storyId) || 0) + 1);
     this.recordVibeEngagement(storyId, 'completion').catch((err) => {
       logger.warn('[StoryService] completion engagement failed', { storyId, error: err?.message });
@@ -1942,14 +1968,22 @@ class UltimateStoryService {
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
     const viewer = viewerId || currentUser.uid;
-    const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'polls', pollId));
-    if (!snap.exists()) return { success: true, poll: null, voted: null };
-    const poll = snap.data();
-    return {
-      success: true,
-      poll: { id: pollId, question: poll.question, options: poll.options || [], votes: poll.votes || [] },
-      voted: poll.userChoices?.[viewer] ?? null,
-    };
+    try {
+      const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'polls', pollId));
+      if (!snap.exists()) return { success: true, poll: null, voted: null };
+      const poll = snap.data();
+      return {
+        success: true,
+        poll: { id: pollId, question: poll.question, options: poll.options || [], votes: poll.votes || [] },
+        voted: poll.userChoices?.[viewer] ?? null,
+      };
+    } catch (err) {
+      const code = String(err?.code || '').toLowerCase();
+      if (code.includes('permission-denied') || code.includes('not-found')) {
+        return { success: true, poll: null, voted: null, unavailable: true };
+      }
+      throw err;
+    }
   }
 
   async getQuiz(storyId, quizId, viewerId = null) {
@@ -1957,20 +1991,28 @@ class UltimateStoryService {
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
     const viewer = viewerId || currentUser.uid;
-    const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'quizzes', quizId));
-    if (!snap.exists()) return { success: true, quiz: null, answered: null };
-    const quiz = snap.data();
-    return {
-      success: true,
-      quiz: {
-        id: quizId,
-        question: quiz.question,
-        options: quiz.options || [],
-        answers: quiz.answers || {},
-        correctOption: quiz.correctOption ?? 0,
-      },
-      answered: quiz.userAnswers?.[viewer] ?? null,
-    };
+    try {
+      const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'quizzes', quizId));
+      if (!snap.exists()) return { success: true, quiz: null, answered: null };
+      const quiz = snap.data();
+      return {
+        success: true,
+        quiz: {
+          id: quizId,
+          question: quiz.question,
+          options: quiz.options || [],
+          answers: quiz.answers || {},
+          correctOption: quiz.correctOption ?? 0,
+        },
+        answered: quiz.userAnswers?.[viewer] ?? null,
+      };
+    } catch (err) {
+      const code = String(err?.code || '').toLowerCase();
+      if (code.includes('permission-denied') || code.includes('not-found')) {
+        return { success: true, quiz: null, answered: null, unavailable: true };
+      }
+      throw err;
+    }
   }
 
   async answerQuiz(storyId, quizId, optionIndex) {
@@ -2015,21 +2057,29 @@ class UltimateStoryService {
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
     const viewer = viewerId || currentUser.uid;
-    const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'emoji_sliders', sliderId));
-    if (!snap.exists()) return { success: true, slider: null, voted: false };
-    const slider = snap.data();
-    return {
-      success: true,
-      slider: {
-        id: sliderId,
-        prompt: slider.prompt || '',
-        emoji: slider.emoji || '🔥',
-        sum: Number(slider.sum) || 0,
-        count: Number(slider.count) || 0,
-        average: Number(slider.average) || 0,
-      },
-      voted: Boolean(slider.userVotes?.includes(viewer)),
-    };
+    try {
+      const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'emoji_sliders', sliderId));
+      if (!snap.exists()) return { success: true, slider: null, voted: false };
+      const slider = snap.data();
+      return {
+        success: true,
+        slider: {
+          id: sliderId,
+          prompt: slider.prompt || '',
+          emoji: slider.emoji || '🔥',
+          sum: Number(slider.sum) || 0,
+          count: Number(slider.count) || 0,
+          average: Number(slider.average) || 0,
+        },
+        voted: Boolean(slider.userVotes?.includes(viewer)),
+      };
+    } catch (err) {
+      const code = String(err?.code || '').toLowerCase();
+      if (code.includes('permission-denied') || code.includes('not-found')) {
+        return { success: true, slider: null, voted: false, unavailable: true };
+      }
+      throw err;
+    }
   }
 
   async recordEmojiSlider(storyId, sliderId, value) {
@@ -2171,14 +2221,29 @@ class UltimateStoryService {
       return { success: true, stories: cached.data, cached: true };
     }
 
-    const q = this.fs.query(
-      this.fs.collection(this.firestore, 'archived_stories'),
-      this.fs.where('userId', '==', userId),
-      this.fs.orderBy('archivedAt', 'desc'),
-      this.fs.limit(options.limit || 50)
-    );
-    const snap = await this.fs.getDocs(q);
-    const stories = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const maxItems = options.limit || 50;
+    let stories = [];
+    try {
+      const q = this.fs.query(
+        this.fs.collection(this.firestore, 'archived_stories'),
+        this.fs.where('userId', '==', userId),
+        this.fs.orderBy('archivedAt', 'desc'),
+        this.fs.limit(maxItems)
+      );
+      const snap = await this.fs.getDocs(q);
+      stories = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch {
+      const fallbackQ = this.fs.query(
+        this.fs.collection(this.firestore, 'archived_stories'),
+        this.fs.where('userId', '==', userId),
+        this.fs.limit(maxItems)
+      );
+      const snap = await this.fs.getDocs(fallbackQ);
+      const toMs = (v) => (v?.toMillis?.() ?? (v ? new Date(v).getTime() : 0)) || 0;
+      stories = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => toMs(b.archivedAt || b.createdAt) - toMs(a.archivedAt || a.createdAt));
+    }
     this.archivedStoriesCache.set(cacheKey, { data: stories, timestamp: Date.now() });
     return { success: true, stories };
   }
@@ -2765,6 +2830,7 @@ class UltimateStoryService {
           viewers: Array.isArray(res.viewers) ? res.viewers : [],
           reactors: Array.isArray(res.reactors) ? res.reactors : [],
           gifts: Array.isArray(res.gifts) ? res.gifts : [],
+          replies: Array.isArray(res.replies) ? res.replies : [],
           showReactionDetails: res.showReactionDetails !== false,
         };
       }
@@ -2776,10 +2842,19 @@ class UltimateStoryService {
       logger.warn('[StoryService] getVibeInsights callable fallback to read-only stats', { storyId, error: err?.message });
     }
 
-    const storyResult = await this.getStory(storyId, currentUser.uid);
-    if (!storyResult.success || storyResult.story.userId !== currentUser.uid) throw new Error('Not allowed');
-
-    const story = storyResult.story;
+    let story = null;
+    const storyResult = await this.getStory(storyId, currentUser.uid).catch(() => null);
+    if (storyResult?.success && storyResult.story?.userId === currentUser.uid) {
+      story = storyResult.story;
+    } else {
+      const archiveSnap = await this.fs
+        .getDoc(this.fs.doc(this.firestore, 'archived_stories', storyId))
+        .catch(() => null);
+      if (archiveSnap?.exists?.() && archiveSnap.data()?.userId === currentUser.uid) {
+        story = { id: archiveSnap.id, ...archiveSnap.data() };
+      }
+    }
+    if (!story) throw new Error('Not allowed');
     const [realViews, reactionCounts] = await Promise.all([
       this._getShardedViewCount(storyId),
       this._getShardedReactionCounts(storyId)

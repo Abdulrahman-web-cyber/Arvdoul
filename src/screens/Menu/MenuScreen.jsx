@@ -31,6 +31,8 @@ import {
   HelpCircle,
   LogOut,
   ChevronRight,
+  ChevronDown,
+  Compass,
   PlusCircle,
   Zap,
   Sliders,
@@ -101,6 +103,68 @@ const itemVariants = {
   },
 };
 
+const DEFAULT_OPEN_MENU_GROUPS = ["community", "creator"];
+
+const HUB_GROUPS = [
+  {
+    id: "community",
+    title: "Digital Nation & Economy",
+    subtitle: "Passport, citizen levels, coins, wallet, rankings & communities",
+    icon: Landmark,
+    accent: tokens.color.semantic.warning,
+  },
+  {
+    id: "creator",
+    title: "Creator Studio & Monetization",
+    subtitle: "Video, audio, thumbnails, ads, partnerships & payouts",
+    icon: Sparkles,
+    accent: tokens.color.brand.violet,
+  },
+  {
+    id: "social",
+    title: "Social, Media & Live",
+    subtitle: "Feed, Sparks, Spaces, Explore, messaging & saved collections",
+    icon: Compass,
+    accent: tokens.color.brand.blue,
+  },
+  {
+    id: "system",
+    title: "Account, Safety & Governance",
+    subtitle: "Profile, privacy, blocked accounts, theme & offline sync",
+    icon: Settings,
+    accent: "#64748B",
+  },
+];
+
+function getMenuGroupsStorageKey(uid) {
+  return `arvdoul:menu_open_groups:${uid || "anon"}`;
+}
+
+function readPersistedMenuGroups(uid) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) {
+      return DEFAULT_OPEN_MENU_GROUPS;
+    }
+    const raw = window.localStorage.getItem(getMenuGroupsStorageKey(uid));
+    if (!raw) return DEFAULT_OPEN_MENU_GROUPS;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_OPEN_MENU_GROUPS;
+    const validIds = new Set(HUB_GROUPS.map((g) => g.id));
+    return parsed.filter((id) => validIds.has(id));
+  } catch {
+    return DEFAULT_OPEN_MENU_GROUPS;
+  }
+}
+
+function writePersistedMenuGroups(uid, groupIds) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(getMenuGroupsStorageKey(uid), JSON.stringify(groupIds));
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
+
 export default function MenuScreen() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
@@ -122,6 +186,12 @@ export default function MenuScreen() {
   }, [user, userProfile, currentUser]);
 
   const activeUid = activeUser?.uid || activeUser?.id || user?.uid || null;
+
+  const [openGroupIds, setOpenGroupIds] = useState(() => readPersistedMenuGroups(activeUid));
+
+  useEffect(() => {
+    setOpenGroupIds(readPersistedMenuGroups(activeUid));
+  }, [activeUid]);
 
   useEffect(() => {
     if (!activeUid) {
@@ -859,6 +929,42 @@ export default function MenuScreen() {
     }));
   }, [allHubItems]);
 
+  const groupedDirectory = useMemo(() => {
+    return HUB_GROUPS.map((group) => ({
+      ...group,
+      items: filteredItems.filter((item) => item.category === group.id),
+    })).filter((group) => group.items.length > 0);
+  }, [filteredItems]);
+
+  const isFilteringHub = searchQuery.trim().length > 0 || activeCategory !== "all";
+  const openGroupSet = useMemo(() => new Set(openGroupIds), [openGroupIds]);
+  const allVisibleGroupsOpen = useMemo(
+    () => groupedDirectory.length > 0 && groupedDirectory.every((group) => isFilteringHub || openGroupSet.has(group.id)),
+    [groupedDirectory, isFilteringHub, openGroupSet]
+  );
+
+  const toggleMenuGroup = useCallback((groupId) => {
+    setOpenGroupIds((prev) => {
+      const next = prev.includes(groupId)
+        ? prev.filter((id) => id !== groupId)
+        : [...prev, groupId];
+      writePersistedMenuGroups(activeUid, next);
+      return next;
+    });
+  }, [activeUid]);
+
+  const handleToggleAllGroups = useCallback(() => {
+    setOpenGroupIds((prev) => {
+      const visibleIds = groupedDirectory.map((g) => g.id);
+      const everyOpen = visibleIds.length > 0 && visibleIds.every((id) => prev.includes(id));
+      const next = everyOpen
+        ? prev.filter((id) => !visibleIds.includes(id))
+        : Array.from(new Set([...prev, ...visibleIds]));
+      writePersistedMenuGroups(activeUid, next);
+      return next;
+    });
+  }, [groupedDirectory, activeUid]);
+
   return (
     <div
       data-material-tier={materialTier}
@@ -1233,89 +1339,190 @@ export default function MenuScreen() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between px-1 mb-2">
-          <span className={cn("text-[11px] font-semibold", isDark ? "text-slate-400" : "text-slate-500")}>
-            {filteredItems.length} of {allHubItems.length} systems
-          </span>
-          {searchQuery && (
-            <span className={cn("text-[11px] truncate max-w-[50%]", isDark ? "text-slate-500" : "text-slate-400")}>
-              Filtered by “{searchQuery}”
+        <div className="flex items-center justify-between gap-2 px-1 mb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className={cn("text-[11px] font-semibold tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
+              {filteredItems.length} of {allHubItems.length} systems
             </span>
+            {searchQuery && (
+              <span className={cn("text-[11px] truncate max-w-[180px]", isDark ? "text-slate-500" : "text-slate-400")}>
+                · “{searchQuery}”
+              </span>
+            )}
+          </div>
+          {!isFilteringHub && groupedDirectory.length > 0 && (
+            <button
+              type="button"
+              onClick={handleToggleAllGroups}
+              className={cn(
+                "min-h-[44px] px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0",
+                isDark
+                  ? "text-purple-300 hover:bg-white/[0.06]"
+                  : "text-arvdoul-indigo hover:bg-slate-100"
+              )}
+            >
+              {allVisibleGroupsOpen ? "Collapse all" : "Expand all"}
+            </button>
           )}
         </div>
 
-        {/* Hub Directory Grid */}
-        <motion.div
-          variants={motionEnabled ? containerVariants : undefined}
-          initial={motionEnabled ? "hidden" : false}
-          animate="visible"
-          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-        >
-          {filteredItems.map((item) => {
-            const Icon = item.icon;
+        {/* Folded Hub Directory Accordions */}
+        <div className="space-y-3.5">
+          {groupedDirectory.map((group) => {
+            const GroupIcon = group.icon;
+            const isOpen = isFilteringHub || openGroupSet.has(group.id);
+            const panelId = `menu-group-panel-${group.id}`;
+
             return (
-              <motion.button
-                type="button"
-                key={item.id}
-                variants={motionEnabled ? itemVariants : undefined}
-                onClick={() => navigate(item.path)}
+              <section
+                key={group.id}
+                aria-label={group.title}
                 className={cn(
-                  "relative overflow-hidden p-4 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[76px]",
-                  blurEnabled && "backdrop-blur-xl",
+                  "rounded-3xl border overflow-hidden transition-colors",
+                  blurEnabled && "backdrop-blur-2xl",
                   isDark
                     ? (blurEnabled
-                        ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.05]"
-                        : "bg-[#080F2E] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-[#0B143D]")
-                    : "bg-white border-slate-200/80 hover:border-arvdoul-purple/40 shadow-sm"
+                        ? "bg-white/[0.03] border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        : "bg-[#080F2E] border-white/[0.09]")
+                    : "bg-white border-slate-200/85 shadow-sm"
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"
-                />
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div
-                    className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105"
-                    style={{
-                      backgroundColor: `${item.color}18`,
-                      border: `1px solid ${item.color}38`,
-                      color: item.color,
-                    }}
-                  >
-                    <Icon className="w-5 h-5" aria-hidden="true" />
-                  </div>
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h4 className="text-sm font-bold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
-                        {item.label}
-                      </h4>
-                      {item.badge && (
-                        <span
-                          className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase text-white shrink-0"
-                          style={{ background: BRAND_GRADIENT }}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </div>
-                    <p className={cn("text-xs truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
-                      {item.description}
-                    </p>
-                  </div>
-                </div>
-
-                <ChevronRight
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() => {
+                    if (!isFilteringHub) toggleMenuGroup(group.id);
+                  }}
+                  disabled={isFilteringHub}
                   className={cn(
-                    "w-4 h-4 shrink-0 transition-transform group-hover:translate-x-1",
-                    isDark ? "text-slate-500 group-hover:text-slate-200" : "text-slate-400 group-hover:text-slate-700"
+                    "w-full min-h-[64px] px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-arvdoul-purple",
+                    !isFilteringHub && "cursor-pointer",
+                    isDark ? "hover:bg-white/[0.03]" : "hover:bg-slate-50/80"
                   )}
-                  aria-hidden="true"
-                />
-              </motion.button>
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: `${group.accent}1A`,
+                        border: `1px solid ${group.accent}38`,
+                        color: group.accent,
+                      }}
+                    >
+                      <GroupIcon className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className={cn("text-sm sm:text-base font-extrabold tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>
+                          {group.title}
+                        </h3>
+                        <span
+                          className={cn(
+                            "text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full shrink-0",
+                            isDark ? "bg-white/[0.07] text-slate-300" : "bg-slate-100 text-slate-600"
+                          )}
+                        >
+                          {group.items.length}
+                        </span>
+                      </div>
+                      <p className={cn("text-xs truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                        {group.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!isFilteringHub && (
+                    <ChevronDown
+                      className={cn(
+                        "w-5 h-5 shrink-0",
+                        motionEnabled && "transition-transform duration-150",
+                        isOpen ? "rotate-180" : "rotate-0",
+                        isDark ? "text-slate-400" : "text-slate-500"
+                      )}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+
+                {isOpen && (
+                  <motion.div
+                    id={panelId}
+                    variants={motionEnabled ? containerVariants : undefined}
+                    initial={motionEnabled ? "hidden" : false}
+                    animate="visible"
+                    className={cn(
+                      "grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 sm:p-4 border-t",
+                      isDark ? "border-white/[0.08]" : "border-slate-100"
+                    )}
+                  >
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <motion.button
+                          type="button"
+                          key={item.id}
+                          variants={motionEnabled ? itemVariants : undefined}
+                          onClick={() => navigate(item.path)}
+                          className={cn(
+                            "relative overflow-hidden p-3.5 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[72px]",
+                            isDark
+                              ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.06]"
+                              : "bg-slate-50/75 border-slate-200/80 hover:bg-white hover:border-arvdoul-purple/40 shadow-xs"
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"
+                          />
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <div
+                              className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105"
+                              style={{
+                                backgroundColor: `${item.color}18`,
+                                border: `1px solid ${item.color}38`,
+                                color: item.color,
+                              }}
+                            >
+                              <Icon className="w-5 h-5" aria-hidden="true" />
+                            </div>
+
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <h4 className="text-sm font-bold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
+                                  {item.label}
+                                </h4>
+                                {item.badge && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase text-white shrink-0"
+                                    style={{ background: BRAND_GRADIENT }}
+                                  >
+                                    {item.badge}
+                                  </span>
+                                )}
+                              </div>
+                              <p className={cn("text-xs truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                                {item.description}
+                              </p>
+                            </div>
+                          </div>
+
+                          <ChevronRight
+                            className={cn(
+                              "w-4 h-4 shrink-0 transition-transform group-hover:translate-x-1",
+                              isDark ? "text-slate-500 group-hover:text-slate-200" : "text-slate-400 group-hover:text-slate-700"
+                            )}
+                            aria-hidden="true"
+                          />
+                        </motion.button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </section>
             );
           })}
-        </motion.div>
+        </div>
 
         {filteredItems.length === 0 && (
           <div className="text-center py-12">

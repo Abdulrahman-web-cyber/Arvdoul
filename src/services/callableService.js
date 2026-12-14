@@ -209,8 +209,9 @@ export const FUNCTIONS = {
   REPORT_STORY: 'reportStory',
   REPORT_VIBE_REPLY: 'reportVibeReply',
 
-  // Feed
+  // Feed & Global Search
   GET_PERSONALIZED_FEED_ML: 'getPersonalizedFeedML',
+  SEARCH_GLOBAL_USERS: 'searchGlobalUsers',
 
   // Monetization / ads / wallet
   ADD_COINS: 'addCoins',

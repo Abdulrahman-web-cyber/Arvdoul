@@ -80,7 +80,7 @@ describe('Home Feed Continuity & Trending Velocity Ranking', () => {
   test('feedService & functions/feed.js blend sparse hops and breakout engagement velocity', () => {
     const feedSvc = read('src/services/feedService.js');
     const feedFn = read('functions/feed.js');
-    expect(feedSvc).toContain('hops < 4');
+    expect(feedSvc).toContain('hops < 6');
     expect(feedSvc).toContain('Math.max(computedTrend, baseTrend)');
     expect(feedFn).toContain('saves * 3 + gifts * 4');
     expect(feedFn).toContain('velocityBoost');

@@ -730,7 +730,7 @@ class UltimateFeedService {
         .filter((p) => this._toMillis(p.createdAt) === oldestMs)
         .map((p) => p.id)
         .filter(Boolean)
-        .slice(-20);
+        .slice(-60);
       posts._rawCursor = {
         t: oldestIso,
         i: oldest.id,
@@ -918,7 +918,7 @@ class UltimateFeedService {
     let fetchCursor = existing ? existing.rawCursor : (lastDoc || null);
 
     let hops = 0;
-    while (pool.length < limit && nextRawHasMore && hops < 4) {
+    while (pool.length < limit && nextRawHasMore && hops < 6) {
       hops += 1;
       const res = await fetcher(fetchCursor);
       const incoming = Array.isArray(res?.visibleItems) ? res.visibleItems : [];
@@ -958,6 +958,7 @@ class UltimateFeedService {
     const hasMore = leftover.length > 0 || (nextRawHasMore && Boolean(cursorCandidate));
     const fallbackBoundary = page.length > 0 ? [page[page.length - 1]] : [];
     const attached = this._attachChronologicalCursor(page, fallbackBoundary, hasMore);
+    attached._rawHasMore = Boolean(nextRawHasMore);
     if (cursorCandidate) {
       attached._rawCursor = cursorCandidate;
     }
@@ -1631,10 +1632,10 @@ class UltimateFeedService {
       const snapDocs = Array.isArray(snapshot?.docs) ? snapshot.docs : [];
       const snapCount = snapDocs.length || snapshot?.size || posts.length;
       const lastSnapDoc = snapDocs.length > 0 ? snapDocs[snapDocs.length - 1] : null;
-      const hasMore = snapCount >= limit && posts.length > 0;
+      const hasMore = snapCount >= limit && Boolean(lastSnapDoc || posts.length > 0);
       const nextCursor = hasMore
         ? {
-            postId: lastSnapDoc?.id || posts[posts.length - 1].id,
+            postId: lastSnapDoc?.id || posts[posts.length - 1]?.id,
             c: (
               lastSnapDoc?.data?.()?.createdAt?.toDate?.() ||
               posts[posts.length - 1]?.createdAt ||
@@ -1729,8 +1730,50 @@ class UltimateFeedService {
           duration: Date.now() - startTime
         };
       }
+      if (lastDoc) {
+        const decodedFallback = this._decodeCursor(lastDoc);
+        const fallbackSourceCursor =
+          decodedFallback?.s?.for_you ||
+          decodedFallback?.s?.discover ||
+          decodedFallback?.s?.trending ||
+          decodedFallback?.s?.following ||
+          (decodedFallback?.c || decodedFallback?.p ? { t: decodedFallback.c, i: decodedFallback.p } : null);
+        const fallback = fallbackSourceCursor
+          ? await this._getFallbackSimpleFeed(userId, { limit, lastDoc: fallbackSourceCursor }, 'for_you')
+          : [];
+        const posts = fallback.slice(0, limit);
+        if (posts.length > 0) {
+          const fallbackCursorObj = this._buildCursorObject(posts, { for_you: fallback });
+          const fallbackCursorStr = this._encodeCursor(fallbackCursorObj);
+          const fallbackHasMore = Boolean(fallback._hasMore && fallbackCursorStr);
+          return {
+            success: true,
+            feed: posts,
+            nextCursor: fallbackCursorStr || lastDoc,
+            hasMore: fallbackHasMore,
+            metadata: { isFallback: true, resumedPagination: true, error: error.message },
+            operationId,
+            duration: Date.now() - startTime
+          };
+        }
+        // Preserve cursor and continuity so transient scroll errors offer retry
+        // instead of prematurely claiming the feed has reached the end.
+        return {
+          success: false,
+          feed: [],
+          nextCursor: lastDoc,
+          hasMore: true,
+          error: error.message || 'Could not load more posts',
+          metadata: { isFallback: true, resumedPagination: false, error: error.message },
+          operationId,
+          duration: Date.now() - startTime
+        };
+      }
       const fallback = await this._getFallbackFeed(userId, { limit });
       const posts = fallback.slice(0, limit);
+      const fallbackCursorObj = posts.length > 0 ? this._buildCursorObject(posts, { for_you: fallback }) : null;
+      const fallbackCursorStr = this._encodeCursor(fallbackCursorObj);
+      const fallbackHasMore = Boolean(posts.length > 0 && fallback._hasMore && fallbackCursorStr);
       // A degraded source may still yield a fallback feed — serve it, but mark
       // it. When the fallback is also empty the generation genuinely failed and
       // must be reported as such: `success: true` + `feed: []` would render the
@@ -1738,8 +1781,8 @@ class UltimateFeedService {
       return {
         success: posts.length > 0,
         feed: posts,
-        nextCursor: null,
-        hasMore: false,
+        nextCursor: fallbackCursorStr,
+        hasMore: fallbackHasMore,
         error: error.message,
         metadata: { isFallback: true, error: error.message },
         operationId,
@@ -1946,48 +1989,68 @@ class UltimateFeedService {
 
     const userPreferences = userPrefsRes.status === 'fulfilled' && userPrefsRes.value ? userPrefsRes.value : {};
 
-    const feedSources = await this._fetchOptimizedSources(userId, userPreferences, dynamicWeights, {
-      ...options,
-      limit,
-      lastDoc: sourceCursors,
-      isFirstPage: !lastDoc,
-      feedType,
-      _prefetched: prefetchedSources,
-    });
+    let workingCursor = lastDoc;
+    let workingSourceCursors = sourceCursors;
+    let feedSources = null;
+    let explainedFeed = [];
+    let nextCursorObj = null;
+    let nextCursorString = null;
+    let anySourceHasMore = false;
 
-    if (followingSet.size === 0 && Array.isArray(feedSources.following)) {
-      feedSources.following.forEach((p) => { if (p?.authorId) followingSet.add(p.authorId); });
+    for (let skipHop = 0; skipHop < 3; skipHop++) {
+      feedSources = await this._fetchOptimizedSources(userId, userPreferences, dynamicWeights, {
+        ...options,
+        limit,
+        lastDoc: workingSourceCursors,
+        isFirstPage: !workingCursor,
+        feedType,
+        _prefetched: skipHop === 0 ? prefetchedSources : {},
+      });
+
+      if (followingSet.size === 0 && Array.isArray(feedSources.following)) {
+        feedSources.following.forEach((p) => { if (p?.authorId) followingSet.add(p.authorId); });
+      }
+
+      let scoredPosts = this._scoreAndRankPostsOptimized(feedSources, userId, dynamicWeights, sessionSeed, hiddenPosts, seenPostIds, {
+        allowSeenFallback: true,
+        targetLimit: limit,
+        interestVector,
+        followingSet,
+        notInterestedPosts,
+        excludeIds: workingCursor ? scrollSeenIds : null,
+      });
+      scoredPosts = this._applySessionBoosts(userId, scoredPosts);
+      scoredPosts = scoredPosts.filter(p => !notInterestedPosts.has(p.id));
+      const diversified = featureFlagService.isEnabled('feed.diversity_rerank')
+        ? this._applyDiversityOptimized(scoredPosts, userId, limit, sessionSeed, topicStreaks)
+        : scoredPosts;
+      const monetisedFeed = await this._insertMonetizationOptimized(diversified, userId, options);
+      const finalFeed = this._finalizeFeedOptimized(monetisedFeed, userId, options);
+      finalFeed.forEach((p) => { if (p?.id && !p.isAd) scrollSeenIds.add(p.id); });
+
+      explainedFeed = finalFeed.map(p => ({
+        ...p,
+        _rankingReason: this._generateRankingReason(p, feedSources)
+      }));
+
+      nextCursorObj = this._buildCursorObject(explainedFeed, feedSources);
+      nextCursorString = this._encodeCursor(nextCursorObj);
+      anySourceHasMore = Object.entries(feedSources).some(
+        ([k, list]) => k !== 'sponsored' && k !== 'boosted' && Array.isArray(list) && (list._hasMore === true || list._rawHasMore === true)
+      );
+
+      const organicCount = explainedFeed.filter((p) => !p?.isAd).length;
+      if (organicCount > 0 || !anySourceHasMore || !nextCursorObj?.s) {
+        break;
+      }
+      workingCursor = nextCursorString;
+      workingSourceCursors = nextCursorObj.s;
     }
 
-    let scoredPosts = this._scoreAndRankPostsOptimized(feedSources, userId, dynamicWeights, sessionSeed, hiddenPosts, seenPostIds, {
-      allowSeenFallback: true,
-      targetLimit: limit,
-      interestVector,
-      followingSet,
-      notInterestedPosts,
-      excludeIds: lastDoc ? scrollSeenIds : null,
-    });
-    scoredPosts = this._applySessionBoosts(userId, scoredPosts);
-    scoredPosts = scoredPosts.filter(p => !notInterestedPosts.has(p.id));
-    const diversified = featureFlagService.isEnabled('feed.diversity_rerank')
-      ? this._applyDiversityOptimized(scoredPosts, userId, limit, sessionSeed, topicStreaks)
-      : scoredPosts;
-    const monetisedFeed = await this._insertMonetizationOptimized(diversified, userId, options);
-    const finalFeed = this._finalizeFeedOptimized(monetisedFeed, userId, options);
-    finalFeed.forEach((p) => { if (p?.id && !p.isAd) scrollSeenIds.add(p.id); });
-
-    const explainedFeed = finalFeed.map(p => ({
-      ...p,
-      _rankingReason: this._generateRankingReason(p, feedSources)
-    }));
-
-    const nextCursorObj = this._buildCursorObject(explainedFeed, feedSources);
-    this.cursorStore.set(userId, nextCursorObj);
-    const nextCursorString = this._encodeCursor(nextCursorObj);
-    const anySourceHasMore = Object.entries(feedSources).some(
-      ([k, list]) => k !== 'sponsored' && k !== 'boosted' && Array.isArray(list) && list.length > 0 && list._hasMore !== false
-    );
-    const hasMore = explainedFeed.length > 0 && (nextCursorString != null) && anySourceHasMore;
+    if (nextCursorObj) {
+      this.cursorStore.set(userId, nextCursorObj);
+    }
+    const hasMore = (nextCursorString != null) && anySourceHasMore;
 
     this._recordSeenPosts(seenKey, explainedFeed);
     this._saveSessionState(userId, {
@@ -2245,40 +2308,49 @@ class UltimateFeedService {
         const tokens = this._extractSignalTokens(p);
         let affinitySum = 0;
         let matches = 0;
+        let negCount = 0;
         for (const token of tokens) {
           const v = vec[token];
           if (typeof v === 'number' && Number.isFinite(v)) {
-            const signalBoost = token.startsWith('creator:') ? 1.35 : (token.startsWith('type:') ? 1.15 : 1);
+            const signalBoost = token.startsWith('creator:') ? 1.45 : (token.startsWith('type:') ? 1.18 : 1.08);
             affinitySum += v * signalBoost;
             matches += 1;
+            if (v < 0) negCount += 1;
           }
         }
         if (matches > 0) {
           const avgSignal = affinitySum / matches;
           const blendedSignal = (affinitySum * 0.45) + (avgSignal * 0.55);
-          const affinityMultiplier = Math.max(0.45, Math.min(2.25, 1 + Math.tanh(blendedSignal / 3) * 0.95));
+          const affinityMultiplier = Math.max(0.35, Math.min(2.4, 1 + Math.tanh(blendedSignal / 2.8) * 1.05));
           finalScore *= affinityMultiplier;
+          if (negCount > 0 && affinitySum < 0) finalScore *= 0.85;
         }
       }
 
       if (followingSet && followingSet.has(p.authorId) && source !== 'following') {
-        finalScore *= 1.25;
+        finalScore *= 1.32;
       }
 
       if (notInterestedPosts && notInterestedPosts.size > 0) {
         const topics = Array.isArray(p.topics) ? p.topics : [];
-        if (topics.some((t) => notInterestedPosts.has(`topic_${t}`))) {
-          finalScore *= 0.3;
+        const tags = Array.isArray(p.hashtags) ? p.hashtags : [];
+        if (
+          topics.some((t) => notInterestedPosts.has(`topic_${t}`)) ||
+          tags.some((t) => notInterestedPosts.has(`tag_${String(t).replace(/^#/, '').toLowerCase()}`)) ||
+          (p.authorId && notInterestedPosts.has(`creator_${p.authorId}`))
+        ) {
+          finalScore *= 0.22;
         }
       }
 
-      if (seen) finalScore *= 0.38;
+      // Rich-media quality & creator freshness signal boost
+      if (Array.isArray(p.media) && p.media.length > 0 && (p.type === 'video' || p.type === 'image' || p.type === 'carousel')) {
+        finalScore *= 1.08;
+      }
+
+      if (seen) finalScore *= 0.34;
 
       if (p.toxicityScore !== undefined) finalScore *= (1 - (p.toxicityScore || 0));
-      // Average watch time is not tracked on posts (or mirrored for videos — the
-      // server writes `stats.totalWatchTime`, not an average), so no writer ever
-      // sets `avgWatchTime`; the boost was dead code. The engagement term below
-      // already carries views, so watch time is intentionally not re-weighted.
       // A paid, still-active promotion raises the post's rank for every viewer.
       if (p.isBoosted) finalScore *= FEED_CONFIG.MONETISATION.BOOST_RANKING_FACTOR;
 
@@ -2312,30 +2384,34 @@ class UltimateFeedService {
 
   _calculateFallbackScore(post) {
     const w = FEED_CONFIG.ALGORITHM.FALLBACK_SCORE_WEIGHTS;
-    // The canonical engagement counters are `posts/{id}.stats.*`, overlaid from
-    // the shards by `_overlayFeedCounters`. The previous top-level
-    // `likeCount`/`viewCount`/… aliases have no writer anywhere, so the
-    // engagement term was a constant 0 and every post scored identically (pure
-    // recency). Keep the aliases only as a legacy fallback for un-overlaid rows.
     const likes = post.stats?.likes ?? post.likeCount ?? post.likes ?? 0;
     const comments = post.stats?.comments ?? post.commentCount ?? post.comments ?? 0;
     const shares = post.stats?.shares ?? post.shareCount ?? post.shares ?? 0;
     const saves = post.stats?.saves ?? post.saveCount ?? post.saves ?? 0;
+    const gifts = post.stats?.gifts ?? post.gifts ?? 0;
     const views = post.stats?.views ?? post.viewCount ?? post.views ?? 0;
     const createdMs = this._toMillis(post.createdAt);
     const ageHours = createdMs == null ? 24 : Math.max(0, (Date.now() - createdMs) / (1000 * 60 * 60));
-    const recencyScore = Math.exp(-ageHours / 24);
-    const weightedEngagement = (likes * w.likes) + (comments * w.comments) + (shares * w.shares) + (saves * w.saves) + (Math.log1p(Math.max(0, views)) * w.views);
+    const recencyScore = Math.exp(-ageHours / 20);
+    // Cold-start exploration boost for very fresh posts (< 4h) so new voices
+    // get early signal testing instead of being buried under older posts.
+    const freshBoost = ageHours < 4 ? (0.14 * (1 - ageHours / 4)) : 0;
+    const weightedEngagement =
+      (likes * w.likes) +
+      (comments * (w.comments * 1.1)) +
+      (shares * (w.shares * 1.15)) +
+      (saves * (w.saves * 1.25)) +
+      (gifts * 3.5) +
+      (Math.log1p(Math.max(0, views)) * w.views);
     const engagementScore = Math.min(1.0, Math.log1p(Math.max(0, weightedEngagement)) / Math.log1p(120));
-    // Volume alone let a post with a huge audience and no reactions outrank a
-    // small post the audience actually acted on; rate rewards the second.
-    const interactions = Math.max(0, likes) + Math.max(0, comments) + Math.max(0, shares) + Math.max(0, saves);
+    const interactions = Math.max(0, likes) + Math.max(0, comments) + Math.max(0, shares) + Math.max(0, saves) + Math.max(0, gifts);
     const audience = Math.max(views, interactions, 1);
     const qualityScore = Math.min(1.0, (interactions / audience) / Math.max(0.01, w.qualityTargetRate));
     const final =
       (engagementScore * w.engagementBlend) +
       (qualityScore * w.qualityBlend) +
-      (recencyScore * Math.max(0.25, w.recency) * w.recencyBlend);
+      (recencyScore * Math.max(0.25, w.recency) * w.recencyBlend) +
+      freshBoost;
     if (!Number.isFinite(final)) return 0.1;
     return Math.min(1.0, Math.max(0.1, final));
   }
@@ -2705,31 +2781,39 @@ class UltimateFeedService {
   }
 
   _buildCursorObject(feed, sources) {
-    if (!feed || feed.length === 0) return null;
-    const lastPost = feed[feed.length - 1];
-    const cursor = {
-      c: lastPost.createdAt instanceof Date ? lastPost.createdAt.toISOString() : lastPost.createdAt,
-      p: lastPost.id,
-      s: {}
-    };
-    Object.entries(sources).forEach(([key, posts]) => {
-      if (posts && posts.length > 0) {
-        if (posts._rawCursor) {
-          cursor.s[key] = { ...posts._rawCursor };
-          return;
-        }
+    const safeFeed = Array.isArray(feed) ? feed : [];
+    const sourceMap = {};
+    let fallbackTime = null;
+    let fallbackId = null;
+
+    Object.entries(sources || {}).forEach(([key, posts]) => {
+      if (!Array.isArray(posts)) return;
+      if (posts._rawCursor) {
+        sourceMap[key] = { ...posts._rawCursor };
+        if (!fallbackTime && posts._rawCursor.t) fallbackTime = posts._rawCursor.t;
+        if (!fallbackId && posts._rawCursor.i) fallbackId = posts._rawCursor.i;
+        return;
+      }
+      if (posts.length > 0) {
         const last = posts[posts.length - 1];
-        const src = {
-          i: last.id,
-          t: last.createdAt instanceof Date ? last.createdAt.toISOString() : last.createdAt
-        };
+        const iso = last.createdAt instanceof Date ? last.createdAt.toISOString() : last.createdAt;
+        const src = { i: last.id, t: iso };
         if (key === 'following' && posts._nextCursor) src.o = posts._nextCursor;
         if (key === 'for_you' && last.personalizationScore !== undefined) src.sc = last.personalizationScore;
         if (key === 'trending' && last.trendingScore !== undefined) src.sc = last.trendingScore;
-        cursor.s[key] = src;
+        sourceMap[key] = src;
+        if (!fallbackTime && iso) fallbackTime = iso;
+        if (!fallbackId && last.id) fallbackId = last.id;
       }
     });
-    return cursor;
+
+    if (safeFeed.length === 0 && Object.keys(sourceMap).length === 0) return null;
+    const lastPost = safeFeed.length > 0 ? safeFeed[safeFeed.length - 1] : null;
+    return {
+      c: lastPost ? (lastPost.createdAt instanceof Date ? lastPost.createdAt.toISOString() : lastPost.createdAt) : (fallbackTime || new Date().toISOString()),
+      p: lastPost ? lastPost.id : (fallbackId || 'cursor'),
+      s: sourceMap
+    };
   }
 
   _encodeCursor(cursorObj) {

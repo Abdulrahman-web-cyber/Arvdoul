@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Video, Users, FileText, Image, Radio, Calendar, BarChart2,
   HelpCircle, Hash, Music, MapPin, Sparkles, Clock, X, Search, SlidersHorizontal, Mic,
-  Film, Flame, MessageSquare
+  Film, Flame, MessageSquare, Compass
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -626,6 +626,7 @@ const SearchScreen = memo(() => {
           activeFilterCount={activeFilterCount}
           onClearSearch={handleClearSearch}
           onOpenFilters={() => setShowFilters(true)}
+          onExploreClick={() => navigate('/explore')}
           vibeRingMap={vibeRingMap}
           onStoryPress={handleOpenVibe}
         />
@@ -798,6 +799,21 @@ const SearchScreen = memo(() => {
                 {activeFilterCount}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/explore')}
+            className={cn(
+              'min-h-[44px] min-w-[44px] px-3.5 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 whitespace-nowrap cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+              isDark
+                ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.12]'
+                : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
+            )}
+            title="Open Explore Hub"
+            aria-label="Open Explore Hub"
+          >
+            <Compass className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
+            <span className="text-xs font-semibold hidden sm:inline">Explore</span>
           </button>
         </div>
 
@@ -1046,17 +1062,19 @@ const ExploreCategories = memo(({ onCategoryClick, isDark, blurEnabled, motionEn
             whileTap={motionEnabled ? { scale: 0.96 } : undefined}
             onClick={() => onCategoryClick(category.id)}
             className={cn(
-              'min-h-[104px] flex flex-col items-center justify-center p-3.5 rounded-2xl border cursor-pointer transition-all duration-200',
-              blurEnabled && 'backdrop-blur-xl',
+              'min-h-[104px] flex flex-col items-center justify-center p-3.5 rounded-3xl border cursor-pointer transition-all duration-200',
+              blurEnabled && 'backdrop-blur-2xl',
               'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50',
               isDark
-                ? 'bg-[#080F2E]/85 border-white/10 hover:bg-[#0D163E]'
-                : 'bg-white border-slate-200/80 hover:bg-slate-50 shadow-sm'
+                ? (blurEnabled
+                    ? 'bg-white/[0.05] border-white/12 hover:bg-white/[0.09] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                    : 'bg-[#09102E] border-white/12 hover:bg-[#0D163E]')
+                : 'bg-white border-slate-200/80 hover:bg-slate-50 shadow-sm hover:shadow-md'
             )}
           >
             <div
-              className="w-11 h-11 rounded-xl mb-2 flex items-center justify-center shadow-md"
-              style={{ background: ARVDOUL_GRADIENT }}
+              className="w-11 h-11 rounded-2xl mb-2 flex items-center justify-center shadow-md"
+              style={{ background: ARVDOUL_GRADIENT, boxShadow: `0 8px 18px -6px ${brandRgba(0.45)}` }}
             >
               <Icon className="w-5 h-5 text-white" />
             </div>
