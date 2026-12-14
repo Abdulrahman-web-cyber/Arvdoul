@@ -68,10 +68,12 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
-  "storage": {
-    "rules": "storage.rules",
-    "bucket": "arvdoul-8057b.firebasestorage.app"
-  },
+  "storage": [
+    {
+      "rules": "storage.rules",
+      "bucket": "arvdoul-8057b.firebasestorage.app"
+    }
+  ],
   "emulators": {
     "auth": {
       "port": 9099
