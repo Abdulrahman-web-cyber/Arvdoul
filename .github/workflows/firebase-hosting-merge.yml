@@ -51,7 +51,7 @@ jobs:
       # The app code and the security rules ship together. Deploying only
       # hosting left production on stale rules after every rules change, which
       # surfaced as permission-denied reads/writes that worked in preview.
-      - name: Deploy Firestore rules, indexes and Storage rules
+      - name: Deploy Firestore rules and indexes
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ARVDOUL_8057B }}
         run: |
@@ -59,4 +59,14 @@ jobs:
           export GOOGLE_APPLICATION_CREDENTIALS="$PWD/serviceAccountKey.json"
           firebase deploy \
             --project arvdoul-8057b \
-            --only firestore:rules,firestore:indexes,storage
+            --only firestore:rules,firestore:indexes
+
+      - name: Deploy Storage rules
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ARVDOUL_8057B }}
+        run: |
+          echo "$FIREBASE_SERVICE_ACCOUNT" > serviceAccountKey.json
+          export GOOGLE_APPLICATION_CREDENTIALS="$PWD/serviceAccountKey.json"
+          firebase deploy \
+            --project arvdoul-8057b \
+            --only storage
