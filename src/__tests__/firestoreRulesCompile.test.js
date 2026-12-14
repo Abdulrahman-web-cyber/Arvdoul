@@ -386,6 +386,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
   beforeAll(async () => { reachable = await emulatorReachable(); });
 
   test('an unverified email/password session cannot write content', async () => {
+    expect(rules).toContain('function isVerifiedSession()');
     if (!reachable) {
       console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live checks`);
       return;
