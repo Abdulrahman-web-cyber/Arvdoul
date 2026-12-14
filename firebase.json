@@ -69,7 +69,8 @@
     "indexes": "firestore.indexes.json"
   },
   "storage": {
-    "rules": "storage.rules"
+    "rules": "storage.rules",
+    "bucket": "arvdoul-8057b.firebasestorage.app"
   },
   "emulators": {
     "auth": {
