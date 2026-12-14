@@ -13,7 +13,7 @@ import React from 'react';
  * @param {React.ReactNode} [props.action] - primary action (e.g. <Button>)
  * @param {string} [props.className]
  */
-export default function EmptyState({ title, description, icon, action, className = '' }) {
+export default function EmptyState({ title, description, icon, action, actionLabel, onAction, className = '' }) {
   const renderIcon = () => {
     if (!icon) return null;
     if (React.isValidElement(icon)) {
@@ -40,7 +40,17 @@ export default function EmptyState({ title, description, icon, action, className
   };
 
   const renderedIcon = renderIcon();
-  const renderedAction = renderAction();
+  const renderedAction = renderAction() || (
+    actionLabel && typeof onAction === 'function' ? (
+      <button
+        type="button"
+        onClick={onAction}
+        className="inline-flex items-center justify-center rounded-xl bg-[var(--arv-brand-indigo)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+      >
+        {actionLabel}
+      </button>
+    ) : null
+  );
 
   return (
     <div

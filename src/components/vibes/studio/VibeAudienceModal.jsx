@@ -319,7 +319,7 @@ export default function VibeAudienceModal({
                           value={control.value}
                           onChange={(event) => control.onChange(event.target.value)}
                           className={cn(
-                            'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus:ring-2 focus:ring-arvdoul-purple-500 cursor-pointer',
+                            'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus:ring-2 focus:ring-arvdoul-purple cursor-pointer',
                             isDark
                               ? 'bg-[#03071B] border-white/15 text-white'
                               : 'bg-[#F6F8FC] border-slate-300 text-slate-900'

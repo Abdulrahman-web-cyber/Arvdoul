@@ -591,7 +591,7 @@ const QuestionCard = React.memo(({
                   value={answerText}
                   onChange={(e) => setAnswerText(e.target.value)}
                   placeholder="Share your expertise..."
-                  className="w-full rounded-xl border px-4 py-3 text-sm placeholder:text-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-arvdoul-purple-500"
+                  className="w-full rounded-xl border px-4 py-3 text-sm placeholder:text-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                   style={{ borderColor: tokens.border, backgroundColor: tokens.cardBgAlt, color: tokens.text }}
                   rows={4}
                   aria-label="Write your answer"

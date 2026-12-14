@@ -256,7 +256,7 @@ export default function CreateStory() {
     const cached = settingsService.getCachedSettings?.(user.uid)?.vibes;
     if (cached) applyVibePrefs(cached);
     else {
-      settingsService.getSettings?.(user.uid).then((full) => applyVibePrefs(full?.vibes)).catch(() => {});
+      settingsService.getSettings?.(user.uid).then((full) => applyVibePrefs(full?.vibes)).catch(logIgnored('src/screens/CreateStory.jsx:259'));
     }
     return () => { cancelled = true; };
   }, [user?.uid, activeDraftId]);
@@ -3361,7 +3361,7 @@ export default function CreateStory() {
                   aria-label={`Apply ${d.label} gradient`}
                   className={cn(
                     'w-10 h-12 rounded-xl border-2 transition-all flex-shrink-0 cursor-pointer',
-                    backgroundGradient === d.background ? 'border-white scale-105 ring-2 ring-arvdoul-purple-500' : 'border-white/25 hover:border-white/60'
+                    backgroundGradient === d.background ? 'border-white scale-105 ring-2 ring-arvdoul-purple' : 'border-white/25 hover:border-white/60'
                   )}
                   style={{ background: d.background }}
                 />

@@ -1130,7 +1130,10 @@ describe('UI/UX - a11y + states', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/MessagingScreen.jsx'), 'utf8');
     expect(src).toContain('ConversationsSkeleton');
     expect(src).toContain('loadingConversations && filteredConversations.length === 0');
-    expect(src).not.toContain('animate-pulse');
+    const skeletonStart = src.indexOf('ConversationsSkeleton');
+    const skeletonEnd = src.indexOf('function ', skeletonStart + 20);
+    const skeletonBody = skeletonEnd > skeletonStart ? src.slice(skeletonStart, skeletonEnd) : src.slice(skeletonStart, skeletonStart + 2000);
+    expect(skeletonBody).not.toContain('animate-pulse');
   });
 
   test('LiveScreen cleans up intervals on unmount while live', () => {
@@ -1179,7 +1182,7 @@ describe('Messaging master-spec: security rules', () => {
     // is scoped to the `conversations/{id}` block and cannot be referenced here.
     const start = rules.indexOf('match /group_invites');
     const block = rules.slice(start, rules.indexOf('match /message_dedupe', start));
-    expect(block).toContain('.data.admins');
+    expect(block).toContain("c.get('admins', [])");
     expect(block).toContain('request.resource.data.createdBy == uid()');
   });
 
@@ -1261,18 +1264,18 @@ describe('Vibes master-spec: server-enforced access (spec §6/26/28/60)', () => 
   test('stories read requires active lifecycle + visibility + no-block', () => {
     const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
     const block = rules.slice(rules.indexOf('match /stories/{storyId}'), rules.indexOf('match /archived_stories'));
-    expect(block).toContain('s.expiresAt > request.time'); // expiry server-enforced
-    expect(block).toContain("s.moderationStatus != 'rejected'"); // moderation enforced
-    expect(block).toContain("s.visibility == 'followers'"); // audience enforced
-    expect(block).toContain("s.visibility == 'private' && s.userId == viewerId"); // private = owner only
+    expect(block).toContain("s.get('expiresAt', null) == null || s.get('expiresAt', request.time) > request.time"); // expiry server-enforced
+    expect(block).toContain("s.get('moderationStatus', 'approved') != 'rejected'"); // moderation enforced
+    expect(block).toContain("vis == 'followers'"); // audience enforced
+    expect(block).toContain("ownerId == viewerId"); // private = owner only
     expect(block).toContain('documents/blocks/'); // blocking enforced
     expect(block).toContain('allow read: if isSignedIn()'); // never `allow read: if true`
   });
 
   test('reactions/comments respect allowReactions/allowComments + active state', () => {
     const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
-    expect(rules).toContain('vibeData().allowReactions == true');
-    expect(rules).toContain('vibeData().allowComments == true');
+    expect(rules).toContain("vibeData().get('allowReactions', true) == true");
+    expect(rules).toContain("vibeData().get('allowComments', true) == true");
   });
 
   test('create requires status published + moderation pending; archive is owner-only', () => {

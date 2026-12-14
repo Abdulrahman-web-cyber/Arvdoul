@@ -1423,6 +1423,7 @@ class UltimateStoryService {
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
+        this.fs.where('expiresAt', '>', new Date()),
         this.fs.orderBy('createdAt', 'desc'),
         this.fs.limit(maxRows)
       );
@@ -1430,6 +1431,7 @@ class UltimateStoryService {
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
+        this.fs.where('expiresAt', '>', new Date()),
         this.fs.limit(maxRows)
       );
       const [snap, hiddenAuthors] = await Promise.all([
@@ -2151,8 +2153,10 @@ class UltimateStoryService {
         voted: poll.userChoices?.[viewer] ?? null,
       };
     } catch (err) {
-      const code = String(err?.code || '').toLowerCase();
-      if (code.includes('permission-denied') || code.includes('not-found')) {
+      if (this._isDeniedError(err)) {
+        throw enhanceError(err, 'You do not have access to this poll');
+      }
+      if (this._isNotFoundError(err)) {
         return { success: true, poll: null, voted: null, unavailable: true };
       }
       throw err;
@@ -2180,8 +2184,10 @@ class UltimateStoryService {
         answered: quiz.userAnswers?.[viewer] ?? null,
       };
     } catch (err) {
-      const code = String(err?.code || '').toLowerCase();
-      if (code.includes('permission-denied') || code.includes('not-found')) {
+      if (this._isDeniedError(err)) {
+        throw enhanceError(err, 'You do not have access to this quiz');
+      }
+      if (this._isNotFoundError(err)) {
         return { success: true, quiz: null, answered: null, unavailable: true };
       }
       throw err;
@@ -2247,8 +2253,10 @@ class UltimateStoryService {
         voted: Boolean(slider.userVotes?.includes(viewer)),
       };
     } catch (err) {
-      const code = String(err?.code || '').toLowerCase();
-      if (code.includes('permission-denied') || code.includes('not-found')) {
+      if (this._isDeniedError(err)) {
+        throw enhanceError(err, 'You do not have access to this emoji slider');
+      }
+      if (this._isNotFoundError(err)) {
         return { success: true, slider: null, voted: false, unavailable: true };
       }
       throw err;
@@ -4057,6 +4065,14 @@ class UltimateStoryService {
 
   _notifyCrossTab(action, userId, storyId = null) {
     if (this.crossTabChannel) this.crossTabChannel.postMessage({ action, userId, storyId });
+  }
+
+  _isDeniedError(err) {
+    return String(err?.code || '').toLowerCase().includes('permission-denied');
+  }
+
+  _isNotFoundError(err) {
+    return String(err?.code || '').toLowerCase().includes('not-found');
   }
 
   async _canViewStory(story, viewerId, prefetchedEdge = undefined) {

@@ -23,8 +23,9 @@ service firebase.storage {
     function isVerifiedSession() {
       return request.auth != null && (
         request.auth.token.email_verified == true ||
+        request.auth.token.email_verified == 'true' ||
         request.auth.token.phone_number != null ||
-        request.auth.token.firebase.sign_in_provider == 'custom'
+        request.auth.token.firebase.sign_in_provider in ['google.com', 'apple.com', 'phone', 'custom']
       );
     }
 

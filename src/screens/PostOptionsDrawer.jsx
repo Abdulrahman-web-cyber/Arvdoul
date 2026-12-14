@@ -987,7 +987,7 @@ export default function PostOptionsDrawer({
                   <LazyImage
                     src={userService.getAvatarUrl(ownerId, safePost.authorName, safePost.authorPhoto)}
                     alt={`${safePost.authorName || 'Author'}'s avatar`}
-                    className="w-16 h-16 rounded-full object-cover ring-2 ring-arvdoul-purple-500/45 shadow-lg"
+                    className="w-16 h-16 rounded-full object-cover ring-2 ring-arvdoul-purple/45 shadow-lg"
                   />
                 </button>
                 <div className="flex-1 min-w-0">
@@ -1011,7 +1011,7 @@ export default function PostOptionsDrawer({
                       <div className="h-1.5 flex-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
                         <div className="h-full rounded-full" style={{ width: `${Math.min(100, authorMeta.creatorScore)}%`, background: BRAND_GRADIENT }} />
                       </div>
-                      <span className="text-xs font-semibold text-arvdoul-purple-600 dark:text-arvdoul-purple-300 tabular-nums">Creator Score {authorMeta.creatorScore}</span>
+                      <span className="text-xs font-semibold text-arvdoul-purple dark:text-arvdoul-glow-magenta tabular-nums">Creator Score {authorMeta.creatorScore}</span>
                     </div>
                   )}
                 </div>

@@ -294,7 +294,17 @@ class CountersManager {
     if (!force) {
       if (this._persist) {
         const cached = cacheManager.get('counters', docKey);
-        if (cached !== null && cached !== undefined) return cached;
+        if (cached !== null && cached !== undefined) {
+          const cachedValue = Math.max(0, Number(cached));
+          const cachedEntry = this._sumCache.get(docKey);
+          if (cachedEntry && !cachedEntry.found && fallback > cachedValue) {
+            const updated = Math.max(0, Number(fallback));
+            this._sumCache.set(docKey, { found: false, verified: true, value: updated, ts: Date.now() });
+            cacheManager.set('counters', docKey, updated, SUM_CACHE_TTL_MS);
+            return updated;
+          }
+          if (Number.isFinite(cachedValue)) return cachedValue;
+        }
       }
 
       const sumCached = this._sumCache.get(docKey);

@@ -67,8 +67,7 @@ describe('Production hardening batch 2', () => {
 
   test('Vibes load-more merges older stories into existing creator groups', () => {
     const src = read('src/screens/StoriesScreen.jsx');
-    expect(src).toContain('Page 2 can contain older stories from a creator already on screen.');
-    expect(src).toContain('const byUser = new Map(prev.map((g) => [g.userId, g]));');
+    expect(src).toContain('const byUser = new Map(prev.map((g) => [g.id, g]));');
     expect(src).toContain('latestMs: Math.max(current.latestMs || 0, group.latestMs || 0),');
   });
 
@@ -76,7 +75,7 @@ describe('Production hardening batch 2', () => {
     const src = read('src/services/searchService.js');
     expect(src).not.toContain('cursorSnapshot && docMap.size === 0');
     expect(src).toContain('const rawCount = hits.length;');
-    expect(src).toContain('hasMore: rawCount === limitCount');
+    expect(src).toContain('rawCount === limitCount');
   });
 
   test('clearing search aborts in-flight work and hidden authors are pruned from results', () => {

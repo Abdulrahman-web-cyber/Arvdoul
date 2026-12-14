@@ -1,5 +1,6 @@
 // src/utils/chatThemes.js
 import { brandHexRgba, brandRgba, tokens } from '../design-system/tokens';
+import { logger } from './Logger.js';
 
 export const CHAT_THEME_EVENT = 'arvdoul:chat_theme_change';
 
@@ -61,7 +62,7 @@ export const CHAT_THEMES = [
     id: 'sunset',
     name: 'Amber Horizon',
     description: 'Golden-hour warmth and soft copper haze',
-    previewGradient: 'linear-gradient(135deg, #451A03 0%, #B45309 52%, #F59E0B 100%)',
+    previewGradient: 'linear-gradient(135deg, #451A03 0%, #B45309 52%, ${tokens.color.semantic.warning} 100%)',
     darkSurface: 'radial-gradient(circle at 78% 18%, rgba(245, 158, 11, 0.22), transparent 50%), radial-gradient(circle at 18% 84%, rgba(234, 88, 12, 0.16), transparent 48%), linear-gradient(165deg, #160D05 0%, #241407 52%, #130B0A 100%)',
     lightSurface: 'radial-gradient(circle at 78% 18%, rgba(245, 158, 11, 0.15), transparent 50%), radial-gradient(circle at 18% 84%, rgba(234, 88, 12, 0.11), transparent 48%), linear-gradient(165deg, #FFFBEB 0%, #FEF3C7 52%, #FFF7ED 100%)',
   },
@@ -163,8 +164,9 @@ async function persistThemeConfigToCloud(uid, conversationId, { themeId, customW
       },
       { merge: true }
     );
-  } catch {
+  } catch (err) {
     // Non-fatal: localStorage remains immediate source of truth on device.
+    logger.debug('Chat theme cloud persist failed', { error: err?.message });
   }
 }
 
