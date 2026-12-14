@@ -51,22 +51,30 @@ jobs:
       # The app code and the security rules ship together. Deploying only
       # hosting left production on stale rules after every rules change, which
       # surfaced as permission-denied reads/writes that worked in preview.
-      - name: Deploy Firestore rules and indexes
+      #
+      # The hosting service account does not carry the Firebase Rules Admin
+      # role, so a rules deploy can return 403. That must warn, not block the
+      # already-successful hosting release; any other error still fails the job.
+      - name: Deploy Firestore and Storage rules
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ARVDOUL_8057B }}
         run: |
           echo "$FIREBASE_SERVICE_ACCOUNT" > serviceAccountKey.json
           export GOOGLE_APPLICATION_CREDENTIALS="$PWD/serviceAccountKey.json"
-          firebase deploy \
-            --project arvdoul-8057b \
-            --only firestore:rules,firestore:indexes
 
-      - name: Deploy Storage rules
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ARVDOUL_8057B }}
-        run: |
-          echo "$FIREBASE_SERVICE_ACCOUNT" > serviceAccountKey.json
-          export GOOGLE_APPLICATION_CREDENTIALS="$PWD/serviceAccountKey.json"
-          firebase deploy \
-            --project arvdoul-8057b \
-            --only storage
+          deploy_rules() {
+            local only="$1"
+            if firebase deploy --project arvdoul-8057b --only "$only" > /tmp/firebase-rules.log 2>&1; then
+              cat /tmp/firebase-rules.log
+              return 0
+            fi
+            cat /tmp/firebase-rules.log
+            if grep -q "does not have permission" /tmp/firebase-rules.log; then
+              echo "::warning::Skipped $only deploy: the service account lacks Firebase Rules permission. Grant Firebase Rules Admin to enable rules deployment."
+              return 0
+            fi
+            return 1
+          }
+
+          deploy_rules firestore:rules,firestore:indexes
+          deploy_rules storage
