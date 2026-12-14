@@ -422,6 +422,7 @@ Scope: (1) Authoritative O(1) `friendCount`, demand-driven cache-first Connectio
 - **Marketplace paging**: `getProductsPage` advances the raw cursor through at most three fully-hidden/removed pages instead of returning a false empty page.
 - **Honest money/count rendering**: `src/lib/displayValue.js` adds `formatMoneyMinor` / `formatCountUnknown`; rewarded-ad XP, admin payouts, wallet orders/tax/invoices, coin reserve breakdown, subscription invoices, ad dashboard/analytics/billing/review, collaboration escrow, event tickets, live ended summary, poll voters, emoji slider, group invite uses, admin media telemetry and Spark duration no longer coerce an absent server value to `0` / `$0.00`.
 - **Guard**: `src/__tests__/detailSurfaceHonestyGuard.test.js` (hard-failing `guards` job) pins both classes.
+- **Vibes discovery (N836)**: `_fetchPublicVibesFallback` no longer ranges on `expiresAt` (which forced an invalid first-orderBy and excluded legacy Vibes without the field), no longer requires the cached service auth object when a viewer is supplied, and `_fetchPersonalizedVibes` merges public results even when the callable returns a following-only page. `vibesNationwideVisibility.test.js` covers the merge and the query shape.
 
 ### Verification
 

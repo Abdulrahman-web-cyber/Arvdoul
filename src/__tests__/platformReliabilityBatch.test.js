@@ -39,19 +39,22 @@ describe('Vibes discovery has a public fallback', () => {
   const storyService = read('src/services/storyService.js');
   const indexes = JSON.parse(read('firestore.indexes.json'));
 
-  test('the fallback is bounded to active public stories', () => {
+  test('the fallback is bounded to public stories and filters expiry in memory', () => {
     expect(storyService).toContain('_fetchPublicVibesFallback');
     expect(storyService).toMatch(/visibility', '==', STORY_CONFIG\.VISIBILITY\.PUBLIC/);
     expect(storyService).toMatch(/isDeleted', '==', false/);
-    expect(storyService).toMatch(/expiresAt', '>', new Date\(\)/);
+    // A range on `expiresAt` would force the first orderBy onto that field and
+    // exclude legacy Vibes without it, silently emptying discovery.
+    expect(storyService).not.toMatch(/expiresAt', '>', new Date\(\)/);
     expect(storyService).toMatch(/orderBy\('createdAt', 'desc'\)/);
+    expect(storyService).toMatch(/_isStoryExpired\(story\)/);
   });
 
   test('the fallback query is backed by a composite index', () => {
     const hasIndex = (indexes.indexes || []).some((index) => {
       if (index.collectionGroup !== 'stories') return false;
       const fields = (index.fields || []).map((field) => field.fieldPath);
-      return ['visibility', 'isDeleted', 'expiresAt', 'createdAt'].every((field) => fields.includes(field));
+      return ['visibility', 'isDeleted', 'createdAt'].every((field) => fields.includes(field));
     });
     expect(hasIndex).toBe(true);
   });

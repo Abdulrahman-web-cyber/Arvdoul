@@ -1238,25 +1238,24 @@ class UltimateStoryService {
     if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
       return cached.data;
     }
+    let callableFeed = [];
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
-      const feed = Array.isArray(res?.feed) ? res.feed : [];
-      if (feed.length > 0) {
-        this.feedCache.set(cacheKey, { data: feed, timestamp: Date.now() });
-        return feed;
-      }
+      callableFeed = Array.isArray(res?.feed) ? res.feed : [];
     } catch (err) {
       // The fan-out feed still works for regular accounts; log and continue with
       // bounded authorized client queries so public & friend Vibes stay visible.
       logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
     }
+    // Public discovery is nationwide even when the callable returns a
+    // following-only page; merge both legs instead of skipping the fallback.
     const [publicFallback, peerFallback] = await Promise.all([
       this._fetchPublicVibesFallback(userId, pageSize),
       this._fetchPeerAudienceVibesFallback(userId, { pageSize }),
     ]);
     const byId = new Map();
-    [...peerFallback, ...publicFallback].forEach((s) => {
+    [...callableFeed, ...peerFallback, ...publicFallback].forEach((s) => {
       if (s?.id && !byId.has(s.id)) byId.set(s.id, s);
     });
     const combined = Array.from(byId.values());
@@ -1461,8 +1460,8 @@ class UltimateStoryService {
    */
   async _fetchPublicVibesFallback(userId, pageSize) {
     try {
-      if (!this._getSessionUid()) return [];
-      const cacheKey = userId ? `public_${userId}_${pageSize}` : null;
+      if (!userId) return [];
+      const cacheKey = `public_${userId}_${pageSize}`;
       if (cacheKey) {
         const cached = this.feedCache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
@@ -1475,11 +1474,14 @@ class UltimateStoryService {
         : Promise.resolve(new Set());
       const maxRows = Math.min(60, Math.max(pageSize, 20));
       const storiesCol = this.fs.collection(this.firestore, 'stories');
+      // Keep the public read to the two fields the list rule proves and one
+      // order. A range on `expiresAt` needs its own index and makes the first
+      // orderBy mandatory, so a missing index or a legacy Vibe without
+      // `expiresAt` silently emptied discovery. Expiry is filtered below.
       const publicOrderedQ = this.fs.query(
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
-        this.fs.where('expiresAt', '>', new Date()),
         this.fs.orderBy('createdAt', 'desc'),
         this.fs.limit(maxRows)
       );
@@ -1487,7 +1489,6 @@ class UltimateStoryService {
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
-        this.fs.where('expiresAt', '>', new Date()),
         this.fs.limit(maxRows)
       );
       const readPublic = async (q) => this.fs.getDocs(q).catch(() => null);
@@ -1498,17 +1499,6 @@ class UltimateStoryService {
       let snap = orderedSnap;
       if (!snap || snap.docs.length === 0) {
         snap = await readPublic(publicUnorderedFallbackQ);
-      }
-      if (!snap || snap.docs.length === 0) {
-        // A legacy public Vibe without `expiresAt` cannot satisfy the range
-        // filter above; keep it listable through the narrower index instead.
-        snap = await readPublic(this.fs.query(
-          storiesCol,
-          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
-          this.fs.where('isDeleted', '==', false),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(maxRows)
-        ));
       }
       const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
       const results = (snap?.docs || [])

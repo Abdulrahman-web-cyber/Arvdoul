@@ -1116,6 +1116,7 @@ in the current code.
 | N833 | Group invites | An invite without `uses` rendered `Uses: 0`, implying an unused invite. It now renders `—`. | `src/screens/GroupInfoScreen.jsx`; `detailSurfaceHonestyGuard.test.js`. |
 | N834 | Admin media telemetry | Tracked events, ready/deleted assets, transcoded duration and tracked storage defaulted to `0`, presenting an unread media-cost report as measured zero usage. They now render `—`. | `src/screens/Admin/AdminEconomyScreen.jsx`; `detailSurfaceHonestyGuard.test.js`. |
 | N835 | Video duration | A Spark without a loaded duration displayed `0:00` and exposed `aria-valuemax=0`. It now shows `—` and keeps a usable seek maximum until metadata arrives. | `src/components/Videos/VideoCard.jsx`; `detailSurfaceHonestyGuard.test.js`. |
+| N836 | Vibes discovery | The public Vibe query ranged on `expiresAt` while ordering by `createdAt` (an invalid first-orderBy shape) and depended on a composite index plus an `expiresAt` field that legacy Vibes lack, so public discovery could silently return nothing. The query now uses only `visibility`/`isDeleted` plus `createdAt` order (expiry is filtered client-side), the fallback does not require a cached service auth object when the caller supplies a viewer, and public results are merged even when the personalized callable returns a following-only page. | `src/services/storyService.js`; `vibesNationwideVisibility.test.js`. |
 
 ## Final verification (2026-12-10)
 

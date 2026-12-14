@@ -1493,6 +1493,11 @@ the optional-call form.
 - **`personalizeFeed` is the Vibes pull leg.** Accounts above the 10k fan-out
   threshold are served by `callableService.GET_PERSONALIZED_VIBES` from
   `storyService.getStoriesFeed`; do not remove it or mark it superseded.
+  The client public-discovery fallback must not range on `expiresAt` (a range
+  forces the first `orderBy` onto that field and drops legacy Vibes that lack
+  it); query only `visibility`/`isDeleted` with `createdAt` order and filter
+  expiry in memory. Public results merge even when the callable returns a
+  following-only page (`vibesNationwideVisibility.test.js`).
 - **Avatar success means the URL was persisted.** `uploadAvatar` must not
   swallow the profile existence read; a failed write throws instead of
   returning a URL the profile never stored.
