@@ -406,6 +406,13 @@ service cloud.firestore {
           (resource.data.visibility == 'followers' &&
             isSignedIn() &&
             followEdgeExists(uid(), resource.data.authorId)) ||
+          // Friends-only posts are readable by a mutual follow on the get()
+          // path; the list path must allow the same shape or a profile grid
+          // query that includes `friends` is denied as a whole.
+          (resource.data.visibility == 'friends' &&
+            isSignedIn() &&
+            followEdgeExists(uid(), resource.data.authorId) &&
+            followEdgeExists(resource.data.authorId, uid())) ||
           (resource.data.visibility == 'community' &&
             isSignedIn() &&
             exists(/databases/$(database)/documents/communities/$(resource.data.communityId)) &&

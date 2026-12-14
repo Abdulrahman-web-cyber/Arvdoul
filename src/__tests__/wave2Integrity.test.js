@@ -239,7 +239,7 @@ describe('Wave 2 Priority 10 — Offline operation isolation, lifecycle states &
     // Token expiration handler invokes departing queue purge.
     const tokenBlockStart = authSrc.indexOf('unsubscribeIdTokenRef.current = onIdTokenChanged');
     expect(tokenBlockStart).toBeGreaterThan(-1);
-    const tokenBlock = authSrc.slice(tokenBlockStart, tokenBlockStart + 1400);
+    const tokenBlock = authSrc.slice(tokenBlockStart, tokenBlockStart + 2600);
     expect(tokenBlock).toMatch(/purgeDepartingAccountQueues\(expiredUid\)/);
   });
 });

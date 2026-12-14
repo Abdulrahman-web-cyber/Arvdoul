@@ -23,6 +23,7 @@ const CONFIG = {
   POST_VISIBILITY: {
     PUBLIC: 'public',
     FOLLOWERS: 'followers',
+    FRIENDS: 'friends',
     ONLY_ME: 'only_me'
   },
   POST_EXPIRY_DAYS: 30,
@@ -753,7 +754,7 @@ class EnterpriseFirestoreService {
 
   async getUserPostsCount(userId, options = {}) {
     if (!userId) return null;
-    const cacheKey = `user_posts_count_${userId}_${options.viewerId || 'anon'}_${options.constrainAuthorIsPrivate === false ? 'priv_ok' : 'pub'}`;
+    const cacheKey = `user_posts_count_${userId}_${options.viewerId || 'anon'}_${options.viewAs || 'normal'}_${options.constrainAuthorIsPrivate === false ? 'priv_ok' : 'pub'}_${options.isFollowing === true ? 'f' : ''}_${options.isMutualFriend === true ? 'm' : ''}_${options.includeFollowersVisibility ? 'if' : ''}_${options.includeFriendsVisibility ? 'im' : ''}`;
     if (!options.forceRefresh) {
       const cached = this.cache.get(cacheKey);
       if (typeof cached === 'number') return cached;
@@ -775,7 +776,7 @@ class EnterpriseFirestoreService {
           conditions.push(where('authorIsPrivate', '==', false));
         }
         conditions.push(where('status', '==', 'published'));
-        conditions.push(where('visibility', '==', 'public'));
+        conditions.push(postVisibilityWhere(where, options));
       }
       const snap = await getCountFromServer(query(postsRef, ...conditions));
       const count = snap?.data?.()?.count;
@@ -793,8 +794,8 @@ class EnterpriseFirestoreService {
   async getUserTotalPostLikes(userId, options = {}) {
     if (!userId) return null;
     const viewerId = options.viewerId || null;
-    const isOwnerView = Boolean(viewerId && viewerId === userId);
-    const cacheKey = `user_posts_likes_${userId}_${viewerId || 'anon'}_${options.constrainAuthorIsPrivate === false ? 'priv_ok' : 'pub'}`;
+    const isOwnerView = Boolean(viewerId && viewerId === userId && !options.viewAs);
+    const cacheKey = `user_posts_likes_${userId}_${viewerId || 'anon'}_${options.viewAs || 'normal'}_${options.constrainAuthorIsPrivate === false ? 'priv_ok' : 'pub'}_${options.isFollowing === true ? 'f' : ''}_${options.isMutualFriend === true ? 'm' : ''}_${options.includeFollowersVisibility ? 'if' : ''}_${options.includeFriendsVisibility ? 'im' : ''}`;
     const preloadedLikes = Number(options.profileMetrics?.likesCount ?? options.profileMetrics?.totalLikes);
     const minimumExpected = Number(options.minimumExpected) || 0;
     if (!options.forceRefresh) {

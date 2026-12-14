@@ -1081,6 +1081,17 @@ class UltimateStoryService {
   }
 
   /**
+   * The live session uid. `this.auth` can lag behind AuthContext on first
+   * paint; the window bridge is set by the auth provider before screens render,
+   * so a stale service reference must not turn every Vibe read into "no auth".
+   */
+  _getSessionUid() {
+    return (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null)
+      || this.auth?.currentUser?.uid
+      || null;
+  }
+
+  /**
    * Authors whose stories must not surface for the viewer: blocked,
    * blocked-by and muted. Delegates to the graph spine's shared hidden-author
    * reader (bounded, ids only, fails open on error).
@@ -1096,9 +1107,7 @@ class UltimateStoryService {
   async getStoriesFeed(userId, options = {}) {
     await this.ensureInitialized();
     const { limit: feedLimit = STORY_CONFIG.FEED.LIMIT, lastDocId = null, cacheFirst = true } = options;
-    const authUid = this.auth?.currentUser?.uid
-      || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null)
-      || null;
+    const authUid = this._getSessionUid();
     const effectiveUid = userId || authUid || null;
     // Do not require the service's cached auth object to have caught up with
     // the session: `AuthContext` can render the signed-in user before this
@@ -1209,7 +1218,12 @@ class UltimateStoryService {
       lastDocId: lastDocSnapshot?.id || null,
       count: withAds.length,
     };
-    this.feedCache.set(cacheKey, { data: result, timestamp: Date.now() });
+    // An empty first paint is usually "auth had not settled yet", not "nobody
+    // posted". Caching it hid every Vibe for the whole TTL once the session
+    // became ready, so only cache a page that actually contains something.
+    if (withAds.length > 0) {
+      this.feedCache.set(cacheKey, { data: result, timestamp: Date.now() });
+    }
     return result;
   }
 
@@ -1246,7 +1260,9 @@ class UltimateStoryService {
       if (s?.id && !byId.has(s.id)) byId.set(s.id, s);
     });
     const combined = Array.from(byId.values());
-    this.feedCache.set(cacheKey, { data: combined, timestamp: Date.now() });
+    if (combined.length > 0) {
+      this.feedCache.set(cacheKey, { data: combined, timestamp: Date.now() });
+    }
     return combined;
   }
 
@@ -1258,7 +1274,8 @@ class UltimateStoryService {
    */
   async _fetchPeerAudienceVibesFallback(viewerId, { pageSize = 24, targetUserIds = null, hiddenAuthors = null } = {}) {
     try {
-      if (!viewerId || !this.auth?.currentUser?.uid || this.auth.currentUser.uid !== viewerId) {
+      const sessionUid = this._getSessionUid();
+      if (!viewerId || (sessionUid && sessionUid !== viewerId)) {
         return [];
       }
       const isTargeted = Array.isArray(targetUserIds) && targetUserIds.length > 0;
@@ -1425,7 +1442,7 @@ class UltimateStoryService {
       }
 
       const list = Array.from(byId.values());
-      if (cacheKey) {
+      if (cacheKey && list.length > 0) {
         this.feedCache.set(cacheKey, { data: list, timestamp: Date.now() });
       }
       return list;
@@ -1444,7 +1461,14 @@ class UltimateStoryService {
    */
   async _fetchPublicVibesFallback(userId, pageSize) {
     try {
-      if (!this.auth?.currentUser?.uid) return [];
+      if (!this._getSessionUid()) return [];
+      const cacheKey = userId ? `public_${userId}_${pageSize}` : null;
+      if (cacheKey) {
+        const cached = this.feedCache.get(cacheKey);
+        if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+          return cached.data;
+        }
+      }
       const hiddenPromise = userId
         ? import('./socialGraphService.js')
             .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(userId))
@@ -1466,14 +1490,28 @@ class UltimateStoryService {
         this.fs.where('expiresAt', '>', new Date()),
         this.fs.limit(maxRows)
       );
-      const [snap, hiddenAuthors] = await Promise.all([
-        this.fs.getDocs(publicOrderedQ).catch(() =>
-          this.fs.getDocs(publicUnorderedFallbackQ)
-        ),
+      const readPublic = async (q) => this.fs.getDocs(q).catch(() => null);
+      const [orderedSnap, hiddenAuthors] = await Promise.all([
+        readPublic(publicOrderedQ),
         hiddenPromise,
       ]);
+      let snap = orderedSnap;
+      if (!snap || snap.docs.length === 0) {
+        snap = await readPublic(publicUnorderedFallbackQ);
+      }
+      if (!snap || snap.docs.length === 0) {
+        // A legacy public Vibe without `expiresAt` cannot satisfy the range
+        // filter above; keep it listable through the narrower index instead.
+        snap = await readPublic(this.fs.query(
+          storiesCol,
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(maxRows)
+        ));
+      }
       const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
-      return snap.docs
+      const results = (snap?.docs || [])
         .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
         .filter((story) => {
           if (!story || story.userId === userId) return false;
@@ -1482,6 +1520,10 @@ class UltimateStoryService {
           if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') return false;
           return !this._isStoryExpired(story);
         });
+      if (cacheKey && results.length > 0) {
+        this.feedCache.set(cacheKey, { data: results, timestamp: Date.now() });
+      }
+      return results;
     } catch (err) {
       logger.warn('[Story] public Vibe fallback unavailable', { error: err?.message });
       return [];
@@ -1581,7 +1623,8 @@ class UltimateStoryService {
   }
 
   subscribeToFeed(userId, callback) {
-    if (!userId || !this.auth?.currentUser?.uid || userId !== this.auth.currentUser.uid) {
+    const sessionUid = this._getSessionUid();
+    if (!userId || !sessionUid || userId !== sessionUid) {
       return () => {};
     }
     if (this.feedListeners.has(userId)) this.feedListeners.get(userId)();
@@ -1641,7 +1684,7 @@ class UltimateStoryService {
 
   async getStory(storyId, viewerId = null, options = {}) {
     await this.ensureInitialized();
-    const currentUserId = viewerId || this.auth.currentUser?.uid;
+    const currentUserId = viewerId || this._getSessionUid();
     if (!currentUserId) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
 
     const cached = this.storyCache.get(storyId);
@@ -1691,9 +1734,10 @@ class UltimateStoryService {
 
   async reportStoryView(storyId, viewerId = null) {
     await this.ensureInitialized();
-    const uid = viewerId || this.auth.currentUser?.uid;
+    const sessionUid = this._getSessionUid();
+    const uid = viewerId || sessionUid;
     if (!uid || !storyId || String(storyId).startsWith('camp_')) return { success: false };
-    if (this.auth?.currentUser?.uid && uid !== this.auth.currentUser.uid) return { success: false };
+    if (sessionUid && uid !== sessionUid) return { success: false };
     try {
       await this._markStorySeen(uid, storyId);
     } catch (seenErr) {
@@ -2685,7 +2729,7 @@ class UltimateStoryService {
   async getUserStories(userId, options = {}) {
     await this.ensureInitialized();
     try {
-      const viewerUid = options.viewerId || this.auth?.currentUser?.uid || null;
+      const viewerUid = options.viewerId || this._getSessionUid() || null;
       const limitCount = Math.min(50, Math.max(1, Number(options.limit) || 30));
       if (viewerUid && viewerUid !== userId) {
         const hiddenPromise = import('./socialGraphService.js')
@@ -2936,7 +2980,7 @@ class UltimateStoryService {
    */
   async getUserVibeRingStates(userIds, viewerId = null) {
     await this.ensureInitialized();
-    const uid = viewerId || this.auth?.currentUser?.uid || null;
+    const uid = viewerId || this._getSessionUid() || null;
     const requested = [...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean))];
     const ringMap = new Map();
     if (requested.length === 0 || !uid) return ringMap;
@@ -3228,7 +3272,7 @@ class UltimateStoryService {
 
   async getStoryByIdForDeepLink(storyId, viewerId = null) {
     await this.ensureInitialized();
-    const currentUserId = viewerId || this.auth.currentUser?.uid;
+    const currentUserId = viewerId || this._getSessionUid();
     if (!currentUserId) return { success: false, story: null, unavailableReason: 'unauthenticated' };
     try {
       const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId));
@@ -4086,7 +4130,10 @@ class UltimateStoryService {
 
   _invalidateFeedCache(userId) {
     for (const key of this.feedCache.keys()) {
-      if (key.startsWith(`feed_${userId}`) || key.startsWith(`pull_${userId}`)) {
+      if (key.startsWith(`feed_${userId}`)
+        || key.startsWith(`pull_${userId}`)
+        || key.startsWith(`peer_${userId}`)
+        || key.startsWith(`public_${userId}`)) {
         this.feedCache.delete(key);
       }
     }
