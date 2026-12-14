@@ -14,6 +14,8 @@ export default {
       opacity: {
         8: '0.08',
         12: '0.12',
+        88: '0.88',
+        92: '0.92',
       },
       colors: {
         'arvdoul-bg': '#03071B',

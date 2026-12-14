@@ -1567,14 +1567,6 @@ export const TopAppBar = ({
                           onClick={() => navigate("/search")}
                         />
                         <CircularButton
-                          icon={Camera}
-                          label="Create Spark"
-                          theme={theme}
-                          active
-                          prefetchPath="/create-post"
-                          onClick={() => navigate("/create-post?type=video")}
-                        />
-                        <CircularButton
                           icon={Menu}
                           label="Menu"
                           theme={theme}

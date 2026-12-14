@@ -30,8 +30,9 @@ const db = admin.firestore();
 const isVerifiedAuthContext = (context) => {
   const token = context?.auth?.token || {};
   return token.email_verified === true ||
+    token.email_verified === 'true' ||
     token.phone_number != null ||
-    token.firebase?.sign_in_provider === 'custom';
+    ['google.com', 'apple.com', 'phone', 'custom'].includes(token.firebase?.sign_in_provider);
 };
 
 const assertVerifiedSession = (context) => {

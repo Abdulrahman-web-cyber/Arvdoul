@@ -45,8 +45,8 @@ function hydrateAndPreserveProfileCounts(incomingProfile, uid, storeSnapshot = n
       fields: ['followerCount', 'followingCount'],
       scope: 'top',
     });
-  } catch {
-    /* counter cache unavailable */
+  } catch (err) {
+    logIgnored('src/context/AuthContext.jsx:hydrateAndPreserveProfileCounts')(err);
   }
   const existingProfile =
     storeSnapshot?.profile && (storeSnapshot.profile.uid === uid || storeSnapshot.profile.id === uid)
@@ -1365,6 +1365,19 @@ export function AuthProvider({ children }) {
               localStorage.setItem('uid', firebaseUser.uid);
             } catch (e) {
               __log.warn('Session marker write failed', e?.message);
+            }
+
+            // A user who just verified their email can still hold an ID token
+            // minted before verification, and rules read `email_verified` from
+            // that token. Refresh once so the first Firestore read after
+            // verification is authorized.
+            try {
+              const tokenResult = await firebaseUser.getIdTokenResult();
+              if (firebaseUser.emailVerified && tokenResult?.claims?.email_verified !== true) {
+                await firebaseUser.getIdToken(true);
+              }
+            } catch (err) {
+              __log.warn('Email-verification token refresh failed', { error: err?.message });
             }
 
             const userData = {

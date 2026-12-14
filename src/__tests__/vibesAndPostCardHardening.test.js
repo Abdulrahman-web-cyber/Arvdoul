@@ -85,9 +85,9 @@ describe('Vibes Online Publishing, Offline Queue & Visibility', () => {
     const fnStories = read('functions/stories.js');
     const indexes = read('firestore.indexes.json');
 
-    expect(fnStories).toContain("where('selectedUserIds', 'array-contains', viewerId)");
+    expect(fnStories).toContain("where('selectedUserIds', 'array-contains', userId)");
     expect(fnStories).toContain('fanout_tasks');
-    expect(fnStories).toContain('enforceRateLimit(uid, "personalizeFeed", 30, 60000)');
+    expect(fnStories).toContain("checkRateLimit(userId, 'personalizeFeed', 30, 60000)");
 
     expect(indexes).toContain('"fieldPath": "selectedUserIds"');
     expect(indexes).toContain('"arrayConfig": "CONTAINS"');
@@ -100,11 +100,12 @@ describe('Vibes Online Publishing, Offline Queue & Visibility', () => {
 });
 
 describe('Create Vibes Studio & Vibe Components Polish', () => {
-  test('VibeAudienceModal includes Rules/Privacy defaults tab wired to settingsService', () => {
+  test('the Vibe composer applies saved privacy defaults and the audience modal selects users', () => {
     const modal = read('src/components/vibes/studio/VibeAudienceModal.jsx');
-    expect(modal).toContain('settingsService');
-    expect(modal).toContain('VIBE_DEFAULT_SETTINGS');
-    expect(modal).toContain('selectedUserIds');
+    const studio = read('src/screens/CreateStory.jsx');
+    expect(studio).toContain('settingsService');
+    expect(studio).toContain('VIBE_DEFAULT_SETTINGS');
+    expect(modal).toContain('onChangeSelectedUsers');
     expect(modal).not.toContain('#9333ea');
     expect(modal).not.toContain('animate-ping');
   });
@@ -178,7 +179,7 @@ describe('PostCard, Sub-Cards, PostOptionsDrawer & Share Dedupe Hardening', () =
   test('firestoreService.sharePost settles dual reads and refuses to count if both reads fail', () => {
     const fsSrc = read('src/services/firestoreService.js');
     expect(fsSrc).toContain('Promise.allSettled');
-    expect(fsSrc).toContain("shareSnapRes.status === 'rejected' && userShareSnapRes.status === 'rejected'");
+    expect(fsSrc).toContain("shareRes.status === 'rejected' && userShareRes.status === 'rejected'");
     expect(fsSrc).toContain('if (isNewShare)');
   });
 });

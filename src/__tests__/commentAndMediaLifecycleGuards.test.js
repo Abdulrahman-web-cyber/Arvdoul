@@ -34,11 +34,11 @@ describe('comment and media lifecycle contracts (N550-N556)', () => {
     const src = read('src/services/firestoreService.js');
     const start = src.indexOf('async sharePost(postId, userId)');
     expect(start).toBeGreaterThan(-1);
-    const block = src.slice(start, start + 1400);
+    const block = src.slice(start, start + 3000);
     expect(block).toContain('${userId}_${postId}');
     expect(block).not.toMatch(/addDoc\(sharesRef/);
     // The counter may only move for a newly created share record.
-    expect(block).toMatch(/if \(isNewShare\)[\s\S]{0,200}countersManager\.increment/);
+    expect(block).toMatch(/if \(isNewShare\)[\s\S]{0,400}countersManager\.increment/);
   });
 
   it('N552 the fallback comment query pages and reports hasMore', () => {

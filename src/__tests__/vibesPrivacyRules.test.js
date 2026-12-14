@@ -23,11 +23,11 @@ describe('Vibes Part 1 security rules & backend enforcement', () => {
   });
 
   test('firestore.rules enforces connections, close_circle, selected, and restricts in vibe visibility', () => {
-    expect(firestoreRules).toContain("s.visibility == 'connections'");
-    expect(firestoreRules).toContain("s.visibility == 'close_circle'");
-    expect(firestoreRules).toContain("s.visibility == 'selected'");
+    expect(firestoreRules).toContain("vis == 'connections'");
+    expect(firestoreRules).toContain("vis == 'close_circle'");
+    expect(firestoreRules).toContain("vis == 'selected'");
     expect(firestoreRules).toContain('close_circle/$(viewerId)');
-    expect(firestoreRules).toContain('restricts/$(s.userId + \'_\' + viewerId)');
+    expect(firestoreRules).toContain("restricts/$(ownerId + '_' + viewerId)");
     expect(firestoreRules).toContain('match /vibe_idempotency/{key}');
   });
 

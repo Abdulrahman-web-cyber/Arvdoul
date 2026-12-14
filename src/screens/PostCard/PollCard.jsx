@@ -100,7 +100,7 @@ const STYLES = `
 .plc-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.plc{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--plc-layers),var(--plc-solid)}}
 html.arvdoul-lite-mode .plc{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--plc-solid)}
-@media (prefers-reduced-transparency:reduce){.plc{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--plc-layers),var(--plc-solid)}}
+@media (prefers-reduced-transparency: reduce){.plc{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--plc-layers),var(--plc-solid)}}
 @media (prefers-reduced-motion:reduce){
   .plc-opt,.plc-fill{transition:none}
   .plc-opt[data-interactive='true']:active{transform:none}

@@ -634,15 +634,18 @@ export default function StoriesScreen() {
       handleOpenArchive();
     };
     const onVibesUpdated = () => setStoriesNonce((n) => n + 1);
+    const onVibesQueueChanged = () => setStoriesNonce((n) => n + 1);
     window.addEventListener('arvdoul:vibes_search_query', onSearchQuery);
     window.addEventListener('arvdoul:vibes_refresh', onRefresh);
     window.addEventListener('arvdoul:vibes_open_archive', onOpenArchive);
     window.addEventListener('arvdoul:vibes_updated', onVibesUpdated);
+    window.addEventListener('arvdoul:vibes_queue_changed', onVibesQueueChanged);
     return () => {
       window.removeEventListener('arvdoul:vibes_search_query', onSearchQuery);
       window.removeEventListener('arvdoul:vibes_refresh', onRefresh);
       window.removeEventListener('arvdoul:vibes_open_archive', onOpenArchive);
       window.removeEventListener('arvdoul:vibes_updated', onVibesUpdated);
+      window.removeEventListener('arvdoul:vibes_queue_changed', onVibesQueueChanged);
     };
   }, [handleOpenArchive]);
 

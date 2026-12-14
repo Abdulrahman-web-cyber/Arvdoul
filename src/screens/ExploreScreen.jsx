@@ -1,5 +1,6 @@
 // src/screens/ExploreScreen.jsx
 
+import { logIgnored } from "../utils/logIgnored.js";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -171,7 +172,7 @@ export default function ExploreScreen() {
             }
             setFollowStates((prev) => ({ ...prev, ...next }));
           })
-          .catch(() => {})
+          .catch(logIgnored('src/screens/ExploreScreen.jsx:174'))
       );
     }
 
@@ -186,7 +187,7 @@ export default function ExploreScreen() {
             return next;
           });
         })
-        .catch(() => {})
+        .catch(logIgnored('src/screens/ExploreScreen.jsx:189'))
     );
 
     await Promise.allSettled(tasks);

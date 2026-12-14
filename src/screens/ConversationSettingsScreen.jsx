@@ -5,6 +5,7 @@
 // Disappearing Messages, Read Receipts, Export Transcript, Clear/Delete Chat,
 // Leave Group, and Block Peer.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -431,7 +432,7 @@ export default function ConversationSettingsScreen() {
       window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
 
       if (previousStoragePath && previousStoragePath !== safePath && previousStoragePath.startsWith(`users/${user.uid}/`)) {
-        storageService.deleteFile(previousStoragePath).catch(() => {});
+        storageService.deleteFile(previousStoragePath).catch(logIgnored('src/screens/ConversationSettingsScreen.jsx:434'));
       }
       toast.success('Custom wallpaper applied.');
     } catch (err) {
@@ -464,7 +465,7 @@ export default function ConversationSettingsScreen() {
     setThemeConfig(getConversationThemeConfig(user?.uid, conversationId));
     window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
     if (oldPath && user?.uid && oldPath.startsWith(`users/${user.uid}/`)) {
-      storageService.deleteFile(oldPath).catch(() => {});
+      storageService.deleteFile(oldPath).catch(logIgnored('src/screens/ConversationSettingsScreen.jsx:467'));
     }
     toast.success('Custom wallpaper removed.');
   };
@@ -668,7 +669,7 @@ export default function ConversationSettingsScreen() {
                     type="button"
                     onClick={() => navigate(`/profile/${directPeerId}`)}
                     className={cn(
-                      'min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      'min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                     )}
                   >
@@ -678,7 +679,7 @@ export default function ConversationSettingsScreen() {
                 <button
                   type="button"
                   onClick={() => navigate(`/messages/${conversationId}`)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   Open Conversation
@@ -696,7 +697,7 @@ export default function ConversationSettingsScreen() {
                   <button
                     type="button"
                     onClick={() => setShowAddMembers(true)}
-                    className="w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-95 text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-95 text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
@@ -713,7 +714,7 @@ export default function ConversationSettingsScreen() {
                   type="button"
                   onClick={() => navigate(`/messages/${conversationId}/info`)}
                   className={cn(
-                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     colors.card
                   )}
                 >
@@ -835,7 +836,7 @@ export default function ConversationSettingsScreen() {
                     onClick={() => wallpaperInputRef.current?.click()}
                     disabled={uploadingWallpaper}
                     className={cn(
-                      'flex-1 min-w-[180px] min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 disabled:opacity-60',
+                      'flex-1 min-w-[180px] min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-60',
                       isDark
                         ? 'bg-white/[0.06] hover:bg-white/[0.11] border-white/12 text-white'
                         : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
@@ -858,7 +859,7 @@ export default function ConversationSettingsScreen() {
                     <button
                       type="button"
                       onClick={handleActivateUploadedWallpaper}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Use Uploaded Photo
@@ -927,7 +928,7 @@ export default function ConversationSettingsScreen() {
                             type="button"
                             onClick={() => handleBlurChange(opt.val)}
                             className={cn(
-                              'min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                              'min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                               themeConfig.blurPx === opt.val
                                 ? 'bg-arvdoul-purple text-white'
                                 : isDark
@@ -955,7 +956,7 @@ export default function ConversationSettingsScreen() {
                           type="button"
                           onClick={() => handleSelectTheme(preset.id)}
                           className={cn(
-                            'p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                            'p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                             active
                               ? 'border-arvdoul-purple ring-2 ring-arvdoul-purple/25'
                               : isDark
@@ -990,7 +991,7 @@ export default function ConversationSettingsScreen() {
                 onClick={togglePin}
                 disabled={acting}
                 className={cn(
-                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   colors.card
                 )}
               >
@@ -1008,7 +1009,7 @@ export default function ConversationSettingsScreen() {
                 onClick={toggleMute}
                 disabled={acting}
                 className={cn(
-                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   colors.card
                 )}
               >
@@ -1027,7 +1028,7 @@ export default function ConversationSettingsScreen() {
                 onClick={toggleArchive}
                 disabled={acting}
                 className={cn(
-                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   colors.card
                 )}
               >
@@ -1075,7 +1076,7 @@ export default function ConversationSettingsScreen() {
                       disabled={acting || !canManageGroupPrefs}
                       onClick={() => handleDisappearChange(opt.value)}
                       className={cn(
-                        'min-h-[44px] rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        'min-h-[44px] rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         disappearAfter === opt.value
                           ? 'bg-arvdoul-purple text-white'
                           : isDark
@@ -1094,7 +1095,7 @@ export default function ConversationSettingsScreen() {
                 onClick={toggleReadReceipts}
                 disabled={acting || !canManageGroupPrefs}
                 className={cn(
-                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   colors.card
                 )}
               >
@@ -1126,7 +1127,7 @@ export default function ConversationSettingsScreen() {
                 onClick={handleExportChat}
                 disabled={exporting}
                 className={cn(
-                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   colors.card
                 )}
               >
@@ -1148,7 +1149,7 @@ export default function ConversationSettingsScreen() {
                 onClick={handleClearChat}
                 disabled={acting}
                 className={cn(
-                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   colors.card
                 )}
               >
