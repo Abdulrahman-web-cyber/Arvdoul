@@ -27,7 +27,10 @@ const AUDIO_CARD_STYLES = `
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   backdrop-filter: blur(22px) saturate(180%);
 }
-html.arvdoul-lite-mode .ac-shell,
+html.arvdoul-lite-mode .ac-shell {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 @media (prefers-reduced-transparency: reduce) {
   .ac-shell {
     -webkit-backdrop-filter: none;

@@ -1665,10 +1665,15 @@ class EnterpriseFirestoreService {
         const { collection, doc, serverTimestamp, getDoc, setDoc } = this.firestoreMethods;
         const shareRef = doc(collection(this.firestore, 'shares'), `${userId}_${postId}`);
         const userShareRef = doc(this.firestore, 'users', userId, 'shared_posts', postId);
-        const [existingShare, existingUserShare] = await Promise.all([
-          getDoc(shareRef).catch(() => null),
-          getDoc(userShareRef).catch(() => null),
+        const [shareRes, userShareRes] = await Promise.allSettled([
+          getDoc(shareRef),
+          getDoc(userShareRef),
         ]);
+        if (shareRes.status === 'rejected' && userShareRes.status === 'rejected') {
+          throw shareRes.reason || userShareRes.reason;
+        }
+        const existingShare = shareRes.status === 'fulfilled' ? shareRes.value : null;
+        const existingUserShare = userShareRes.status === 'fulfilled' ? userShareRes.value : null;
         const isNewShare = !existingShare?.exists?.() && !existingUserShare?.exists?.();
         if (isNewShare) {
           await setDoc(shareRef, { postId, userId, channel, sharedAt: serverTimestamp() }, { merge: true });

@@ -269,8 +269,7 @@ const formatTime = (sec) => {
 const haptic = (pattern = 10) => navigator.vibrate?.(pattern);
 
 const ARVDOUL_GRADIENT = BRAND_GRADIENT;
-const ARVDOUL_GLOW = `0 0 8px ${tokens.color.brand.violet}99`;
-const ARVDOUL_ACTIVE_GLOW = `0 0 0 1px ${tokens.color.brand.violet}59, 0 0 40px ${tokens.color.brand.violet}26`;
+const ARVDOUL_ACTIVE_RING = '0 0 0 1px rgba(255,255,255,0.22), 0 16px 36px -10px rgba(3,7,27,0.62)';
 const SPEEDS = [0.5, 1, 1.25, 1.5, 2];
 
 const VIDEO_STATES = {
@@ -512,6 +511,19 @@ const VideoCard = React.memo(({
     if (feedScheduler.activeId === postId) feedScheduler.clearActive();
   }, [isVisible, postId]);
 
+  // Play/pause (single call, no duplicate; declared before gestureCallbacks)
+  const togglePlay = useCallback(() => {
+    if (!videoRef.current) return;
+    if (videoRef.current.paused) {
+      feedScheduler.setActive(postId);
+      // scheduler already calls play, so we don't call again
+    } else {
+      videoRef.current.pause();
+      if (feedScheduler.activeId === postId) feedScheduler.clearActive();
+    }
+    haptic(5);
+  }, [postId]);
+
   // Gesture registration
   const gestureCallbacks = useMemo(() => ({
     onTouchStart: (e) => {
@@ -683,19 +695,6 @@ const VideoCard = React.memo(({
     restoreSession();
   };
 
-  // Play/pause (single call, no duplicate)
-  const togglePlay = useCallback(() => {
-    if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      feedScheduler.setActive(postId);
-      // scheduler already calls play, so we don't call again
-    } else {
-      videoRef.current.pause();
-      if (feedScheduler.activeId === postId) feedScheduler.clearActive();
-    }
-    haptic(5);
-  }, [postId]);
-
   // Mute
   const toggleMute = useCallback(() => {
     const newMuted = !videoRef.current.muted;
@@ -801,13 +800,13 @@ const VideoCard = React.memo(({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full bg-black rounded-2xl overflow-hidden transition-all duration-300 ${isActive ? 'scale-[1.01]' : 'scale-100'}`}
+      className={`relative w-full bg-[#03071B] rounded-2xl overflow-hidden transition-all duration-300 ${isActive ? 'scale-[1.005]' : 'scale-100'}`}
       style={{
         borderRadius: '1rem',
         aspectRatio: naturalAspect || '16 / 9',
         minHeight: '220px',
         maxHeight: 'min(70vh, 560px)',
-        boxShadow: isActive ? ARVDOUL_ACTIVE_GLOW : '0 12px 28px -8px rgba(0,0,0,0.5), 0 4px 12px rgba(0,0,0,0.2)',
+        boxShadow: isActive ? ARVDOUL_ACTIVE_RING : '0 12px 28px -8px rgba(0,0,0,0.5), 0 4px 12px rgba(0,0,0,0.2)',
       }}
       onDoubleClick={handleContainerClick}
       onClick={revealControls}
@@ -834,7 +833,10 @@ const VideoCard = React.memo(({
 
       {(videoState === VIDEO_STATES.BUFFERING || hlsBuffering) && !hlsError && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="w-12 h-12 rounded-full border-2 border-white/20 border-t-transparent animate-spin" style={{ borderTopColor: tokens.color.brand.violet, borderImage: ARVDOUL_GRADIENT, borderImageSlice: 1 }} />
+          <div
+            className="w-11 h-11 rounded-full border-2 border-white/25 animate-spin"
+            style={{ borderTopColor: tokens.color.brand.violet }}
+          />
         </div>
       )}
 
@@ -847,7 +849,7 @@ const VideoCard = React.memo(({
               e.stopPropagation();
               refreshPlaybackUrl();
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full text-xs font-semibold text-white cursor-pointer"
             style={{ background: ARVDOUL_GRADIENT }}
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -857,8 +859,10 @@ const VideoCard = React.memo(({
       )}
 
       <button
+        type="button"
         onClick={(e) => { e.stopPropagation(); togglePlay(); }}
         className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 hover:opacity-100 transition-opacity duration-200"
+        aria-label={videoState === VIDEO_STATES.PLAYING ? 'Pause video' : 'Play video'}
       >
         {videoState !== VIDEO_STATES.PLAYING && videoState !== VIDEO_STATES.BUFFERING && <Play className="w-12 h-12 text-white/90 drop-shadow-md" />}
       </button>
@@ -883,13 +887,13 @@ const VideoCard = React.memo(({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.15 }}
-            className="absolute bottom-0 left-0 right-0 p-3"
-            style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)', backdropFilter: REDUCED_EFFECTS ? 'none' : 'blur(8px)' }}
+            className="absolute bottom-0 left-0 right-0 px-3 pt-4 pb-2.5"
+            style={{ background: 'linear-gradient(to top, rgba(3,7,27,0.88), rgba(3,7,27,0.38) 65%, transparent)', backdropFilter: REDUCED_EFFECTS ? 'none' : 'blur(10px)' }}
           >
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-white/70 text-xs font-mono">{formatTime(currentTime)}</span>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="text-white/80 text-xs font-mono tabular-nums">{formatTime(currentTime)}</span>
               <div
-                className="flex-1 h-1.5 bg-white/20 rounded-full cursor-pointer relative group"
+                className="flex-1 h-2 bg-white/20 rounded-full cursor-pointer relative group"
                 onMouseDown={handleSeekStart}
                 onMouseMove={handleSeekMove}
                 onMouseUp={handleSeekEnd}
@@ -899,33 +903,50 @@ const VideoCard = React.memo(({
               >
                 <div
                   className="absolute top-0 left-0 h-full rounded-full"
-                  style={{ width: `${progress}%`, background: ARVDOUL_GRADIENT, boxShadow: ARVDOUL_GLOW }}
+                  style={{ width: `${progress}%`, background: ARVDOUL_GRADIENT }}
                 />
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full opacity-0 group-hover:opacity-100 transition"
-                  style={{ left: `${progress}%`, transform: 'translate(-50%, -50%)', boxShadow: ARVDOUL_GLOW }}
+                  className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-white rounded-full opacity-0 group-hover:opacity-100 transition shadow-sm"
+                  style={{ left: `${progress}%`, transform: 'translate(-50%, -50%)' }}
                 />
               </div>
-              <span className="text-white/70 text-xs font-mono">{formatTime(duration)}</span>
+              <span className="text-white/80 text-xs font-mono tabular-nums">{formatTime(duration)}</span>
             </div>
 
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <button onClick={(e) => { e.stopPropagation(); togglePlay(); }} className="text-white/80 hover:text-white transition">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); togglePlay(); }}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 transition"
+                  aria-label={videoState === VIDEO_STATES.PLAYING ? 'Pause' : 'Play'}
+                >
                   {videoState === VIDEO_STATES.PLAYING ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); toggleMute(); }} className={`transition ${!isMuted ? 'text-purple-400' : 'text-white/80 hover:text-white'}`}>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); toggleMute(); }}
+                  className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition hover:bg-white/10 ${!isMuted ? 'text-white' : 'text-white/75 hover:text-white'}`}
+                  aria-label={isMuted ? 'Unmute' : 'Mute'}
+                >
                   {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); cycleSpeed(); }} className="text-white/80 hover:text-white transition text-xs font-mono px-1">
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); cycleSpeed(); }}
+                  className="min-h-[44px] px-2.5 flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 transition text-xs font-mono tabular-nums"
+                  aria-label={`Playback speed ${playbackSpeed}x`}
+                >
                   {playbackSpeed}x
                 </button>
-                {/* The quality picker only exists when the card was given a real
-                    quality ladder. PostCard renders this card with no `qualities`,
-                    so an always-on button opened an empty menu (a dead control). */}
                 {qualities.length > 0 && (
                   <div className="relative">
-                    <button onClick={(e) => { e.stopPropagation(); setShowQualityMenu(!showQualityMenu); }} className="text-white/80 hover:text-white transition">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setShowQualityMenu(!showQualityMenu); }}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 transition"
+                      aria-label="Video quality"
+                    >
                       <Settings className="w-5 h-5" />
                     </button>
                     <AnimatePresence>
@@ -934,14 +955,16 @@ const VideoCard = React.memo(({
                           initial={{ opacity: 0, scale: 0.95 }}
                           animate={{ opacity: 1, scale: 1 }}
                           exit={{ opacity: 0, scale: 0.95 }}
-                          className="absolute bottom-full left-0 mb-2 p-1.5 rounded-xl shadow-lg"
-                          style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: REDUCED_EFFECTS ? 'none' : 'blur(12px)', border: '1px solid rgba(147,51,234,0.3)' }}
+                          className="absolute bottom-full left-0 mb-2 p-1.5 rounded-xl shadow-xl min-w-[96px]"
+                          style={{ background: 'rgba(10,16,45,0.92)', backdropFilter: REDUCED_EFFECTS ? 'none' : 'blur(14px)', border: '1px solid rgba(255,255,255,0.16)' }}
                         >
                           {qualities.map(q => (
                             <button
+                              type="button"
                               key={q.label}
                               onClick={() => handleQualityChange(q.label, q.src)}
-                              className={`block w-full text-left px-3 py-1 rounded text-sm ${selectedQuality === q.label ? 'text-white font-medium bg-purple-500/20' : 'text-white/70'} hover:bg-white/10 transition`}
+                              className={`block w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold transition ${selectedQuality === q.label ? 'text-white' : 'text-white/75 hover:bg-white/10'}`}
+                              style={selectedQuality === q.label ? { background: ARVDOUL_GRADIENT } : undefined}
                             >
                               {q.label}
                             </button>
@@ -953,7 +976,12 @@ const VideoCard = React.memo(({
                 )}
                 {qualities.length === 0 && hlsQualityLevels.length > 0 && (
                   <div className="relative">
-                    <button onClick={(e) => { e.stopPropagation(); setShowQualityMenu(!showQualityMenu); }} className="text-white/80 hover:text-white transition" aria-label="Stream quality">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setShowQualityMenu(!showQualityMenu); }}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 transition"
+                      aria-label="Stream quality"
+                    >
                       <Settings className="w-5 h-5" />
                     </button>
                     <AnimatePresence>
@@ -962,8 +990,8 @@ const VideoCard = React.memo(({
                           initial={{ opacity: 0, scale: 0.95 }}
                           animate={{ opacity: 1, scale: 1 }}
                           exit={{ opacity: 0, scale: 0.95 }}
-                          className="absolute bottom-full left-0 mb-2 p-1.5 rounded-xl shadow-lg min-w-[96px]"
-                          style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: REDUCED_EFFECTS ? 'none' : 'blur(12px)', border: '1px solid rgba(147,51,234,0.3)' }}
+                          className="absolute bottom-full left-0 mb-2 p-1.5 rounded-xl shadow-xl min-w-[96px]"
+                          style={{ background: 'rgba(10,16,45,0.92)', backdropFilter: REDUCED_EFFECTS ? 'none' : 'blur(14px)', border: '1px solid rgba(255,255,255,0.16)' }}
                         >
                           <button
                             type="button"
@@ -973,7 +1001,8 @@ const VideoCard = React.memo(({
                               setSelectedQuality('auto');
                               setShowQualityMenu(false);
                             }}
-                            className={`block w-full text-left px-3 py-1 rounded text-sm ${currentHlsLevel === -1 ? 'text-white font-medium bg-purple-500/20' : 'text-white/70'} hover:bg-white/10 transition`}
+                            className={`block w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold transition ${currentHlsLevel === -1 ? 'text-white' : 'text-white/75 hover:bg-white/10'}`}
+                            style={currentHlsLevel === -1 ? { background: ARVDOUL_GRADIENT } : undefined}
                           >
                             Auto
                           </button>
@@ -988,7 +1017,8 @@ const VideoCard = React.memo(({
                                 setShowQualityMenu(false);
                                 pushAnalytics('quality_switch', { postId, quality: lvl.label });
                               }}
-                              className={`block w-full text-left px-3 py-1 rounded text-sm ${currentHlsLevel === lvl.index ? 'text-white font-medium bg-purple-500/20' : 'text-white/70'} hover:bg-white/10 transition`}
+                              className={`block w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold transition ${currentHlsLevel === lvl.index ? 'text-white' : 'text-white/75 hover:bg-white/10'}`}
+                              style={currentHlsLevel === lvl.index ? { background: ARVDOUL_GRADIENT } : undefined}
                             >
                               {lvl.label}
                             </button>
@@ -999,7 +1029,12 @@ const VideoCard = React.memo(({
                   </div>
                 )}
               </div>
-              <button onClick={(e) => { e.stopPropagation(); toggleFullscreen(); }} className="text-white/80 hover:text-white transition">
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); toggleFullscreen(); }}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white/85 hover:text-white hover:bg-white/10 transition"
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              >
                 {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
               </button>
             </div>
@@ -1007,13 +1042,13 @@ const VideoCard = React.memo(({
         )}
       </AnimatePresence>
 
-      <div className="absolute top-3 left-3 bg-black/50 backdrop-blur-sm rounded-full px-2 py-0.5 text-[11px] text-white/80 font-mono">
+      <div className="absolute top-3 left-3 bg-[#03071B]/65 backdrop-blur-md border border-white/15 rounded-full px-2.5 py-0.5 text-[11px] text-white/85 font-mono tabular-nums">
         {formatTime(duration)}
       </div>
 
-      <div className="absolute top-3 right-3 flex items-center gap-1.5 z-10">
+      <div className="absolute top-2.5 right-3 flex items-center gap-1.5 z-10">
         {selectedQuality !== 'auto' && (
-          <div className="bg-black/50 backdrop-blur-sm rounded-full px-2 py-0.5 text-[11px] text-white/80 border border-purple-500/30">
+          <div className="bg-[#03071B]/65 backdrop-blur-md rounded-full px-2.5 py-0.5 text-[11px] text-white/85 border border-white/15 font-medium">
             {selectedQuality}
           </div>
         )}
@@ -1024,7 +1059,7 @@ const VideoCard = React.memo(({
               e.stopPropagation();
               onOpenSparks();
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-white bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 transition cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full text-[11px] font-semibold text-white bg-[#03071B]/70 hover:bg-[#03071B]/85 backdrop-blur-md border border-white/15 transition cursor-pointer"
           >
             <Sparkles className="w-3 h-3" />
             <span>Sparks</span>
@@ -1041,7 +1076,6 @@ const VideoCard = React.memo(({
           style={{ left: tapPosition.x - 30, top: tapPosition.y - 30 }}
         >
           <FaHeart className="w-16 h-16 text-red-500 fill-current drop-shadow-2xl" />
-          <div className="absolute inset-0 rounded-full bg-gradient-to-r from-purple-500 to-cyan-500 animate-ping opacity-50" />
         </motion.div>
       )}
     </div>

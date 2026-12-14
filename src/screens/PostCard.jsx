@@ -112,7 +112,11 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 
 /* header */
 .pc-head{display:flex;align-items:flex-start;gap:12px;padding:14px 12px 10px 14px}
-.pc-avatar-btn{position:relative;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+.pc-avatar-btn{position:relative;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer;display:grid;place-items:center}
+.pc-avatar-ring{display:grid;place-items:center;width:44px;height:44px;padding:2px;border-radius:50%;box-sizing:border-box}
+.pc-avatar-ring[data-unseen="true"]{background:${BRAND_GRADIENT}}
+.pc-avatar-ring[data-unseen="false"]{background:var(--pc-border)}
+.pc-avatar-ring .pc-avatar{width:100%;height:100%;border:2px solid var(--pc-solid)}
 .pc-avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid var(--pc-border);background:var(--pc-surface)}
 .pc-id{flex:1 1 auto;min-width:0}
 .pc-name-row{display:flex;align-items:center;flex-wrap:nowrap;gap:4px 6px;min-width:0}
@@ -994,6 +998,33 @@ const DOUBLE_TAP_MS = 300;
 
 const plural = (count, one, many) => `${formatCount(count)} ${count === 1 ? one : many}`;
 
+function extractNormalizedPostStats(post) {
+  if (!post || typeof post !== 'object') return {};
+  const raw = post.stats && typeof post.stats === 'object' ? post.stats : {};
+  const pickFinite = (...candidates) => {
+    for (const v of candidates) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
+    }
+    return undefined;
+  };
+  const out = {};
+  const likes = pickFinite(raw.likes, post.likesCount, post.likes);
+  const comments = pickFinite(raw.comments, post.commentsCount, post.comments);
+  const shares = pickFinite(raw.shares, post.sharesCount, post.shares);
+  const saves = pickFinite(raw.saves, post.savesCount, post.saves);
+  const gifts = pickFinite(raw.gifts, post.giftsCount, post.gifts);
+  const giftValue = pickFinite(raw.giftValue, post.giftValue);
+  const views = pickFinite(raw.views, post.viewsCount, post.views);
+  if (likes !== undefined) out.likes = likes;
+  if (comments !== undefined) out.comments = comments;
+  if (shares !== undefined) out.shares = shares;
+  if (saves !== undefined) out.saves = saves;
+  if (gifts !== undefined) out.gifts = gifts;
+  if (giftValue !== undefined) out.giftValue = giftValue;
+  if (views !== undefined) out.views = views;
+  return out;
+}
+
 function PostCardContent({
   post,
   currentUser,
@@ -1005,6 +1036,7 @@ function PostCardContent({
   authorStanding = null,
   viewerState = null,
   initialFollowState = null,
+  vibeRing = null,
 }) {
   const { theme } = useTheme();
   const { userProfile: authUserProfile } = useAuth();
@@ -1077,8 +1109,28 @@ function PostCardContent({
     try { return window.localStorage.getItem(`arvdoul_reaction_${uid}_${postId}`) || null; } catch { return null; }
   }, [postId, uid]);
 
+  const normalizedPropStats = useMemo(
+    () => extractNormalizedPostStats(post),
+    [
+      post.stats,
+      post.likesCount,
+      post.likes,
+      post.commentsCount,
+      post.comments,
+      post.sharesCount,
+      post.shares,
+      post.savesCount,
+      post.saves,
+      post.giftsCount,
+      post.gifts,
+      post.giftValue,
+      post.viewsCount,
+      post.views,
+    ]
+  );
+
   const initialSeededStats = useMemo(() => {
-    const base = { id: postId, stats: { ...(post.stats || {}) } };
+    const base = { id: postId, stats: { ...normalizedPropStats } };
     if (typeof countersManager?.hydrateFromCache === 'function') {
       countersManager.hydrateFromCache({
         items: [base],
@@ -1087,8 +1139,11 @@ function PostCardContent({
         scope: 'stats',
       });
     }
+    if (Object.keys(normalizedPropStats).length > 0 && typeof countersManager?.seedCachedCounts === 'function') {
+      countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: normalizedPropStats });
+    }
     return base.stats || {};
-  }, [postId, post.stats]);
+  }, [postId, normalizedPropStats]);
 
   const [engagement, dispatch] = useReducer(engagementReducer, {
     liked: Boolean(viewerState?.liked || isInitiallyLiked),
@@ -1216,13 +1271,17 @@ function PostCardContent({
   }, [targetAuthorId]);
 
   useEffect(() => {
+    if (Object.keys(normalizedPropStats).length === 0) return;
+    if (typeof countersManager?.seedCachedCounts === 'function') {
+      countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: normalizedPropStats });
+    }
     dispatchGuardedStats({
-      likes: post.stats?.likes,
-      comments: post.stats?.comments,
-      shares: post.stats?.shares,
-      gifts: post.stats?.gifts,
+      likes: normalizedPropStats.likes,
+      comments: normalizedPropStats.comments,
+      shares: normalizedPropStats.shares,
+      gifts: normalizedPropStats.gifts,
     });
-  }, [post.stats?.likes, post.stats?.comments, post.stats?.shares, post.stats?.gifts, dispatchGuardedStats]);
+  }, [postId, normalizedPropStats, dispatchGuardedStats]);
 
   // Viewer like / save / reaction hydration (batched by the feed, or one read per card).
   useEffect(() => {
@@ -2272,8 +2331,26 @@ function PostCardContent({
     >
       {/* AUTHOR */}
       <header className="pc-head">
-        <button type="button" className="pc-avatar-btn" onClick={handleAuthorClick} aria-label={`Visit ${authorName}'s profile`}>
-          <LazyImage src={userService.getAvatarUrl(targetAuthorId, post.authorName, post.authorPhoto)} alt="" className="pc-avatar" />
+        <button
+          type="button"
+          className="pc-avatar-btn"
+          onClick={(e) => {
+            if (vibeRing?.hasStory && targetAuthorId && typeof navigate === 'function') {
+              e?.stopPropagation?.();
+              go(`/stories?user=${encodeURIComponent(targetAuthorId)}`);
+              return;
+            }
+            handleAuthorClick(e);
+          }}
+          aria-label={vibeRing?.hasStory ? `View ${authorName}'s Vibe` : `Visit ${authorName}'s profile`}
+        >
+          {vibeRing?.hasStory ? (
+            <span className="pc-avatar-ring" data-unseen={vibeRing?.hasUnseen ? 'true' : 'false'}>
+              <LazyImage src={userService.getAvatarUrl(targetAuthorId, post.authorName, post.authorPhoto)} alt="" className="pc-avatar" />
+            </span>
+          ) : (
+            <LazyImage src={userService.getAvatarUrl(targetAuthorId, post.authorName, post.authorPhoto)} alt="" className="pc-avatar" />
+          )}
         </button>
         <div className="pc-id">
           <div className="pc-name-row">
@@ -2715,6 +2792,7 @@ function PostCardContent({
             content={post.content?.substring(0, 100) || 'Check out this post'}
             onClose={closeShareSheet}
             onShared={() => {
+              if (uid && firestoreService.hasUserSharedPost?.(postId, uid) && lastCommittedShareRef.current) return;
               if (lastCommittedShareRef.current && Date.now() - lastCommittedShareRef.current.at < 60000) return;
               const nextShareCount = engagementRef.current.shareCount == null ? 1 : engagementRef.current.shareCount + 1;
               lastCommittedShareRef.current = { count: nextShareCount, mode: 'min', at: Date.now() };

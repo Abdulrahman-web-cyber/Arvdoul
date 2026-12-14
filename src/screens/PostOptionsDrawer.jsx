@@ -386,6 +386,14 @@ export default function PostOptionsDrawer({
     setTimeout(() => drawerRef.current?.querySelector('button')?.focus(), 100);
   }, []);
 
+  const allowShare = safePost.engagementControls?.enableShares !== false && safePost.allowSharing !== false;
+  const allowSave = safePost.engagementControls?.enableSaves !== false;
+  const allowDownload = isAuthor || (safePost.distributionSettings?.allowDownloads !== false && safePost.allowDownload !== false);
+  const allowGifts =
+    safePost.enableGifts !== false &&
+    safePost.engagementControls?.enableGifts !== false &&
+    safePost.creatorPrograms?.enableGiftsForPost !== false;
+
   const handleShare = requireAuth(async () => {
     if (!checkRateLimit('share')) return;
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'share' });
@@ -457,13 +465,29 @@ export default function PostOptionsDrawer({
       if (!postUrl) throw new Error('This post does not have a shareable link yet.');
       await copyToClipboard(postUrl);
       toast.success('Link copied!');
+      if (currentUser?.uid && safePost.id && allowShare && !firestoreService.hasUserSharedPost?.(safePost.id, currentUser.uid)) {
+        const res = await callWithRetry(() =>
+          firestoreService.sharePost(safePost.id, currentUser.uid, { channel: 'copy' })
+        ).catch((e) => {
+          __log.warn('[PostOptions] copy share not recorded', e?.message);
+          return null;
+        });
+        if (res?.counted === true) {
+          onPostUpdated?.(safePost.id, {
+            stats: {
+              ...(safePost.stats || {}),
+              shares: (safePost.stats?.shares ?? 0) + 1,
+            },
+          });
+        }
+      }
     } catch (err) {
       __log.warn('[PostOptions] copy link failed', { error: err?.message });
       toast.error('Could not copy the link. Please try again.');
     } finally {
       dispatchUI({ type: 'SET_LOADING_ACTION', payload: null });
     }
-  }, [checkRateLimit, postUrl]);
+  }, [checkRateLimit, postUrl, currentUser?.uid, safePost.id, safePost.stats, allowShare, onPostUpdated]);
 
   const handleEdit = requireAuth(() => {
     if (!checkRateLimit('edit')) return;
@@ -856,14 +880,6 @@ export default function PostOptionsDrawer({
     }
   });
 
-  const allowShare = safePost.engagementControls?.enableShares !== false && safePost.allowSharing !== false;
-  const allowSave = safePost.engagementControls?.enableSaves !== false;
-  const allowDownload = isAuthor || (safePost.distributionSettings?.allowDownloads !== false && safePost.allowDownload !== false);
-  const allowGifts =
-    safePost.enableGifts !== false &&
-    safePost.engagementControls?.enableGifts !== false &&
-    safePost.creatorPrograms?.enableGiftsForPost !== false;
-
   const primaryRow = useMemo(() => [
     ...(allowShare ? [{ id: 'share', icon: Share2, label: 'Share', onClick: handleShare, primary: true, wide: true }] : []),
     ...(allowSave ? [{ id: 'save', icon: uiState.saved ? BookmarkCheck : Bookmark, label: uiState.saved ? 'Saved' : 'Save', onClick: handleSaveToggle, disabled: uiState.saving, primary: true, wide: true }] : []),
@@ -971,7 +987,7 @@ export default function PostOptionsDrawer({
                   <LazyImage
                     src={userService.getAvatarUrl(ownerId, safePost.authorName, safePost.authorPhoto)}
                     alt={`${safePost.authorName || 'Author'}'s avatar`}
-                    className="w-16 h-16 rounded-full object-cover ring-3 ring-purple-500/50 shadow-lg"
+                    className="w-16 h-16 rounded-full object-cover ring-2 ring-arvdoul-purple-500/45 shadow-lg"
                   />
                 </button>
                 <div className="flex-1 min-w-0">
@@ -988,18 +1004,18 @@ export default function PostOptionsDrawer({
                   <div className="flex items-center gap-3 text-sm mt-1 text-gray-500 dark:text-gray-400">
                     <span>@{safePost.authorUsername}</span>
                     <span>•</span>
-                    <span className="flex items-center gap-1"><Users className="w-4 h-4" aria-label="Followers" /> {authorMeta.followerCount == null ? '—' : authorMeta.followerCount.toLocaleString()}</span>
+                    <span className="flex items-center gap-1 tabular-nums"><Users className="w-4 h-4" aria-label="Followers" /> {authorMeta.followerCount == null ? '—' : authorMeta.followerCount.toLocaleString()}</span>
                   </div>
                   {authorMeta.isCreator && authorMeta.creatorScore > 0 && (
                     <div className="mt-2 flex items-center gap-2">
                       <div className="h-1.5 flex-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
                         <div className="h-full rounded-full" style={{ width: `${Math.min(100, authorMeta.creatorScore)}%`, background: BRAND_GRADIENT }} />
                       </div>
-                      <span className="text-xs font-semibold text-purple-400">Creator Score {authorMeta.creatorScore}</span>
+                      <span className="text-xs font-semibold text-arvdoul-purple-600 dark:text-arvdoul-purple-300 tabular-nums">Creator Score {authorMeta.creatorScore}</span>
                     </div>
                   )}
                 </div>
-                <button type="button" onClick={onClose} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors" aria-label="Close">
+                <button type="button" onClick={onClose} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors" aria-label="Close">
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -1062,8 +1078,8 @@ export default function PostOptionsDrawer({
                       className={cn(
                         'flex flex-col items-center justify-center min-h-[80px] p-3 rounded-xl transition-all',
                         act.primary
-                          ? 'bg-purple-500/15 border border-purple-500/30 text-purple-400 hover:bg-purple-500/25'
-                          : 'bg-gray-100/70 dark:bg-gray-800/70 text-gray-700 dark:text-gray-300',
+                          ? 'bg-arvdoul-gradient text-white'
+                          : 'bg-white/80 dark:bg-white/5 text-slate-700 dark:text-gray-300 border border-slate-200/70 dark:border-white/10',
                         (act.disabled || uiState.loadingAction === act.id) && 'opacity-50 cursor-wait'
                       )}
                       style={{ boxShadow: shadows.card, transition: 'box-shadow 0.2s, transform 0.1s' }}
@@ -1163,7 +1179,7 @@ export default function PostOptionsDrawer({
                 >
                   <button
                     onClick={() => setSafetyExpanded(!safetyExpanded)}
-                    className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-gradient-to-r from-red-500/10 to-purple-500/10 border border-red-500/20 text-sm font-medium text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                    className="w-full min-h-[44px] flex items-center justify-between px-4 py-3 rounded-2xl bg-white/80 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 text-sm font-medium text-slate-800 dark:text-gray-200 transition-all hover:bg-white dark:hover:bg-white/10"
                   >
                     <div className="flex items-center gap-2">
                       <Shield className="w-4 h-4 text-amber-500" aria-hidden="true" />

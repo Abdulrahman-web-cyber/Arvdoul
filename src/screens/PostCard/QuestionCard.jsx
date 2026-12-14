@@ -16,25 +16,73 @@ const cn = (...classes) => classes.filter(Boolean).join(' ');
 
 const QUESTION_CARD_STYLES = `
 .qc-shell {
+  --qc-tx: #FFFFFF;
+  --qc-tx2: rgba(255, 255, 255, 0.72);
+  --qc-base: rgba(12, 20, 62, 0.58);
+  --qc-solid: #0B1233;
+  --qc-border: rgba(255, 255, 255, 0.12);
+  --qc-surface: rgba(255, 255, 255, 0.06);
+  --qc-shadow: 0 16px 32px -22px rgba(0, 0, 0, 0.68), 0 2px 8px -3px rgba(0, 0, 0, 0.32);
+  --qc-inset: inset 0 1px 1px rgba(255, 255, 255, 0.24), inset 0 -10px 18px -16px rgba(5, 91, 251, 0.30);
+  --qc-rim: linear-gradient(140deg, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.10) 28%, rgba(255, 255, 255, 0.03) 56%, rgba(5, 91, 251, 0.40));
+  --qc-layers:
+    radial-gradient(120% 65% at 12% -12%, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.05) 36%, transparent 60%),
+    radial-gradient(70% 55% at 104% 108%, rgba(5, 91, 251, 0.18) 0%, transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.01));
   position: relative;
+  isolation: isolate;
   box-sizing: border-box;
   border-radius: 20px;
-  border: 1px solid var(--arv-material-c-border, rgba(127, 127, 127, 0.24));
-  background-color: var(--arv-material-c-bg, rgba(127, 127, 127, 0.08));
-  background-image:
-    radial-gradient(120% 65% at 12% -12%, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 38%, transparent 62%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.015) 45%, transparent);
-  box-shadow:
-    var(--arv-shadow-sm, 0 4px 12px rgba(0, 0, 0, 0.16)),
-    inset 0 1px 0 var(--arv-material-c-highlight, rgba(255, 255, 255, 0.18));
+  border: 1px solid var(--qc-border);
+  background: var(--qc-layers), var(--qc-base);
+  background-origin: border-box;
+  box-shadow: var(--qc-shadow), var(--qc-inset);
+  color: var(--qc-tx);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   backdrop-filter: blur(22px) saturate(180%);
 }
-html.arvdoul-lite-mode .qc-shell,
+.qc-shell[data-theme="light"] {
+  --qc-tx: #111827;
+  --qc-tx2: rgba(15, 23, 42, 0.66);
+  --qc-base: rgba(255, 255, 255, 0.76);
+  --qc-solid: #FFFFFF;
+  --qc-border: rgba(15, 23, 42, 0.10);
+  --qc-surface: rgba(15, 23, 42, 0.045);
+  --qc-shadow: 0 14px 28px -20px rgba(40, 50, 130, 0.28), 0 1px 3px -1px rgba(30, 40, 110, 0.09);
+  --qc-inset: inset 0 1px 1px #FFFFFF, inset 0 -10px 16px -14px rgba(5, 91, 251, 0.15);
+  --qc-rim: linear-gradient(140deg, #FFFFFF, rgba(255, 255, 255, 0.58) 28%, rgba(68, 49, 247, 0.10) 56%, rgba(5, 91, 251, 0.28));
+  --qc-layers:
+    radial-gradient(120% 65% at 12% -12%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.42) 36%, transparent 60%),
+    radial-gradient(70% 55% at 104% 108%, rgba(5, 91, 251, 0.10) 0%, transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.05));
+}
+@supports ((-webkit-mask-composite: xor) or (mask-composite: exclude)) {
+  .qc-shell { border-color: transparent; }
+  .qc-shell::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 2;
+    background: var(--qc-rim);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+}
+html.arvdoul-lite-mode .qc-shell {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--qc-solid);
+}
 @media (prefers-reduced-transparency: reduce) {
   .qc-shell {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    background: var(--qc-layers), var(--qc-solid);
   }
 }
 `;
@@ -96,7 +144,8 @@ const ExpandableText = React.memo(({ text, maxLength = 200, tokens }) => {
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
-        className="min-h-[44px] px-1 text-xs font-medium text-indigo-600 dark:text-indigo-300 hover:underline ml-1 inline-flex items-center gap-0.5"
+        className="min-h-[44px] px-1 text-xs font-semibold hover:underline ml-1 inline-flex items-center gap-0.5"
+        style={{ color: tokens.primary }}
       >
         {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         {expanded ? 'Show less' : 'Show more'}
@@ -225,7 +274,7 @@ const AnswerItem = React.memo(({
               </span>
             )}
             {answer.isExpert && (
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-indigo-500 dark:text-indigo-300">
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold" style={{ color: tokens.primary }}>
                 · <Sparkles className="w-3 h-3" /> Expert
               </span>
             )}
@@ -295,7 +344,8 @@ const AnswerItem = React.memo(({
             type="button"
             disabled={markingBest}
             onClick={handleMarkBest}
-            className="min-h-[44px] px-2 text-arvdoul-purple dark:text-purple-400 hover:opacity-80 transition flex items-center gap-1 text-xs disabled:opacity-50"
+            className="min-h-[44px] px-2 hover:opacity-80 transition flex items-center gap-1 text-xs font-semibold disabled:opacity-50"
+            style={{ color: tokens.primary }}
           >
             <Star className="w-3.5 h-3.5" /> {markingBest ? 'Marking…' : 'Mark Best'}
           </button>
@@ -463,7 +513,8 @@ const QuestionCard = React.memo(({
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="qc-shell arv-glass-c px-4 py-3 space-y-3"
+      data-theme={tokens?.isDark === false ? 'light' : 'dark'}
+      className="qc-shell arv-glass-c px-4 py-3.5 space-y-3"
       style={{ color: tokens.text }}
     >
       <style>{QUESTION_CARD_STYLES}</style>
@@ -515,15 +566,15 @@ const QuestionCard = React.memo(({
 
       {/* Answer composer – collapsible, visible by default */}
       {!actualClosed && currentUser && (
-        <div className="rounded-2xl border overflow-hidden transition-all" style={{ borderColor: tokens.border, backgroundColor: tokens.cardBg }}>
+        <div className="rounded-2xl border overflow-hidden transition-all" style={{ borderColor: tokens.border, backgroundColor: 'var(--qc-surface)' }}>
           <button
             type="button"
             onClick={() => setShowComposer(!showComposer)}
-            className="w-full min-h-[44px] flex justify-between items-center px-3 py-2 text-sm font-medium"
+            className="w-full min-h-[44px] flex justify-between items-center px-3.5 py-2 text-sm font-semibold"
             style={{ color: tokens.text }}
           >
             <span className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-500 dark:text-indigo-300" />
+              <Sparkles className="w-4 h-4" style={{ color: tokens.primary }} />
               Write your answer
             </span>
             <ChevronDown className={cn("w-4 h-4 transition-transform", showComposer && "rotate-180")} />
@@ -540,7 +591,7 @@ const QuestionCard = React.memo(({
                   value={answerText}
                   onChange={(e) => setAnswerText(e.target.value)}
                   placeholder="Share your expertise..."
-                  className="w-full rounded-xl border px-4 py-3 text-sm placeholder:text-gray-400 resize-none focus:outline-none focus:ring-1"
+                  className="w-full rounded-xl border px-4 py-3 text-sm placeholder:text-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-arvdoul-purple-500"
                   style={{ borderColor: tokens.border, backgroundColor: tokens.cardBgAlt, color: tokens.text }}
                   rows={4}
                   aria-label="Write your answer"
@@ -575,7 +626,8 @@ const QuestionCard = React.memo(({
             userToggledAnswersRef.current = true;
             setShowAnswers((prev) => !prev);
           }}
-          className="min-h-[44px] px-2 flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:opacity-80 transition"
+          className="min-h-[44px] px-2 flex items-center gap-1 text-xs font-semibold hover:opacity-80 transition"
+          style={{ color: tokens.primary }}
           aria-label={showAnswers ? 'Hide answers' : 'Show answers'}
         >
           {showAnswers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}

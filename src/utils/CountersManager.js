@@ -299,6 +299,12 @@ class CountersManager {
 
       const sumCached = this._sumCache.get(docKey);
       if (sumCached && Date.now() - (sumCached.ts || 0) < SUM_CACHE_TTL_MS && (sumCached.found || sumCached.verified)) {
+        if (!sumCached.found && fallback > sumCached.value) {
+          const updated = Math.max(0, Number(fallback));
+          this._sumCache.set(docKey, { found: false, verified: true, value: updated, ts: Date.now() });
+          if (this._persist) cacheManager.set('counters', docKey, updated, SUM_CACHE_TTL_MS);
+          return updated;
+        }
         if (this._persist) cacheManager.set('counters', docKey, sumCached.value, SUM_CACHE_TTL_MS);
         return sumCached.value;
       }
@@ -306,12 +312,13 @@ class CountersManager {
 
     const l2 = this._readL2(docKey);
     if (!force && this._persist && l2 && (l2.found || l2.verified)) {
-      this._sumCache.set(docKey, { found: Boolean(l2.found), verified: true, value: l2.value, ts: l2.ts || Date.now() });
-      cacheManager.set('counters', docKey, l2.value, SUM_CACHE_TTL_MS);
+      const effectiveL2 = !l2.found && fallback > l2.value ? Math.max(0, Number(fallback)) : l2.value;
+      this._sumCache.set(docKey, { found: Boolean(l2.found), verified: true, value: effectiveL2, ts: l2.ts || Date.now() });
+      cacheManager.set('counters', docKey, effectiveL2, SUM_CACHE_TTL_MS);
       if (Date.now() - (l2.ts || 0) >= SUM_CACHE_TTL_MS) {
-        Promise.resolve().then(() => this._refreshInBackground({ docPath, field, fallback }));
+        Promise.resolve().then(() => this._refreshInBackground({ docPath, field, fallback: effectiveL2 }));
       }
-      return l2.value;
+      return effectiveL2;
     }
 
     const existing = this._inflightGet.get(docKey);
@@ -355,7 +362,7 @@ class CountersManager {
         const resolved = Math.max(0, total);
         if (this._persist) cacheManager.set('counters', docKey, resolved, SUM_CACHE_TTL_MS);
         this._sumCache.set(docKey, { found: found > 0, verified: true, value: resolved, ts: Date.now() });
-        this._writeL2(docKey, resolved, true);
+        this._writeL2(docKey, resolved, found > 0);
         return resolved;
       } catch (e) {
         this.logger.warn('Counter shard read failed; falling back to legacy count', { docPath, field, error: e?.message });
@@ -468,30 +475,41 @@ class CountersManager {
               cachedHits.set(`${localIdx}\u0000${field}`, { found: true, value: pending.expectedValue, ts: pending.ts });
               return;
             }
+            const rawLegacy = scope === 'stats'
+              ? (item.stats && item.stats[field])
+              : (item[field] ?? (item.stats && item.stats[field]));
+            const legacy = Number.isFinite(Number(rawLegacy)) ? Math.max(0, Number(rawLegacy)) : 0;
             const cached = this._sumCache.get(docKey);
             if (cached && now - cached.ts < SUM_CACHE_TTL_MS && (cached.found || cached.verified)) {
-              cachedHits.set(`${localIdx}\u0000${field}`, cached);
+              const eff = !cached.found && legacy > cached.value ? legacy : cached.value;
+              const nextEntry = eff !== cached.value ? { ...cached, value: eff } : cached;
+              cachedHits.set(`${localIdx}\u0000${field}`, nextEntry);
               return;
             }
             if (this._persist) {
               const l1Cached = cacheManager.get('counters', docKey);
               if (l1Cached !== null && l1Cached !== undefined && Number.isFinite(Number(l1Cached))) {
-                const entry = { found: true, verified: true, value: Math.max(0, Number(l1Cached)), ts: now };
+                const l2Check = this._readL2(docKey);
+                const l1Found = l2Check ? Boolean(l2Check.found) : false;
+                const val = Math.max(0, Number(l1Cached));
+                const eff = !l1Found && legacy > val ? legacy : val;
+                const entry = { found: l1Found, verified: true, value: eff, ts: now };
                 this._sumCache.set(docKey, entry);
                 cachedHits.set(`${localIdx}\u0000${field}`, entry);
                 return;
               }
               const l2 = this._readL2(docKey);
               if (l2) {
-                const entry = { found: Boolean(l2.found), verified: true, value: l2.value, ts: l2.ts };
+                const eff = !l2.found && legacy > l2.value ? legacy : l2.value;
+                const entry = { found: Boolean(l2.found), verified: true, value: eff, ts: l2.ts };
                 this._sumCache.set(docKey, entry);
-                cacheManager.set('counters', docKey, l2.value, SUM_CACHE_TTL_MS);
+                cacheManager.set('counters', docKey, eff, SUM_CACHE_TTL_MS);
                 cachedHits.set(`${localIdx}\u0000${field}`, entry);
                 // Revalidate stale-while-revalidate entries quietly without blocking frame
                 if (now - (l2.ts || 0) >= SUM_CACHE_TTL_MS && !this._inflightApply.has(docKey)) {
                   const bgKey = docKey;
                   const bgPath = `${collection}/${id}`;
-                  const bgFallback = l2.value;
+                  const bgFallback = eff;
                   Promise.resolve().then(() => {
                     this._sumCache.delete(bgKey);
                     cacheManager.delete('counters', bgKey);
@@ -506,10 +524,6 @@ class CountersManager {
               inflightPairs.push({ localIdx, field, promise: inflight });
               return;
             }
-            const rawLegacy = scope === 'stats'
-              ? (item.stats && item.stats[field])
-              : (item[field] ?? (item.stats && item.stats[field]));
-            const legacy = Number.isFinite(Number(rawLegacy)) ? Math.max(0, Number(rawLegacy)) : 0;
             let resolvePair;
             const pairPromise = new Promise((res) => { resolvePair = res; });
             this._inflightApply.set(docKey, pairPromise);
@@ -554,7 +568,7 @@ class CountersManager {
                 };
                 this._sumCache.set(docKey, entry);
                 if (this._persist) cacheManager.set('counters', docKey, resolvedValue, SUM_CACHE_TTL_MS);
-                this._writeL2(docKey, resolvedValue, true);
+                this._writeL2(docKey, resolvedValue, found);
                 resolvePair(entry);
               });
             } else {
@@ -688,11 +702,11 @@ class CountersManager {
       const docKey = this._docKey(docPath, field);
       if (this._getPendingDelta(docKey)) return;
       const value = Math.max(0, numeric);
-      this._sumCache.set(docKey, { found: true, value, ts: now });
+      this._sumCache.set(docKey, { found: value > 0, verified: true, value, ts: now });
       if (this._persist) {
         cacheManager.set('counters', docKey, value, SUM_CACHE_TTL_MS);
       }
-      this._writeL2(docKey, value, true);
+      this._writeL2(docKey, value, value > 0);
     });
   }
 

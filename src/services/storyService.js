@@ -20,6 +20,7 @@ import {
   resolveHandlesToUsers,
   mergeTaggedUsers,
 } from '../utils/entityParser.js';
+import { removeWarmStories } from '../utils/localContentCache.js';
 
 import {
   VIBE_AUDIENCES,
@@ -307,6 +308,24 @@ class StoryUploadQueue {
       req.onerror = () => reject(req.error);
     });
   }
+  async getPendingCount(uid) {
+    if (!uid) return 0;
+    const items = await this.getAll();
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return items.filter((item) => item.ownerUid === uid && item.status !== 'failed' && (!item.timestamp || item.timestamp >= cutoff)).length;
+  }
+  async getFailedCount(uid) {
+    if (!uid) return 0;
+    const items = await this.getAll();
+    return items.filter((item) => item.ownerUid === uid && item.status === 'failed').length;
+  }
+  async retryFailed(uid) {
+    if (!uid) return 0;
+    const items = await this.getAll();
+    const failed = items.filter((item) => item.ownerUid === uid && item.status === 'failed');
+    await Promise.all(failed.map((item) => this.put({ ...item, status: 'queued', attempts: 0 })));
+    return failed.length;
+  }
 }
 
 //  MAIN STORY SERVICE CLASS
@@ -451,7 +470,11 @@ class UltimateStoryService {
     };
 
     await this.ensureInitialized();
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const isNavigatorOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isNavigatorOffline) {
+      if (options._fromOfflineQueue) {
+        throw enhanceError({ code: 'unavailable' }, 'Device is still offline');
+      }
       const queuedOwner =
         this.auth?.currentUser?.uid ||
         (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
@@ -459,6 +482,7 @@ class UltimateStoryService {
         throw enhanceError({ code: 'unauthenticated' }, 'Authentication required');
       }
       await this.uploadQueue.add(storyData, { ...options, ownerUid: queuedOwner });
+      this._emitQueueChanged(queuedOwner);
       return { success: true, queued: true };
     }
     const currentUser = this.auth.currentUser;
@@ -717,6 +741,7 @@ class UltimateStoryService {
 
     let serverPublished = false;
     let stickersMaterialized = false;
+    let fallbackReasonError = null;
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const serverRes = await callFunction(FUNCTIONS.PUBLISH_VIBE, {
@@ -779,39 +804,87 @@ class UltimateStoryService {
         code.includes('network') ||
         message.includes('failed to fetch') ||
         message.includes('networkerror') ||
-        message.includes('load failed');
+        message.includes('load failed') ||
+        message.includes('cors');
       if (!isTransient) {
         await this.deleteAbandonedMedia(mediaInfo?.path);
         emitState(VIBE_UPLOAD_STATES.FAILED, { error: callableErr?.message });
         throw callableErr;
       }
-      // The media is already uploaded and paid for. Keep it and queue the
-      // authoritative publish instead of discarding the upload and forcing the
-      // creator to re-upload when the callable or network blips.
-      logger.warn('[StoryService] publishVibe transient failure; queuing publish', {
+      fallbackReasonError = callableErr;
+      logger.warn('[StoryService] publishVibe unavailable; attempting direct Firestore publish', {
         code,
         error: callableErr?.message,
       });
-      await this.uploadQueue.add(
-        { ...storyData, mediaFile: null, uploadedMedia: mediaInfo },
-        {
-          ...options,
-          ownerUid: currentUser.uid,
-          idempotencyKey,
-          abortSignal: undefined,
-          onProgress: undefined,
-          onStateChange: undefined,
-          onUploadHandle: undefined,
-        }
-      );
-      emitState(VIBE_UPLOAD_STATES.IDLE, { queued: true });
-      return { success: true, queued: true, storyId, mediaUploaded: Boolean(mediaInfo) };
     }
 
     if (!serverPublished) {
-      // The callable owns moderation, fan-out and the view/reaction shards. A
-      // raw `setDoc` fallback wrote a story that no follower was ever fanned
-      // out to, so it looked published but was invisible. Fail honestly.
+      const currentlyOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (currentlyOnline) {
+        try {
+          const directRes = await this._publishStoryDirectFallback(story, {
+            pollSticker,
+            quizSticker,
+            emojiSliderSticker,
+            countdownSticker,
+            shouldAutoArchive,
+          });
+          if (directRes?.success) {
+            serverPublished = true;
+            stickersMaterialized = true;
+          }
+        } catch (directErr) {
+          const dCode = String(directErr?.code || '').toLowerCase();
+          const dMsg = String(directErr?.message || '').toLowerCase();
+          const isNetErr =
+            (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+            dCode.includes('unavailable') ||
+            dCode.includes('network') ||
+            dCode.includes('deadline-exceeded') ||
+            dMsg.includes('offline') ||
+            dMsg.includes('failed to fetch') ||
+            dMsg.includes('network');
+          if (isNetErr && !options._fromOfflineQueue) {
+            await this.uploadQueue.add(
+              { ...storyData, mediaFile: null, uploadedMedia: mediaInfo },
+              {
+                ...options,
+                ownerUid: currentUser.uid,
+                idempotencyKey,
+                abortSignal: undefined,
+                onProgress: undefined,
+                onStateChange: undefined,
+                onUploadHandle: undefined,
+              }
+            );
+            this._emitQueueChanged(currentUser.uid);
+            emitState(VIBE_UPLOAD_STATES.IDLE, { queued: true });
+            return { success: true, queued: true, storyId, mediaUploaded: Boolean(mediaInfo) };
+          }
+          await this.deleteAbandonedMedia(mediaInfo?.path);
+          emitState(VIBE_UPLOAD_STATES.FAILED, { error: directErr?.message || fallbackReasonError?.message });
+          throw directErr;
+        }
+      } else if (!options._fromOfflineQueue) {
+        await this.uploadQueue.add(
+          { ...storyData, mediaFile: null, uploadedMedia: mediaInfo },
+          {
+            ...options,
+            ownerUid: currentUser.uid,
+            idempotencyKey,
+            abortSignal: undefined,
+            onProgress: undefined,
+            onStateChange: undefined,
+            onUploadHandle: undefined,
+          }
+        );
+        this._emitQueueChanged(currentUser.uid);
+        emitState(VIBE_UPLOAD_STATES.IDLE, { queued: true });
+        return { success: true, queued: true, storyId, mediaUploaded: Boolean(mediaInfo) };
+      }
+    }
+
+    if (!serverPublished) {
       await this.deleteAbandonedMedia(mediaInfo?.path);
       const unavailable = new Error('Vibe publishing is temporarily unavailable. Please retry.');
       unavailable.code = 'publishing-unavailable';
@@ -876,6 +949,7 @@ class UltimateStoryService {
       timestamp: Date.now(),
     });
     this._invalidateFeedCache(currentUser.uid);
+    removeWarmStories(currentUser.uid);
     this._notifyCrossTab('clearFeedCache', currentUser.uid);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
@@ -903,6 +977,99 @@ class UltimateStoryService {
 
     emitState(VIBE_UPLOAD_STATES.PUBLISHED, { storyId: story.id });
     return { success: true, storyId: story.id, story };
+  }
+
+  _emitQueueChanged(uid) {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('arvdoul:vibes_queue_changed', {
+      detail: { userId: uid || null },
+    }));
+  }
+
+  async _publishStoryDirectFallback(
+    story,
+    { pollSticker, quizSticker, emojiSliderSticker, countdownSticker, shouldAutoArchive = false } = {}
+  ) {
+    if (!story?.id || !story?.userId) return { success: false };
+    const storyRef = this.fs.doc(this.firestore, 'stories', story.id);
+    const storyPayload = {
+      ...story,
+      status: 'published',
+      processingState: 'done',
+      moderationStatus: 'pending',
+      isDeleted: false,
+      rankingScore: 0,
+      viralScore: 0,
+      score: 0,
+      publishedAt: story.createdAt,
+      allowReplies: story.whoCanReply !== VIBE_POLICY_SCOPES.NOBODY,
+      stats: {
+        views: 0,
+        uniqueViewers: 0,
+        completions: 0,
+        replays: 0,
+        comments: 0,
+        shares: 0,
+        replies: 0,
+        gifts: 0,
+        giftCoins: 0,
+        totalReactions: 0,
+        reactionBreakdown: {},
+        reactions: {},
+      },
+    };
+
+    const writeSubdocs = async (batchOrNull) => {
+      const ops = [];
+      if (pollSticker) {
+        const { pollId, ...pollData } = pollSticker;
+        const ref = this.fs.doc(this.firestore, 'stories', story.id, 'polls', pollId);
+        if (batchOrNull) batchOrNull.set(ref, pollData);
+        else ops.push(this.fs.setDoc(ref, pollData));
+      }
+      if (quizSticker) {
+        const { quizId, ...quizData } = quizSticker;
+        const ref = this.fs.doc(this.firestore, 'stories', story.id, 'quizzes', quizId);
+        if (batchOrNull) batchOrNull.set(ref, quizData);
+        else ops.push(this.fs.setDoc(ref, quizData));
+      }
+      if (emojiSliderSticker) {
+        const { sliderId, ...sliderData } = emojiSliderSticker;
+        const ref = this.fs.doc(this.firestore, 'stories', story.id, 'emoji_sliders', sliderId);
+        if (batchOrNull) batchOrNull.set(ref, sliderData);
+        else ops.push(this.fs.setDoc(ref, sliderData));
+      }
+      if (countdownSticker) {
+        const { countdownId, ...countdownData } = countdownSticker;
+        const ref = this.fs.doc(this.firestore, 'stories', story.id, 'countdowns', countdownId);
+        if (batchOrNull) batchOrNull.set(ref, countdownData);
+        else ops.push(this.fs.setDoc(ref, countdownData));
+      }
+      if (shouldAutoArchive) {
+        const archiveRef = this.fs.doc(this.firestore, 'archived_stories', story.id);
+        const archivePayload = {
+          ...storyPayload,
+          originalStoryId: story.id,
+          archivedAt: story.createdAt,
+          userId: story.userId,
+        };
+        if (batchOrNull) batchOrNull.set(archiveRef, archivePayload);
+        else ops.push(this.fs.setDoc(archiveRef, archivePayload));
+      }
+      if (ops.length > 0) await Promise.all(ops);
+    };
+
+    if (typeof this.fs.writeBatch === 'function') {
+      const batch = this.fs.writeBatch(this.firestore);
+      batch.set(storyRef, storyPayload);
+      await writeSubdocs(batch);
+      await batch.commit();
+    } else {
+      await this.fs.setDoc(storyRef, storyPayload);
+      await writeSubdocs(null);
+    }
+
+    return { success: true, storyId: story.id, stickersMaterialized: true, directPublished: true };
   }
 
   /**
@@ -1065,8 +1232,25 @@ class UltimateStoryService {
         this.fs.orderBy('createdAt', 'desc'),
         this.fs.limit(maxRows)
       );
+      const publicOrderedFallbackQ = this.fs.query(
+        storiesCol,
+        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(maxRows)
+      );
+      const publicUnorderedFallbackQ = this.fs.query(
+        storiesCol,
+        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.limit(maxRows)
+      );
       const [snap, hiddenAuthors] = await Promise.all([
-        this.fs.getDocs(publicQuery),
+        this.fs.getDocs(publicQuery).catch(() =>
+          this.fs.getDocs(publicOrderedFallbackQ).catch(() =>
+            this.fs.getDocs(publicUnorderedFallbackQ)
+          )
+        ),
         hiddenPromise,
       ]);
       const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
@@ -1499,6 +1683,7 @@ class UltimateStoryService {
 
     this.storyCache.delete(storyId);
     this._invalidateFeedCache(currentUser.uid);
+    removeWarmStories(currentUser.uid);
     this._notifyCrossTab('clearFeedCache', currentUser.uid);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
@@ -2394,43 +2579,84 @@ class UltimateStoryService {
         });
       }
 
-      // Check any remaining requested peers via viewer's feed fan-out entries (`ownerId in chunk`).
+      // Check any remaining requested peers via BOTH viewer's feed fan-out entries
+      // and active public Vibes so peer rings light up across Profiles, Search, and Connections.
       const remaining = requested.filter((id) => id !== uid && !ringMap.has(id)).slice(0, 60);
       if (remaining.length > 0) {
         const feedCol = this.fs.collection(this.firestore, 'users', uid, 'feeds');
+        const storiesCol = this.fs.collection(this.firestore, 'stories');
         const extraStoryIds = [];
+        const publicFallbackStories = [];
         for (let i = 0; i < remaining.length; i += 30) {
           const chunk = remaining.slice(i, i + 30);
-          try {
-            const snap = await this.fs.getDocs(
+          const [feedChunkRes, publicChunkRes] = await Promise.allSettled([
+            this.fs.getDocs(
               this.fs.query(feedCol, this.fs.where('ownerId', 'in', chunk), this.fs.limit(chunk.length * 3))
-            );
-            snap.docs.forEach((d) => {
+            ),
+            this.fs.getDocs(
+              this.fs.query(
+                storiesCol,
+                this.fs.where('userId', 'in', chunk),
+                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.limit(chunk.length * 2)
+              )
+            ),
+          ]);
+          if (feedChunkRes.status === 'fulfilled' && feedChunkRes.value) {
+            feedChunkRes.value.docs.forEach((d) => {
               const sid = d.data()?.storyId || d.id;
               if (sid) extraStoryIds.push(sid);
             });
-          } catch (chunkErr) {
-            logger.debug('[StoryService] vibe ring feed chunk skipped', { error: chunkErr?.message });
+          }
+          if (publicChunkRes.status === 'fulfilled' && publicChunkRes.value) {
+            publicChunkRes.value.docs.forEach((d) => {
+              const data = { id: d.id, ...d.data() };
+              if (
+                data.userId &&
+                data.status !== 'expired' &&
+                data.status !== 'removed' &&
+                data.moderationStatus !== 'rejected' &&
+                data.moderationStatus !== 'removed' &&
+                !this._isStoryExpired(data)
+              ) {
+                publicFallbackStories.push(data);
+              }
+            });
           }
         }
-        if (extraStoryIds.length > 0) {
-          const visible = await this._fetchStoriesBatch(extraStoryIds, uid).catch(() => []);
-          const activeVisible = visible.filter((s) => s && requestedSet.has(s.userId) && !this._isStoryExpired(s));
-          if (activeVisible.length > 0) {
-            const seenMap = await this._getSeenStatus(uid, activeVisible.map((s) => s.id)).catch(() => ({}));
-            const groupedExtra = new Map();
-            for (const s of activeVisible) {
-              if (!groupedExtra.has(s.userId)) groupedExtra.set(s.userId, []);
-              groupedExtra.get(s.userId).push({ ...s, seen: Boolean(seenMap[s.id]) });
-            }
-            for (const [ownerId, list] of groupedExtra.entries()) {
-              ringMap.set(ownerId, {
-                hasStory: true,
-                hasUnseen: list.some((s) => s.seen !== true),
-                count: list.length,
-                latestStoryId: list[0]?.id || null,
-              });
-            }
+        const batchVisible = extraStoryIds.length > 0
+          ? await this._fetchStoriesBatch(extraStoryIds, uid).catch(() => [])
+          : [];
+        const hiddenAuthors = publicFallbackStories.length > 0
+          ? await this._getHiddenAuthors(uid).catch(() => new Set())
+          : new Set();
+        const combinedById = new Map();
+        batchVisible.forEach((s) => {
+          if (s?.id && requestedSet.has(s.userId) && !this._isStoryExpired(s)) {
+            combinedById.set(s.id, s);
+          }
+        });
+        publicFallbackStories.forEach((s) => {
+          if (s?.id && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenAuthors.has(s.userId)) {
+            combinedById.set(s.id, s);
+          }
+        });
+        const activeVisible = Array.from(combinedById.values());
+        if (activeVisible.length > 0) {
+          const seenMap = await this._getSeenStatus(uid, activeVisible.map((s) => s.id)).catch(() => ({}));
+          const groupedExtra = new Map();
+          for (const s of activeVisible) {
+            if (!groupedExtra.has(s.userId)) groupedExtra.set(s.userId, []);
+            groupedExtra.get(s.userId).push({ ...s, seen: Boolean(seenMap[s.id]) });
+          }
+          for (const [ownerId, list] of groupedExtra.entries()) {
+            ringMap.set(ownerId, {
+              hasStory: true,
+              hasUnseen: list.some((s) => s.seen !== true),
+              count: list.length,
+              latestStoryId: list[0]?.id || null,
+            });
           }
         }
       }
@@ -3316,6 +3542,7 @@ class UltimateStoryService {
 
     this.uploadQueue.processingQueue = true;
     const CONCURRENCY = 2;
+    let drainedCount = 0;
     try {
       for (let i = 0; i < owned.length; i += CONCURRENCY) {
         const batch = owned.slice(i, i + CONCURRENCY);
@@ -3324,18 +3551,20 @@ class UltimateStoryService {
             this.auth?.currentUser?.uid ||
             (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
           if (!liveUid || item.ownerUid !== liveUid) return;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
           try {
             const res = await this.createStory(item.storyData, {
               ...(item.options || {}),
+              _fromOfflineQueue: true,
               idempotencyKey: item.idempotencyKey || item.options?.idempotencyKey,
             });
             if (res?.queued) {
-              // Still offline/transient: keep the queued entry (and its already
-              // uploaded media) for the next drain.
               throw Object.assign(new Error('Publish still queued'), { code: 'unavailable' });
             }
             await this.uploadQueue.delete(item.id);
+            drainedCount++;
           } catch (err) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
             const attempts = (item.attempts || 0) + 1;
             const code = String(err?.code || '').toLowerCase();
             const isPerm = code.includes('permission-denied') || code.includes('invalid-argument') || code.includes('unauthenticated');
@@ -3353,9 +3582,38 @@ class UltimateStoryService {
           }
         }));
       }
+      if (drainedCount > 0) {
+        this._invalidateFeedCache(sessionUid);
+        removeWarmStories(sessionUid);
+        this._emitQueueChanged(sessionUid);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
+            detail: { action: 'queue_drained', userId: sessionUid, count: drainedCount },
+          }));
+        }
+      }
     } finally {
       this.uploadQueue.processingQueue = false;
     }
+  }
+
+  async getQueueStatus(userId = null) {
+    const uid = userId || this.auth?.currentUser?.uid || null;
+    if (!uid) return { pending: 0, failed: 0 };
+    const [pending, failed] = await Promise.all([
+      this.uploadQueue.getPendingCount(uid).catch(() => 0),
+      this.uploadQueue.getFailedCount(uid).catch(() => 0),
+    ]);
+    return { pending, failed };
+  }
+
+  async retryPendingUploads(userId = null) {
+    const uid = userId || this.auth?.currentUser?.uid || null;
+    if (!uid) return 0;
+    const retried = await this.uploadQueue.retryFailed(uid).catch(() => 0);
+    await this._processOfflineQueue();
+    this._emitQueueChanged(uid);
+    return retried;
   }
 
   async _notifyTaggedUsers(storyId, ownerId, taggedUserIds) {
@@ -3590,6 +3848,8 @@ const storyService = {
   cleanupExpiredStories: () => getStoryService().cleanupExpiredStories(),
   clearCache: () => getStoryService().clearCache(),
   getStats: () => getStoryService().getStats(),
+  getQueueStatus: (...args) => getStoryService().getQueueStatus(...args),
+  retryPendingUploads: (...args) => getStoryService().retryPendingUploads(...args),
   destroy: () => getStoryService().destroy(),
   CONFIG: STORY_CONFIG,
   REACTION_TYPES: STORY_CONFIG.REACTION_TYPES,

@@ -28,6 +28,7 @@ import {
   Award, SlidersHorizontal
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
+import settingsService from '../services/settingsService.js';
 import GIFPicker from '../components/Shared/GIFPicker';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { LazyImage } from '../components/Shared/LazyImage';
@@ -140,7 +141,7 @@ export default function CreateStory() {
 
   // Content & Studio Editing State
   const [activeTool, setActiveTool] = useState(null);
-  const [toolsExpanded, setToolsExpanded] = useState(true);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
   const [storyText, setStoryText] = useState('');
   const [backgroundGradient, setBackgroundGradient] = useState(VIBE_TEXT_BACKGROUNDS[0].background);
   const [textColor, setTextColor] = useState(VIBE_TEXT_BACKGROUNDS[0].textColor);
@@ -201,13 +202,18 @@ export default function CreateStory() {
   const [audioPermission, setAudioPermission] = useState('idle'); // idle | requesting | granted | denied | unavailable
 
   // Audience & Preview & Publish State
+  const cachedVibePrefs = settingsService.getCachedSettings?.(user?.uid)?.vibes || {};
   const [audience, setAudience] = useState('public');
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [audienceModalOpen, setAudienceModalOpen] = useState(false);
-  const [whoCanReply, setWhoCanReply] = useState(VIBE_DEFAULT_SETTINGS.whoCanReply);
-  const [whoCanReact, setWhoCanReact] = useState(VIBE_DEFAULT_SETTINGS.whoCanReact);
-  const [whoCanShare, setWhoCanShare] = useState(VIBE_DEFAULT_SETTINGS.whoCanShare);
-  const [whoCanSendGifts, setWhoCanSendGifts] = useState(VIBE_DEFAULT_SETTINGS.whoCanSendGifts);
+  const [audienceModalTab, setAudienceModalTab] = useState('audience');
+  const [whoCanReply, setWhoCanReply] = useState(() => cachedVibePrefs.whoCanReply || VIBE_DEFAULT_SETTINGS.whoCanReply);
+  const [whoCanReact, setWhoCanReact] = useState(() => cachedVibePrefs.whoCanReact || VIBE_DEFAULT_SETTINGS.whoCanReact);
+  const [whoCanShare, setWhoCanShare] = useState(() => cachedVibePrefs.whoCanShare || VIBE_DEFAULT_SETTINGS.whoCanShare);
+  const [whoCanSendGifts, setWhoCanSendGifts] = useState(() => cachedVibePrefs.whoCanSendGifts || VIBE_DEFAULT_SETTINGS.whoCanSendGifts);
+  const policiesTouchedRef = useRef(false);
+  const [queueStatus, setQueueStatus] = useState({ pending: 0, failed: 0 });
+  const [retryingQueue, setRetryingQueue] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [uploadState, setUploadState] = useState(VIBE_UPLOAD_STATES.IDLE);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -233,6 +239,41 @@ export default function CreateStory() {
   const activeUploadHandleRef = useRef(null);
   const abortControllerRef = useRef(null);
   const publishLockRef = useRef(false);
+
+  useEffect(() => {
+    if (!user?.uid || activeDraftId || policiesTouchedRef.current) return undefined;
+    let cancelled = false;
+    const applyVibePrefs = (v) => {
+      if (!v || cancelled || policiesTouchedRef.current) return;
+      if (v.whoCanReply) setWhoCanReply(v.whoCanReply);
+      if (v.whoCanReact) setWhoCanReact(v.whoCanReact);
+      if (v.whoCanShare) setWhoCanShare(v.whoCanShare);
+      if (v.whoCanSendGifts) setWhoCanSendGifts(v.whoCanSendGifts);
+    };
+    const cached = settingsService.getCachedSettings?.(user.uid)?.vibes;
+    if (cached) applyVibePrefs(cached);
+    else {
+      settingsService.getSettings?.(user.uid).then((full) => applyVibePrefs(full?.vibes)).catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [user?.uid, activeDraftId]);
+
+  useEffect(() => {
+    const syncQueue = () => {
+      if (!user?.uid) {
+        setQueueStatus({ pending: 0, failed: 0 });
+        return;
+      }
+      setQueueStatus(getStoryService().getQueueStatus?.(user.uid) || { pending: 0, failed: 0 });
+    };
+    syncQueue();
+    window.addEventListener('arvdoul:vibes_queue_changed', syncQueue);
+    window.addEventListener('online', syncQueue);
+    return () => {
+      window.removeEventListener('arvdoul:vibes_queue_changed', syncQueue);
+      window.removeEventListener('online', syncQueue);
+    };
+  }, [user?.uid]);
 
   const cameraActive = cameraPermission === 'granted';
 
@@ -1084,6 +1125,7 @@ export default function CreateStory() {
     setMediaEdits(draft.mediaEdits || DEFAULT_MEDIA_EDITS);
     setTextOverlays(Array.isArray(draft.textOverlays) ? draft.textOverlays : []);
     setDrawingPaths(Array.isArray(draft.drawingPaths) ? draft.drawingPaths : []);
+    policiesTouchedRef.current = true;
     setAudience(draft.visibility || 'public');
     setSelectedUsers(Array.isArray(draft.selectedUsers) ? draft.selectedUsers : []);
     setWhoCanReply(draft.whoCanReply || VIBE_DEFAULT_SETTINGS.whoCanReply);
@@ -1431,12 +1473,32 @@ export default function CreateStory() {
   const isEditingOverlays = activeTool === 'overlays' || textOverlays.length > 0;
   const audienceMeta = getAudienceMeta(audience);
   const interactionControls = [
-    { id: 'reply', label: 'Replies', value: whoCanReply, onChange: setWhoCanReply },
-    { id: 'react', label: 'Reactions', value: whoCanReact, onChange: setWhoCanReact },
-    { id: 'share', label: 'Shares', value: whoCanShare, onChange: setWhoCanShare },
-    { id: 'gifts', label: 'Gifts', value: whoCanSendGifts, onChange: setWhoCanSendGifts },
+    {
+      id: 'reply',
+      label: 'Replies',
+      value: whoCanReply,
+      onChange: (val) => { policiesTouchedRef.current = true; setWhoCanReply(val); },
+    },
+    {
+      id: 'react',
+      label: 'Reactions',
+      value: whoCanReact,
+      onChange: (val) => { policiesTouchedRef.current = true; setWhoCanReact(val); },
+    },
+    {
+      id: 'share',
+      label: 'Shares',
+      value: whoCanShare,
+      onChange: (val) => { policiesTouchedRef.current = true; setWhoCanShare(val); },
+    },
+    {
+      id: 'gifts',
+      label: 'Gifts',
+      value: whoCanSendGifts,
+      onChange: (val) => { policiesTouchedRef.current = true; setWhoCanSendGifts(val); },
+    },
   ];
-  const topOverlayOffset = toolsExpanded ? 'top-32 lg:top-20' : 'top-20';
+  const topOverlayOffset = toolsExpanded ? 'top-36 lg:top-20' : 'top-20';
 
   return (
     <div className={cn(
@@ -1482,46 +1544,44 @@ export default function CreateStory() {
               </button>
             )}
 
-            {toolsExpanded && (
-              <div className="mt-6">
-                <span className={cn('text-[11px] font-bold uppercase tracking-widest block mb-2.5', isDark ? 'text-white/50' : 'text-slate-500')}>
-                  Studio Tools
-                </span>
-                <div className={cn(
-                  'border rounded-3xl p-2 space-y-1 backdrop-blur-xl shadow-xl max-h-[460px] overflow-y-auto',
-                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
-                )}>
-                  {CREATIVE_TOOLS.filter((tool) => tool.id !== 'music' || musicLibraryEnabled).map((tool) => {
-                    const Icon = tool.icon;
-                    const isSelected = activeTool === tool.id;
-                    const disabledAdjust = tool.id === 'adjust' && (!capturedPreview || isTextMode || mediaType === 'audio');
-                    return (
-                      <button
-                        type="button"
-                        key={tool.id}
-                        disabled={disabledAdjust}
-                        onClick={() => {
-                          setActiveTool(isSelected ? null : tool.id);
-                          if (tool.id === 'music' && !isSelected && musicTracks.length === 0) loadMusicTracks();
-                        }}
-                        className={cn(
-                          'w-full min-h-[40px] flex items-center gap-3 px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-35',
-                          isSelected
-                            ? 'text-white shadow-md'
-                            : isDark
-                              ? 'text-white/80 hover:bg-white/10 hover:text-white'
-                              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                        )}
-                        style={isSelected ? { background: BRAND_GRADIENT } : undefined}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>{tool.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="mt-6">
+              <span className={cn('text-[11px] font-bold uppercase tracking-widest block mb-2.5', isDark ? 'text-white/50' : 'text-slate-500')}>
+                Studio Tools
+              </span>
+              <div className={cn(
+                'border rounded-3xl p-2 space-y-1 backdrop-blur-xl shadow-xl max-h-[460px] overflow-y-auto',
+                isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
+              )}>
+                {CREATIVE_TOOLS.filter((tool) => tool.id !== 'music' || musicLibraryEnabled).map((tool) => {
+                  const Icon = tool.icon;
+                  const isSelected = activeTool === tool.id;
+                  const disabledAdjust = tool.id === 'adjust' && (!capturedPreview || isTextMode || mediaType === 'audio');
+                  return (
+                    <button
+                      type="button"
+                      key={tool.id}
+                      disabled={disabledAdjust}
+                      onClick={() => {
+                        setActiveTool(isSelected ? null : tool.id);
+                        if (tool.id === 'music' && !isSelected && musicTracks.length === 0) loadMusicTracks();
+                      }}
+                      className={cn(
+                        'w-full min-h-[40px] flex items-center gap-3 px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-35',
+                        isSelected
+                          ? 'text-white shadow-md'
+                          : isDark
+                            ? 'text-white/80 hover:bg-white/10 hover:text-white'
+                            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                      )}
+                      style={isSelected ? { background: BRAND_GRADIENT } : undefined}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{tool.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
           </div>
 
           <button
@@ -2455,6 +2515,27 @@ export default function CreateStory() {
             </button>
 
             <div className="flex items-center gap-1.5">
+              {queueStatus.pending > 0 && (
+                <button
+                  type="button"
+                  disabled={retryingQueue || (typeof navigator !== 'undefined' && navigator.onLine === false)}
+                  onClick={async () => {
+                    if (!user?.uid || retryingQueue) return;
+                    setRetryingQueue(true);
+                    try {
+                      await getStoryService().retryPendingUploads?.(user.uid);
+                      setQueueStatus(getStoryService().getQueueStatus?.(user.uid) || { pending: 0, failed: 0 });
+                    } finally {
+                      setRetryingQueue(false);
+                    }
+                  }}
+                  aria-label="Retry queued Vibes"
+                  className="h-11 px-3 rounded-full bg-amber-500/20 backdrop-blur-md border border-amber-400/35 flex items-center justify-center gap-1.5 text-xs font-bold text-amber-200 cursor-pointer disabled:opacity-50 tabular-nums"
+                >
+                  <RefreshCw className={cn('w-3.5 h-3.5', retryingQueue && 'animate-spin')} aria-hidden="true" />
+                  <span>{queueStatus.pending} queued</span>
+                </button>
+              )}
               {(canPublish || textOverlays.length > 0 || drawingPaths.length > 0) && (
                 <button
                   type="button"
@@ -2505,9 +2586,14 @@ export default function CreateStory() {
                 onClick={() => setToolsExpanded((prev) => !prev)}
                 aria-label="Toggle studio tools"
                 aria-expanded={toolsExpanded}
-                className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer lg:hidden"
+                className={cn(
+                  'w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors cursor-pointer lg:hidden',
+                  toolsExpanded
+                    ? 'bg-white text-slate-950 border-white'
+                    : 'bg-black/55 border-white/15 text-white hover:bg-black/75'
+                )}
               >
-                <Sliders className="w-4 h-4 text-white" />
+                <Sliders className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -2704,19 +2790,39 @@ export default function CreateStory() {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setAudienceModalOpen(true)}
-                aria-label="Choose Vibe audience"
-                className="flex flex-col items-center gap-1 cursor-pointer"
-              >
-                <div className="w-11 h-11 rounded-2xl bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center hover:border-white/50 transition-colors">
-                  <Shield className="w-5 h-5 text-white" aria-hidden="true" />
-                </div>
-                <span className="text-[10px] font-semibold text-white/85 truncate max-w-[68px]">
-                  {audienceMeta.shortLabel}
-                </span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAudienceModalTab('interactions');
+                    setAudienceModalOpen(true);
+                  }}
+                  aria-label="Vibe interaction permissions"
+                  className="lg:hidden flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <div className="w-11 h-11 rounded-2xl bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center hover:border-white/50 transition-colors">
+                    <SlidersHorizontal className="w-4 h-4 text-white" aria-hidden="true" />
+                  </div>
+                  <span className="text-[10px] font-semibold text-white/85">Rules</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAudienceModalTab('audience');
+                    setAudienceModalOpen(true);
+                  }}
+                  aria-label="Choose Vibe audience"
+                  className="flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <div className="w-11 h-11 rounded-2xl bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center hover:border-white/50 transition-colors">
+                    <Shield className="w-5 h-5 text-white" aria-hidden="true" />
+                  </div>
+                  <span className="text-[10px] font-semibold text-white/85 truncate max-w-[68px]">
+                    {audienceMeta.shortLabel}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Capture Mode Selector */}
@@ -2739,29 +2845,6 @@ export default function CreateStory() {
                 );
               })}
             </div>
-
-            <details className="rounded-2xl bg-black/35 backdrop-blur-md border border-white/15 px-3 py-2 lg:hidden">
-              <summary className="text-[11px] font-bold text-white/80 cursor-pointer select-none">
-                Replies, reactions, shares &amp; gifts
-              </summary>
-              <div className="grid grid-cols-2 gap-2 pt-2">
-                {interactionControls.map((control) => (
-                  <label key={control.id} className="flex flex-col gap-1 text-[10px] text-white/60">
-                    <span>{control.label}</span>
-                    <select
-                      aria-label={`Who can ${control.label.toLowerCase()}`}
-                      value={control.value}
-                      onChange={(event) => control.onChange(event.target.value)}
-                      className="min-h-[36px] rounded-lg border border-white/15 bg-[#0A102D] px-2 text-[11px] font-semibold text-white outline-none"
-                    >
-                      {VIBE_POLICY_SCOPE_OPTIONS.map((option) => (
-                        <option key={option.id} value={option.id}>{option.shortLabel}</option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              </div>
-            </details>
 
             {/* Preview + Publish Bar */}
             {canPublish && (
@@ -2900,7 +2983,7 @@ export default function CreateStory() {
                   aria-label={`Apply ${d.label} gradient`}
                   className={cn(
                     'w-10 h-12 rounded-xl border-2 transition-all flex-shrink-0 cursor-pointer',
-                    backgroundGradient === d.background ? 'border-white scale-105 ring-2 ring-indigo-500' : 'border-white/25 hover:border-white/60'
+                    backgroundGradient === d.background ? 'border-white scale-105 ring-2 ring-arvdoul-purple-500' : 'border-white/25 hover:border-white/60'
                   )}
                   style={{ background: d.background }}
                 />
@@ -2919,6 +3002,9 @@ export default function CreateStory() {
         selectedUsers={selectedUsers}
         onSelectAudience={setAudience}
         onChangeSelectedUsers={setSelectedUsers}
+        interactionControls={interactionControls}
+        policyOptions={VIBE_POLICY_SCOPE_OPTIONS}
+        initialTab={audienceModalTab}
         onClose={() => setAudienceModalOpen(false)}
       />
 

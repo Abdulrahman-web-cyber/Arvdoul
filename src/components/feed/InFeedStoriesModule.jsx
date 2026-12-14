@@ -60,25 +60,39 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   const [hasMore, setHasMore] = useState(false);
   const [lastDocId, setLastDocId] = useState(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [queueStatus, setQueueStatus] = useState({ pending: 0, failed: 0 });
+  const [retryingQueue, setRetryingQueue] = useState(false);
 
   const scrollerRef = useRef(null);
 
   useEffect(() => {
+    const syncQueue = () => {
+      if (!user?.uid) {
+        setQueueStatus({ pending: 0, failed: 0 });
+        return;
+      }
+      const next = storyService.getQueueStatus?.(user.uid) || { pending: 0, failed: 0 };
+      setQueueStatus(next);
+    };
+    syncQueue();
     const goOffline = () => setIsOffline(true);
     const goOnline = () => {
       setIsOffline(false);
       setReloadNonce((n) => n + 1);
+      syncQueue();
     };
     const onVibesUpdated = () => setReloadNonce((n) => n + 1);
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
     window.addEventListener('arvdoul:vibes_updated', onVibesUpdated);
+    window.addEventListener('arvdoul:vibes_queue_changed', syncQueue);
     return () => {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online', goOnline);
       window.removeEventListener('arvdoul:vibes_updated', onVibesUpdated);
+      window.removeEventListener('arvdoul:vibes_queue_changed', syncQueue);
     };
-  }, []);
+  }, [user?.uid]);
 
   const hydrateAndSortGroups = useCallback(async (groups = []) => {
     if (!groups.length || !user?.uid) return [];
@@ -140,7 +154,10 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       }
       setError(null);
       try {
-        const feedData = await storyService.getStoriesFeed?.(user.uid, { cacheFirst: true, limit: 12 });
+        const feedData = await storyService.getStoriesFeed?.(user.uid, {
+          cacheFirst: reloadNonce === 0,
+          limit: 12,
+        });
         if (!isMounted) return;
         const rawGroups = feedData?.groups || [];
         const mine = rawGroups.find((g) => g.userId === user.uid) || null;
@@ -221,14 +238,26 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
     }
   };
 
+  const handleRetryQueue = async () => {
+    if (!user?.uid || retryingQueue) return;
+    setRetryingQueue(true);
+    try {
+      await storyService.retryPendingUploads?.(user.uid);
+      setQueueStatus(storyService.getQueueStatus?.(user.uid) || { pending: 0, failed: 0 });
+      setReloadNonce((n) => n + 1);
+    } finally {
+      setRetryingQueue(false);
+    }
+  };
+
   return (
     <section
       aria-label="Vibes feed"
       className={cn(
-        'my-4 rounded-2xl p-4 border transition-all duration-200 overflow-hidden',
+        'arv-glass-c my-4 rounded-2xl p-4 border backdrop-blur-xl transition-all duration-200 overflow-hidden',
         isDark
-          ? 'bg-[#0A102D]/90 border-white/10 shadow-lg'
-          : 'bg-white/95 border-slate-200 shadow-md shadow-slate-200/50'
+          ? 'bg-[#0A102D]/85 border-white/15 shadow-xl'
+          : 'bg-white/90 border-slate-200/90 shadow-md shadow-slate-200/50'
       )}
     >
       {/* Header Bar */}
@@ -255,6 +284,22 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                 <span>Offline</span>
               </span>
             )}
+            {queueStatus.pending > 0 && (
+              <button
+                type="button"
+                onClick={handleRetryQueue}
+                disabled={retryingQueue || isOffline}
+                className={cn(
+                  'min-h-[28px] inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-60 tabular-nums',
+                  isDark
+                    ? 'bg-white/10 border-white/15 text-slate-200 hover:bg-white/15'
+                    : 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200'
+                )}
+              >
+                <RefreshCw className={cn('w-3 h-3', retryingQueue && 'animate-spin')} aria-hidden="true" />
+                <span>{queueStatus.pending} queued</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -262,7 +307,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           type="button"
           onClick={() => navigate('/stories')}
           className={cn(
-            'min-h-[36px] flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer',
+            'min-h-[44px] flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-xl transition-all cursor-pointer',
             isDark
               ? 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
               : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
@@ -339,7 +384,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                 />
               </div>
               {ownGroup && ownGroup.itemsCount > 1 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-slate-950 text-white border border-white/30 text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#03071B] text-white border border-white/30 text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {ownGroup.itemsCount}
                 </span>
               )}

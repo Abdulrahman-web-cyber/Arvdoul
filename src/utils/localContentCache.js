@@ -1548,6 +1548,24 @@ export function writeWarmStories(userId, data, scope = 'feed') {
   writeWarmJson(`${LOCAL_STORIES_WARM_PREFIX}${userId}_${scope}`, data);
 }
 
+export function removeWarmStories(userId, scope = null) {
+  if (typeof window === 'undefined' || !window.localStorage || !userId) return;
+  const storage = window.localStorage;
+  if (scope != null) {
+    try {
+      storage.removeItem(`${LOCAL_STORIES_WARM_PREFIX}${userId}_${scope}`);
+    } catch { /* device-local cache is best-effort */ }
+    return;
+  }
+  const prefix = `${LOCAL_STORIES_WARM_PREFIX}${userId}_`;
+  try {
+    for (let i = storage.length - 1; i >= 0; i -= 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(prefix)) storage.removeItem(key);
+    }
+  } catch { /* device-local cache is best-effort */ }
+}
+
 /** Synchronous, uid-scoped warm Messaging inbox cache */
 function serializeTimestampMap(map) {
   if (!map || typeof map !== 'object') return null;
@@ -2201,6 +2219,7 @@ export default {
   writeWarmSparks,
   readWarmStories,
   writeWarmStories,
+  removeWarmStories,
   readWarmConversations,
   writeWarmConversations,
   patchWarmConversationPreview,

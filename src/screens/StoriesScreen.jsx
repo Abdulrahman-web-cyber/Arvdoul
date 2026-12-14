@@ -39,6 +39,7 @@ import {
   buildVibeDeepLink,
   normalizeVibeReactionKey,
   VIBE_REACTIONS,
+  VIBE_DEFAULT_SETTINGS,
 } from '../config/vibeContracts.js';
 import { VIRTUAL_GIFTS } from '../data/videoData.js';
 import { useLayoutChrome, useSuppressBottomNav } from '../context/LayoutChromeContext.jsx';
@@ -398,7 +399,7 @@ export default function StoriesScreen() {
             allowGifts: st.allowGifts !== false && !isSponsorGroup,
             whoCanReact: st.whoCanReact || (isSponsorGroup ? 'nobody' : 'everyone'),
             whoCanReply: st.whoCanReply || (isSponsorGroup ? 'nobody' : 'everyone'),
-            whoCanShare: st.whoCanShare || 'everyone',
+            whoCanShare: st.whoCanShare || VIBE_DEFAULT_SETTINGS.whoCanShare,
             whoCanSendGifts: st.whoCanSendGifts || (isSponsorGroup ? 'nobody' : 'everyone'),
             stats: st.stats || null,
             userReaction: normalizeVibeReactionKey(st.userReaction || st.viewerReaction),
@@ -491,25 +492,24 @@ export default function StoriesScreen() {
       });
       const mapped = await hydrateCreatorGroups(next?.groups || []);
       setStories((prev) => {
-        const byUser = new Map(prev.map((g) => [g.userId, g]));
+        const byUser = new Map(prev.map((g) => [g.id, g]));
         for (const group of mapped) {
-          const current = byUser.get(group.userId);
+          const current = byUser.get(group.id);
           if (!current) {
-            byUser.set(group.userId, group);
+            byUser.set(group.id, group);
             continue;
           }
-          // Page 2 can contain older stories from a creator already on screen.
-          // Filtering by the creator id discarded them even though the cursor
-          // advanced, so those stories could never be fetched again.
-          const seen = new Set((current.stories || []).map((s) => s.id));
-          const stories = [
-            ...(current.stories || []),
-            ...(group.stories || []).filter((s) => !seen.has(s.id)),
-          ].sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
-          byUser.set(group.userId, {
+          const seen = new Set((current.items || []).map((s) => s.id));
+          const mergedItems = [
+            ...(current.items || []),
+            ...(group.items || []).filter((s) => !seen.has(s.id)),
+          ];
+          byUser.set(group.id, {
             ...current,
             ...group,
-            stories,
+            items: mergedItems,
+            itemsCount: mergedItems.length,
+            hasUnseen: mergedItems.some((it) => !it.seen),
             latestMs: Math.max(current.latestMs || 0, group.latestMs || 0),
           });
         }
@@ -2040,9 +2040,9 @@ export default function StoriesScreen() {
               }
             }}
             className={cn(
-              'relative aspect-[3/4.5] rounded-3xl p-3 flex flex-col justify-between cursor-pointer transition-all group overflow-hidden border shadow-lg',
+              'arv-glass-c relative aspect-[3/4.5] rounded-3xl p-3 flex flex-col justify-between cursor-pointer transition-all group overflow-hidden border shadow-lg',
               isDark
-                ? 'bg-[#0B112A] border-white/10 hover:border-white/30'
+                ? 'bg-[#0B112A]/95 border-white/15 hover:border-white/30'
                 : 'bg-white border-slate-200 hover:border-slate-400 shadow-sm'
             )}
           >

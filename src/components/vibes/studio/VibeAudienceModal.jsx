@@ -12,7 +12,7 @@ import { logger as __log } from '../../../utils/Logger.js';
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Globe, Users, UserCheck, Star, UserPlus, Lock, Search, X, Check, Loader2, Trash2
+  Globe, Users, UserCheck, Star, UserPlus, Lock, Search, X, Check, Loader2, Trash2, SlidersHorizontal
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
@@ -38,8 +38,12 @@ export default function VibeAudienceModal({
   selectedUsers = [],
   onSelectAudience,
   onChangeSelectedUsers,
+  interactionControls = [],
+  policyOptions = [],
+  initialTab = 'audience',
   onClose,
 }) {
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [searchTerm, setSearchTerm] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -50,6 +54,12 @@ export default function VibeAudienceModal({
   const [circleBusyId, setCircleBusyId] = useState(null);
   const [circleError, setCircleError] = useState(null);
   const [managingCircle, setManagingCircle] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab(initialTab === 'interactions' && interactionControls.length > 0 ? 'interactions' : 'audience');
+    }
+  }, [open, initialTab, interactionControls.length]);
 
   const loadCloseCircle = useCallback(async () => {
     if (!userId) return;
@@ -212,15 +222,22 @@ export default function VibeAudienceModal({
             aria-modal="true"
             aria-label="Choose Vibe audience"
             className={cn(
-              'w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 border shadow-2xl max-h-[85vh] flex flex-col',
-              isDark ? 'bg-[#0A102D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+              'w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 border shadow-2xl max-h-[85vh] flex flex-col backdrop-blur-2xl',
+              isDark ? 'bg-[#0A102D]/95 border-white/15 text-white' : 'bg-[#F6F8FC]/95 border-slate-200 text-slate-900'
             )}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+            <div className={cn(
+              'flex items-center justify-between pb-3 border-b',
+              isDark ? 'border-white/10' : 'border-slate-200'
+            )}>
               <div>
-                <h3 className="text-base font-bold">Who can view this Vibe?</h3>
+                <h3 className="text-base font-bold">
+                  {activeTab === 'interactions' ? 'Vibe Interactions' : 'Who can view this Vibe?'}
+                </h3>
                 <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
-                  Enforced server-side for feeds, profiles, and direct views.
+                  {activeTab === 'interactions'
+                    ? 'Control who can reply, react, share, or send gifts.'
+                    : 'Enforced server-side for feeds, profiles, and direct views.'}
                 </p>
               </div>
               <button
@@ -229,14 +246,98 @@ export default function VibeAudienceModal({
                 aria-label="Close audience picker"
                 className={cn(
                   'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer',
-                  isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+                  isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-200/70 text-slate-700'
                 )}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {interactionControls.length > 0 && policyOptions.length > 0 && (
+              <div
+                role="tablist"
+                aria-label="Vibe privacy sections"
+                className={cn(
+                  'mt-3 p-1 rounded-2xl border grid grid-cols-2 gap-1',
+                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
+                )}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'audience'}
+                  onClick={() => setActiveTab('audience')}
+                  className={cn(
+                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                    activeTab === 'audience'
+                      ? 'text-white shadow-sm'
+                      : isDark
+                        ? 'text-slate-300 hover:bg-white/[0.06]'
+                        : 'text-slate-700 hover:bg-slate-100'
+                  )}
+                  style={activeTab === 'audience' ? { background: BRAND_GRADIENT } : undefined}
+                >
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Audience</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'interactions'}
+                  onClick={() => setActiveTab('interactions')}
+                  className={cn(
+                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                    activeTab === 'interactions'
+                      ? 'text-white shadow-sm'
+                      : isDark
+                        ? 'text-slate-300 hover:bg-white/[0.06]'
+                        : 'text-slate-700 hover:bg-slate-100'
+                  )}
+                  style={activeTab === 'interactions' ? { background: BRAND_GRADIENT } : undefined}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Interactions</span>
+                </button>
+              </div>
+            )}
+
             <div className="overflow-y-auto py-3 space-y-2 pr-1">
+              {activeTab === 'interactions' && interactionControls.length > 0 ? (
+                <div className="space-y-2.5">
+                  {interactionControls.map((control) => (
+                    <div
+                      key={control.id}
+                      className={cn(
+                        'p-3.5 rounded-2xl border space-y-2',
+                        isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold">Who can {control.label.toLowerCase()}</span>
+                        <select
+                          aria-label={`Who can ${control.label.toLowerCase()}`}
+                          value={control.value}
+                          onChange={(event) => control.onChange(event.target.value)}
+                          className={cn(
+                            'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus:ring-2 focus:ring-arvdoul-purple-500 cursor-pointer',
+                            isDark
+                              ? 'bg-[#03071B] border-white/15 text-white'
+                              : 'bg-[#F6F8FC] border-slate-300 text-slate-900'
+                          )}
+                        >
+                          {policyOptions.map((option) => (
+                            <option key={option.id} value={option.id}>{option.label || option.shortLabel}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                  <p className={cn('text-[11px] px-1 leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                    Defaults come from your Privacy Settings and can be customized per Vibe.
+                  </p>
+                </div>
+              ) : (
+                <>
               {VIBE_AUDIENCE_OPTIONS.map((opt) => {
                 const Icon = AUDIENCE_ICONS[opt.id] || Globe;
                 const active = audience === opt.id;
@@ -444,6 +545,8 @@ export default function VibeAudienceModal({
                     </div>
                   )}
                 </div>
+              )}
+                </>
               )}
             </div>
 

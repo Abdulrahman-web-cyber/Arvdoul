@@ -497,6 +497,25 @@ exports.moderateStory = functions.firestore
           moderatedAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
+        if (storyData.visibility && storyData.visibility !== 'private' && storyData.userId) {
+          const taskRef = db.collection('fanout_tasks').doc(`story_${storyId}`);
+          taskRef.create({
+            storyId,
+            ownerId: storyData.userId,
+            snapshot: {
+              id: storyId,
+              userId: storyData.userId,
+              type: storyData.type || 'image',
+              visibility: storyData.visibility,
+              createdAt: storyData.createdAt || FieldValue.serverTimestamp(),
+              expiresAt: storyData.expiresAt || Timestamp.fromMillis(Date.now() + 24 * 3600000),
+            },
+            status: 'pending',
+            retries: 0,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          }).catch(() => {});
+        }
         log('info', 'Story approved', { storyId });
       }
     } catch (error) {
@@ -913,7 +932,7 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     ? data.targetUserId.trim()
     : null;
 
-  await checkRateLimit(userId, 'personalizeFeed', 10, 60000);
+  await checkRateLimit(userId, 'personalizeFeed', 30, 60000);
 
   const now = new Date();
 
@@ -1085,10 +1104,20 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     }
   }
 
+  // Vibes explicitly shared with viewer via Selected Users (covers non-followed recipients)
+  const selectedQuery = storiesRef
+    .where('selectedUserIds', 'array-contains', userId)
+    .where('isDeleted', '==', false)
+    .orderBy('createdAt', 'desc');
+  const selectedFallbackQuery = storiesRef
+    .where('selectedUserIds', 'array-contains', userId)
+    .where('isDeleted', '==', false);
+  const selectedStories = await fetchStories(selectedQuery, selectedFallbackQuery, 20).catch(() => []);
+
   // Merge & score
   const merged = [];
   const seenIds = new Set();
-  for (const s of [...ownStories, ...followedStories, ...publicStories]) {
+  for (const s of [...ownStories, ...followedStories, ...selectedStories, ...publicStories]) {
     if (!seenIds.has(s.id)) {
       seenIds.add(s.id);
       merged.push(s);
