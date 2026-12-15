@@ -2063,7 +2063,7 @@ class ProfessionalUserService {
     }
     countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: -removedEdges });
     countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: -removedEdges });
-    auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId, removedEdges } });
+    void auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId, removedEdges } });
     this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
       logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
     socialGraphService.applyFollowMutation(followerId, followingId, {
