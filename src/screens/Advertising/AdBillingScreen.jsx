@@ -83,9 +83,6 @@ export default function AdBillingScreen() {
       setPaymentRef('');
       setPaymentModalOpen(false);
       await loadBilling();
-    } catch (err) {
-      toast.error(err?.message || 'Ad account funding failed.');
-      throw err;
     } finally {
       setFunding(false);
     }
@@ -450,6 +447,8 @@ export default function AdBillingScreen() {
         open={paymentModalOpen}
         title="Fund Advertiser Account"
         amountLabel={formatMoney(pendingAmountCents, account?.currency || 'USD')}
+        amountCents={pendingAmountCents}
+        currency={account?.currency || 'usd'}
         onConfirm={handleConfirmStripeDeposit}
         onClose={() => {
           if (!funding) setPaymentModalOpen(false);

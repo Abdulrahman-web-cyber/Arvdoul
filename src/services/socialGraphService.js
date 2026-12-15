@@ -1867,12 +1867,28 @@ class SocialGraphService {
       return this.hydrateProfiles(top, { viewerId: userId });
     }
 
-    // Sparse-graph discovery fallback so Discover never renders empty for new accounts.
+    // Sparse-graph discovery fallback so Discover never renders empty for new
+    // accounts. Order by follower count, not the first 40 document ids, so a
+    // new viewer sees creators from anywhere rather than the same id prefix.
     await this._ensureInitialized();
-    const { collection, query, limit: firestoreLimit, getDocs } = await import('firebase/firestore');
-    const snap = await getDocs(
-      query(collection(this.firestore, 'users'), firestoreLimit(Math.min(Math.max(limit * 2, 20), 40)))
-    );
+    const { collection, query, orderBy, limit: firestoreLimit, getDocs } = await import('firebase/firestore');
+    let snap = null;
+    try {
+      snap = await getDocs(
+        query(
+          collection(this.firestore, 'users'),
+          orderBy('followerCount', 'desc'),
+          firestoreLimit(Math.min(Math.max(limit * 2, 20), 40))
+        )
+      );
+    } catch (err) {
+      logger.debug('[SocialGraph] follower-ranked discovery unavailable; using bounded directory scan', {
+        error: err?.message,
+      });
+      snap = await getDocs(
+        query(collection(this.firestore, 'users'), firestoreLimit(Math.min(Math.max(limit * 2, 20), 40)))
+      );
+    }
     const fallbackIds = snap.docs
       .filter((d) => {
         if (isExcluded(d.id)) return false;

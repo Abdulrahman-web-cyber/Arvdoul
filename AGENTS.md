@@ -1700,3 +1700,33 @@ control (event mode) and the bottom Gallery control (all other modes, including
 audio and captured previews). Do not re-add a centre "Choose Media", an audio
 "Upload Audio", or a floating "Replace" — they duplicate the Gallery/Replace
 controls and make the composer look like it has competing entry points.
+
+## Global discovery is a product invariant (N842-N847)
+- **Follow edges heal, they are not duplicated.** `follows/{followerId}_{followingId}` is the only
+  legal id (`firestore.rules` pins it). `userService._findFollowEdges` resolves every edge for a
+  pair through the `followerId` + `followingId` list query; `followUser` moves a legacy
+  arbitrary-id edge to the canonical id without moving counters, `unfollowUser` and `blockUser`
+  delete every duplicate (decrementing once per removed edge), and `approveFollowRequest`
+  moves a legacy edge instead of creating a second one. `getFollowStatus` resolves forward and
+  reverse edges through the same helper. Do not reintroduce a deterministic-id-only check.
+- **For You must contain public strangers.** `feedService._ensureGlobalDiscovery` appends
+  public posts from outside the viewer's following set (using the already-fetched discovery
+  pool, bounded, hidden/excluded respected) before diversity and the organic `limit` cap.
+  A For You page made only of followed authors is not global discovery.
+- **Explore/empty search ranks the real directory.** `searchService` orders empty-query users
+  by `followerCount` (single-field index) and sweeps the legacy directory with a bounded,
+  30 s-cached cursor (`DIRECTORY_SCAN_*`). Legacy accounts without `searchTokens` remain
+  reachable by paging; do not cap discovery at the first document-id page.
+- **Legacy posts need `authorIsPrivate`.** Global post queries require
+  `authorIsPrivate == false`, and Firestore omits docs missing the field. New posts stamp it;
+  run `scripts/backfill-post-author-privacy.mjs` once on an existing project before treating
+  an empty For You feed as a code bug.
+- **No paid ad inventory is not "no ad".** `adDecisionEngine` falls back to clearly-labelled
+  Arvdoul house placements (`isHouseAd`) with real in-app destinations. House impressions and
+  clicks are never recorded as billable campaign events, never show the rewarded-watch control,
+  and can be hidden. Never fabricate an advertiser or a price.
+- **Checkout exposes real wallets.** `PaymentModal` uses Stripe Payment Request
+  (Apple Pay / Google Pay) through the same server-verified PaymentIntent path as the card
+  form, and passes the exact `amountCents` from the canonical package/tier table. A failed
+  purchase must reject the wallet event (`event.complete('fail')`), not resolve as success.
+- `globalDiscoveryAndConnectionsGuard.test.js` pins these shapes.

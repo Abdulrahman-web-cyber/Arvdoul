@@ -195,7 +195,7 @@ export default function SponsoredPostCard({
 
   // Start Rewarded Ad Watch (only for legacy `ads` inventory)
   const handleStartWatch = async () => {
-    if (ad?.isCampaignAd || !ad?.id) return;
+    if (ad?.isCampaignAd || ad?.isHouseAd || !ad?.id) return;
     if (adMobService.isNativeAdMobConfigured()) {
       setIsClaiming(true);
       try {
@@ -242,7 +242,7 @@ export default function SponsoredPostCard({
 
   // Claim Ad Coin Reward
   const handleClaimReward = async () => {
-    if (!ad?.id || ad?.isCampaignAd) return;
+    if (!ad?.id || ad?.isCampaignAd || ad?.isHouseAd) return;
     setIsClaiming(true);
     try {
       const svc = getMonetizationService();
@@ -276,7 +276,7 @@ export default function SponsoredPostCard({
   const [isReporting, setIsReporting] = useState(false);
   const handleReportAd = async () => {
     setShowMenu(false);
-    if (!ad?.id || isReporting) return;
+    if (!ad?.id || ad?.isHouseAd || isReporting) return;
     setIsReporting(true);
     try {
       await getMonetizationService().reportAd(ad.id, placement);
@@ -355,7 +355,7 @@ export default function SponsoredPostCard({
 
           <div className="flex items-center gap-2 relative">
             {/* Rewarded Button: Watch for XP (only for network ads backed by ads/{adId}) */}
-            {!ad.isCampaignAd && (
+            {!ad.isCampaignAd && !ad.isHouseAd && (
               <button
                 type="button"
                 onClick={handleStartWatch}

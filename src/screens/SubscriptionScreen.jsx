@@ -59,6 +59,7 @@ const TIERS = Object.entries(SUBSCRIPTION_TIERS).map(([id, cfg]) => {
     description: presentation.description,
     popular: Boolean(presentation.popular),
     price: `$${(cfg.priceUsdCents / 100).toFixed(2)}`,
+    priceUsdCents: cfg.priceUsdCents,
     period: '/month',
     features: [
       `${cfg.coinsPerMonth.toLocaleString()} coins monthly`,
@@ -163,10 +164,8 @@ export default function SubscriptionScreen() {
         setSelectedTier(null);
         await loadSubscription();
       } else {
-        toast.error(res?.message || 'Subscription could not be completed.');
+        throw new Error(res?.message || 'Subscription could not be completed.');
       }
-    } catch (error) {
-      toast.error(error?.message || 'Subscription failed. Please try again.');
     } finally {
       setLoading(null);
     }
@@ -532,6 +531,7 @@ export default function SubscriptionScreen() {
         open={Boolean(selectedTier)}
         title={selectedTier ? `Subscribe to ${selectedTier.name}` : 'Subscribe'}
         amountLabel={selectedTier ? `${selectedTier.price}${selectedTier.period}` : ''}
+        amountCents={selectedTier?.priceUsdCents}
         onConfirm={confirmSubscription}
         onClose={() => {
           if (!loading) setSelectedTier(null);

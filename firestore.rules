@@ -849,7 +849,16 @@ service cloud.firestore {
         request.resource.data.get('paidStats', null) == null &&
         request.resource.data.get('sponsoredMetrics', null) == null &&
         request.resource.data.get('adAttribution', null) == null &&
-        request.resource.data.get('monetizationLedgerRef', null) == null;
+        request.resource.data.get('monetizationLedgerRef', null) == null &&
+        // Viewer-scoped engagement is never a field on the shared post doc.
+        // A client could otherwise seed a heart/bookmark that every viewer
+        // would read as their own (and double-count on the next like).
+        request.resource.data.get('isLiked', null) == null &&
+        request.resource.data.get('likedByMe', null) == null &&
+        request.resource.data.get('hasLiked', null) == null &&
+        request.resource.data.get('isSaved', null) == null &&
+        request.resource.data.get('savedBy', null) == null &&
+        request.resource.data.get('userReaction', null) == null;
       allow update: if isAdmin() || (isSignedIn() && (
         (
           (request.auth.uid == resource.data.authorId &&
@@ -860,6 +869,11 @@ service cloud.firestore {
               'audioFingerprintStatus', 'viralScore', 'rankingScore', 'videoStats',
               'adReviewStatus', 'paidStats', 'sponsoredMetrics', 'adAttribution', 'monetizationLedgerRef',
               'poll', 'gifts', 'boostData',
+              // Viewer-scoped engagement belongs in the viewer's own
+              // subcollection (`likes/{uid}`, `saves/{uid}`), never on the
+              // shared post doc. Allowing it lets one viewer's flag render as
+              // every viewer's state and double-counts the next like.
+              'isLiked', 'likedByMe', 'hasLiked', 'isSaved', 'savedBy', 'userReaction',
               // Identity/visibility are denormalised onto the post for read
               // gating; an author must not rewrite them to bypass the parent
               // user's privacy setting or reassign the post to someone else.
@@ -1123,6 +1137,10 @@ service cloud.firestore {
       // ever gains access.
       allow create: if isSignedIn() &&
         request.resource.data.followerId != request.resource.data.followingId &&
+        // The edge id is the logical pair key. Without pinning it, a client
+        // could write `follows/<random>` with the same pair and create a second
+        // edge that the deterministic transaction and status read never see.
+        followId == request.resource.data.followerId + '_' + request.resource.data.followingId &&
         (
           // A follower may only self-create an edge to a PUBLIC (or not-yet-
           // created) target. A private target's edge is written by the OWNER on

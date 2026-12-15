@@ -19,6 +19,43 @@ export const VALID_AD_PLACEMENTS = Object.freeze([
 
 export const MAX_SESSION_IMPRESSIONS_PER_CAMPAIGN = 3;
 
+/**
+ * Honest platform inventory. A fresh Spark project has no advertiser campaign
+ * and no legacy `ads` rows, so every placement rendered "no ads" forever. These
+ * are real in-app destinations (not a fabricated advertiser or price), clearly
+ * labelled as Arvdoul, and never billed as a campaign impression.
+ */
+const HOUSE_ADS = Object.freeze({
+  home: {
+    id: 'house_explore_creators',
+    headline: 'Find creators beyond your feed',
+    description: 'Explore public posts, Vibes and communities from across Arvdoul.',
+    ctaText: 'Explore',
+    clickUrl: '/explore',
+  },
+  explore: {
+    id: 'house_start_vibe',
+    headline: 'Share a Vibe with the world',
+    description: 'Post a public Vibe and reach viewers in every region.',
+    ctaText: 'Create a Vibe',
+    clickUrl: '/create-story',
+  },
+  sparks: {
+    id: 'house_sparks_creator',
+    headline: 'Turn your Sparks into an audience',
+    description: 'Publish a public Spark and let viewers discover your work.',
+    ctaText: 'Open Sparks',
+    clickUrl: '/sparks',
+  },
+  search: {
+    id: 'house_search_communities',
+    headline: 'Join a community',
+    description: 'Search public communities and meet people who share your interests.',
+    ctaText: 'Browse communities',
+    clickUrl: '/communities',
+  },
+});
+
 const sessionImpressionsByCampaign = new Map();
 const impressionDedupSet = new Set();
 
@@ -173,9 +210,25 @@ export async function selectAdForPlacement({
   limit = 5,
   allowLegacyFallback = true,
   requireMediaForLegacy = true,
+  allowHouseFallback = true,
 } = {}) {
   const safePlacement = normalizeAdPlacement(placement);
   const hiddenIds = readHiddenAdIds(userId);
+
+  const houseAd = () => {
+    if (!allowHouseFallback || safePlacement === 'messages') return null;
+    const template = HOUSE_ADS[safePlacement] || HOUSE_ADS.home;
+    if (!template || hiddenIds.has(template.id)) return null;
+    return normalizeCampaignAd({
+      ...template,
+      isHouseAd: true,
+      isCampaignAd: false,
+      brandName: 'Arvdoul',
+      advertiserName: 'Arvdoul',
+      brandAvatar: '/assets/ad-fallback.png',
+      mediaUrl: '/assets/sponsored-default.png',
+    }, safePlacement);
+  };
 
   // 1. Prefer real Advertising Center campaigns
   try {
@@ -209,7 +262,7 @@ export async function selectAdForPlacement({
   }
 
   // 2. Legacy rewarded/platform `ads` fallback
-  if (!allowLegacyFallback || !userId) return null;
+  if (!allowLegacyFallback || !userId) return houseAd();
   try {
     const monetization = getMonetizationService();
     const legacyPlacement = safePlacement === 'messages' ? 'conversation_list' : placement;
@@ -218,21 +271,23 @@ export async function selectAdForPlacement({
         ? await monetization.getSponsoredSearchResult(userId, query)
         : await monetization.getAd(legacyPlacement, userId, { position });
 
-    if (!legacy) return null;
+    if (!legacy) return houseAd();
     const rawPayload = legacy.data ? { ...legacy.data, id: legacy.id, type: legacy.type } : legacy;
     const normalizedLegacy = normalizeCampaignAd(rawPayload, safePlacement);
-    if (!normalizedLegacy) return null;
-    if (hiddenIds.has(normalizedLegacy.id)) return null;
-    if (requireMediaForLegacy && !normalizedLegacy.mediaUrl && safePlacement !== 'search') return null;
+    if (!normalizedLegacy) return houseAd();
+    if (hiddenIds.has(normalizedLegacy.id)) return houseAd();
+    if (requireMediaForLegacy && !normalizedLegacy.mediaUrl && safePlacement !== 'search') return houseAd();
     return normalizedLegacy;
   } catch (err) {
     logIgnored('src/services/adDecisionEngine.js:selectAdForPlacement:legacy')(err);
-    return null;
+    return houseAd();
   }
 }
 
 export async function recordAdImpressionOnce(ad, placement = 'home', slotKey = '') {
   if (!ad) return false;
+  // House inventory is not a paid impression and has no campaign document.
+  if (ad.isHouseAd) return false;
   const safePlacement = normalizeAdPlacement(placement);
   const campaignId = ad.campaignId || ad.adCampaignId || null;
   const adKey = String(campaignId || ad.id || '');
@@ -270,7 +325,7 @@ export async function recordAdImpressionOnce(ad, placement = 'home', slotKey = '
 }
 
 export async function recordAdClick(ad, placement = 'home') {
-  if (!ad) return;
+  if (!ad || ad.isHouseAd) return;
   const safePlacement = normalizeAdPlacement(placement);
   const campaignId = ad.campaignId || ad.adCampaignId || null;
   if (campaignId) {

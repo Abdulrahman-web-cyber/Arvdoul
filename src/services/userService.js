@@ -1728,6 +1728,44 @@ class ProfessionalUserService {
     return Boolean(edge.isBlocking || edge.isBlockedBy);
   }
 
+  /**
+   * A follow edge is logically unique per ordered pair, but older clients could
+   * write it at an arbitrary document id. The deterministic point read cannot
+   * see those legacy rows, so resolve the pair with one bounded query before
+   * creating a new edge. The query shape matches the `follows` list rule
+   * (`followerId == uid()`).
+   */
+  async _findFollowEdges(followerId, followingId) {
+    if (!followerId || !followingId) return [];
+    try {
+      await this._ensureInitialized();
+      const { collection, query, where, limit: firestoreLimit, getDocs } = await import('firebase/firestore');
+      const snap = await getDocs(query(
+        collection(this.firestore, 'follows'),
+        where('followerId', '==', followerId),
+        where('followingId', '==', followingId),
+        firestoreLimit(20)
+      ));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (err) {
+      logger.warn('Follow edge lookup failed; falling back to the deterministic id', {
+        followerId,
+        followingId,
+        error: err?.message,
+      });
+      return [];
+    }
+  }
+
+  async _findFollowEdge(followerId, followingId) {
+    const edges = await this._findFollowEdges(followerId, followingId);
+    return edges[0] || null;
+  }
+
+  async _hasFollowEdge(followerId, followingId) {
+    return Boolean(await this._findFollowEdge(followerId, followingId));
+  }
+
   async followUser(followerId, followingId) {
     if (followerId === followingId) throw new Error('Cannot follow yourself');
     await this._ensureInitialized();
@@ -1807,7 +1845,7 @@ class ProfessionalUserService {
 
     if (targetIsPrivate) {
       const followSnap = await getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)).catch(() => null);
-      if (followSnap?.exists()) {
+      if (followSnap?.exists() || await this._hasFollowEdge(followerId, followingId)) {
         return { success: true, alreadyFollowing: true };
       }
       const requestRef = doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`);
@@ -1874,6 +1912,48 @@ class ProfessionalUserService {
     }
 
     const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
+
+    // Heal the legacy arbitrary-id duplicate case: if any edge for this pair
+    // already exists, this tap is a repeat, not a new follower. Move it to the
+    // canonical pair id so every later read (and the rules) can prove it,
+    // without moving a counter.
+    const existingEdge = await this._findFollowEdge(followerId, followingId);
+    if (existingEdge) {
+      if (existingEdge.id !== `${followerId}_${followingId}`) {
+        try {
+          const { doc: docRef, runTransaction: runTx } = await import('firebase/firestore');
+          const canonicalRef = docRef(this.firestore, 'follows', `${followerId}_${followingId}`);
+          const legacyRef = docRef(this.firestore, 'follows', existingEdge.id);
+          await runTx(this.firestore, async (tx) => {
+            const canonicalSnap = await tx.get(canonicalRef);
+            const legacySnap = await tx.get(legacyRef);
+            if (!legacySnap.exists()) return;
+            if (!canonicalSnap.exists()) {
+              tx.set(canonicalRef, {
+                followerId,
+                followingId,
+                createdAt: legacySnap.data()?.createdAt || new Date(),
+              });
+            } else {
+              // Both ids existed and both were counted; drop the duplicate.
+              await countersManager.incrementInTransaction(tx, { docPath: `users/${followingId}`, field: 'followerCount', amount: -1 });
+              await countersManager.incrementInTransaction(tx, { docPath: `users/${followerId}`, field: 'followingCount', amount: -1 });
+            }
+            tx.delete(legacyRef);
+          });
+        } catch (migrationErr) {
+          logger.warn('Legacy follow edge migration failed', {
+            followerId,
+            followingId,
+            edgeId: existingEdge.id,
+            error: migrationErr?.message,
+          });
+        }
+        countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true });
+        countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true });
+      }
+      return { success: true, alreadyFollowing: true };
+    }
 
     const result = await runTransaction(this.firestore, async (transaction) => {
       // The block gate ran in `_assertNotBlocked` via the spine's actor-scoped
@@ -1951,30 +2031,41 @@ class ProfessionalUserService {
       return { success: true, queued: true };
     }
     const { doc, deleteDoc, runTransaction } = await import('firebase/firestore');
-    const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
-    let didUnfollow = false;
+    const canonicalId = `${followerId}_${followingId}`;
+    // Remove every edge for the pair, including legacy arbitrary-id duplicates
+    // (each duplicate was counted once, so each delete decrements once).
+    const discovered = await this._findFollowEdges(followerId, followingId);
+    const edgeIds = new Set(discovered.map((edge) => edge.id));
+    edgeIds.add(canonicalId);
+    const edgeRefs = [...edgeIds].map((id) => doc(this.firestore, 'follows', id));
     const result = await runTransaction(this.firestore, async (transaction) => {
-      const snap = await transaction.get(followRef);
-      if (!snap.exists()) return { success: true, alreadyNotFollowing: true };
-      didUnfollow = true;
-      transaction.delete(followRef);
+      const snaps = [];
+      for (const ref of edgeRefs) snaps.push(await transaction.get(ref));
+      let removed = 0;
+      snaps.forEach((snap, index) => {
+        if (!snap.exists()) return;
+        transaction.delete(edgeRefs[index]);
+        removed += 1;
+      });
+      if (removed === 0) return { success: true, alreadyNotFollowing: true, removedEdges: 0 };
       // Sharded counter decrements - no hot user-doc writes.
-      await countersManager.incrementInTransaction(transaction, { docPath: `users/${followingId}`, field: 'followerCount', amount: -1 });
-      await countersManager.incrementInTransaction(transaction, { docPath: `users/${followerId}`, field: 'followingCount', amount: -1 });
-      return { success: true };
+      await countersManager.incrementInTransaction(transaction, { docPath: `users/${followingId}`, field: 'followerCount', amount: -removed });
+      await countersManager.incrementInTransaction(transaction, { docPath: `users/${followerId}`, field: 'followingCount', amount: -removed });
+      return { success: true, removedEdges: removed };
     });
+    const removedEdges = result?.removedEdges || 0;
     // Best-effort cleanup of any stale follow_requests edge so subsequent re-follow
     // requests against a private account start cleanly.
     deleteDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`)).catch(() => null);
-    countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: didUnfollow ? -1 : 0 });
-    countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: didUnfollow ? -1 : 0 });
-    auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId } });
+    countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: -removedEdges });
+    countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: -removedEdges });
+    auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId, removedEdges } });
     this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
       logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
     socialGraphService.applyFollowMutation(followerId, followingId, {
       isFollowing: false,
       requestStatus: null,
-      deltaApplied: result?.alreadyNotFollowing ? 0 : -1,
+      deltaApplied: -removedEdges,
     });
     patchWarmConnectionsFollow(followerId, followingId, {
       isFollowing: false,
@@ -2107,8 +2198,22 @@ class ProfessionalUserService {
    */
   async approveFollowRequest(requestId, ownerId) {
     await this._ensureInitialized();
-    const { doc, runTransaction, serverTimestamp } = await import('firebase/firestore');
+    const { doc, getDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
     const requestRef = doc(this.firestore, 'follow_requests', requestId);
+    // Resolve a legacy arbitrary-id edge before the transaction so approval
+    // moves it to the canonical pair id instead of creating a second edge and
+    // incrementing the follower counters twice.
+    const preSnap = await getDoc(requestRef).catch(() => null);
+    let legacyEdgeId = null;
+    if (preSnap?.exists?.()) {
+      const preReq = preSnap.data() || {};
+      if (preReq.toUserId === ownerId && preReq.status === 'pending' && preReq.fromUserId) {
+        const legacyEdge = await this._findFollowEdge(preReq.fromUserId, ownerId);
+        if (legacyEdge && legacyEdge.id !== `${preReq.fromUserId}_${ownerId}`) {
+          legacyEdgeId = legacyEdge.id;
+        }
+      }
+    }
     let requesterId = null;
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(requestRef);
@@ -2127,18 +2232,33 @@ class ProfessionalUserService {
       }
 
       const followRef = doc(this.firestore, 'follows', `${req.fromUserId}_${req.toUserId}`);
+      const legacyRef = legacyEdgeId ? doc(this.firestore, 'follows', legacyEdgeId) : null;
       const followSnap = await transaction.get(followRef);
+      const legacySnap = legacyRef ? await transaction.get(legacyRef) : null;
 
       transaction.update(requestRef, { status: 'accepted', updatedAt: serverTimestamp() });
+      let counterDelta = 0;
       if (!followSnap.exists()) {
         transaction.set(
           followRef,
           { followerId: req.fromUserId, followingId: req.toUserId, createdAt: serverTimestamp() }
         );
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount' });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount' });
+        if (legacySnap?.exists()) {
+          // The edge already existed at a legacy id; moving it is not a new follow.
+          transaction.delete(legacyRef);
+        } else {
+          counterDelta = 1;
+          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount' });
+          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount' });
+        }
+      } else if (legacySnap?.exists()) {
+        // Both ids exist: keep the canonical edge and remove the duplicate.
+        transaction.delete(legacyRef);
+        counterDelta = -1;
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount', amount: -1 });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount', amount: -1 });
       }
-      return { success: true };
+      return { success: true, counterDelta };
     });
 
     // A blocked approval is a no-op write (status -> 'blocked'); skip the
@@ -2149,8 +2269,9 @@ class ProfessionalUserService {
       return result;
     }
 
-    countersManager.invalidate({ docPath: `users/${ownerId}`, field: 'followerCount' });
-    countersManager.invalidate({ docPath: `users/${requesterId}`, field: 'followingCount' });
+    const approvedDelta = result.counterDelta ?? 0;
+    countersManager.invalidate({ docPath: `users/${ownerId}`, field: 'followerCount', delta: approvedDelta });
+    countersManager.invalidate({ docPath: `users/${requesterId}`, field: 'followingCount', delta: approvedDelta });
     if (requesterId) {
       auditLogger.log('social.follow.approved', { userId: ownerId, meta: { requesterId } });
       try {
@@ -2182,7 +2303,7 @@ class ProfessionalUserService {
         socialGraphService.applyFollowMutation(requesterId, ownerId, {
           isFollowing: true,
           requestStatus: null,
-          deltaApplied: 1,
+          deltaApplied: approvedDelta,
         });
       }
       if (requesterId) {
@@ -2312,9 +2433,16 @@ class ProfessionalUserService {
             ? getDoc(doc(this.firestore, 'follows', `${followingId}_${followerId}`))
             : Promise.resolve(null),
         ]);
-        let result = { isFollowing: snap.exists() };
+        let forwardExists = snap.exists();
+        let reverseExists = Boolean(reverseSnap?.exists());
+        // A legacy edge at an arbitrary id is still a real edge. Resolve the
+        // pair before reporting "not following" (this also stops a repeat
+        // follow from being offered for an account already followed).
+        if (!forwardExists) forwardExists = await this._hasFollowEdge(followerId, followingId);
+        if (includeReverse && !reverseExists) reverseExists = await this._hasFollowEdge(followingId, followerId);
+        let result = { isFollowing: forwardExists };
         if (includeReverse) {
-          result.isFollower = Boolean(reverseSnap?.exists());
+          result.isFollower = reverseExists;
           result.isMutualFriend = result.isFollowing && result.isFollower;
         }
         // No edge yet: a private target may still have an unanswered request. The
@@ -2903,8 +3031,6 @@ class ProfessionalUserService {
     await this._ensureInitialized();
     const { doc, runTransaction, serverTimestamp } = await import('firebase/firestore');
     const blockRef = doc(this.firestore, 'blocks', `${blockerId}_${blockedId}`);
-    const f1 = doc(this.firestore, 'follows', `${blockerId}_${blockedId}`);
-    const f2 = doc(this.firestore, 'follows', `${blockedId}_${blockerId}`);
 
     // First check if already blocked to avoid unnecessary transaction
     const existingBlock = await this.isBlocked(blockerId, blockedId);
@@ -2912,37 +3038,54 @@ class ProfessionalUserService {
 
     // A pending follow request survives a block and still sits in the owner's
     // inbox; approving it later would create an edge to the blocked account.
-    // Clear both directions in the same transaction.
+    // Clear both directions, including legacy arbitrary-id duplicates, in the
+    // same transaction.
     const reqA = doc(this.firestore, 'follow_requests', `${blockerId}_${blockedId}`);
     const reqB = doc(this.firestore, 'follow_requests', `${blockedId}_${blockerId}`);
+    const outEdges = await this._findFollowEdges(blockerId, blockedId);
+    const inEdges = await this._findFollowEdges(blockedId, blockerId);
+    const outRefs = [...new Set([`${blockerId}_${blockedId}`, ...outEdges.map((e) => e.id)])]
+      .map((id) => doc(this.firestore, 'follows', id));
+    const inRefs = [...new Set([`${blockedId}_${blockerId}`, ...inEdges.map((e) => e.id)])]
+      .map((id) => doc(this.firestore, 'follows', id));
 
     const result = await runTransaction(this.firestore, async (transaction) => {
-      // Execute all reads first
-      const s1 = await transaction.get(f1);
-      const s2 = await transaction.get(f2);
+      const outSnaps = [];
+      for (const ref of outRefs) outSnaps.push(await transaction.get(ref));
+      const inSnaps = [];
+      for (const ref of inRefs) inSnaps.push(await transaction.get(ref));
       const r1 = await transaction.get(reqA);
       const r2 = await transaction.get(reqB);
 
-      // Execute writes
       transaction.set(blockRef, { blockerId, blockedId, createdAt: serverTimestamp() });
       if (r1.exists()) transaction.delete(reqA);
       if (r2.exists()) transaction.delete(reqB);
-      if (s1.exists()) {
-        transaction.delete(f1);
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockerId}`, field: 'followingCount', amount: -1 });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockedId}`, field: 'followerCount', amount: -1 });
+      let outRemoved = 0;
+      outSnaps.forEach((snap, index) => {
+        if (!snap.exists()) return;
+        transaction.delete(outRefs[index]);
+        outRemoved += 1;
+      });
+      let inRemoved = 0;
+      inSnaps.forEach((snap, index) => {
+        if (!snap.exists()) return;
+        transaction.delete(inRefs[index]);
+        inRemoved += 1;
+      });
+      if (outRemoved > 0) {
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockerId}`, field: 'followingCount', amount: -outRemoved });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockedId}`, field: 'followerCount', amount: -outRemoved });
       }
-      if (s2.exists()) {
-        transaction.delete(f2);
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockedId}`, field: 'followingCount', amount: -1 });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockerId}`, field: 'followerCount', amount: -1 });
+      if (inRemoved > 0) {
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockedId}`, field: 'followingCount', amount: -inRemoved });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockerId}`, field: 'followerCount', amount: -inRemoved });
       }
-      return { success: true };
+      return { success: true, outRemoved, inRemoved };
     });
-    countersManager.invalidate({ docPath: `users/${blockerId}`, field: 'followingCount' });
-    countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followerCount' });
-    countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followingCount' });
-    countersManager.invalidate({ docPath: `users/${blockerId}`, field: 'followerCount' });
+    countersManager.invalidate({ docPath: `users/${blockerId}`, field: 'followingCount', delta: -result.outRemoved });
+    countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followerCount', delta: -result.outRemoved });
+    countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followingCount', delta: -result.inRemoved });
+    countersManager.invalidate({ docPath: `users/${blockerId}`, field: 'followerCount', delta: -result.inRemoved });
     auditLogger.log('social.block', { userId: blockerId, meta: { blockedId } });
     this.cache.delete(`block_${blockerId}_${blockedId}`);
     this.cache.delete(`block_${blockedId}_${blockerId}`);

@@ -21,11 +21,14 @@ const MAX_BATCH_IDS = 60;
 export function useFeedCardHydration(posts, viewerUid) {
   const [viewerStatesByPostId, setViewerStatesByPostId] = useState({});
   const [followStateByAuthorId, setFollowStateByAuthorId] = useState({});
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const lastViewerUidRef = useRef(viewerUid || null);
   const resolvedPostIdsRef = useRef(new Set());
   const resolvedAuthorIdsRef = useRef(new Set());
   const requestSeqRef = useRef(0);
+  const retryCountRef = useRef(0);
+  const retryTimerRef = useRef(null);
 
   if (lastViewerUidRef.current !== (viewerUid || null)) {
     lastViewerUidRef.current = viewerUid || null;
@@ -99,9 +102,11 @@ export function useFeedCardHydration(posts, viewerUid) {
 
       const likedSet = likedRes.status === 'fulfilled' && likedRes.value instanceof Set ? likedRes.value : null;
       const savedSet = savedRes.status === 'fulfilled' && savedRes.value instanceof Set ? savedRes.value : null;
+      const likedComplete = Boolean(likedSet) && likedSet.complete !== false;
+      const savedComplete = Boolean(savedSet) && savedSet.complete !== false;
 
       if (postIds.length > 0 && (likedSet || savedSet)) {
-        if (likedSet && savedSet) {
+        if (likedComplete && savedComplete) {
           postIds.forEach((id) => resolvedPostIdsRef.current.add(id));
         }
         setViewerStatesByPostId((prev) => {
@@ -109,13 +114,24 @@ export function useFeedCardHydration(posts, viewerUid) {
           for (const id of postIds) {
             const existing = prev[id];
             next[id] = {
-              liked: likedSet ? likedSet.has(id) : Boolean(existing?.liked),
-              saved: savedSet ? savedSet.has(id) : Boolean(existing?.saved),
-              hydrated: true,
+              // A true hit is authoritative even from a partial read; a miss
+              // is only authoritative when the chunk completed.
+              liked: likedSet?.has(id) ? true : (likedComplete ? false : existing?.liked),
+              saved: savedSet?.has(id) ? true : (savedComplete ? false : existing?.saved),
+              hydrated: likedComplete && savedComplete,
             };
           }
           return next;
         });
+        if ((!likedComplete || !savedComplete) && retryCountRef.current < 3) {
+          retryCountRef.current += 1;
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            if (!cancelled) setRetryNonce((n) => n + 1);
+          }, 1500);
+        } else if (likedComplete && savedComplete) {
+          retryCountRef.current = 0;
+        }
       }
 
       if (authorIds.length > 0 && edgesRes.status === 'fulfilled' && edgesRes.value instanceof Map) {
@@ -141,8 +157,32 @@ export function useFeedCardHydration(posts, viewerUid) {
 
     return () => {
       cancelled = true;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
     };
-  }, [viewerUid, postBatchKey, authorBatchKey]);
+  }, [viewerUid, postBatchKey, authorBatchKey, retryNonce]);
+
+  // Cross-device truth: a like/follow made on another device (or in another
+  // tab) must not stay invisible for the lifetime of the mounted card. One
+  // batched rehydration on focus is cheaper than one lookup per card.
+  useEffect(() => {
+    if (!viewerUid) return undefined;
+    const rehydrate = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      resolvedPostIdsRef.current = new Set();
+      resolvedAuthorIdsRef.current = new Set();
+      retryCountRef.current = 0;
+      setRetryNonce((n) => n + 1);
+    };
+    window.addEventListener('focus', rehydrate);
+    document.addEventListener('visibilitychange', rehydrate);
+    return () => {
+      window.removeEventListener('focus', rehydrate);
+      document.removeEventListener('visibilitychange', rehydrate);
+    };
+  }, [viewerUid]);
 
   useEffect(() => {
     if (!viewerUid) return undefined;

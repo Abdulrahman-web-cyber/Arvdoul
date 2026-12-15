@@ -2187,8 +2187,16 @@ export const useProfileStore = create(
               if (previousProfileFriendCount !== null) state.profile.friendCount = previousProfileFriendCount;
               if (previousStoreFriendCount !== null) state.friendCount = previousStoreFriendCount;
             }
-            if (state.followStatusTargetId === followingId && previousFollowStatus) {
-              state.followStatus = previousFollowStatus;
+            if (state.followStatusTargetId === followingId) {
+              // `alreadyFollowing` means the edge exists even if the previous
+              // local snapshot said it did not (a legacy edge at a non-pair id).
+              // Keep the real state; only the optimistic counter is rolled back.
+              state.followStatus = {
+                ...(previousFollowStatus || state.followStatus),
+                isFollowing: true,
+                isMutualFriend: Boolean(previousFollowStatus?.isFollower ?? state.followStatus?.isFollower),
+                requestStatus: null,
+              };
             }
           }
         });

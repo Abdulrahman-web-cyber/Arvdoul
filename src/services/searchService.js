@@ -143,6 +143,10 @@ const SEARCH_CONFIG = {
     DIRECTORY_SCAN_PAGE: 50,
     DIRECTORY_SCAN_CACHE_TTL: 30 * 1000,
     DIRECTORY_SCAN_CACHE_MAX: 12,
+    // A legacy account may sit far past the first directory page. Scan a few
+    // bounded pages only when the indexed queries found nothing, so a name
+    // search still reaches users whose denormalised fields were never written.
+    DIRECTORY_SCAN_MAX_PAGES: 3,
   },
 
   PERSONALIZATION: {
@@ -1113,6 +1117,25 @@ class UltimateSearchService {
       }
     };
 
+    const scanDirectoryPages = async (afterId = null, maxPages = SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES) => {
+      const docs = [];
+      let cursor = afterId;
+      let lastPage = null;
+      for (let page = 0; page < maxPages; page += 1) {
+        lastPage = await scanDirectoryPage(cursor);
+        if (!lastPage || lastPage.size <= 0) break;
+        docs.push(...lastPage.docs);
+        cursor = lastPage.lastId;
+        if (lastPage.size < scanPageSize) break;
+      }
+      return {
+        docs,
+        size: lastPage?.size || 0,
+        lastId: lastPage?.lastId || cursor || null,
+        scanned: docs.length,
+      };
+    };
+
     const applyScanResult = (scan) => {
       if (!scan) return;
       addDocs(scan.docs);
@@ -1146,6 +1169,20 @@ class UltimateSearchService {
       applyScanResult(scan);
     } else {
       const userQueries = [];
+      if (tokens.length === 0) {
+        // Empty-query discovery must not be limited to the first 50 document
+        // ids. Order the real directory by follower count so creators from any
+        // region are reachable (single-field index is automatic).
+        userQueries.push({
+          label: 'global directory by followers',
+          run: () => {
+            const constraints = [orderBy('followerCount', 'desc')];
+            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+            constraints.push(firestoreLimit(limitCount));
+            return getDocs(firestoreQuery(usersRef, ...constraints));
+          },
+        });
+      }
       if (tokens.length > 0) {
         const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
         const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
@@ -1251,8 +1288,21 @@ class UltimateSearchService {
       // every account on Spark where the global callable is not deployed) is
       // only reachable through this cursor-paged sweep. The scan also supplies
       // the pagination cursor, so deeper pages keep working without Functions.
+      let effectiveScan = scan;
+      if (tokens.length > 0 && docMap.size === 0 && scan?.size === scanPageSize) {
+        const more = await scanDirectoryPages(
+          scan.lastId,
+          Math.max(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES - 1)
+        );
+        effectiveScan = {
+          docs: [...(scan.docs || []), ...(more.docs || [])],
+          size: more.size,
+          lastId: more.lastId || scan.lastId,
+          scanned: (scan.scanned || scan.size || 0) + (more.scanned || 0),
+        };
+      }
       if (docMap.size < limitCount) {
-        applyScanResult(scan);
+        applyScanResult(effectiveScan);
       } else {
         globalHasMore = true;
         // Keep the directory cursor so the next page can still reach legacy

@@ -103,7 +103,11 @@ describe('Unified Ad Decision Engine & Cross-Placement Delivery', () => {
       userId: 'viewer_1',
       allowLegacyFallback: false,
     });
-    expect(selected).toBeNull();
+    // The capped campaign must not be selected. A house placement may fill the
+    // slot, but it is not a paid campaign and never increments the cap.
+    expect(selected?.id).not.toBe(ad.id);
+    expect(selected?.isCampaignAd).not.toBe(true);
+    expect(adEngine.getSessionImpressionCount('camp_cap_1')).toBe(3);
   });
 
   test('respects viewer hidden ads list', async () => {
