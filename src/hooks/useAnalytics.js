@@ -1,6 +1,6 @@
 /**
  * Custom hook for analytics management including event tracking and
- * profile analytics loading.
+ * profile analytics loading for Arvdoul.
  * 
  * @module hooks/useAnalytics
  */
