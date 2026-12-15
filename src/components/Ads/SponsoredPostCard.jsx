@@ -349,9 +349,9 @@ export default function SponsoredPostCard({
       >
         <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
           <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Sponsored</span>
+            <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Ad</span>
             <span>·</span>
-            <span>Google Ads</span>
+            <span>Google AdSense</span>
           </div>
           {ad?.id && (
             <button
@@ -410,9 +410,17 @@ export default function SponsoredPostCard({
               <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Sponsored</span>
+              <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">
+                {ad.isHouseAd ? 'Arvdoul' : ad.adCategory === 'sponsored' || ad.isSponsored ? 'Sponsored' : 'Ad'}
+              </span>
               <span>•</span>
-              <span>{ad.tag || 'Promoted'}</span>
+              <span>
+                {ad.isHouseAd
+                  ? (ad.tag || 'Discovery')
+                  : ad.adCategory === 'sponsored' || ad.isSponsored
+                    ? (ad.tag || 'Creator Partnership')
+                    : (ad.tag || 'Promoted')}
+              </span>
             </div>
           </div>
         </div>
@@ -520,7 +528,13 @@ export default function SponsoredPostCard({
       <div className="p-3 flex items-center justify-between border-t border-inherit">
         <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
-          <span>{ad.isHouseAd ? 'Arvdoul Discovery' : 'Verified Arvdoul Sponsor'}</span>
+          <span>
+            {ad.isHouseAd
+              ? 'Arvdoul Discovery'
+              : ad.adCategory === 'sponsored' || ad.isSponsored
+                ? 'Sponsored Creator Content'
+                : 'Verified Ad Center'}
+          </span>
         </div>
 
         <button
@@ -529,7 +543,7 @@ export default function SponsoredPostCard({
           className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:scale-105 active:scale-95 transition cursor-pointer"
           style={{ background: BRAND_GRADIENT }}
         >
-          {ad.ctaText || 'Visit Sponsor'}
+          {ad.ctaText || (ad.adCategory === 'sponsored' || ad.isSponsored ? 'Learn More' : 'Visit Site')}
         </button>
       </div>
     </div>

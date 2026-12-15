@@ -38,17 +38,17 @@ export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100MB
 
 export const INPUT_CLASS =
   'w-full px-3.5 py-2.5 rounded-xl border text-sm transition-colors ' +
-  'bg-white/95 dark:bg-[#0E193F]/88 text-slate-800 dark:text-slate-100 ' +
+  'bg-white dark:bg-[#0E193F] text-slate-800 dark:text-slate-100 ' +
   'border-slate-200/90 dark:border-white/[0.09] placeholder:text-slate-400 dark:placeholder:text-slate-500 ' +
   'dark:[color-scheme:dark] focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus:outline-none';
 
 export const SURFACE_GLASS_CLASS =
-  'rounded-2xl border backdrop-blur-xl transition-colors ' +
-  'bg-white/90 dark:bg-[#0A1332]/84 border-slate-200/80 dark:border-white/[0.08] ' +
+  'rounded-2xl border transition-colors ' +
+  'bg-white dark:bg-[#0A1332] border-slate-200/90 dark:border-white/[0.08] ' +
   'shadow-[0_8px_28px_-12px_rgba(3,7,27,0.10)] dark:shadow-[0_14px_36px_-12px_rgba(2,4,18,0.52)]';
 
 export const SURFACE_WELL_CLASS =
-  'bg-slate-50/85 dark:bg-[#0F1B44]/68 border-slate-200/85 dark:border-white/[0.08]';
+  'bg-slate-50 dark:bg-[#0F1B44] border-slate-200/85 dark:border-white/[0.08]';
 
 export const POST_TYPES = [
   { id: 'text', label: 'Text', icon: TextIcon, subtitle: 'Write your thoughts' },

@@ -259,18 +259,19 @@ export default function CoinsScreen() {
       const res = await svc.purchaseCoins(paymentPkg.id, paymentMethodId, helpers);
       if (res?.success) {
         toast.success(`+${res?.coinsAdded ?? paymentPkg.coins} coins added to your account`);
+        if (mountedRef.current) setPaymentPkg(null);
         window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
         await loadBalance();
         await loadTransactions();
       } else if (res?.offlineQueued) {
         toast.info('Purchase queued — will be processed when you are back online.');
+        if (mountedRef.current) setPaymentPkg(null);
       } else {
         throw new Error(res?.message || res?.error || 'Purchase could not be completed.');
       }
     } finally {
       if (mountedRef.current) {
         setPurchasing(null);
-        setPaymentPkg(null);
       }
     }
   };
@@ -295,7 +296,8 @@ export default function CoinsScreen() {
         const res = await svc.changeSubscriptionTier(tier.id, newIdempotencyKey());
         if (res?.success) {
           toast.success(`Membership updated to ${tier.name}.`);
-          await loadSubscriptionStatus();
+          window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
+          await Promise.all([loadBalance(), loadTransactions(), loadSubscriptionStatus()]);
         } else {
           toast.error('Could not switch subscription tier.');
         }
@@ -331,14 +333,17 @@ export default function CoinsScreen() {
     }
   }, [user?.uid, getMonSvc]);
 
-  const confirmSubscription = async (paymentMethodId) => {
+  const confirmSubscription = async (paymentMethodId, helpers = {}) => {
     if (!subTier || purchasing) return;
     setPurchasing(subTier.id);
     try {
       const svc = await getMonSvc();
-      const res = await svc.createSubscription(subTier.id, paymentMethodId);
+      const res = await svc.createSubscription(subTier.id, paymentMethodId, helpers);
       if (res?.success) {
-        if (mountedRef.current) setCurrentSub({ tier: subTier.id, status: 'active' });
+        if (mountedRef.current) {
+          setCurrentSub({ tier: subTier.id, status: 'active' });
+          setSubTier(null);
+        }
         toast.success(`Subscribed to ${subTier.name}! Coins granted.`);
         window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
         await Promise.all([loadBalance(), loadTransactions(), loadSubscriptionStatus()]);
@@ -348,7 +353,6 @@ export default function CoinsScreen() {
     } finally {
       if (mountedRef.current) {
         setPurchasing(null);
-        setSubTier(null);
       }
     }
   };
@@ -964,7 +968,7 @@ export default function CoinsScreen() {
         {coinsWebAdConfigured && !coinsAdHidden && coinsAdNetCfg?.adSenseClientId && coinsWebSlot && (
           <div className={cn("rounded-2xl border overflow-hidden", colors.card, colors.border)}>
             <div className="px-4 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
-              <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Sponsored Partner</span>
+              <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Ad</span>
               <span>Google AdSense</span>
             </div>
             <div className="px-4 pb-3">

@@ -60,7 +60,7 @@ export default function EngagementCommunitySection() {
                 className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
                   active
                     ? 'text-white border-transparent shadow-sm'
-                    : 'bg-slate-50 dark:bg-[#0F1B44]/55 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
+                    : 'bg-slate-50 dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
                 }`}
               >
                 {m.label}
@@ -79,7 +79,7 @@ export default function EngagementCommunitySection() {
         ].map((item) => (
           <label
             key={item.key}
-            className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer"
+            className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer"
           >
             <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
               {item.label}

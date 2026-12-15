@@ -331,6 +331,50 @@ class UltimateFirebaseManager {
     }
   }
 
+  async getAnalytics() {
+    if (!this._initialized) await this.initialize();
+    if (this._analytics !== undefined) return this._analytics;
+    if (typeof window === 'undefined' || !FIREBASE_CONFIG.measurementId || (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test')) {
+      this._analytics = null;
+      return null;
+    }
+    try {
+      const analyticsMod = await import('firebase/analytics');
+      const supported = await analyticsMod.isSupported().catch(() => false);
+      if (!supported) {
+        this._analytics = null;
+        return null;
+      }
+      this._analytics = analyticsMod.getAnalytics(this._app);
+      return this._analytics;
+    } catch (error) {
+      __log.warn('⚠️ Firebase Analytics unavailable:', error?.message);
+      this._analytics = null;
+      return null;
+    }
+  }
+
+  async getRemoteConfig() {
+    if (!this._initialized) await this.initialize();
+    if (this._remoteConfig !== undefined) return this._remoteConfig;
+    if (typeof window === 'undefined' || (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test')) {
+      this._remoteConfig = null;
+      return null;
+    }
+    try {
+      const rcMod = await import('firebase/remote-config');
+      const rc = rcMod.getRemoteConfig(this._app);
+      rc.settings = { minimumFetchIntervalMillis: 3600000, fetchTimeoutMillis: 5000 };
+      await rcMod.fetchAndActivate(rc).catch(() => false);
+      this._remoteConfig = rc;
+      return this._remoteConfig;
+    } catch (error) {
+      __log.warn('⚠️ Firebase Remote Config unavailable:', error?.message);
+      this._remoteConfig = null;
+      return null;
+    }
+  }
+
   async awaitReady(timeout = 10000) {
     if (this._initialized) return true;
     
@@ -359,6 +403,8 @@ class UltimateFirebaseManager {
     this._firestore = null;
     this._storage = null;
     this._messaging = null;
+    this._analytics = undefined;
+    this._remoteConfig = undefined;
   }
 }
 
@@ -396,6 +442,29 @@ async function getFunctionsInstance() {
   return manager.getFunctions();
 }
 
+async function getAnalyticsInstance() {
+  const manager = getFirebaseManager();
+  return manager.getAnalytics();
+}
+
+async function getRemoteConfigInstance() {
+  const manager = getFirebaseManager();
+  return manager.getRemoteConfig();
+}
+
+async function logAnalyticsEvent(eventName, params = {}) {
+  if (!eventName || typeof window === 'undefined') return false;
+  try {
+    const analytics = await getAnalyticsInstance();
+    if (!analytics) return false;
+    const { logEvent } = await import('firebase/analytics');
+    logEvent(analytics, eventName, params);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function initializeFirebase() {
   const manager = getFirebaseManager();
   return manager.initialize();
@@ -417,6 +486,9 @@ export {
   getStorageInstance,
   getMessagingInstance,
   getFunctionsInstance,
+  getAnalyticsInstance,
+  getRemoteConfigInstance,
+  logAnalyticsEvent,
   initializeFirebase,
   awaitFirebaseReady,
   isFirebaseInitialized,

@@ -106,13 +106,37 @@ export function normalizeCampaignAd(raw = {}, placement = 'home') {
   const snapshot = raw.sourcePostSnapshot || {};
   const campaignId = raw.campaignId || raw.adCampaignId || (raw.isCampaignAd ? raw.id : null) || null;
   const id = raw.id || campaignId || raw.sourcePostId || null;
+  const isHouse = Boolean(raw.isHouseAd);
+  const isGoogle = Boolean(raw.isGoogleAd);
+  const hasCreatorSponsorship = Boolean(
+    !isHouse
+    && !isGoogle
+    && (
+      raw.sourcePostId
+      || raw.promotionKind === 'post'
+      || raw.promotionKind === 'spark_video'
+      || (raw.commercialDisclosure && raw.commercialDisclosure.type && raw.commercialDisclosure.type !== 'none')
+      || (raw.commercialType && raw.commercialType !== 'ad')
+    )
+  );
+  const adCategory = isHouse ? 'house' : hasCreatorSponsorship ? 'sponsored' : 'ad';
+  const disclosureLabel = raw.disclosureLabel || (
+    isHouse
+      ? 'Arvdoul'
+      : isGoogle
+        ? (raw.network === 'admob' ? 'Ad · Google AdMob' : 'Ad · Google AdSense')
+        : hasCreatorSponsorship
+          ? 'Sponsored'
+          : 'Ad'
+  );
+  const defaultBrand = isHouse ? 'Arvdoul' : hasCreatorSponsorship ? 'Sponsored' : 'Promoted';
   const brandName =
     raw.brandName ||
     raw.advertiserName ||
     snapshot.authorName ||
     raw.title ||
     raw.headline ||
-    'Sponsored';
+    defaultBrand;
   const headline = raw.headline || raw.title || brandName;
   const description =
     raw.description ||
@@ -142,6 +166,8 @@ export function normalizeCampaignAd(raw = {}, placement = 'home') {
     id,
     campaignId,
     isCampaignAd: Boolean(campaignId),
+    adCategory,
+    disclosureLabel,
     placement: normalizeAdPlacement(raw.placement || placement),
     brandName,
     advertiserName: raw.advertiserName || brandName,
@@ -157,8 +183,8 @@ export function normalizeCampaignAd(raw = {}, placement = 'home') {
     ctaText,
     ctaLabel: ctaText,
     cta: ctaText,
-    isAd: true,
-    isSponsored: true,
+    isAd: !isHouse && !hasCreatorSponsorship,
+    isSponsored: hasCreatorSponsorship,
   };
 }
 
@@ -249,14 +275,16 @@ export async function selectAdForPlacement({
       isGoogleAd: true,
       isHouseAd: false,
       isCampaignAd: false,
+      adCategory: 'ad',
+      disclosureLabel: descriptor.network === 'admob' ? 'Ad · Google AdMob' : 'Ad · Google AdSense',
       network: descriptor.network,
       adClientId: descriptor.adClientId,
       adSlotId: descriptor.adSlotId,
       adUnitId: descriptor.adUnitId,
       adFormat: descriptor.adFormat || 'auto',
-      brandName: 'Google Ads',
-      advertiserName: 'Google Ads',
-      headline: 'Sponsored Partner Ad',
+      brandName: descriptor.network === 'admob' ? 'Google AdMob' : 'Google AdSense',
+      advertiserName: descriptor.network === 'admob' ? 'Google AdMob' : 'Google AdSense',
+      headline: descriptor.network === 'admob' ? 'Google AdMob' : 'Google AdSense',
       description: '',
       ctaText: '',
       clickUrl: null,

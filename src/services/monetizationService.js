@@ -72,6 +72,24 @@ function safeJsonParse(str, fallback) {
   }
 }
 
+function sanitizeCallableMetadata(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'function' || v === undefined) continue;
+    if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+      out[k] = v;
+    } else if (typeof v === 'object') {
+      try {
+        out[k] = JSON.parse(JSON.stringify(v));
+      } catch {
+        // skip non-serializable nested values
+      }
+    }
+  }
+  return out;
+}
+
 function withBoundedTimeout(promise, ms, label = 'operation') {
   let timerId;
   return Promise.race([
@@ -775,9 +793,10 @@ class MonetizationService {
       // coin reward for an ad that was never verified (and may never replay).
       return { success: false, offlineQueued: true, message: 'Will be processed when online' };
     }
+    const cleanMeta = sanitizeCallableMetadata(deviceMetadata);
     try {
       const result = await retryOperation(() =>
-        this.cfWatchAd({ placement, adId, watchDurationSeconds, deviceMetadata, idempotencyKey: key })
+        this.cfWatchAd({ placement, adId, watchDurationSeconds, deviceMetadata: cleanMeta, idempotencyKey: key })
       );
       if (result.data?.success) {
         this.invalidateBalanceCache(auth?.currentUser?.uid || null);
@@ -793,10 +812,11 @@ class MonetizationService {
 
   async recordAdImpression(adId, placement, deviceMetadata = {}) {
     await this._ensureInitialized();
+    const cleanMeta = sanitizeCallableMetadata(deviceMetadata);
     // ad_impressions is server-write-only (see firestore.rules), so a direct
     // addDoc is denied. The callable is the only path that actually records it.
     try {
-      await this.cfRecordAdImpression({ adId, placement, deviceMetadata });
+      await this.cfRecordAdImpression({ adId, placement, deviceMetadata: cleanMeta });
     } catch (e) {
       log.error('Failed to log ad impression:', e);
     }
@@ -983,8 +1003,11 @@ class MonetizationService {
     // charges Stripe and credits the first month's coins keyed on this value, so
     // a fresh key per retry could double-charge and double-credit.
     const key = idempotencyKey || generateIdempotencyKey();
+    const cleanMeta = sanitizeCallableMetadata(deviceMetadata);
     try {
-      const result = await retryOperation(() => this.cfCreateSubscription({ tier, paymentMethodId, deviceMetadata, idempotencyKey: key }));
+      const result = await retryOperation(() =>
+        this.cfCreateSubscription({ tier, paymentMethodId, deviceMetadata: cleanMeta, idempotencyKey: key })
+      );
       if (result.data?.success) {
         this.invalidateBalanceCache(auth?.currentUser?.uid || null);
       }
@@ -1050,8 +1073,11 @@ class MonetizationService {
 
   async createPayoutAccount(countryCode = 'US', returnUrl = '', deviceMetadata = {}) {
     await this._ensureInitialized();
+    const cleanMeta = sanitizeCallableMetadata(deviceMetadata);
     try {
-      const result = await retryOperation(() => this.cfCreatePayoutAccount({ countryCode, returnUrl, deviceMetadata }));
+      const result = await retryOperation(() =>
+        this.cfCreatePayoutAccount({ countryCode, returnUrl, deviceMetadata: cleanMeta })
+      );
       return result.data;
     } catch (err) {
       // A Stripe Connect account only exists once the server/Stripe creates it;
@@ -1192,9 +1218,10 @@ class MonetizationService {
   async requestWithdrawal(userId, amount, paymentMethod, paymentDetails = {}, idempotencyKey = null, deviceMetadata = {}) {
     await this._ensureInitialized();
     const key = idempotencyKey || generateIdempotencyKey();
+    const cleanMeta = sanitizeCallableMetadata(deviceMetadata);
     try {
       const result = await retryOperation(() =>
-        this.cfRequestWithdrawal({ userId, amount, paymentMethod, paymentDetails, idempotencyKey: key, deviceMetadata })
+        this.cfRequestWithdrawal({ userId, amount, paymentMethod, paymentDetails, idempotencyKey: key, deviceMetadata: cleanMeta })
       );
       this.invalidateBalanceCache(userId);
       return result.data;

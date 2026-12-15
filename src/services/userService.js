@@ -1820,23 +1820,26 @@ class ProfessionalUserService {
         : { success: true, queued: true };
     }
 
-    const { doc, getDoc, setDoc, updateDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
+    const { doc, getDoc, setDoc, deleteDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
 
     // A private account must approve a follow before it grants content access.
     // Run the block check and the target privacy lookup in parallel so Follow taps
     // complete in a single round-trip while still failing closed on either check.
     let targetIsPrivate = null;
+    let usedCachedPrivacy = false;
     const cachedRaw = typeof socialGraphService?._readCache === 'function' && socialGraphService.rawProfileCache
       ? socialGraphService._readCache(socialGraphService.rawProfileCache, followingId, 60000)
       : null;
     if (cachedRaw && typeof cachedRaw.isPrivate === 'boolean') {
       targetIsPrivate = cachedRaw.isPrivate;
+      usedCachedPrivacy = true;
     } else {
       const memProfile =
         this.cache?.get?.(`profile_${followingId}_${followerId}_normal`)?.data ||
         this.cache?.get?.(`profile_${followingId}`)?.data;
       if (memProfile && typeof memProfile.isPrivate === 'boolean') {
         targetIsPrivate = memProfile.isPrivate;
+        usedCachedPrivacy = true;
       }
     }
 
@@ -1853,30 +1856,32 @@ class ProfessionalUserService {
       await this._assertNotBlocked(followerId, followingId);
     }
 
-    if (targetIsPrivate) {
+    const submitPrivateFollowRequest = async () => {
       const followSnap = await getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)).catch(() => null);
       if (followSnap?.exists() || await this._hasFollowEdge(followerId, followingId)) {
         return { success: true, alreadyFollowing: true };
       }
       const requestRef = doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`);
       const existing = await getDoc(requestRef).catch(() => null);
-      if (existing?.exists() && existing.data()?.status === 'pending') {
+      const existingStatus = existing?.exists() ? existing.data()?.status : null;
+      if (existingStatus === 'pending') {
         return { success: true, requested: true, requestStatus: 'pending', alreadyRequested: true };
       }
-      if (existing?.exists()) {
-        await updateDoc(requestRef, {
-          status: 'pending',
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(requestRef, {
-          fromUserId: followerId,
-          toUserId: followingId,
-          status: 'pending',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+      if (existingStatus === 'blocked') {
+        throw new Error('Cannot send a follow request to this user');
       }
+      if (existing?.exists()) {
+        // Recreate cleanly so the create rule (`status == 'pending'`) admits
+        // re-requests after an earlier cancel or decline.
+        await deleteDoc(requestRef).catch(() => null);
+      }
+      await setDoc(requestRef, {
+        fromUserId: followerId,
+        toUserId: followingId,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
       auditLogger.log('social.follow.requested', { userId: followerId, meta: { followingId } });
       try {
         const notifications = await this._getNotificationsService();
@@ -1887,8 +1892,6 @@ class ProfessionalUserService {
           senderId: followerId,
           title: 'New follow request',
           message: `${resolveActorName([requester?.displayName, requester?.username], followerId)} requested to follow you`,
-          // Approval lives on the notifications screen's network tab, not on
-          // the requester's profile (which only offers Follow).
           actionUrl: '/notifications?tab=network',
           metadata: { fromUserId: followerId, requestId: `${followerId}_${followingId}`, requestNonce: Date.now() },
           priority: 'normal',
@@ -1919,6 +1922,10 @@ class ProfessionalUserService {
       });
       this._notifyFollowRequestsChanged();
       return { success: true, requested: true, requestStatus: 'pending' };
+    };
+
+    if (targetIsPrivate) {
+      return submitPrivateFollowRequest();
     }
 
     const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
@@ -1965,18 +1972,31 @@ class ProfessionalUserService {
       return { success: true, alreadyFollowing: true };
     }
 
-    const result = await runTransaction(this.firestore, async (transaction) => {
-      // The block gate ran in `_assertNotBlocked` via the spine's actor-scoped
-      // read; a point read of an absent block edge here would be denied by the
-      // `resource.data` rule and abort the follow (N033).
-      const snap = await transaction.get(followRef);
-      if (snap.exists()) return { success: true, alreadyFollowing: true };
-      transaction.set(followRef, { followerId, followingId, createdAt: serverTimestamp() });
-      // Sharded follower/following counters - no hot user-doc increments.
-      await countersManager.incrementInTransaction(transaction, { docPath: `users/${followingId}`, field: 'followerCount' });
-      await countersManager.incrementInTransaction(transaction, { docPath: `users/${followerId}`, field: 'followingCount' });
-      return { success: true, alreadyFollowing: false };
-    });
+    let result;
+    try {
+      result = await runTransaction(this.firestore, async (transaction) => {
+        // The block gate ran in `_assertNotBlocked` via the spine's actor-scoped
+        // read; a point read of an absent block edge here would be denied by the
+        // `resource.data` rule and abort the follow (N033).
+        const snap = await transaction.get(followRef);
+        if (snap.exists()) return { success: true, alreadyFollowing: true };
+        transaction.set(followRef, { followerId, followingId, createdAt: serverTimestamp() });
+        // Sharded follower/following counters - no hot user-doc increments.
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${followingId}`, field: 'followerCount' });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${followerId}`, field: 'followingCount' });
+        return { success: true, alreadyFollowing: false };
+      });
+    } catch (txErr) {
+      const code = String(txErr?.code || '').toLowerCase();
+      if (usedCachedPrivacy && (code.includes('permission-denied') || String(txErr?.message || '').toLowerCase().includes('permission'))) {
+        const freshTarget = await getDoc(doc(this.firestore, 'users', followingId)).catch(() => null);
+        if (freshTarget?.exists() && freshTarget.data()?.isPrivate === true) {
+          socialGraphService.rawProfileCache?.delete?.(followingId);
+          return submitPrivateFollowRequest();
+        }
+      }
+      throw txErr;
+    }
 
     this.cache.delete(`follow_${followerId}_${followingId}`);
     if (!result.alreadyFollowing) {

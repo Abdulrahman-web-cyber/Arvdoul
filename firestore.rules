@@ -485,7 +485,7 @@ service cloud.firestore {
     // the signed-in-readable users/{uid} would make it public again (N640).
     function touchesIdentityInfoFields() {
       return request.resource.data.diff(resource.data).affectedKeys().hasAny([
-        'bio', 'location', 'locationCoordinates', 'city', 'country', 'address',
+        'bio', 'location', 'locationCoordinates', 'city', 'state', 'country', 'address',
         'website', 'websiteUrl', 'tagline', 'pronouns', 'profession', 'education',
         'firstName', 'lastName', 'birthday', 'dob', 'birthDate', 'dateOfBirth',
         'birthdate', 'gender', 'links'
@@ -509,7 +509,7 @@ service cloud.firestore {
         !request.resource.data.keys().hasAny([
           'email', 'phoneNumber', 'emailVerified', 'phoneVerified',
           'stripeCustomerId', 'stripeAccountId', 'stripeSubscriptionId',
-          'bio', 'location', 'locationCoordinates', 'city', 'country', 'address',
+          'bio', 'location', 'locationCoordinates', 'city', 'state', 'country', 'address',
           'website', 'websiteUrl', 'tagline', 'pronouns', 'profession', 'education',
           'firstName', 'lastName', 'birthday', 'dob', 'birthDate', 'dateOfBirth',
           'birthdate', 'gender', 'links',
@@ -1285,7 +1285,9 @@ service cloud.firestore {
         let storyPath = /databases/$(database)/documents/stories/$(storyId);
         return exists(storyPath)
           ? get(storyPath).data
-          : {'userId': '', 'allowReactions': false, 'allowComments': false, 'isDeleted': true};
+          : (existsAfter(storyPath)
+              ? getAfter(storyPath).data
+              : {'userId': '', 'allowReactions': false, 'allowComments': false, 'isDeleted': true});
       }
       function vibeIsActive(s) {
         return s != null &&
@@ -1407,9 +1409,8 @@ service cloud.firestore {
         (resource.data.visibility == 'followers' && resource.data.isDeleted == false &&
           followEdgeExists(uid(), resource.data.userId)) ||
         (resource.data.visibility == 'connections' && resource.data.isDeleted == false && (
-          (uid() < resource.data.userId
-            ? exists(/databases/$(database)/documents/friend_pairs/$(uid() + '_' + resource.data.userId))
-            : exists(/databases/$(database)/documents/friend_pairs/$(resource.data.userId + '_' + uid()))) ||
+          exists(/databases/$(database)/documents/friend_pairs/$(uid() + '_' + resource.data.userId)) ||
+          exists(/databases/$(database)/documents/friend_pairs/$(resource.data.userId + '_' + uid())) ||
           (followEdgeExists(uid(), resource.data.userId) && followEdgeExists(resource.data.userId, uid()))
         )) ||
         (resource.data.visibility == 'close_circle' && resource.data.isDeleted == false &&

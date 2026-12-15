@@ -451,6 +451,7 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
   const usersRef = db.collection('users');
   const candidateMap = new Map();
   const rawDocMap = new Map();
+  const pendingInfoCandidates = new Map();
   const fetchCap = Math.min(limitCount * 2, 60);
 
   const addCandidate = (id, docData, explicitScore = null) => {
@@ -464,7 +465,15 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
     const computedScore = explicitScore !== null
       ? explicitScore
       : scoreUserMatch(docData, cleanQ, tokens, uid, id);
-    if (tokens.length > 0 && computedScore <= 0) return;
+    if (tokens.length > 0 && computedScore <= 0) {
+      const infoScope = docData?.privacy?.profileInfo || docData?.profile?.privacy?.profileInfo || 'EVERYONE';
+      const infoPublic = id === uid || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+      const hasInlineInfo = Boolean(docData.country || docData.state || docData.city || docData.location || docData.bio);
+      if (infoPublic && !hasInlineInfo && !pendingInfoCandidates.has(id) && pendingInfoCandidates.size < 40) {
+        pendingInfoCandidates.set(id, docData);
+      }
+      return;
+    }
 
     rawDocMap.set(id, docData);
     const existing = candidateMap.get(id);
@@ -489,7 +498,7 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
     }
   }
 
-  // 2. Indexed Firestore queries (lowercase prefixes, searchTokens, legacy casing)
+  // 2. Indexed Firestore queries (lowercase prefixes, searchTokens, legacy casing) + self doc
   if (!scanCursor) {
     const queryTasks = [];
     if (tokens.length > 0) {
@@ -524,7 +533,13 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
       );
     }
 
-    const settled = await Promise.allSettled(queryTasks);
+    const [selfRes, ...settled] = await Promise.allSettled([
+      usersRef.doc(uid).get(),
+      ...queryTasks,
+    ]);
+    if (selfRes?.status === 'fulfilled' && selfRes.value?.exists) {
+      addCandidate(selfRes.value.id, selfRes.value.data());
+    }
     for (const outcome of settled) {
       if (outcome.status !== 'fulfilled' || !outcome.value) continue;
       outcome.value.docs.forEach((docSnap) => addCandidate(docSnap.id, docSnap.data()));
@@ -554,6 +569,42 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
       cursorId = lastDoc.id;
       nextScanCursor = cursorId;
       if (candidateMap.size >= limitCount) break;
+    }
+  }
+
+  // 3b. Check public profile_info/details for un-indexed location/bio candidates
+  // when initial inline scoring found fewer than `limitCount` results.
+  if (tokens.length > 0 && candidateMap.size < limitCount && pendingInfoCandidates.size > 0) {
+    try {
+      const pendingIds = Array.from(pendingInfoCandidates.keys());
+      const detailRefs = pendingIds.map((id) => usersRef.doc(id).collection('profile_info').doc('details'));
+      const detailSnaps = await db.getAll(...detailRefs);
+      detailSnaps.forEach((snap, idx) => {
+        if (!snap.exists) return;
+        const targetId = pendingIds[idx];
+        const baseDoc = pendingInfoCandidates.get(targetId) || {};
+        const merged = { ...snap.data(), ...baseDoc };
+        const publicLoc = formatPublicLocationFromData({ ...snap.data(), locationPrivacy: baseDoc.locationPrivacy });
+        const locPrivacy = String(baseDoc.locationPrivacy || 'public').toLowerCase();
+        if (locPrivacy === 'hidden' && targetId !== uid) {
+          merged.location = '';
+          merged.country = '';
+          merged.state = '';
+          merged.city = '';
+        } else if (locPrivacy === 'country_only' && targetId !== uid) {
+          merged.location = publicLoc;
+          merged.state = '';
+          merged.city = '';
+        } else if (!merged.location && publicLoc) {
+          merged.location = publicLoc;
+        }
+        const hydratedScore = scoreUserMatch(merged, cleanQ, tokens, uid, targetId);
+        if (hydratedScore > 0) {
+          addCandidate(targetId, merged, hydratedScore);
+        }
+      });
+    } catch (pendingErr) {
+      logger.debug('searchGlobalUsers pending profile_info check skipped', { error: pendingErr?.message });
     }
   }
 

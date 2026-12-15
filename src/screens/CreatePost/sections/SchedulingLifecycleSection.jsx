@@ -85,7 +85,7 @@ export default function SchedulingLifecycleSection() {
         </div>
 
         <div className="space-y-2 pt-0 sm:pt-5">
-          <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer">
+          <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer">
             <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
               Notify followers on publish
             </span>
@@ -99,7 +99,7 @@ export default function SchedulingLifecycleSection() {
         </div>
       </div>
 
-      <div className="p-3.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08] space-y-2">
+      <div className="p-3.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] space-y-2">
         <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 block">
           Pre-Publish Readiness Checklist
         </span>

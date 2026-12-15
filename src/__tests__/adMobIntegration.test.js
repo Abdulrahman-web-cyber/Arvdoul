@@ -23,12 +23,18 @@ const ENV_KEYS = [
   'VITE_ADSENSE_SLOT_SPARKS',
 ];
 
-const { adMobService, getAdNetworkConfig } = await import('../services/adMobService.js');
+const {
+  adMobService,
+  getAdNetworkConfig,
+  setRemoteAdConfigOverrides,
+} = await import('../services/adMobService.js');
 
 const resetServiceInternals = () => {
+  setRemoteAdConfigOverrides({});
   adMobService._initialized = false;
   adMobService._initPromise = null;
   adMobService._webScriptPromise = null;
+  adMobService._firebaseSyncPromise = null;
   adMobService._registeredPlugin = null;
   adMobService._consentRequested = false;
   adMobService._bannerOwners = new Map();
@@ -273,5 +279,34 @@ describe('AdMob & Google Ads Integration', () => {
     expect(coinsSrc).toContain('acquireNativeBanner');
     expect(coinsSrc).toContain('releaseNativeBanner');
     expect(coinsSrc).toContain('pushAdSenseSlot');
+
+    const fbSrc = read('src/firebase/firebase.js');
+    expect(fbSrc).toContain('getRemoteConfigInstance');
+    expect(fbSrc).toContain('getAnalyticsInstance');
+    expect(fbSrc).toContain('logAnalyticsEvent');
+
+    const mobSrc = read('src/services/adMobService.js');
+    expect(mobSrc).toContain('syncFirebaseAdConfig');
+    expect(mobSrc).toContain('_trackFirebaseAdEvent');
+  });
+
+  test('merges Firebase Remote Config / Firestore ad unit overrides cleanly when env vars are unset', () => {
+    setRemoteAdConfigOverrides({
+      adMobAppId: 'ca-app-pub-rc~999',
+      rewardedId: 'ca-app-pub-rc/rewarded',
+      adSenseClientId: 'ca-pub-rc777',
+      adSenseSlotCoins: '888999',
+      testingMode: 'true',
+    });
+
+    const cfg = getAdNetworkConfig();
+    expect(cfg).toMatchObject({
+      adMobAppId: 'ca-app-pub-rc~999',
+      rewardedId: 'ca-app-pub-rc/rewarded',
+      adSenseClientId: 'ca-pub-rc777',
+      adSenseSlotCoins: '888999',
+      testingMode: true,
+    });
+    expect(adMobService.isGoogleAdsConfigured('coins')).toBe(true);
   });
 });

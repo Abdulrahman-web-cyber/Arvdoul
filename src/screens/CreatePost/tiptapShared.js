@@ -154,7 +154,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
               row.setAttribute('role', 'option');
               row.id = `mention-option-${idx}`;
               row.className =
-                'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors';
+                'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors';
 
               const safeLabel = String(item.label || 'member');
               const validAvatar =
@@ -298,7 +298,7 @@ export function createHashtagSuggestion(
               btn.setAttribute('role', 'option');
               btn.id = `hashtag-option-${idx}`;
               btn.className =
-                'w-full text-left px-3 py-2 text-sm text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors';
+                'w-full text-left px-3 py-2 text-sm text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors';
               btn.textContent = `#${item.label}`;
               btn.addEventListener('click', () => {
                 props.command({ id: item.id, label: item.label });

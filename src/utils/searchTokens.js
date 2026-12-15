@@ -10,15 +10,14 @@ const MAX_PREFIX_LEN = 14;
 /**
  * Normalize a single string value and append full words + prefixes to `outSet`.
  */
-function collectTokensFromText(raw, outSet, maxTokens) {
-  if (!raw || outSet.size >= maxTokens) return;
+function collectWordsFromText(raw, wordSet) {
+  if (!raw) return;
   const text = String(raw).trim().toLowerCase();
   if (!text) return;
 
   // Split on whitespace & common separators while keeping compact handle segments
   const rawParts = text.split(/[\s,;/|()[\]{}<>!?:"'“”‘’]+/);
   for (const part of rawParts) {
-    if (outSet.size >= maxTokens) break;
     const stripped = part.replace(/^[#@]+/, '').replace(/[^a-z0-9._-]+/g, '');
     if (!stripped) continue;
 
@@ -31,36 +30,44 @@ function collectTokensFromText(raw, outSet, maxTokens) {
     for (const sp of subParts) candidates.add(sp);
 
     for (const word of candidates) {
-      if (outSet.size >= maxTokens) break;
       const cleanWord = word.replace(/[^a-z0-9]/g, '');
       if (!cleanWord) continue;
-      outSet.add(cleanWord);
-      const maxLen = Math.min(cleanWord.length, MAX_PREFIX_LEN);
-      for (let len = MIN_PREFIX_LEN; len <= maxLen; len++) {
-        if (outSet.size >= maxTokens) break;
-        outSet.add(cleanWord.slice(0, len));
-      }
+      wordSet.add(cleanWord);
     }
   }
 }
 
 export function buildSearchTokens(values = [], { maxTokens = DEFAULT_MAX_TOKENS } = {}) {
-  const tokens = new Set();
+  const words = new Set();
   for (const val of values) {
-    if (tokens.size >= maxTokens) break;
     if (Array.isArray(val)) {
-      for (const item of val) {
-        if (tokens.size >= maxTokens) break;
-        collectTokensFromText(item, tokens, maxTokens);
-      }
+      for (const item of val) collectWordsFromText(item, words);
     } else if (val !== null && val !== undefined) {
-      collectTokensFromText(val, tokens, maxTokens);
+      collectWordsFromText(val, words);
+    }
+  }
+
+  // Pass 1: preserve every full normalized word (so location terms at the end
+  // like country/state/city are never pushed out by name/bio prefixes).
+  const tokens = new Set();
+  for (const cleanWord of words) {
+    if (tokens.size >= maxTokens) break;
+    tokens.add(cleanWord);
+  }
+
+  // Pass 2: expand prefixes up to maxTokens.
+  for (const cleanWord of words) {
+    if (tokens.size >= maxTokens) break;
+    const maxLen = Math.min(cleanWord.length, MAX_PREFIX_LEN);
+    for (let len = MIN_PREFIX_LEN; len <= maxLen; len++) {
+      if (tokens.size >= maxTokens) break;
+      tokens.add(cleanWord.slice(0, len));
     }
   }
   return Array.from(tokens).slice(0, maxTokens);
 }
 
-const USER_MAX_TOKENS = 100;
+const USER_MAX_TOKENS = 160;
 
 function extractLocationTokens(profile = {}) {
   const privacyMode = String(profile?.locationPrivacy || 'public').toLowerCase();

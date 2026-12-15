@@ -6,7 +6,7 @@ import { getMonetizationService } from './monetizationService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
 import { countersManager } from '../utils/CountersManager.js';
-import { collection, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter, documentId } from "firebase/firestore";
+import { collection, doc, getDoc, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter, documentId } from "firebase/firestore";
 
 function enhanceError(error, defaultMessage) {
   const code = error?.code || 'unknown';
@@ -445,12 +445,18 @@ class UltimateSearchService {
   _filterPrivateAuthors(resultsByType) {
     const out = {};
     const postBacked = new Set(['posts', 'videos', 'images', 'polls', 'questions', 'audio', 'places']);
+    const viewerId = this._activeViewerId || this._resolveViewerId();
     for (const [type, hits] of Object.entries(resultsByType)) {
       if (!postBacked.has(type) || !Array.isArray(hits)) {
         out[type] = hits;
         continue;
       }
-      out[type] = hits.filter((hit) => hit && hit.authorIsPrivate !== true);
+      out[type] = hits.filter((hit) => (
+        hit && (
+          hit.authorIsPrivate !== true
+          || (viewerId && UltimateSearchService._hitAuthorId(hit, type) === viewerId)
+        )
+      ));
     }
     return out;
   }
@@ -650,7 +656,10 @@ class UltimateSearchService {
         const viewerId = this._resolveViewerId(options);
         const blocked = await this._getBlockedUserIds(viewerId);
         const filteredItems = this._filterBlockedItems(cached.items, blocked)
-          .filter((item) => item?.raw?.authorIsPrivate !== true);
+          .filter((item) => (
+            item?.raw?.authorIsPrivate !== true
+            || (viewerId && UltimateSearchService._hitAuthorId(item.raw || {}, item.type) === viewerId)
+          ));
         return { ...cached, items: filteredItems, cached: true };
       }
     }
@@ -681,6 +690,8 @@ class UltimateSearchService {
       // optional ranking layer for posts/videos: a Spark deployment has no
       // Functions indexer, so a users index can be stale or partial and would
       // hide real accounts (and their content) outside the indexed region.
+      const resolvedViewerId = this._resolveViewerId(options);
+      this._activeViewerId = resolvedViewerId;
       const hasFallbackCursor = Boolean(cursorByIndex && Object.keys(cursorByIndex).length > 0);
       const algoliaSupported = indices.length > 0 && indices.every((idx) => ['posts', 'videos'].includes(idx));
       if (this.client && algoliaSupported && !hasFallbackCursor) {
@@ -700,6 +711,7 @@ class UltimateSearchService {
               filters,
               facetFilters,
               sortBy,
+              viewerId: resolvedViewerId,
             });
             if (isStale()) return { success: false, aborted: true, items: [] };
             for (const idx of emptyIndices) {
@@ -713,7 +725,7 @@ class UltimateSearchService {
         } catch (algoliaError) {
           if (isStale()) return { success: false, aborted: true, items: [] };
           if (SEARCH_CONFIG.FIRESTORE_FALLBACK.ENABLED) {
-            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy });
+            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy, viewerId: resolvedViewerId });
             if (isStale()) return { success: false, aborted: true, items: [] };
             resultsByType = fallbackResult.resultsByType;
             nextCursorByIndex = fallbackResult.nextCursorByIndex;
@@ -724,7 +736,7 @@ class UltimateSearchService {
         }
       } else {
         // Strict fallback when credentials aren't defined or category is Firestore-native
-        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy });
+        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy, viewerId: resolvedViewerId });
         if (isStale()) return { success: false, aborted: true, items: [] };
         resultsByType = fallbackResult.resultsByType;
         nextCursorByIndex = fallbackResult.nextCursorByIndex;
@@ -740,6 +752,7 @@ class UltimateSearchService {
       // Moderation enforcement: a blocked pair (either direction) must not
       // surface in results. Applied before fusion so ranking sees the real set.
       const viewerId = this._resolveViewerId(options);
+      this._activeViewerId = viewerId;
       const blockedIds = await this._getBlockedUserIds(viewerId);
       resultsByType = this._filterBlockedHits(resultsByType, blockedIds);
       resultsByType = this._filterPrivateAuthors(resultsByType);
@@ -955,11 +968,12 @@ class UltimateSearchService {
   }
 
   // FIRESTORE FALLBACK
-  async _firestoreFallbackSearch(query, indices, { hitsPerPage, cursorByIndex, filters, facetFilters, sortBy } = {}) {
+  async _firestoreFallbackSearch(query, indices, { hitsPerPage, cursorByIndex, filters, facetFilters, sortBy, viewerId = null } = {}) {
     const limitCount = Math.min(hitsPerPage, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_RESULTS);
     const resultsByType = {};
     const nextCursorByIndex = {};
-    const filterOpts = { filters, facetFilters, sortBy };
+    const effectiveViewerId = viewerId || this._activeViewerId || this._resolveViewerId();
+    const filterOpts = { filters, facetFilters, sortBy, viewerId: effectiveViewerId };
 
     const indexTasks = indices.map(async (baseIndex) => {
       let hits = [];
@@ -1041,14 +1055,14 @@ class UltimateSearchService {
     return { resultsByType, nextCursorByIndex };
   }
 
-  async _firestoreSearchUsers(queryStr, limitCount, cursorSnapshot, { facetFilters, sortBy } = {}) {
+  async _firestoreSearchUsers(queryStr, limitCount, cursorSnapshot, { facetFilters, sortBy, viewerId: explicitViewerId } = {}) {
     const usersRef = collection(this.firestore, 'users');
     const cleanQ = String(queryStr || '').trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const verifiedOnly = Array.isArray(facetFilters) && facetFilters.includes('isVerified:true');
     const isStringScanCursor = typeof cursorSnapshot === 'string' && cursorSnapshot.length > 0;
     const firestoreDocCursor = isStringScanCursor ? null : cursorSnapshot;
-    const viewerId = this._resolveViewerId();
+    const viewerId = explicitViewerId || this._resolveViewerId();
 
     const docMap = new Map();
     const snapshotById = new Map();
@@ -1310,27 +1324,71 @@ class UltimateSearchService {
         }
       }
 
+      // Ensure signed-in users can always find their own profile even if
+      // directory paging or missing searchTokens hasn't reached their UID yet.
+      if (viewerId && !docMap.has(viewerId) && typeof getDoc === 'function') {
+        try {
+          const selfSnap = await getDoc(doc(this.firestore, 'users', viewerId));
+          if (selfSnap?.exists?.()) {
+            addDocs([selfSnap]);
+          }
+        } catch (_selfErr) {
+          // Safe no-op in tests where firestore mock omits doc/getDoc
+        }
+      }
+
+      const doesUserDocMatch = (docItem) => {
+        if (!docItem) return false;
+        const d = typeof docItem.data === 'function' ? docItem.data() : docItem;
+        if (!d) return false;
+        if (tokens.length === 0) return true;
+        const infoScope = d?.privacy?.profileInfo || 'EVERYONE';
+        const infoPublic = docItem.id === viewerId || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+        const text = [
+          d.username, d.displayName, d.name, d.creatorCategory,
+          ...(infoPublic ? [d.firstName, d.lastName, d.bio, d.profession, d.location, d.country, d.state, d.city] : []),
+        ].filter(Boolean).join(' ').toLowerCase();
+        const indexedTokens = Array.isArray(d.searchTokens) ? d.searchTokens : [];
+        return tokens.some((tok) => {
+          const cleanTok = tok.replace(/[^a-z0-9]/g, '') || tok;
+          return text.includes(tok)
+            || (cleanTok && indexedTokens.includes(cleanTok))
+            || (cleanTok.length >= 2 && indexedTokens.some((st) => typeof st === 'string' && (st === cleanTok || st.startsWith(cleanTok))));
+        });
+      };
+
+      const countMatched = () => {
+        let count = callableHitMap.size;
+        for (const d of docMap.values()) {
+          if (doesUserDocMatch(d)) count += 1;
+        }
+        return count;
+      };
+
       let scan = null;
-      if (docMap.size + callableHitMap.size < limitCount) {
+      if (countMatched() < limitCount) {
         scan = await scanDirectoryPage(globalNextCursor || null);
       }
 
-      // Sweep deeper directory pages when indexed queries found nothing yet so
-      // legacy accounts without `searchTokens` remain discoverable globally.
+      // Sweep deeper directory pages when indexed queries + first scan page did
+      // not yield enough matches so cross-region/legacy accounts remain reachable.
       let effectiveScan = scan;
-      if (tokens.length > 0 && docMap.size === 0 && scan?.size === scanPageSize) {
-        const more = await scanDirectoryPages(
-          scan.lastId,
-          Math.max(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES - 1)
-        );
-        effectiveScan = {
-          docs: [...(scan.docs || []), ...(more.docs || [])],
-          size: more.size,
-          lastId: more.lastId || scan.lastId,
-          scanned: (scan.scanned || scan.size || 0) + (more.scanned || 0),
-        };
+      if (tokens.length > 0 && scan?.size === scanPageSize) {
+        const preMoreMatched = countMatched() + (scan.docs || []).filter(doesUserDocMatch).length;
+        if (preMoreMatched < limitCount) {
+          const more = await scanDirectoryPages(
+            scan.lastId,
+            Math.max(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES - 1)
+          );
+          effectiveScan = {
+            docs: [...(scan.docs || []), ...(more.docs || [])],
+            size: more.size,
+            lastId: more.lastId || scan.lastId,
+            scanned: (scan.scanned || scan.size || 0) + (more.scanned || 0),
+          };
+        }
       }
-      if (docMap.size + callableHitMap.size < limitCount && effectiveScan) {
+      if (countMatched() < limitCount && effectiveScan) {
         applyScanResult(effectiveScan);
       } else {
         globalHasMore = true;
@@ -1341,13 +1399,44 @@ class UltimateSearchService {
     }
 
     const docs = Array.from(docMap.values());
+    // Hydrate public profile_info/details when location/bio were stored in the
+    // scope-gated subdocument (N640) so cross-country/state matching and cards
+    // show real public location/bio even when searchTokens wasn't indexed yet.
+    const hydratedInfoById = new Map();
+    if (typeof getDoc === 'function') {
+      const infoTargets = docs.filter((d) => {
+        const raw = typeof d.data === 'function' ? d.data() : {};
+        const scope = raw?.privacy?.profileInfo || 'EVERYONE';
+        const isPublic = d.id === viewerId || scope === 'EVERYONE' || scope === 'everyone' || scope === 'public';
+        const hasInline = Boolean(raw.country || raw.state || raw.city || raw.location || raw.bio);
+        return isPublic && !hasInline;
+      }).slice(0, 25);
+      if (infoTargets.length > 0) {
+        await Promise.allSettled(infoTargets.map(async (d) => {
+          try {
+            const infoSnap = await getDoc(doc(this.firestore, 'users', d.id, 'profile_info', 'details'));
+            if (infoSnap?.exists?.()) {
+              hydratedInfoById.set(d.id, infoSnap.data() || {});
+            }
+          } catch {
+            // Safe no-op in mocked environments
+          }
+        }));
+      }
+    }
+
     const mergedHitMap = new Map(callableHitMap);
-    for (const doc of docs) {
-      const data = doc.data();
+    for (const docItem of docs) {
+      const baseData = docItem.data() || {};
+      const infoData = hydratedInfoById.get(docItem.id) || {};
+      const data = { ...infoData, ...baseData };
       // Check `profileInfo` visibility before letting descriptive card text
       // participate in matching or output (N640).
       const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
-      const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+      const infoPublic = docItem.id === viewerId || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+      const locPrivacy = String(data.locationPrivacy || 'public').toLowerCase();
+      const hideLoc = locPrivacy === 'hidden' && docItem.id !== viewerId;
+      const countryOnlyLoc = locPrivacy === 'country_only' && docItem.id !== viewerId;
 
       let score = 0;
       const uName = String(data.username || '').toLowerCase();
@@ -1357,10 +1446,13 @@ class UltimateSearchService {
       const last = infoPublic ? String(data.lastName || '').toLowerCase() : '';
       const bio = infoPublic ? String(data.bio || '').toLowerCase() : '';
       const prof = infoPublic ? String(data.profession || '').toLowerCase() : '';
-      const loc = infoPublic ? String(data.location || '').toLowerCase() : '';
-      const country = infoPublic ? String(data.country || '').toLowerCase() : '';
-      const state = infoPublic ? String(data.state || '').toLowerCase() : '';
-      const city = infoPublic ? String(data.city || '').toLowerCase() : '';
+      const country = infoPublic && !hideLoc ? String(data.country || '').toLowerCase() : '';
+      const state = infoPublic && !hideLoc && !countryOnlyLoc ? String(data.state || '').toLowerCase() : '';
+      const city = infoPublic && !hideLoc && !countryOnlyLoc ? String(data.city || '').toLowerCase() : '';
+      const rawLoc = infoPublic && !hideLoc
+        ? (countryOnlyLoc ? String(data.country || (String(data.location || '').split(',').pop() || '')).trim() : String(data.location || ''))
+        : '';
+      const loc = rawLoc.toLowerCase();
       const text = `${uName} ${dName} ${category} ${first} ${last} ${bio} ${prof} ${loc} ${country} ${state} ${city}`;
       const indexedTokens = Array.isArray(data.searchTokens) ? data.searchTokens : [];
 
@@ -1394,23 +1486,27 @@ class UltimateSearchService {
       }
       if (tokens.length === 0) score = 1 + Math.log10((data.followerCount || 0) + 1);
 
+      const displayLoc = infoPublic && !hideLoc
+        ? (rawLoc || [countryOnlyLoc ? '' : data.city, countryOnlyLoc ? '' : data.state, data.country].filter(Boolean).join(', '))
+        : '';
+
       const localHit = {
-        objectID: doc.id,
-        id: doc.id,
+        objectID: docItem.id,
+        id: docItem.id,
         ...data,
         bio: infoPublic ? (data.bio || '') : '',
-        location: infoPublic ? (data.location || '') : '',
-        country: infoPublic ? (data.country || '') : '',
-        state: infoPublic ? (data.state || '') : '',
-        city: infoPublic ? (data.city || '') : '',
+        location: displayLoc,
+        country: infoPublic && !hideLoc ? (data.country || '') : '',
+        state: infoPublic && !hideLoc && !countryOnlyLoc ? (data.state || '') : '',
+        city: infoPublic && !hideLoc && !countryOnlyLoc ? (data.city || '') : '',
         website: infoPublic ? (data.website || '') : '',
         tagline: infoPublic ? (data.tagline || '') : '',
         links: infoPublic ? (data.links || []) : [],
         _score: score,
       };
-      const existing = mergedHitMap.get(doc.id);
+      const existing = mergedHitMap.get(docItem.id);
       if (!existing || localHit._score > (existing._score || 0)) {
-        mergedHitMap.set(doc.id, existing ? { ...existing, ...localHit, _score: Math.max(localHit._score, existing._score || 0) } : localHit);
+        mergedHitMap.set(docItem.id, existing ? { ...existing, ...localHit, _score: Math.max(localHit._score, existing._score || 0) } : localHit);
       }
     }
 
@@ -1440,13 +1536,14 @@ class UltimateSearchService {
     };
   }
 
-  async _firestoreSearchPosts(queryStr, limitCount, cursorSnapshot, { typeFilter, filters } = {}) {
+  async _firestoreSearchPosts(queryStr, limitCount, cursorSnapshot, { typeFilter, filters, viewerId: explicitViewerId } = {}) {
     const postsRef = collection(this.firestore, 'posts');
     const rawQ = String(queryStr || '').trim();
     const isHashtagQuery = rawQ.startsWith('#');
     const cleanQ = rawQ.toLowerCase().replace(/^#/, '');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const resolvedType = typeFilter || (typeof filters === 'object' && filters?.contentType && filters.contentType !== 'all' ? filters.contentType.replace(/s$/, '') : null);
+    const viewerId = explicitViewerId || this._resolveViewerId();
     const docMap = new Map();
     const snapshotById = new Map();
     const addDocs = (arr) => {
@@ -1488,14 +1585,45 @@ class UltimateSearchService {
           firestoreLimit(limitCount)
         ))
       );
+      if (viewerId && !cursorSnapshot) {
+        primaryQueries.push(
+          getDocs(firestoreQuery(
+            postsRef,
+            where('authorId', '==', viewerId),
+            firestoreLimit(Math.min(Math.max(limitCount, 20), 40))
+          ))
+        );
+      }
       const settled = await Promise.allSettled(primaryQueries);
       for (const entry of settled) {
         if (entry.status === 'fulfilled' && !entry.value.empty) {
-          addDocs(entry.value.docs);
-          if (!lastSnapshot) lastSnapshot = entry.value.docs[entry.value.docs.length - 1];
+          const filteredDocs = entry.value.docs.filter((d) => {
+            const p = d.data() || {};
+            return p.status === 'published' && p.isDeleted !== true && (!resolvedType || p.type === resolvedType);
+          });
+          addDocs(filteredDocs);
+          if (!lastSnapshot && entry.value.docs.length > 0) {
+            lastSnapshot = entry.value.docs[entry.value.docs.length - 1];
+          }
         } else if (entry.status === 'rejected') {
           logger.debug('[Search] indexed post query note; falling back cleanly', { error: entry.reason?.message });
         }
+      }
+    }
+
+    if (docMap.size === 0 && viewerId && !cursorSnapshot && tokens.length === 0) {
+      try {
+        const ownSnap = await getDocs(firestoreQuery(
+          postsRef,
+          where('authorId', '==', viewerId),
+          firestoreLimit(Math.min(Math.max(limitCount, 15), 25))
+        ));
+        addDocs(ownSnap.docs.filter((d) => {
+          const p = d.data() || {};
+          return p.status === 'published' && p.isDeleted !== true && (!resolvedType || p.type === resolvedType);
+        }));
+      } catch (_ownErr) {
+        logger.debug('[Search] author-scoped post read skipped', { error: _ownErr?.message });
       }
     }
 
@@ -1623,13 +1751,14 @@ class UltimateSearchService {
     return { hits: limited, lastSnapshot };
   }
 
-  async _firestoreSearchVideos(queryStr, limitCount, cursorSnapshot) {
+  async _firestoreSearchVideos(queryStr, limitCount, cursorSnapshot, { viewerId: explicitViewerId } = {}) {
     const postsRef = collection(this.firestore, 'posts');
     const videosRef = collection(this.firestore, 'videos');
     const rawQ = String(queryStr || '').trim();
     const isHashtagQuery = rawQ.startsWith('#');
     const cleanQ = rawQ.toLowerCase().replace(/^#/, '');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
+    const viewerId = explicitViewerId || this._resolveViewerId();
     let postDocs = [];
     let legacyDocs = [];
     let lastSnapshot = null;
@@ -1672,6 +1801,15 @@ class UltimateSearchService {
         ))
       );
     }
+    if (viewerId && !cursorSnapshot) {
+      videoPrimaryTasks.push(
+        getDocs(firestoreQuery(
+          postsRef,
+          where('authorId', '==', viewerId),
+          firestoreLimit(Math.min(Math.max(limitCount, 20), 40))
+        ))
+      );
+    }
 
     const videoSettled = await Promise.allSettled(videoPrimaryTasks);
     if (videoSettled[0]?.status === 'fulfilled') {
@@ -1681,6 +1819,8 @@ class UltimateSearchService {
     for (const res of videoSettled.slice(1)) {
       if (res.status === 'fulfilled' && !res.value.empty) {
         for (const d of res.value.docs) {
+          const p = d.data() || {};
+          if (p.status !== 'published' || p.isDeleted === true || p.type !== 'video') continue;
           if (!postDocMap.has(d.id)) postDocMap.set(d.id, d);
         }
         if (!lastSnapshot) lastSnapshot = res.value.docs[res.value.docs.length - 1];

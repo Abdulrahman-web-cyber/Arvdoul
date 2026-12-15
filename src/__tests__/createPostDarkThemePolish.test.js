@@ -22,12 +22,20 @@ const listCreatePostModules = () => {
 };
 
 describe('CreatePost dark-theme surface & contrast refinement', () => {
-  test('defines elevated midnight glass and well tokens with dark color-scheme selects', () => {
+  test('defines elevated solid midnight-navy surface and well tokens without dark glass blur', () => {
     const constantsSrc = read('src/screens/CreatePost/createPostConstants.js');
     expect(constantsSrc).toContain('export const SURFACE_WELL_CLASS');
-    expect(constantsSrc).toContain('dark:bg-[#0A1332]/84');
-    expect(constantsSrc).toContain('dark:bg-[#0E193F]/88');
+    expect(constantsSrc).toContain('dark:bg-[#0A1332]');
+    expect(constantsSrc).toContain('dark:bg-[#0E193F]');
+    expect(constantsSrc).toContain('dark:bg-[#0F1B44]');
+    expect(constantsSrc).not.toContain('backdrop-blur');
+    expect(constantsSrc).not.toMatch(/dark:bg-\[#0A1332\]\//);
+    expect(constantsSrc).not.toMatch(/dark:bg-\[#0E193F\]\//);
     expect(constantsSrc).toContain('dark:[color-scheme:dark]');
+
+    const createPostSrc = read('src/screens/CreatePost.jsx');
+    expect(createPostSrc).not.toContain('backdrop-blur');
+    expect(createPostSrc).not.toMatch(/dark:bg-\[#[^\]]+\]\//);
 
     const editorConstSrc = read('src/screens/CreatePost/editorConstants.js');
     expect(editorConstSrc).toContain('brandRgba(0.25)');

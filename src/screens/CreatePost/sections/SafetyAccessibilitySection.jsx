@@ -116,7 +116,7 @@ export default function SafetyAccessibilitySection() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer">
+        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer">
           <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
             Sensitive media gate
           </span>
@@ -128,7 +128,7 @@ export default function SafetyAccessibilitySection() {
           />
         </label>
 
-        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer">
+        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer">
           <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
             Original / licensed rights
           </span>
@@ -140,7 +140,7 @@ export default function SafetyAccessibilitySection() {
           />
         </label>
 
-        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer">
+        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer">
           <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
             Allow auto-translation
           </span>

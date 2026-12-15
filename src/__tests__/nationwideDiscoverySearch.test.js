@@ -253,3 +253,56 @@ test('empty-query global browse falls back to createdAt for users without follow
   expect(res.hits.map((h) => h.id)).toContain('u_recent_global');
 });
 
+test('viewer can always search and find their own profile and own posts (even if account is private)', async () => {
+  collections.users.push(makeUser('u_self', {
+    username: 'my_own_handle',
+    displayName: 'My Self Account',
+    displayNameLower: 'my self account',
+    accountStatus: 'active',
+    isPrivate: true,
+    searchTokens: ['my', 'self', 'account', 'lagos', 'nigeria'],
+  }));
+  collections.posts.push(makeUser('post_own_private', {
+    authorId: 'u_self',
+    authorName: 'My Self Account',
+    content: 'My cross-state announcement in Kaduna',
+    searchTokens: ['cross', 'state', 'announcement', 'kaduna'],
+    authorIsPrivate: true,
+    visibility: 'public',
+    status: 'published',
+    isDeleted: false,
+    createdAt: 1706000000000,
+  }));
+
+  const svc = getSearchService();
+  const userRes = await svc.search('my_own_handle', { indices: ['users'], userId: 'u_self', cache: false });
+  expect(userRes.items.map((i) => i.id)).toContain('u_self');
+
+  const postRes = await svc.search('kaduna', { indices: ['posts'], userId: 'u_self', cache: false });
+  expect(postRes.items.map((i) => i.id)).toContain('post_own_private');
+});
+
+test('buildUserSearchTokens indexes state/country even alongside long bios and preserves IDENTITY_INFO_FIELDS parity', async () => {
+  const { buildUserSearchTokens } = await import('../utils/searchTokens.js');
+  const { IDENTITY_INFO_FIELDS } = await import('../services/profileReadModel.js');
+  expect(IDENTITY_INFO_FIELDS).toContain('state');
+
+  const longBio = Array.from({ length: 24 }, (_, idx) => `engineeringword${idx}`).join(' ');
+  const tokens = buildUserSearchTokens({
+    username: 'crossregion_user',
+    displayName: 'Cross Region Explorer',
+    firstName: 'Tunde',
+    lastName: 'Bello',
+    city: 'Austin',
+    state: 'Texas',
+    country: 'United States',
+    bio: longBio,
+    locationPrivacy: 'public',
+  });
+  expect(tokens).toContain('texas');
+  expect(tokens).toContain('austin');
+  expect(tokens).toContain('united');
+  expect(tokens).toContain('states');
+});
+
+

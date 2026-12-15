@@ -34,12 +34,14 @@ export function useFeedCardHydration(posts, viewerUid) {
   const requestSeqRef = useRef(0);
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef(null);
+  const recentFollowMutationsRef = useRef(new Map());
 
   if (lastViewerUidRef.current !== (viewerUid || null)) {
     lastViewerUidRef.current = viewerUid || null;
     resolvedPostIdsRef.current = new Set();
     resolvedAuthorIdsRef.current = new Set();
     resolvedRingAuthorIdsRef.current = new Set();
+    recentFollowMutationsRef.current = new Map();
   }
 
   const pendingPostIds = [];
@@ -167,10 +169,16 @@ export function useFeedCardHydration(posts, viewerUid) {
 
       if (authorIds.length > 0 && edgesRes.status === 'fulfilled' && edgesRes.value instanceof Map) {
         const edgeMap = edgesRes.value;
+        const now = Date.now();
         authorIds.forEach((id) => resolvedAuthorIdsRef.current.add(id));
         setFollowStateByAuthorId((prev) => {
           const next = { ...prev };
           for (const authorId of authorIds) {
+            const recentMut = recentFollowMutationsRef.current.get(authorId);
+            if (recentMut && now - recentMut.at < 30000) {
+              next[authorId] = recentMut.followState;
+              continue;
+            }
             const edge = edgeMap.get(authorId);
             if (!edge) continue;
             next[authorId] = edge.isFollowing
@@ -186,6 +194,11 @@ export function useFeedCardHydration(posts, viewerUid) {
         setIsFollowerByAuthorId((prev) => {
           const next = { ...prev };
           for (const authorId of authorIds) {
+            const recentMut = recentFollowMutationsRef.current.get(authorId);
+            if (recentMut && now - recentMut.at < 30000 && typeof recentMut.isFollower === 'boolean') {
+              next[authorId] = recentMut.isFollower;
+              continue;
+            }
             const edge = edgeMap.get(authorId);
             if (!edge) continue;
             next[authorId] = Boolean(edge.isFollower);
@@ -268,6 +281,16 @@ export function useFeedCardHydration(posts, viewerUid) {
       const detail = evt?.detail;
       if (!detail?.targetUserId || !detail?.followState) return;
       resolvedAuthorIdsRef.current.add(detail.targetUserId);
+      const resolvedIsFollower = typeof detail.isFollower === 'boolean'
+        ? detail.isFollower
+        : detail.followState === 'follow_back'
+          ? true
+          : undefined;
+      recentFollowMutationsRef.current.set(detail.targetUserId, {
+        at: Date.now(),
+        followState: detail.followState,
+        isFollower: resolvedIsFollower,
+      });
       setFollowStateByAuthorId((prev) => ({
         ...prev,
         [detail.targetUserId]: detail.followState,

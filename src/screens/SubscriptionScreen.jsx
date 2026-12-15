@@ -139,6 +139,9 @@ export default function SubscriptionScreen() {
         if (res?.success) {
           setCurrentSubscription(tier.id);
           toast.success(`Membership updated to ${tier.name}.`);
+          window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', {
+            detail: { userId: user.uid, source: 'subscription_screen' },
+          }));
           await loadSubscription();
         } else {
           toast.error('Could not switch subscription tier.');
@@ -153,15 +156,20 @@ export default function SubscriptionScreen() {
     setSelectedTier(tier);
   }, [coinPurchasesEnabled, user?.uid, navigate, currentSubscription, confirm, loadSubscription]);
 
-  const confirmSubscription = useCallback(async (paymentMethodId) => {
+  const confirmSubscription = useCallback(async (paymentMethodId, helpers = {}) => {
     if (!selectedTier || loading) return;
     setLoading(selectedTier.id);
     try {
-      const res = await createSubscription(selectedTier.id, paymentMethodId);
+      const res = await createSubscription(selectedTier.id, paymentMethodId, helpers);
       if (res?.success) {
         setCurrentSubscription(selectedTier.id);
         toast.success(`Subscribed to ${selectedTier.name}! Coins credited.`);
         setSelectedTier(null);
+        if (user?.uid) {
+          window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', {
+            detail: { userId: user.uid, source: 'subscription_screen' },
+          }));
+        }
         await loadSubscription();
       } else {
         throw new Error(res?.message || 'Subscription could not be completed.');
@@ -169,7 +177,7 @@ export default function SubscriptionScreen() {
     } finally {
       setLoading(null);
     }
-  }, [selectedTier, loading, loadSubscription]);
+  }, [selectedTier, loading, loadSubscription, user?.uid]);
 
   const handleCancel = useCallback(async () => {
     if (!user?.uid) return;
@@ -192,12 +200,13 @@ export default function SubscriptionScreen() {
       }
       setShowManage(false);
       toast.success('Subscription will end at the end of your billing period');
+      await loadSubscription();
     } catch (error) {
       toast.error(error?.message || 'Failed to cancel subscription');
     } finally {
       setLoading(null);
     }
-  }, [user?.uid, confirm]);
+  }, [user?.uid, confirm, loadSubscription]);
 
   const handleManage = useCallback(() => {
     setShowManage((prev) => !prev);
@@ -532,6 +541,7 @@ export default function SubscriptionScreen() {
         title={selectedTier ? `Subscribe to ${selectedTier.name}` : 'Subscribe'}
         amountLabel={selectedTier ? `${selectedTier.price}${selectedTier.period}` : ''}
         amountCents={selectedTier?.priceUsdCents}
+        currency="usd"
         onConfirm={confirmSubscription}
         onClose={() => {
           if (!loading) setSelectedTier(null);

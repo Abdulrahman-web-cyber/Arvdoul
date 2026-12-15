@@ -496,7 +496,7 @@ class UltimateStoryService {
       this._emitQueueChanged(queuedOwner);
       return { success: true, queued: true };
     }
-    const currentUser = this.auth.currentUser;
+    const currentUser = this.auth?.currentUser || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser : null) || null;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Authentication required');
     await this.rateLimiter.checkLimit(currentUser.uid, 'CREATE_STORY');
 
@@ -812,18 +812,26 @@ class UltimateStoryService {
     } catch (callableErr) {
       const code = String(callableErr?.code || '').toLowerCase();
       const message = String(callableErr?.message || '').toLowerCase();
-      const isTransient =
-        code.includes('not-found') ||
-        code.includes('unimplemented') ||
-        code.includes('unavailable') ||
-        code.includes('internal') ||
-        code.includes('deadline-exceeded') ||
-        code.includes('network') ||
-        message.includes('failed to fetch') ||
-        message.includes('networkerror') ||
-        message.includes('load failed') ||
+      const isCallableAuthOrOriginMismatch =
+        code.includes('unauthenticated') ||
+        code.includes('permission-denied') ||
         message.includes('cors');
-      if (!isTransient) {
+      if (isCallableAuthOrOriginMismatch && typeof currentUser?.getIdToken === 'function') {
+        await currentUser.getIdToken(true).catch(() => null);
+      }
+      const canFallbackToDirect =
+        !code.includes('invalid-argument') &&
+        (isCallableAuthOrOriginMismatch ||
+          code.includes('not-found') ||
+          code.includes('unimplemented') ||
+          code.includes('unavailable') ||
+          code.includes('internal') ||
+          code.includes('deadline-exceeded') ||
+          code.includes('network') ||
+          message.includes('failed to fetch') ||
+          message.includes('networkerror') ||
+          message.includes('load failed'));
+      if (!canFallbackToDirect) {
         await this.deleteAbandonedMedia(mediaInfo?.path);
         emitState(VIBE_UPLOAD_STATES.FAILED, { error: callableErr?.message });
         throw callableErr;
@@ -1076,14 +1084,29 @@ class UltimateStoryService {
       if (ops.length > 0) await Promise.all(ops);
     };
 
-    if (typeof this.fs.writeBatch === 'function') {
-      const batch = this.fs.writeBatch(this.firestore);
-      batch.set(storyRef, storyPayload);
-      await writeSubdocs(batch);
-      await batch.commit();
-    } else {
-      await this.fs.setDoc(storyRef, storyPayload);
-      await writeSubdocs(null);
+    const commitDirectPublish = async () => {
+      if (typeof this.fs.writeBatch === 'function') {
+        const batch = this.fs.writeBatch(this.firestore);
+        batch.set(storyRef, storyPayload);
+        await writeSubdocs(batch);
+        await batch.commit();
+      } else {
+        await this.fs.setDoc(storyRef, storyPayload);
+        await writeSubdocs(null);
+      }
+    };
+
+    try {
+      await commitDirectPublish();
+    } catch (err) {
+      const code = String(err?.code || '').toLowerCase();
+      const sessionUser = this.auth?.currentUser || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser : null);
+      if ((code.includes('permission-denied') || code.includes('unauthenticated')) && typeof sessionUser?.getIdToken === 'function') {
+        await sessionUser.getIdToken(true).catch(() => null);
+        await commitDirectPublish();
+      } else {
+        throw err;
+      }
     }
 
     return { success: true, storyId: story.id, stickersMaterialized: true, directPublished: true };
@@ -1400,36 +1423,42 @@ class UltimateStoryService {
       }
 
       const storiesCol = this.fs.collection(this.firestore, 'stories');
-      const runAudienceChunks = async (ids, visibilityValue, chunkLimit) => {
+      // Issue bounded per-peer equality queries (`userId == peerId`) instead of
+      // `userId in [...]`: Firestore Security Rules can statically prove
+      // `followEdgeExists(uid(), peerId)` and `friend_pairs` checks only when
+      // `userId` is bound to a single literal id per query.
+      const runAudienceChunks = async (ids, visibilityValue, perPeerLimit) => {
         if (!ids.length) return [];
-        const chunks = [];
-        // 90 ids = 9 `in` queries. The previous 30-id cap silently dropped every
-        // friend past the thirtieth, so a large friend list never saw their
-        // connections-only Vibes on a Spark deployment (no server fan-out).
-        for (let i = 0; i < Math.min(ids.length, 90); i += 10) {
-          chunks.push(ids.slice(i, i + 10));
+        const cappedIds = ids.slice(0, 90);
+        const rows = [];
+        const CONCURRENCY = 15;
+        for (let i = 0; i < cappedIds.length; i += CONCURRENCY) {
+          const slice = cappedIds.slice(i, i + CONCURRENCY);
+          const snaps = await Promise.all(
+            slice.map((peerId) => {
+              const orderedQ = this.fs.query(
+                storiesCol,
+                this.fs.where('userId', '==', peerId),
+                this.fs.where('visibility', '==', visibilityValue),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.orderBy('createdAt', 'desc'),
+                this.fs.limit(perPeerLimit)
+              );
+              const fallbackQ = this.fs.query(
+                storiesCol,
+                this.fs.where('userId', '==', peerId),
+                this.fs.where('visibility', '==', visibilityValue),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.limit(perPeerLimit)
+              );
+              return this.fs.getDocs(orderedQ).catch(() => this.fs.getDocs(fallbackQ)).catch(() => ({ docs: [] }));
+            })
+          );
+          snaps.forEach((s) => {
+            (s?.docs || []).forEach((d) => rows.push({ id: d.id, ...d.data() }));
+          });
         }
-        const snaps = await Promise.all(
-          chunks.map((chunk) => {
-            const orderedQ = this.fs.query(
-              storiesCol,
-              this.fs.where('userId', 'in', chunk),
-              this.fs.where('visibility', '==', visibilityValue),
-              this.fs.where('isDeleted', '==', false),
-              this.fs.orderBy('createdAt', 'desc'),
-              this.fs.limit(chunkLimit)
-            );
-            const fallbackQ = this.fs.query(
-              storiesCol,
-              this.fs.where('userId', 'in', chunk),
-              this.fs.where('visibility', '==', visibilityValue),
-              this.fs.where('isDeleted', '==', false),
-              this.fs.limit(chunkLimit)
-            );
-            return this.fs.getDocs(orderedQ).catch(() => this.fs.getDocs(fallbackQ)).catch(() => ({ docs: [] }));
-          })
-        );
-        return snaps.flatMap((s) => (s?.docs || []).map((d) => ({ id: d.id, ...d.data() })));
+        return rows;
       };
 
       const selectedOrderedQ = this.fs.query(

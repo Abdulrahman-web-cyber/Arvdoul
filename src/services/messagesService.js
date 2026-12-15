@@ -1097,20 +1097,52 @@ class UltimateMessagingService {
    *  lists; fails open (empty set) so a graph hiccup cannot blank the inbox. */
   async _getBlockedPairs(userId) {
     if (!userId) return new Set();
+    const blockedIds = new Set();
+    let blockedOk = false;
+    let blockedByOk = false;
     try {
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const graph = getSocialGraphService();
-      const [blocked, blockedBy] = await Promise.all([
-        graph.listEdges(userId, 'blocked', { limit: 500 }),
-        graph.listEdges(userId, 'blocked_by', { limit: 500 }),
+      const [blockedRes, blockedByRes] = await Promise.allSettled([
+        graph.listEdges(userId, 'blocked', { limit: 100 }),
+        graph.listEdges(userId, 'blocked_by', { limit: 100 }),
       ]);
-      return new Set([...(blocked.ids || []), ...(blockedBy.ids || [])]);
+      if (blockedRes.status === 'fulfilled') {
+        blockedOk = true;
+        (blockedRes.value?.ids || []).forEach((id) => blockedIds.add(id));
+      } else {
+        logger.warn('[messagesService] blocked-out list unavailable for inbox filter', {
+          error: blockedRes.reason?.message,
+        });
+      }
+      if (blockedByRes.status === 'fulfilled') {
+        blockedByOk = true;
+        (blockedByRes.value?.ids || []).forEach((id) => blockedIds.add(id));
+      } else {
+        logger.warn('[messagesService] blocked-by list unavailable for inbox filter', {
+          error: blockedByRes.reason?.message,
+        });
+      }
     } catch (err) {
-      // The inbox is a safety surface: if the block graph cannot be read, fail
-      // closed instead of showing a blocked pair's conversation.
-      logger.error('[messagesService] blocked-pair read failed; withholding inbox', { error: err?.message });
-      throw err;
+      logger.warn('[messagesService] blocked-pair graph lookup unavailable; using warm fallback', {
+        error: err?.message,
+      });
     }
+    if (!blockedOk || !blockedByOk) {
+      try {
+        const { readWarmSafetyGraph } = await import('../utils/localContentCache.js');
+        const warm = readWarmSafetyGraph(userId);
+        if (!blockedOk && Array.isArray(warm?.blockedIds)) {
+          warm.blockedIds.forEach((id) => blockedIds.add(id));
+        }
+        if (!blockedByOk && Array.isArray(warm?.blockedByIds)) {
+          warm.blockedByIds.forEach((id) => blockedIds.add(id));
+        }
+      } catch {
+        // Warm cache fallback is best-effort only.
+      }
+    }
+    return blockedIds;
   }
 
   /** True when a 1:1 conversation is between a blocked pair (either direction).
@@ -2684,13 +2716,14 @@ class UltimateMessagingService {
       );
 
       let fallbackUnsub = null;
+      let retriedAuthRefresh = false;
       const handleSnapshot = async (snap, sortClientSide = false) => {
         if (tornDown) return;
         const gen = ++enrichGeneration;
         try {
           const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
           const blockedPairs = (!options.includeHidden && hasDirect)
-            ? await this._getBlockedPairs(userId)
+            ? await this._getBlockedPairs(userId).catch(() => new Set())
             : new Set();
           if (tornDown || gen !== enrichGeneration) return;
 
@@ -2786,7 +2819,7 @@ class UltimateMessagingService {
         this.fs.onSnapshot(
           targetQuery,
           (snap) => handleSnapshot(snap, isFallback),
-          (err) => {
+          async (err) => {
             const code = String(err?.code || '').toLowerCase();
             const msg = String(err?.message || '').toLowerCase();
             if (!isFallback && !tornDown && !fallbackUnsub && (code.includes('failed-precondition') || msg.includes('index'))) {
@@ -2803,6 +2836,23 @@ class UltimateMessagingService {
               fallbackUnsub = attachInboxListener(simpleQ, true);
               unsubscribe = fallbackUnsub;
               return;
+            }
+            const isAuthStale = (code.includes('permission-denied') || code.includes('unauthenticated')) && !retriedAuthRefresh;
+            const currentAuthUser = this.auth?.currentUser || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser : null);
+            if (isAuthStale && !tornDown && typeof currentAuthUser?.getIdToken === 'function') {
+              retriedAuthRefresh = true;
+              callback({ success: false, state: 'reconnecting', error: null });
+              try {
+                await currentAuthUser.getIdToken(true);
+                if (tornDown) return;
+                if (typeof unsubscribe === 'function') {
+                  try { unsubscribe(); } catch { /* noop */ }
+                }
+                unsubscribe = attachInboxListener(targetQuery, isFallback);
+                return;
+              } catch (tokenErr) {
+                logger.warn('[messagesService] inbox token refresh retry failed', { error: tokenErr?.message });
+              }
             }
             logger.warn(
               isFallback ? '[messagesService] inbox fallback subscription error' : '[messagesService] inbox subscription error',

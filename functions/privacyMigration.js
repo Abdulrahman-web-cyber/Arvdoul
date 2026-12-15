@@ -41,7 +41,7 @@ const PRIVATE_FIELDS = [
 // Must stay in step with IDENTITY_INFO_FIELDS in
 // src/services/profileReadModel.js plus `links` in userService.
 const IDENTITY_FIELDS = [
-  'bio', 'location', 'locationCoordinates', 'city', 'country', 'address',
+  'bio', 'location', 'locationCoordinates', 'city', 'state', 'country', 'address',
   'website', 'websiteUrl', 'tagline', 'pronouns', 'profession', 'education',
   'firstName', 'lastName', 'birthday', 'dob', 'birthDate', 'dateOfBirth',
   'birthdate', 'gender', 'links',

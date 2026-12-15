@@ -7,23 +7,33 @@ import { logger } from '../utils/Logger.js';
 
 const isBrowser = typeof window !== 'undefined';
 
+const isTestRuntime = () => typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
+let _remoteAdConfigOverrides = {};
+
+export function setRemoteAdConfigOverrides(overrides = {}) {
+  _remoteAdConfigOverrides = overrides && typeof overrides === 'object' ? { ...overrides } : {};
+}
+
 export function getAdNetworkConfig() {
   try {
     const env = import.meta.env || {};
+    const remote = _remoteAdConfigOverrides || {};
+    const pick = (envKey, remoteKey) => String(env[envKey] || remote[remoteKey] || '').trim();
+    const testingRaw = env.VITE_ADMOB_TESTING !== undefined ? env.VITE_ADMOB_TESTING : remote.testingMode;
     return {
-      adMobAppId: String(env.VITE_ADMOB_APP_ID || '').trim(),
-      appOpenId: String(env.VITE_ADMOB_APP_OPEN_ID || '').trim(),
-      bannerId: String(env.VITE_ADMOB_BANNER_ID || '').trim(),
-      interstitialId: String(env.VITE_ADMOB_INTERSTITIAL_ID || '').trim(),
-      nativeAdId: String(env.VITE_ADMOB_NATIVE_ID || '').trim(),
-      rewardedId: String(env.VITE_ADMOB_REWARDED_ID || '').trim(),
-      testingMode: String(env.VITE_ADMOB_TESTING || '').trim().toLowerCase() === 'true',
-      adSenseClientId: String(env.VITE_ADSENSE_CLIENT_ID || '').trim(),
-      adSenseSlotFeed: String(env.VITE_ADSENSE_SLOT_FEED || '').trim(),
-      adSenseSlotSearch: String(env.VITE_ADSENSE_SLOT_SEARCH || '').trim(),
-      adSenseSlotCoins: String(env.VITE_ADSENSE_SLOT_COINS || '').trim(),
-      adSenseSlotExplore: String(env.VITE_ADSENSE_SLOT_EXPLORE || '').trim(),
-      adSenseSlotSparks: String(env.VITE_ADSENSE_SLOT_SPARKS || '').trim(),
+      adMobAppId: pick('VITE_ADMOB_APP_ID', 'adMobAppId'),
+      appOpenId: pick('VITE_ADMOB_APP_OPEN_ID', 'appOpenId'),
+      bannerId: pick('VITE_ADMOB_BANNER_ID', 'bannerId'),
+      interstitialId: pick('VITE_ADMOB_INTERSTITIAL_ID', 'interstitialId'),
+      nativeAdId: pick('VITE_ADMOB_NATIVE_ID', 'nativeAdId'),
+      rewardedId: pick('VITE_ADMOB_REWARDED_ID', 'rewardedId'),
+      testingMode: String(testingRaw || '').trim().toLowerCase() === 'true',
+      adSenseClientId: pick('VITE_ADSENSE_CLIENT_ID', 'adSenseClientId'),
+      adSenseSlotFeed: pick('VITE_ADSENSE_SLOT_FEED', 'adSenseSlotFeed'),
+      adSenseSlotSearch: pick('VITE_ADSENSE_SLOT_SEARCH', 'adSenseSlotSearch'),
+      adSenseSlotCoins: pick('VITE_ADSENSE_SLOT_COINS', 'adSenseSlotCoins'),
+      adSenseSlotExplore: pick('VITE_ADSENSE_SLOT_EXPLORE', 'adSenseSlotExplore'),
+      adSenseSlotSparks: pick('VITE_ADSENSE_SLOT_SPARKS', 'adSenseSlotSparks'),
     };
   } catch {
     return {
@@ -55,6 +65,90 @@ class AdMobService {
     this._activeBannerSignature = null;
     this._interstitialPrepared = false;
     this._rewardedPrepared = false;
+    this._firebaseSyncPromise = null;
+  }
+
+  async syncFirebaseAdConfig() {
+    if (!isBrowser) return {};
+    if (this._firebaseSyncPromise) return this._firebaseSyncPromise;
+
+    this._firebaseSyncPromise = (async () => {
+      const merged = {};
+      try {
+        const fb = await import('../firebase/firebase.js');
+        if (typeof fb.getRemoteConfigInstance === 'function') {
+          const rc = await fb.getRemoteConfigInstance().catch(() => null);
+          if (rc) {
+            const { getValue } = await import('firebase/remote-config');
+            const rcKeys = [
+              ['admob_app_id', 'adMobAppId'],
+              ['admob_app_open_id', 'appOpenId'],
+              ['admob_banner_id', 'bannerId'],
+              ['admob_interstitial_id', 'interstitialId'],
+              ['admob_native_id', 'nativeAdId'],
+              ['admob_rewarded_id', 'rewardedId'],
+              ['adsense_client_id', 'adSenseClientId'],
+              ['adsense_slot_feed', 'adSenseSlotFeed'],
+              ['adsense_slot_search', 'adSenseSlotSearch'],
+              ['adsense_slot_coins', 'adSenseSlotCoins'],
+              ['adsense_slot_explore', 'adSenseSlotExplore'],
+              ['adsense_slot_sparks', 'adSenseSlotSparks'],
+            ];
+            for (const [rcKey, targetKey] of rcKeys) {
+              const val = String(getValue(rc, rcKey)?.asString?.() || '').trim();
+              if (val) merged[targetKey] = val;
+            }
+          }
+        }
+
+        const authInst = typeof fb.getAuthInstance === 'function' ? await fb.getAuthInstance().catch(() => null) : null;
+        if (authInst?.currentUser?.uid && typeof fb.getFirestoreInstance === 'function') {
+          const firestore = await fb.getFirestoreInstance().catch(() => null);
+          if (firestore) {
+            const { doc, getDoc } = await import('firebase/firestore');
+            const snap = await getDoc(doc(firestore, 'config', 'ads')).catch(() => null);
+            if (snap?.exists?.()) {
+              const data = snap.data() || {};
+              const fields = [
+                'adMobAppId', 'appOpenId', 'bannerId', 'interstitialId',
+                'nativeAdId', 'rewardedId', 'testingMode', 'adSenseClientId',
+                'adSenseSlotFeed', 'adSenseSlotSearch', 'adSenseSlotCoins',
+                'adSenseSlotExplore', 'adSenseSlotSparks',
+              ];
+              for (const k of fields) {
+                if (data[k] !== undefined && data[k] !== null && String(data[k]).trim() !== '') {
+                  merged[k] = data[k];
+                }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        logger.debug('[AdMobService] Firebase ad config sync skipped:', err?.message);
+      }
+
+      if (Object.keys(merged).length > 0) {
+        setRemoteAdConfigOverrides(merged);
+      }
+      return merged;
+    })().finally(() => {
+      this._firebaseSyncPromise = null;
+    });
+
+    return this._firebaseSyncPromise;
+  }
+
+  async _trackFirebaseAdEvent(eventName, params = {}) {
+    if (!isBrowser || isTestRuntime()) return;
+    try {
+      const { logAnalyticsEvent } = await import('../firebase/firebase.js');
+      await logAnalyticsEvent(eventName, {
+        ...params,
+        ad_platform: this._getNativePlugin() ? 'admob' : 'adsense',
+      });
+    } catch {
+      // Non-blocking telemetry
+    }
   }
 
   _getNativePlugin() {
@@ -191,6 +285,9 @@ class AdMobService {
     if (this._initPromise) return this._initPromise;
 
     this._initPromise = (async () => {
+      if (isBrowser && !isTestRuntime()) {
+        await this.syncFirebaseAdConfig().catch(() => null);
+      }
       const plugin = this._getNativePlugin();
       const cfg = getAdNetworkConfig();
 
@@ -288,6 +385,10 @@ class AdMobService {
     try {
       window.adsbygoogle = window.adsbygoogle || [];
       window.adsbygoogle.push({});
+      this._trackFirebaseAdEvent('ad_impression', {
+        ad_format: insElement.getAttribute('data-ad-format') || 'auto',
+        ad_unit_id: insElement.getAttribute('data-ad-slot') || '',
+      });
       return true;
     } catch (err) {
       logger.warn('[AdMobService] AdSense push skipped:', err?.message || err);
@@ -336,6 +437,10 @@ class AdMobService {
         isTesting: Boolean(cfg.testingMode),
       });
       this._activeBannerSignature = signature;
+      this._trackFirebaseAdEvent('ad_impression', {
+        ad_format: options.adSize || 'ADAPTIVE_BANNER',
+        ad_unit_id: cfg.bannerId,
+      });
       return { shown: true, adUnitId: cfg.bannerId };
     } catch (err) {
       logger.warn('[AdMobService] Native banner error:', err?.message || err);
@@ -458,6 +563,16 @@ class AdMobService {
 
       const rewardItem = await plugin.showRewardVideoAd();
       const resolvedReward = rewardItem || rewardFromEvent || null;
+      this._trackFirebaseAdEvent('ad_impression', {
+        ad_format: 'rewarded',
+        ad_unit_id: cfg.rewardedId,
+      });
+      if (resolvedReward) {
+        this._trackFirebaseAdEvent('ad_reward', {
+          ad_unit_id: cfg.rewardedId,
+          reward_type: resolvedReward.type || 'ad_view',
+        });
+      }
       return {
         shown: true,
         rewarded: Boolean(resolvedReward),
@@ -525,6 +640,10 @@ class AdMobService {
       }
 
       await plugin.showInterstitial();
+      this._trackFirebaseAdEvent('ad_impression', {
+        ad_format: 'interstitial',
+        ad_unit_id: cfg.interstitialId,
+      });
       return { shown: true, adUnitId: cfg.interstitialId };
     } catch (err) {
       this._interstitialPrepared = false;
@@ -549,6 +668,10 @@ class AdMobService {
           isTesting: Boolean(cfg.testingMode),
         });
         await plugin.showAppOpenAd();
+        this._trackFirebaseAdEvent('ad_impression', {
+          ad_format: 'app_open',
+          ad_unit_id: cfg.appOpenId,
+        });
         return { shown: true, adUnitId: cfg.appOpenId };
       }
       return { shown: false, reason: 'app_open_unsupported_by_plugin' };

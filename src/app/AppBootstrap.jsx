@@ -145,7 +145,10 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             .catch(logIgnored('src/app/AppBootstrap.jsx:135'));
 
           import('../services/adMobService.js')
-            .then(({ adMobService }) => {
+            .then(async ({ adMobService }) => {
+              if (typeof adMobService?.syncFirebaseAdConfig === 'function') {
+                await adMobService.syncFirebaseAdConfig().catch(() => null);
+              }
               if (adMobService?.isGoogleAdsConfigured?.()) {
                 return adMobService.initialize();
               }

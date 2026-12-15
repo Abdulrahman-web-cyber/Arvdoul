@@ -141,7 +141,7 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-icon-btn:active{background:var(--pc-surface-press)}
 
 /* follow: Arvdoul DNA pill with none, follow_back, requested, following */
-.pc-follow{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:26px;padding:0;border:0;background:none;cursor:pointer}
+.pc-follow{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:26px;padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation}
 .pc-follow::after{content:"";position:absolute;inset:-9px -4px}
 .pc-follow > span{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:650;letter-spacing:-.01em;line-height:1;white-space:nowrap;
   border:1px solid transparent;transition:transform .14s,opacity .14s,filter .14s,background-color .14s}
@@ -1070,7 +1070,8 @@ function PostCardContent({
   const hasCommercialDisclosure = Boolean(disclosureType && disclosureType !== 'none');
   const commercialLink = safeLink(commercialDisclosure?.affiliateUrl || commercialDisclosure?.ctaUrl || '');
   const commercialCtaLabel = commercialDisclosure?.ctaLabel || 'Learn More';
-  const isSponsored = post.isSponsored === true || Boolean(post.adCampaignId) || isAd || hasCommercialDisclosure;
+  const isAdOnly = isAd && !hasCommercialDisclosure && !post.sourcePostId && post.isSponsored !== true;
+  const isSponsored = !isAdOnly && (post.isSponsored === true || Boolean(post.adCampaignId) || hasCommercialDisclosure);
 
   const mountedRef = useRef(true);
   const [adDetails, setAdDetails] = useState(null);
@@ -1230,6 +1231,8 @@ function PostCardContent({
   const debounceReactionRef = useRef(null);
   const saveBusyRef = useRef(false);
   const followBusyRef = useRef(false);
+  const followDirtyRef = useRef(false);
+  const recentFollowActionRef = useRef({ at: 0, state: null });
   const [followBusy, setFollowBusy] = useState(false);
   const pollBusyRef = useRef(false);
   const eventBusyRef = useRef(false);
@@ -1240,17 +1243,22 @@ function PostCardContent({
   );
   // Follow state: parent-batched value wins; otherwise one lookup per card; the event bus keeps cards in sync.
   useEffect(() => {
+    const recentFollow = recentFollowActionRef.current;
+    const guardFollow = followDirtyRef.current || followBusyRef.current || (Date.now() - recentFollow.at < STATS_GUARD_WINDOW_MS);
     if (initialFollowState) {
       if (typeof initialIsFollower === 'boolean') {
         isFollowerRef.current = initialIsFollower;
       } else if (initialFollowState === 'follow_back') {
         isFollowerRef.current = true;
-      } else if (initialFollowState === 'none') {
+      } else if (initialFollowState === 'none' && !guardFollow) {
         isFollowerRef.current = false;
       }
-      dispatch({ type: 'SET_FOLLOW_STATE', payload: initialFollowState });
+      if (!guardFollow || recentFollow.state === initialFollowState) {
+        dispatch({ type: 'SET_FOLLOW_STATE', payload: initialFollowState });
+      }
       return undefined;
     }
+    if (guardFollow) return undefined;
     if (deferViewerHydration) return undefined;
     if (!uid || !targetAuthorId || uid === targetAuthorId) return undefined;
     let cancelled = false;
@@ -1258,6 +1266,8 @@ function PostCardContent({
       .then(() => userService.getFollowStatus(uid, targetAuthorId, { includeReverse: true }))
       .then((res) => {
         if (cancelled) return;
+        const stillGuarded = followDirtyRef.current || followBusyRef.current || (Date.now() - recentFollowActionRef.current.at < STATS_GUARD_WINDOW_MS);
+        if (stillGuarded) return;
         if (typeof res?.isFollower === 'boolean') isFollowerRef.current = res.isFollower;
         if (res?.isFollowing) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'following' });
         else if (res?.requestStatus === 'pending') dispatch({ type: 'SET_FOLLOW_STATE', payload: 'requested' });
@@ -1277,6 +1287,8 @@ function PostCardContent({
       } else if (detail.followState === 'follow_back') {
         isFollowerRef.current = true;
       }
+      recentFollowActionRef.current = { at: Date.now(), state: detail.followState };
+      followDirtyRef.current = false;
       dispatch({ type: 'SET_FOLLOW_STATE', payload: detail.followState });
     };
     window.addEventListener('arvdoul:follow-changed', onFollowChanged);
@@ -2141,11 +2153,13 @@ function PostCardContent({
     }
   }, [canSave, uid, postId, toastIfMounted]);
 
-  const handleFollow = useCallback(async () => {
+  const handleFollow = useCallback(async (e) => {
+    e?.stopPropagation?.();
     if (!uid) { toast.error('Sign in to follow'); return; }
     if (!targetAuthorId || uid === targetAuthorId) { toast.error('Cannot follow this account'); return; }
     if (followBusyRef.current) return;
     followBusyRef.current = true;
+    followDirtyRef.current = true;
     setFollowBusy(true);
     const previous = engagementRef.current.followState;
     const isFollowing = previous === 'following';
@@ -2153,6 +2167,7 @@ function PostCardContent({
     const optimisticNext = (isFollowing || isRequested)
       ? (isFollowerRef.current ? 'follow_back' : 'none')
       : 'following';
+    recentFollowActionRef.current = { at: Date.now(), state: optimisticNext };
     dispatch({ type: 'SET_FOLLOW_STATE', payload: optimisticNext });
     triggerHaptic('medium');
     try {
@@ -2170,6 +2185,7 @@ function PostCardContent({
           } catch { /* keep cached reverse state on transient error */ }
         }
         finalState = isFollowerRef.current ? 'follow_back' : 'none';
+        recentFollowActionRef.current = { at: Date.now(), state: finalState };
         if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
         toastIfMounted(toast.info, isFollowing ? 'Unfollowed' : 'Follow request cancelled');
       } else {
@@ -2177,20 +2193,25 @@ function PostCardContent({
         // A private account turns a follow into a pending request, not an edge.
         if (res?.requested || res?.requestStatus === 'pending') {
           finalState = 'requested';
+          recentFollowActionRef.current = { at: Date.now(), state: 'requested' };
           if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'requested' });
           toastIfMounted(toast.success, 'Follow request sent');
         } else {
           finalState = 'following';
-          toastIfMounted(toast.success, 'Following');
+          recentFollowActionRef.current = { at: Date.now(), state: 'following' };
+          if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'following' });
+          toastIfMounted(toast.success, res?.alreadyFollowing ? 'Already following' : 'Following');
         }
       }
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
         detail: { targetUserId: targetAuthorId, followState: finalState, isFollower: isFollowerRef.current },
       }));
     } catch (err) {
+      recentFollowActionRef.current = { at: 0, state: null };
       if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: previous });
       toastIfMounted(toast.error, userMessage(err, 'Could not update follow'));
     } finally {
+      followDirtyRef.current = false;
       followBusyRef.current = false;
       if (mountedRef.current) setFollowBusy(false);
     }
@@ -2499,6 +2520,7 @@ function PostCardContent({
                 </span>
               </button>
             )}
+            {isAdOnly && <span className="pc-tag">Ad</span>}
             {isSponsored && <span className="pc-tag">Sponsored</span>}
           </div>
           <div className="pc-meta">
@@ -2605,11 +2627,11 @@ function PostCardContent({
         </div>
       )}
 
-      {isSponsored && (adDetails || (isAd && ctaTarget)) && (
+      {(isSponsored || isAdOnly) && (adDetails || (isAd && ctaTarget)) && (
         <div className="pc-note pc-note-link">
           <div className="pc-note-main">
             <ShoppingBag aria-hidden="true" />
-            <span>{adDetails?.title || post.title || 'Sponsored'}</span>
+            <span>{adDetails?.title || post.title || (isAdOnly ? 'Promoted Ad' : 'Sponsored')}</span>
           </div>
           {ctaTarget && (
             <a

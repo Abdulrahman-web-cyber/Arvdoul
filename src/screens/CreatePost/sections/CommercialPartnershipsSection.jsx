@@ -122,7 +122,7 @@ export default function CommercialPartnershipsSection() {
               className={`p-3 rounded-xl border text-left transition-all ${
                 active
                   ? 'border-[#4431F7]/50 dark:border-[#818CF8]/45 bg-[#4431F7]/8 dark:bg-[#818CF8]/14'
-                  : 'border-slate-200 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/50'
+                  : 'border-slate-200 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -169,7 +169,7 @@ export default function CommercialPartnershipsSection() {
           </div>
 
           {commercial.brandPartnerName ? (
-            <div className="p-2.5 rounded-lg bg-white dark:bg-[#0F1B44]/70 border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs">
+            <div className="p-2.5 rounded-lg bg-white dark:bg-[#0F1B44] border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs">
               <div>
                 <p className="font-semibold text-slate-900 dark:text-slate-100">
                   {commercial.brandPartnerName}
@@ -215,7 +215,7 @@ export default function CommercialPartnershipsSection() {
                         setPartnerQuery('');
                         setPartnerResults([]);
                       }}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center justify-between"
+                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-[#132252] flex items-center justify-between"
                     >
                       <span className="font-semibold text-slate-900 dark:text-slate-100">{u.displayName || u.name || u.username}</span>
                       {u.username && <span className="text-slate-400">@{u.username}</span>}
@@ -245,7 +245,7 @@ export default function CommercialPartnershipsSection() {
       {disclosureType !== 'none' && (
         <div className="space-y-3 pt-1">
           {(savedLinks.length > 0 || savedCodes.length > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
               {savedLinks.length > 0 && (
                 <div>
                   <label

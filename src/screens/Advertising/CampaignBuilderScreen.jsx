@@ -152,8 +152,17 @@ export default function CampaignBuilderScreen() {
     }
   };
 
-  const previewHeadline = headline.trim() || title.trim() || 'Your Sponsored Headline';
-  const previewBody = bodyCopy.trim() || selectedPost?.content || 'Sponsored message preview across Arvdoul feeds.';
+  const isCreatorPostPromotion = promotionKind === 'post' || promotionKind === 'spark_video';
+  const previewHeadline =
+    headline.trim() ||
+    title.trim() ||
+    (isCreatorPostPromotion ? 'Your Sponsored Headline' : 'Your Ad Headline');
+  const previewBody =
+    bodyCopy.trim() ||
+    selectedPost?.content ||
+    (isCreatorPostPromotion
+      ? 'Sponsored post preview across Arvdoul feeds.'
+      : 'Promoted ad message preview across Arvdoul placements.');
   const previewMedia = mediaUrl.trim() || selectedPost?.thumbnailUrl || selectedPost?.mediaUrl || selectedPost?.media?.[0]?.url || '';
   const lowBalance = adAccount && Number(adAccount.balanceCents || 0) < 100;
 
@@ -339,14 +348,14 @@ export default function CampaignBuilderScreen() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="camp-headline" className="block text-xs font-medium mb-1">
-                  Sponsored Headline
+                  {isCreatorPostPromotion ? 'Sponsored Headline' : 'Ad Headline'}
                 </label>
                 <input
                   id="camp-headline"
                   type="text"
                   value={headline}
                   onChange={(e) => setHeadline(e.target.value)}
-                  placeholder="Headline shown on sponsored card"
+                  placeholder={isCreatorPostPromotion ? 'Headline shown on sponsored post' : 'Headline shown on ad card'}
                   className={INPUT_CLASS}
                 />
               </div>
@@ -406,10 +415,12 @@ export default function CampaignBuilderScreen() {
               </div>
             </div>
 
-            {/* Live Sponsored Card Preview */}
+            {/* Live Campaign Preview */}
             <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-[#060B24]/90 space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-arvdoul-purple">Live Sponsored Preview</span>
+                <span className="font-semibold text-arvdoul-purple">
+                  {isCreatorPostPromotion ? 'Live Sponsored Preview' : 'Live Ad Preview'}
+                </span>
                 <span>{placements.join(' · ')}</span>
               </div>
               <p className="text-sm font-bold text-slate-900 dark:text-white">{previewHeadline}</p>

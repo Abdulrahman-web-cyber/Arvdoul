@@ -119,7 +119,7 @@ export default function CreatorInsightsDrawer({
               disabled={loadingScheduled}
               aria-label="Refresh scheduled posts"
               title="Refresh scheduled posts"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${loadingScheduled ? 'animate-spin' : ''}`} />
             </button>
@@ -128,7 +128,7 @@ export default function CreatorInsightsDrawer({
                 type="button"
                 onClick={onClose}
                 aria-label="Close schedule panel"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -150,7 +150,7 @@ export default function CreatorInsightsDrawer({
             {serverScheduledPosts.map((post) => (
               <div
                 key={`srv-${post.id}`}
-                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]"
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -184,7 +184,7 @@ export default function CreatorInsightsDrawer({
             {scheduledDrafts.map((draft) => (
               <div
                 key={`dft-${draft.id}`}
-                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]"
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -203,7 +203,7 @@ export default function CreatorInsightsDrawer({
                 <button
                   type="button"
                   onClick={() => onEditScheduledDraft?.(draft)}
-                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/15 text-slate-800 dark:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors shrink-0"
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/15 text-slate-800 dark:text-white hover:bg-slate-200/60 dark:hover:bg-[#132252] transition-colors shrink-0"
                 >
                   Resume
                 </button>
@@ -242,7 +242,7 @@ export default function CreatorInsightsDrawer({
             disabled={loadingAnalytics}
             aria-label="Refresh analytics"
             title="Refresh analytics"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loadingAnalytics ? 'animate-spin' : ''}`} />
           </button>
@@ -251,7 +251,7 @@ export default function CreatorInsightsDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close insights panel"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -274,7 +274,7 @@ export default function CreatorInsightsDrawer({
           <button
             type="button"
             onClick={loadAnalyticsData}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors"
           >
             Retry
           </button>
@@ -282,25 +282,25 @@ export default function CreatorInsightsDrawer({
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Total Views</p>
               <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.totalViews ?? '—'}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Total Reach</p>
               <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.totalReach ?? '—'}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Engagement</p>
               <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.totalEngagement ?? '—'}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Coins Earned</p>
               <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.coinsEarned ?? '—'}
@@ -308,7 +308,7 @@ export default function CreatorInsightsDrawer({
             </div>
           </div>
 
-          <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-xs tabular-nums">
+          <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-xs tabular-nums">
             <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
               <TrendingUp className="w-4 h-4 text-[#4431F7] dark:text-[#C4B5FD]" aria-hidden="true" />
               <span>Engagement Change</span>
@@ -343,7 +343,7 @@ export default function CreatorInsightsDrawer({
                     key={post.id || idx}
                     type="button"
                     onClick={() => post.id && navigate(`/post/${post.id}/analytics`)}
-                    className="w-full min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/60 dark:border-white/[0.08] text-xs hover:bg-slate-200/70 dark:hover:bg-[#132252]/75 transition-colors text-left"
+                    className="w-full min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44] border border-slate-200/60 dark:border-white/[0.08] text-xs hover:bg-slate-200/70 dark:hover:bg-[#132252] transition-colors text-left"
                   >
                     <span className="truncate font-medium text-slate-900 dark:text-slate-100">
                       {post.content || post.title || 'Untitled Post'}

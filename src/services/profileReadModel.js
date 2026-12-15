@@ -229,6 +229,7 @@ export const IDENTITY_INFO_FIELDS = Object.freeze([
   'bio',
   'location',
   'city',
+  'state',
   'country',
   'address',
   'website',

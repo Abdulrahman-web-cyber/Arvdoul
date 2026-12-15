@@ -117,7 +117,7 @@ export default function PublishingIdentitySection() {
         </div>
       </div>
 
-      <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
+      <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
         {user?.photoURL ? (
           <LazyImage
             src={user.photoURL}
@@ -151,7 +151,7 @@ export default function PublishingIdentitySection() {
                 className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
                   active
                     ? 'text-white border-transparent shadow-sm'
-                    : 'bg-slate-50 dark:bg-[#0F1B44]/55 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
+                    : 'bg-slate-50 dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
                 }`}
               >
                 {mode.label}
@@ -162,7 +162,7 @@ export default function PublishingIdentitySection() {
       </div>
 
       {meta.publishAs === 'community' && (
-        <div className="space-y-2.5 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55">
+        <div className="space-y-2.5 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]">
           {loadingCommunities ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">Loading your joined communities...</p>
           ) : communities.length > 0 ? (
@@ -244,7 +244,7 @@ export default function PublishingIdentitySection() {
                   key={u.uid || u.id}
                   type="button"
                   onClick={() => addCollaborator(u)}
-                  className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-[#132252] flex items-center justify-between"
                 >
                   <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {u.displayName || u.name || u.username}

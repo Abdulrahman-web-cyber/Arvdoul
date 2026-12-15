@@ -212,4 +212,66 @@ describe('Unified Ad Decision Engine & Cross-Placement Delivery', () => {
     const feedSrc = readFileSync(resolve(process.cwd(), 'src/services/feedService.js'), 'utf8');
     expect(feedSrc).toContain('selectAdForPlacement');
   });
+
+  test('strictly separates Sponsored creator partnerships from Ads and House promotions', async () => {
+    const campaignAd = adEngine.normalizeCampaignAd({
+      id: 'camp_brand_1',
+      campaignId: 'camp_brand_1',
+      promotionKind: 'website',
+      headline: 'External Brand Launch',
+      mediaUrl: 'https://cdn.example.com/brand.jpg',
+    }, 'home');
+
+    expect(campaignAd.adCategory).toBe('ad');
+    expect(campaignAd.disclosureLabel).toBe('Ad');
+    expect(campaignAd.isSponsored).toBe(false);
+    expect(campaignAd.isAd).toBe(true);
+
+    const creatorSponsored = adEngine.normalizeCampaignAd({
+      id: 'camp_boost_1',
+      campaignId: 'camp_boost_1',
+      promotionKind: 'post',
+      sourcePostId: 'post_creator_99',
+      commercialType: 'sponsored',
+      headline: 'Creator Spotlight',
+      mediaUrl: 'https://cdn.example.com/creator.jpg',
+    }, 'home');
+
+    expect(creatorSponsored.adCategory).toBe('sponsored');
+    expect(creatorSponsored.disclosureLabel).toBe('Sponsored');
+    expect(creatorSponsored.isSponsored).toBe(true);
+    expect(creatorSponsored.isAd).toBe(false);
+
+    const { adMobService } = await import('../services/adMobService.js');
+    const cfgSpy = jest.spyOn(adMobService, 'isGoogleAdsConfigured').mockReturnValue(true);
+    const descSpy = jest.spyOn(adMobService, 'getGoogleAdDescriptor').mockReturnValue({
+      configured: true,
+      network: 'admob',
+      placement: 'home',
+      adUnitId: 'ca-app-pub-111/native',
+    });
+    mockGetEligibleFeedAds.mockResolvedValue({ success: true, ads: [] });
+
+    const googleSelected = await adEngine.selectAdForPlacement({
+      placement: 'home',
+      userId: 'viewer_sep_1',
+      allowLegacyFallback: false,
+    });
+    expect(googleSelected.adCategory).toBe('ad');
+    expect(googleSelected.isAd).toBe(true);
+    expect(googleSelected.isSponsored).toBe(false);
+    expect(googleSelected.disclosureLabel).toBe('Ad · Google AdMob');
+
+    cfgSpy.mockRestore();
+    descSpy.mockRestore();
+
+    const houseSelected = await adEngine.selectAdForPlacement({
+      placement: 'explore',
+      userId: 'viewer_sep_2',
+      allowLegacyFallback: false,
+    });
+    expect(houseSelected.adCategory).toBe('house');
+    expect(houseSelected.isHouseAd).toBe(true);
+    expect(houseSelected.isSponsored).toBe(false);
+  });
 });

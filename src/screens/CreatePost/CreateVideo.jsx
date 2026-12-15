@@ -791,7 +791,7 @@ export default function CreateVideo() {
               <button
                 type="button"
                 onClick={() => handleEdit(activeMedia)}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/70 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Scissors className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
                 <span>Open in Studio Editor</span>
@@ -799,7 +799,7 @@ export default function CreateVideo() {
               <button
                 type="button"
                 onClick={() => handleOpenThumbnailDesigner(activeMedia)}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/70 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Palette className="w-3.5 h-3.5 text-[#055BFB] dark:text-[#60A5FA]" />
                 <span>Design Thumbnail</span>
@@ -875,7 +875,7 @@ export default function CreateVideo() {
                   return (
                     <label
                       key={opt.key}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer border border-slate-200/80 dark:border-white/[0.08] bg-white/60 dark:bg-[#0B1435]/65 text-slate-700 dark:text-slate-200"
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0B1435] text-slate-700 dark:text-slate-200"
                     >
                       <input
                         type="checkbox"
