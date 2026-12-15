@@ -2056,7 +2056,11 @@ class ProfessionalUserService {
     const removedEdges = result?.removedEdges || 0;
     // Best-effort cleanup of any stale follow_requests edge so subsequent re-follow
     // requests against a private account start cleanly.
-    deleteDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`)).catch(() => null);
+    try {
+      await deleteDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`));
+    } catch (err) {
+      logger.debug('Stale follow request cleanup failed', { followerId, followingId, error: err?.message });
+    }
     countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: -removedEdges });
     countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: -removedEdges });
     auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId, removedEdges } });
