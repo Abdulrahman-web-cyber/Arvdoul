@@ -21,6 +21,8 @@ import { downloadMediaFile, isHlsPlaylistUrl } from '../utils/mediaDownload.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { enqueueAction } from '../offline/syncEngine.js';
 import { copyToClipboard, getPostUrl, shareUrl } from '../utils/shareUtils.js';
+import { countersManager } from '../utils/CountersManager.js';
+import { patchWarmFeedPost } from '../utils/localContentCache.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -445,6 +447,15 @@ export default function PostOptionsDrawer({
       if (newSaved) await callWithRetry(() => firestoreService.savePost(safePost.id, currentUser.uid));
       else await callWithRetry(() => firestoreService.unsavePost(safePost.id, currentUser.uid));
       if (!isValidVersion('save', version) || !mountedRef.current) return;
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+          detail: {
+            type: newSaved ? 'saved' : 'unsaved',
+            postId: safePost.id,
+            viewerId: currentUser.uid,
+          },
+        }));
+      }
       toast.success(newSaved ? 'Saved' : 'Removed');
       debouncedAnalytics('post_option_click', { action: newSaved ? 'save' : 'unsave', postId: safePost.id });
     } catch (err) {
@@ -473,12 +484,27 @@ export default function PostOptionsDrawer({
           return null;
         });
         if (res?.counted === true) {
-          onPostUpdated?.(safePost.id, {
-            stats: {
-              ...(safePost.stats || {}),
-              shares: (safePost.stats?.shares ?? 0) + 1,
-            },
-          });
+          const nextShares = (safePost.stats?.shares ?? 0) + 1;
+          const nextStats = {
+            ...(safePost.stats || {}),
+            shares: nextShares,
+          };
+          countersManager.seedCachedCounts({ docPath: `posts/${safePost.id}`, stats: { shares: nextShares } });
+          patchWarmFeedPost(currentUser.uid, safePost.id, (p) => ({
+            ...p,
+            stats: { ...(p.stats || {}), shares: nextShares },
+          }));
+          onPostUpdated?.(safePost.id, { stats: nextStats });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+              detail: {
+                type: 'shared',
+                postId: safePost.id,
+                counted: true,
+                stats: nextStats,
+              },
+            }));
+          }
         }
       }
     } catch (err) {

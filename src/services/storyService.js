@@ -451,6 +451,15 @@ class UltimateStoryService {
       };
       this.st = { ref: storageRef, uploadBytesResumable, getDownloadURL, deleteObject };
       this.initialized = true;
+      if (!this._queueAuthHooked) {
+        this._queueAuthHooked = true;
+        this.auth?.onAuthStateChanged?.((u) => {
+          if (u?.uid) this._onlineHandler();
+        });
+        if (typeof window !== 'undefined') {
+          window.addEventListener('arvdoul:auth_changed', this._onlineHandler);
+        }
+      }
       this._onlineHandler(); // flush queue
     })();
     return this.initPromise;
@@ -1843,10 +1852,20 @@ class UltimateStoryService {
       this.fs.limit(limitCount));
     if (options.startAfter) q = this.fs.query(q, this.fs.startAfter(options.startAfter));
     const snap = await this.fs.getDocs(q);
-    const viewerList = snap.docs.map(d => ({
+    const rawViewerList = snap.docs.map(d => ({
       userId: d.id,
       viewedAt: d.data().viewedAt?.toDate?.() || d.data().viewedAt,
     }));
+
+    let hiddenSet = new Set();
+    try {
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const hidden = await getSocialGraphService().getHiddenAuthorIds(currentUser.uid);
+      if (hidden instanceof Set) hiddenSet = hidden;
+    } catch (e) {
+      logger.warn('Story viewer hidden-author filter skipped', { storyId, error: e?.message });
+    }
+    const viewerList = rawViewerList.filter((v) => v.userId && !hiddenSet.has(v.userId));
 
     let enriched = viewerList;
     if (viewerList.length > 0) {
@@ -1864,7 +1883,7 @@ class UltimateStoryService {
     return {
       success: true,
       viewers: enriched,
-      hasMore: viewerList.length === limitCount,
+      hasMore: rawViewerList.length === limitCount,
     };
   }
 
@@ -3643,6 +3662,11 @@ class UltimateStoryService {
     // unread after the viewer returns to the strip.
     this._invalidateFeedCache(userId);
     removeWarmStories(userId);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('arvdoul:vibes_viewed', {
+        detail: { userId, storyId },
+      }));
+    }
   }
 
   _groupStoriesByUser(stories) {
@@ -4083,6 +4107,23 @@ class UltimateStoryService {
       this.uploadQueue.getPendingCount(uid).catch(() => 0),
       this.uploadQueue.getFailedCount(uid).catch(() => 0),
     ]);
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const sessionUid =
+      this.auth?.currentUser?.uid ||
+      (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
+    if (
+      pending > 0 &&
+      isOnline &&
+      sessionUid === uid &&
+      !this._processingQueue &&
+      !this.uploadQueue.processingQueue
+    ) {
+      const now = Date.now();
+      if (!this._lastAutoQueueDrainAt || now - this._lastAutoQueueDrainAt > 5000) {
+        this._lastAutoQueueDrainAt = now;
+        Promise.resolve().then(() => this._onlineHandler()).catch(() => {});
+      }
+    }
     return { pending, failed };
   }
 

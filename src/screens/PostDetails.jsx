@@ -39,6 +39,40 @@ export default function PostDetails() {
   const [exitAnimating, setExitAnimating] = useState(false);
   const winWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   const authorStanding = useAuthorStanding(post ? [post] : []);
+  const [vibeRing, setVibeRing] = useState(null);
+
+  useEffect(() => {
+    const authorId = post?.authorId || post?.userId;
+    const viewerUid = currentUser?.uid || null;
+    if (!authorId || !viewerUid) {
+      setVibeRing(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadRing = async () => {
+      try {
+        const mod = await import('../services/storyService.js');
+        const svc = mod?.getStoryService?.() || mod?.default || null;
+        if (!svc || typeof svc.getUserVibeRingStates !== 'function') return;
+        const map = await svc.getUserVibeRingStates([authorId], viewerUid);
+        if (cancelled || !(map instanceof Map)) return;
+        const entry = map.get(authorId);
+        setVibeRing(entry ? { hasStory: Boolean(entry.hasStory), hasUnseen: Boolean(entry.hasUnseen) } : null);
+      } catch {
+        /* non-fatal ring lookup */
+      }
+    };
+    loadRing();
+    window.addEventListener('arvdoul:vibes_updated', loadRing);
+    window.addEventListener('arvdoul:vibes_viewed', loadRing);
+    window.addEventListener('arvdoul:vibes_seen', loadRing);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('arvdoul:vibes_updated', loadRing);
+      window.removeEventListener('arvdoul:vibes_viewed', loadRing);
+      window.removeEventListener('arvdoul:vibes_seen', loadRing);
+    };
+  }, [post?.authorId, post?.userId, currentUser?.uid]);
 
   const loadPost = useCallback(async () => {
     setLoading(true);
@@ -208,6 +242,7 @@ export default function PostDetails() {
               onOpenOptions={() => setShowOptions(true)}
               isVisible
               authorStanding={authorStanding[post.authorId]}
+              vibeRing={vibeRing}
             />
           </ErrorBoundary>
         </div>

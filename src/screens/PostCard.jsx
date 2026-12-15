@@ -979,7 +979,9 @@ const engagementReducer = (state, action) => {
       return { ...state, liked, reaction, saved: Boolean(action.payload?.saved) };
     }
     case 'SET_SAVED':
-      return { ...state, saved: action.payload };
+      return { ...state, saved: action.payload, saveCount: state.saveCount == null ? null : Math.max(0, state.saveCount + (action.payload ? 1 : -1)) };
+    case 'ROLLBACK_SAVE':
+      return { ...state, saved: action.payload.saved, saveCount: action.payload.saveCount };
     case 'SET_FOLLOW_STATE':
       return { ...state, followState: action.payload };
     case 'UPDATE_STATS':
@@ -988,6 +990,7 @@ const engagementReducer = (state, action) => {
         likeCount: action.payload.likes ?? state.likeCount,
         commentCount: action.payload.comments ?? state.commentCount,
         shareCount: action.payload.shares ?? state.shareCount,
+        saveCount: action.payload.saves ?? state.saveCount,
         giftCount: action.payload.gifts ?? state.giftCount,
       };
     default:
@@ -1041,6 +1044,7 @@ function PostCardContent({
   viewerState = null,
   initialFollowState = null,
   vibeRing = null,
+  deferViewerHydration = false,
 }) {
   const { theme } = useTheme();
   const { userProfile: authUserProfile } = useAuth();
@@ -1144,6 +1148,7 @@ function PostCardContent({
     likeCount: initialSeededStats.likes ?? null,
     commentCount: initialSeededStats.comments ?? null,
     shareCount: initialSeededStats.shares ?? null,
+    saveCount: initialSeededStats.saves ?? null,
     giftCount: initialSeededStats.gifts ?? null,
   });
   const engagementRef = useRef(engagement);
@@ -1151,11 +1156,12 @@ function PostCardContent({
 
   // A shard snapshot or parent re-render can arrive after an optimistic mutation
   // and still carry the pre-write count. Remember recently committed counts for
-  // all four engagement counters so stale snapshots cannot roll the UI backwards.
+  // engagement counters so stale snapshots cannot roll the UI backwards.
   const STATS_GUARD_WINDOW_MS = 30000;
   const lastCommittedLikeRef = useRef(null);
   const lastCommittedCommentRef = useRef(null);
   const lastCommittedShareRef = useRef(null);
+  const lastCommittedSaveRef = useRef(null);
   const lastCommittedGiftRef = useRef(null);
   const recentViewerActionRef = useRef({
     likedAt: 0,
@@ -1183,6 +1189,7 @@ function PostCardContent({
     guard(lastCommittedLikeRef, 'likes');
     guard(lastCommittedCommentRef, 'comments');
     guard(lastCommittedShareRef, 'shares');
+    guard(lastCommittedSaveRef, 'saves');
     guard(lastCommittedGiftRef, 'gifts');
     if (Object.keys(payload).length > 0) dispatch({ type: 'UPDATE_STATS', payload });
   }, []);
@@ -1235,6 +1242,7 @@ function PostCardContent({
       dispatch({ type: 'SET_FOLLOW_STATE', payload: initialFollowState });
       return undefined;
     }
+    if (deferViewerHydration) return undefined;
     if (!uid || !targetAuthorId || uid === targetAuthorId) return undefined;
     let cancelled = false;
     Promise.resolve()
@@ -1248,7 +1256,7 @@ function PostCardContent({
       })
       .catch(() => { /* a failed lookup leaves the card at its initial state */ });
     return () => { cancelled = true; };
-  }, [initialFollowState, uid, targetAuthorId]);
+  }, [initialFollowState, deferViewerHydration, uid, targetAuthorId]);
 
   useEffect(() => {
     if (!targetAuthorId) return undefined;
@@ -1270,6 +1278,7 @@ function PostCardContent({
       likes: normalizedPropStats.likes,
       comments: normalizedPropStats.comments,
       shares: normalizedPropStats.shares,
+      saves: normalizedPropStats.saves,
       gifts: normalizedPropStats.gifts,
     });
   }, [postId, normalizedPropStats, dispatchGuardedStats]);
@@ -1302,6 +1311,7 @@ function PostCardContent({
       });
     };
     if (viewerState?.hydrated) { apply(viewerState); return undefined; }
+    if (deferViewerHydration) return undefined;
     let cancelled = false;
     Promise.resolve()
       .then(() => callService(firestoreService.getPostViewerState, postId, uid))
@@ -1309,7 +1319,7 @@ function PostCardContent({
       .catch(() => { /* viewer state stays at its local defaults */ });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the four fields above are the only viewerState reads
-  }, [uid, postId, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, viewerState?.reaction, initialLocalReaction]);
+  }, [uid, postId, deferViewerHydration, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, viewerState?.reaction, initialLocalReaction]);
 
   const [ui, setUi] = useState({
     showAnalytics: false,
@@ -1421,9 +1431,21 @@ function PostCardContent({
         dispatchGuardedStats({ comments: nextCount });
       } else if (detail.type === 'shared' && detail.counted === true && !lastCommittedShareRef.current) {
         const current = engagementRef.current.shareCount;
-        const nextCount = current == null ? 1 : current + 1;
+        const explicitShares = typeof detail.stats?.shares === 'number' ? detail.stats.shares : null;
+        const nextCount = explicitShares != null ? explicitShares : (current == null ? 1 : current + 1);
         lastCommittedShareRef.current = { count: nextCount, mode: 'min', at: Date.now() };
         dispatchGuardedStats({ shares: nextCount });
+      } else if ((detail.type === 'saved' || detail.type === 'unsaved') && (!detail.viewerId || detail.viewerId === uid)) {
+        const now = Date.now();
+        if (!saveBusyRef.current && now - recentViewerActionRef.current.savedAt > STATS_GUARD_WINDOW_MS) {
+          const targetSaved = detail.type === 'saved';
+          if (engagementRef.current.saved !== targetSaved) {
+            dispatch({ type: 'SET_SAVED', payload: targetSaved });
+          }
+        }
+        if (typeof detail.stats?.saves === 'number') {
+          dispatchGuardedStats({ saves: detail.stats.saves });
+        }
       } else if (detail.type === 'updated' && detail.updates?.stats) {
         dispatchGuardedStats(detail.updates.stats);
       } else if (detail.type === 'poll_voted' && detail.poll) {
@@ -2024,15 +2046,33 @@ function PostCardContent({
     if (saveBusyRef.current) return;
     saveBusyRef.current = true;
     const previous = engagementRef.current.saved;
+    const prevSaveCount = engagementRef.current.saveCount;
     const newSaved = !previous;
+    const optimisticSaveCount = prevSaveCount == null ? null : Math.max(0, prevSaveCount + (newSaved ? 1 : -1));
     recentViewerActionRef.current.savedAt = Date.now();
     recentViewerActionRef.current.saved = newSaved;
+    if (optimisticSaveCount != null) {
+      lastCommittedSaveRef.current = {
+        count: optimisticSaveCount,
+        mode: newSaved ? 'min' : 'max',
+        at: Date.now(),
+      };
+    }
     dispatch({ type: 'SET_SAVED', payload: newSaved });
     triggerHaptic('light');
     try {
       if (navigator.onLine) {
         if (newSaved) await callService(firestoreService.savePost, postId, uid);
         else await callService(firestoreService.unsavePost, postId, uid);
+        if (optimisticSaveCount != null) {
+          if (typeof countersManager?.seedCachedCounts === 'function') {
+            countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: { saves: optimisticSaveCount } });
+          }
+          patchWarmFeedPost(uid, postId, (p) => ({
+            ...p,
+            stats: { ...(p.stats || {}), saves: optimisticSaveCount },
+          }));
+        }
         toastIfMounted(toast.success, newSaved ? 'Saved' : 'Removed from saved');
       } else {
         await addToOfflineQueue(newSaved ? 'save' : 'unsave', { postId, userId: uid });
@@ -2041,7 +2081,16 @@ function PostCardContent({
     } catch (err) {
       recentViewerActionRef.current.savedAt = 0;
       recentViewerActionRef.current.saved = null;
-      if (mountedRef.current) dispatch({ type: 'SET_SAVED', payload: previous });
+      if (prevSaveCount != null) {
+        lastCommittedSaveRef.current = {
+          count: prevSaveCount,
+          mode: previous ? 'min' : 'max',
+          at: Date.now(),
+        };
+      }
+      if (mountedRef.current) {
+        dispatch({ type: 'ROLLBACK_SAVE', payload: { saved: previous, saveCount: prevSaveCount } });
+      }
       toastIfMounted(toast.error, userMessage(err, 'Could not update saved posts'));
     } finally {
       saveBusyRef.current = false;
@@ -2288,7 +2337,7 @@ function PostCardContent({
     }
   }, [postId, isVideo, post.canonicalPostId]);
 
-  const hasSummary = [engagement.likeCount, engagement.commentCount, engagement.shareCount, engagement.giftCount].some((n) => typeof n === 'number' && n > 0);
+  const hasSummary = [engagement.likeCount, engagement.commentCount, engagement.shareCount, engagement.saveCount, engagement.giftCount].some((n) => typeof n === 'number' && n > 0);
   const likeLabel = `${engagement.liked ? 'Unlike' : 'Like'}${typeof engagement.likeCount === 'number' && engagement.likeCount > 0 ? `, ${plural(engagement.likeCount, 'like', 'likes')}` : ''}`;
   const followState = engagement.followState;
   const followLabelText = followState === 'following'
@@ -2684,6 +2733,7 @@ function PostCardContent({
             {typeof engagement.likeCount === 'number' && engagement.likeCount > 0 && <span><Heart aria-hidden="true" />{plural(engagement.likeCount, 'like', 'likes')}</span>}
             {typeof engagement.commentCount === 'number' && engagement.commentCount > 0 && <span>{plural(engagement.commentCount, 'comment', 'comments')}</span>}
             {typeof engagement.shareCount === 'number' && engagement.shareCount > 0 && <span>{plural(engagement.shareCount, 'share', 'shares')}</span>}
+            {typeof engagement.saveCount === 'number' && engagement.saveCount > 0 && <span><Bookmark aria-hidden="true" />{plural(engagement.saveCount, 'save', 'saves')}</span>}
             {typeof engagement.giftCount === 'number' && engagement.giftCount > 0 && <span>{plural(engagement.giftCount, 'gift', 'gifts')}</span>}
           </div>
           {isAuthor && (

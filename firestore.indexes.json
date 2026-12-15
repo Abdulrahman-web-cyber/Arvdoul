@@ -1963,6 +1963,20 @@
       ]
     },
     {
+      "collectionGroup": "profile_views",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "profileOwnerId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "viewedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "push_queue",
       "queryScope": "COLLECTION",
       "fields": [

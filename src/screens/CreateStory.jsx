@@ -262,18 +262,23 @@ export default function CreateStory() {
   }, [user?.uid, activeDraftId]);
 
   useEffect(() => {
-    const syncQueue = () => {
+    let cancelled = false;
+    const syncQueue = async () => {
       if (!user?.uid) {
-        setQueueStatus({ pending: 0, failed: 0 });
+        if (!cancelled) setQueueStatus({ pending: 0, failed: 0 });
         return;
       }
-      setQueueStatus(getStoryService().getQueueStatus?.(user.uid) || { pending: 0, failed: 0 });
+      const next = (await getStoryService().getQueueStatus?.(user.uid).catch(() => null)) || { pending: 0, failed: 0 };
+      if (!cancelled) setQueueStatus(next);
     };
     syncQueue();
     window.addEventListener('arvdoul:vibes_queue_changed', syncQueue);
+    window.addEventListener('arvdoul:auth_changed', syncQueue);
     window.addEventListener('online', syncQueue);
     return () => {
+      cancelled = true;
       window.removeEventListener('arvdoul:vibes_queue_changed', syncQueue);
+      window.removeEventListener('arvdoul:auth_changed', syncQueue);
       window.removeEventListener('online', syncQueue);
     };
   }, [user?.uid]);
@@ -2894,7 +2899,8 @@ export default function CreateStory() {
                     setRetryingQueue(true);
                     try {
                       await getStoryService().retryPendingUploads?.(user.uid);
-                      setQueueStatus(getStoryService().getQueueStatus?.(user.uid) || { pending: 0, failed: 0 });
+                      const next = (await getStoryService().getQueueStatus?.(user.uid).catch(() => null)) || { pending: 0, failed: 0 };
+                      setQueueStatus(next);
                     } finally {
                       setRetryingQueue(false);
                     }

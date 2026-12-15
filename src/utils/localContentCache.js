@@ -1872,6 +1872,9 @@ export function readWarmNavBadges(userId) {
     messages: Math.max(0, Number(cached.messages) || 0),
     notifications: Math.max(0, Number(cached.notifications) || 0),
     network: Math.max(0, Number(cached.network) || 0),
+    home: Math.max(0, Number(cached.home) || 0),
+    vibes: Math.max(0, Number(cached.vibes) || 0),
+    profile: Math.max(0, Number(cached.profile) || 0),
   };
 }
 
@@ -1881,6 +1884,9 @@ export function writeWarmNavBadges(userId, badges) {
     messages: Math.max(0, Number(badges.messages) || 0),
     notifications: Math.max(0, Number(badges.notifications) || 0),
     network: Math.max(0, Number(badges.network) || 0),
+    home: Math.max(0, Number(badges.home) || 0),
+    vibes: Math.max(0, Number(badges.vibes) || 0),
+    profile: Math.max(0, Number(badges.profile) || 0),
   });
 }
 

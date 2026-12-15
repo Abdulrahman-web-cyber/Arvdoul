@@ -555,6 +555,96 @@ class UltimateAnalyticsService {
   }
 
   /**
+   * Fetch recent viewers of the profile owner's profile.
+   * Bounded, owner-verified, hidden-author filtered, and batch-hydrated.
+   */
+  async getProfileViewers(userId, options = {}) {
+    if (!userId) return { success: false, viewers: [], error: 'Missing user ID' };
+    await this._ensureInitialized();
+
+    const sessionUid = this.auth?.currentUser?.uid || null;
+    if (!sessionUid || sessionUid !== userId) {
+      return { success: false, viewers: [], error: 'Unauthorized' };
+    }
+
+    const limitCount = Math.min(Math.max(1, Number(options.limit) || 30), 50);
+    const cacheKey = `profile_viewers_${userId}_${limitCount}`;
+    if (!options.forceRefresh) {
+      const cached = this.cache.get(cacheKey);
+      if (cached) return { success: true, viewers: cached, cached: true };
+    }
+
+    try {
+      const { collection, query, where, orderBy, limit, getDocs } = await import('firebase/firestore');
+      const viewsRef = collection(this.firestore, 'profile_views');
+      const q = query(
+        viewsRef,
+        where('profileOwnerId', '==', userId),
+        orderBy('viewedAt', 'desc'),
+        limit(limitCount)
+      );
+      const snap = await getDocs(q);
+
+      const rawRows = [];
+      const seenViewerIds = new Set();
+      for (const d of snap.docs) {
+        const data = d.data() || {};
+        const viewerId = data.viewerId;
+        if (!viewerId || viewerId === userId || seenViewerIds.has(viewerId)) continue;
+        seenViewerIds.add(viewerId);
+        const rawViewedAt = data.viewedAt;
+        const viewedAt = rawViewedAt?.toDate?.()
+          || (typeof rawViewedAt?.seconds === 'number' ? new Date(rawViewedAt.seconds * 1000) : null)
+          || (rawViewedAt ? new Date(rawViewedAt) : null);
+        rawRows.push({
+          id: d.id,
+          viewerId,
+          date: data.date || null,
+          viewedAt: viewedAt && !Number.isNaN(viewedAt.getTime()) ? viewedAt : null,
+        });
+      }
+
+      if (rawRows.length === 0) {
+        this.cache.set(cacheKey, []);
+        return { success: true, viewers: [] };
+      }
+
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const graph = getSocialGraphService();
+      const [hiddenResult, profilesResult] = await Promise.allSettled([
+        graph.getHiddenAuthorIds(userId),
+        graph.hydrateProfiles(rawRows.map((r) => r.viewerId), { viewerId: userId }),
+      ]);
+
+      const hiddenSet =
+        hiddenResult.status === 'fulfilled' && hiddenResult.value instanceof Set
+          ? hiddenResult.value
+          : new Set();
+      const profiles =
+        profilesResult.status === 'fulfilled' && Array.isArray(profilesResult.value)
+          ? profilesResult.value
+          : [];
+      const profileById = new Map(profiles.map((p) => [p.id || p.uid, p]));
+
+      const enriched = rawRows
+        .filter((row) => !hiddenSet.has(row.viewerId))
+        .map((row) => ({
+          id: row.id,
+          viewerId: row.viewerId,
+          date: row.date,
+          viewedAt: row.viewedAt,
+          profile: profileById.get(row.viewerId) || null,
+        }));
+
+      this.cache.set(cacheKey, enriched);
+      return { success: true, viewers: enriched };
+    } catch (error) {
+      logger.warn('Failed to fetch profile viewers', { error: error?.message, userId });
+      return { success: false, viewers: [], error: error?.message || 'Could not load profile viewers' };
+    }
+  }
+
+  /**
    * Get creator ranking (Top 1%, Top 5%, etc.)
    * @param {string} userId - User ID
    * @returns {Object} Ranking data
@@ -975,6 +1065,9 @@ export const getUserAnalytics = (userId, timeframe) =>
 
 export const trackProfileView = (viewerId, profileOwnerId) => 
   getAnalyticsService().trackProfileView(viewerId, profileOwnerId);
+
+export const getProfileViewers = (userId, options) =>
+  getAnalyticsService().getProfileViewers(userId, options);
 
 export const getCreatorRanking = (userId) => 
   getAnalyticsService().getCreatorRanking(userId);

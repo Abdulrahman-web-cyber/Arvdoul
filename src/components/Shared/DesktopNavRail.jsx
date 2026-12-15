@@ -60,10 +60,10 @@ export default function DesktopNavRail() {
   }, [user?.uid]);
 
   const navItems = [
-    { label: 'Home', path: '/home', icon: Home, match: (p) => p === '/' || p === '/home' },
+    { label: 'Home', path: '/home', icon: Home, badge: badges.home, match: (p) => p === '/' || p === '/home' },
     { label: 'Sparks', path: '/sparks', icon: Film, match: (p) => p === '/sparks' || p.startsWith('/sparks/') || p.startsWith('/videos') || p.startsWith('/video/') },
     { label: 'Messages', path: '/messages', icon: MessageSquare, badge: badges.messages, match: (p) => p.startsWith('/messages') },
-    { label: 'Vibes', path: '/vibes', icon: Sparkles, match: (p) => p.startsWith('/vibes') },
+    { label: 'Vibes', path: '/vibes', icon: Sparkles, badge: badges.vibes, match: (p) => p.startsWith('/vibes') },
     { label: 'Notifications', path: '/notifications', icon: Bell, badge: badges.notifications + badges.network, match: (p) => p.startsWith('/notifications') },
     { label: 'Search', path: '/search', icon: Search, match: (p) => p.startsWith('/search') },
     { label: 'Communities', path: '/community', icon: Users, match: (p) => p.startsWith('/community') },
@@ -71,7 +71,7 @@ export default function DesktopNavRail() {
     { label: 'Rankings', path: '/rankings', icon: Trophy, match: (p) => p.startsWith('/rankings') },
     { label: 'AI Studio', path: '/ai-studio', icon: Wand2, match: (p) => p.startsWith('/ai-studio') },
     { label: 'Wallet', path: '/wallet', icon: Wallet, match: (p) => p.startsWith('/wallet') || p.startsWith('/coins') },
-    { label: 'Profile', path: '/profile', icon: User, match: (p) => p === '/profile' || p.startsWith('/profile/') },
+    { label: 'Profile', path: '/profile', icon: User, badge: badges.profile, match: (p) => p === '/profile' || p.startsWith('/profile/') },
   ];
 
   if (isAdmin) {

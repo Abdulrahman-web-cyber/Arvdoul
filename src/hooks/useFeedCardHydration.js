@@ -21,11 +21,15 @@ const MAX_BATCH_IDS = 60;
 export function useFeedCardHydration(posts, viewerUid) {
   const [viewerStatesByPostId, setViewerStatesByPostId] = useState({});
   const [followStateByAuthorId, setFollowStateByAuthorId] = useState({});
+  const [vibeRingByAuthorId, setVibeRingByAuthorId] = useState({});
+  const [hydrating, setHydrating] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [vibesNonce, setVibesNonce] = useState(0);
 
   const lastViewerUidRef = useRef(viewerUid || null);
   const resolvedPostIdsRef = useRef(new Set());
   const resolvedAuthorIdsRef = useRef(new Set());
+  const resolvedRingAuthorIdsRef = useRef(new Set());
   const requestSeqRef = useRef(0);
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef(null);
@@ -34,12 +38,15 @@ export function useFeedCardHydration(posts, viewerUid) {
     lastViewerUidRef.current = viewerUid || null;
     resolvedPostIdsRef.current = new Set();
     resolvedAuthorIdsRef.current = new Set();
+    resolvedRingAuthorIdsRef.current = new Set();
   }
 
   const pendingPostIds = [];
   const seenPostIds = new Set();
   const pendingAuthorIds = [];
   const seenAuthorIds = new Set();
+  const pendingRingAuthorIds = [];
+  const seenRingAuthorIds = new Set();
 
   if (viewerUid && Array.isArray(posts)) {
     for (const post of posts) {
@@ -58,28 +65,41 @@ export function useFeedCardHydration(posts, viewerUid) {
         seenAuthorIds.add(authorId);
         if (pendingAuthorIds.length < MAX_BATCH_IDS) pendingAuthorIds.push(authorId);
       }
+      if (
+        authorId &&
+        !seenRingAuthorIds.has(authorId) &&
+        !resolvedRingAuthorIdsRef.current.has(authorId)
+      ) {
+        seenRingAuthorIds.add(authorId);
+        if (pendingRingAuthorIds.length < MAX_BATCH_IDS) pendingRingAuthorIds.push(authorId);
+      }
     }
   }
 
   const postBatchKey = pendingPostIds.join(',');
   const authorBatchKey = pendingAuthorIds.join(',');
+  const ringAuthorBatchKey = pendingRingAuthorIds.join(',');
 
   useEffect(() => {
     if (!viewerUid) {
       setViewerStatesByPostId({});
       setFollowStateByAuthorId({});
+      setVibeRingByAuthorId({});
+      setHydrating(false);
       return undefined;
     }
 
     const postIds = postBatchKey ? postBatchKey.split(',') : [];
     const authorIds = authorBatchKey ? authorBatchKey.split(',') : [];
-    if (postIds.length === 0 && authorIds.length === 0) return undefined;
+    const ringAuthorIds = ringAuthorBatchKey ? ringAuthorBatchKey.split(',') : [];
+    if (postIds.length === 0 && authorIds.length === 0 && ringAuthorIds.length === 0) return undefined;
 
     const seq = ++requestSeqRef.current;
     let cancelled = false;
+    setHydrating(true);
 
     (async () => {
-      const [likedRes, savedRes, edgesRes] = await Promise.allSettled([
+      const [likedRes, savedRes, edgesRes, ringsRes] = await Promise.allSettled([
         postIds.length > 0 && typeof firestoreService.getLikedPostIds === 'function'
           ? firestoreService.getLikedPostIds(viewerUid, postIds)
           : Promise.resolve(new Set()),
@@ -95,6 +115,15 @@ export function useFeedCardHydration(posts, viewerUid) {
               }
               return graph.getEdgeSet(viewerUid, authorIds, { include: ['follow'] });
             })
+          : Promise.resolve(new Map()),
+        ringAuthorIds.length > 0
+          ? import('../services/storyService.js')
+              .then((mod) => {
+                const storySvc = mod?.getStoryService?.() || mod?.default || null;
+                if (!storySvc || typeof storySvc.getUserVibeRingStates !== 'function') return new Map();
+                return storySvc.getUserVibeRingStates(ringAuthorIds, viewerUid);
+              })
+              .catch(() => new Map())
           : Promise.resolve(new Map()),
       ]);
 
@@ -153,6 +182,23 @@ export function useFeedCardHydration(posts, viewerUid) {
           return next;
         });
       }
+
+      if (ringAuthorIds.length > 0 && ringsRes.status === 'fulfilled' && ringsRes.value instanceof Map) {
+        const ringMap = ringsRes.value;
+        ringAuthorIds.forEach((id) => resolvedRingAuthorIdsRef.current.add(id));
+        setVibeRingByAuthorId((prev) => {
+          const next = { ...prev };
+          for (const authorId of ringAuthorIds) {
+            const ring = ringMap.get(authorId);
+            next[authorId] = ring
+              ? { hasStory: Boolean(ring.hasStory), hasUnseen: Boolean(ring.hasUnseen) }
+              : { hasStory: false, hasUnseen: false };
+          }
+          return next;
+        });
+      }
+
+      setHydrating(false);
     })();
 
     return () => {
@@ -162,7 +208,7 @@ export function useFeedCardHydration(posts, viewerUid) {
         retryTimerRef.current = null;
       }
     };
-  }, [viewerUid, postBatchKey, authorBatchKey, retryNonce]);
+  }, [viewerUid, postBatchKey, authorBatchKey, ringAuthorBatchKey, retryNonce, vibesNonce]);
 
   // Cross-device truth: a like/follow made on another device (or in another
   // tab) must not stay invisible for the lifetime of the mounted card. One
@@ -173,14 +219,25 @@ export function useFeedCardHydration(posts, viewerUid) {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       resolvedPostIdsRef.current = new Set();
       resolvedAuthorIdsRef.current = new Set();
+      resolvedRingAuthorIdsRef.current = new Set();
       retryCountRef.current = 0;
       setRetryNonce((n) => n + 1);
     };
+    const refreshVibeRings = () => {
+      resolvedRingAuthorIdsRef.current = new Set();
+      setVibesNonce((n) => n + 1);
+    };
     window.addEventListener('focus', rehydrate);
     document.addEventListener('visibilitychange', rehydrate);
+    window.addEventListener('arvdoul:vibes_updated', refreshVibeRings);
+    window.addEventListener('arvdoul:vibes_viewed', refreshVibeRings);
+    window.addEventListener('arvdoul:vibes_seen', refreshVibeRings);
     return () => {
       window.removeEventListener('focus', rehydrate);
       document.removeEventListener('visibilitychange', rehydrate);
+      window.removeEventListener('arvdoul:vibes_updated', refreshVibeRings);
+      window.removeEventListener('arvdoul:vibes_viewed', refreshVibeRings);
+      window.removeEventListener('arvdoul:vibes_seen', refreshVibeRings);
     };
   }, [viewerUid]);
 
@@ -249,6 +306,8 @@ export function useFeedCardHydration(posts, viewerUid) {
   return {
     viewerStatesByPostId,
     followStateByAuthorId,
+    vibeRingByAuthorId,
+    hydrating,
   };
 }
 

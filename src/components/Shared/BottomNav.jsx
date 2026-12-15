@@ -1068,9 +1068,12 @@ function BottomNav() {
   const badges = useMemo(() => {
     const counts = unreadCounts || {};
     return {
+      home: normalizeCount(counts.home),
       messages: normalizeCount(
         counts.messages ?? counts.message ?? counts.chat ?? counts.messagesUnread
       ),
+      vibes: normalizeCount(counts.vibes),
+      profile: normalizeCount(counts.profile),
       network: normalizeCount(
         counts.network ?? counts.requests ?? counts.friendRequests ?? counts.networkRequests
       ),
@@ -1271,7 +1274,7 @@ function BottomNav() {
                   <NavigationItem
                     item={NAV_ITEMS[0]}
                     active={activeId === "home"}
-                    badgeCount={0}
+                    badgeCount={badges.home}
                     coinBalance={coinBalance}
                     dark={dark}
                     reducedMotion={effectiveReducedMotion}
@@ -1303,7 +1306,7 @@ function BottomNav() {
                   <NavigationItem
                     item={NAV_ITEMS[4]}
                     active={activeId === "profile"}
-                    badgeCount={0}
+                    badgeCount={badges.profile}
                     coinBalance={coinBalance}
                     dark={dark}
                     user={effectiveUser}
@@ -1313,7 +1316,7 @@ function BottomNav() {
                   <NavigationItem
                     item={NAV_ITEMS[5]}
                     active={activeId === "vibes"}
-                    badgeCount={0}
+                    badgeCount={badges.vibes}
                     coinBalance={coinBalance}
                     dark={dark}
                     reducedMotion={effectiveReducedMotion}

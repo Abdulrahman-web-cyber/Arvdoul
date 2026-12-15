@@ -16,8 +16,9 @@ import { useAuth } from '../context/AuthContextValue.js';
 import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCache.js';
 import { logger } from '../utils/Logger.js';
 
-const INITIAL = { messages: 0, notifications: 0, network: 0 };
+const INITIAL = { messages: 0, notifications: 0, network: 0, home: 0, vibes: 0, profile: 0 };
 const BADGE_FOCUS_COOLDOWN_MS = 30000;
+const SEEN_PROFILE_VIEWS_PREFIX = 'arvdoul_seen_profile_views_';
 
 let sharedState = { uid: null, counts: INITIAL, fetchedAt: 0 };
 let sharedInFlight = { uid: null, promise: null };
@@ -28,13 +29,39 @@ function normalizeCount(val) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
+function readSeenProfileViews(uid) {
+  if (!uid || typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(`${SEEN_PROFILE_VIEWS_PREFIX}${uid}`);
+    if (raw === null || raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function markProfileViewsSeen(uid, totalViews) {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    if (window.localStorage && Number.isFinite(Number(totalViews))) {
+      window.localStorage.setItem(`${SEEN_PROFILE_VIEWS_PREFIX}${uid}`, String(Math.max(0, Math.floor(Number(totalViews)))));
+    }
+    window.dispatchEvent(new CustomEvent('arvdoul:profile_updates_changed', {
+      detail: { userId: uid, unseenProfileViews: 0 },
+    }));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 function getSeedCounts(uid) {
   if (!uid) return INITIAL;
   if (sharedState.uid === uid) return sharedState.counts;
   const warm = readWarmNavBadges(uid);
   if (warm) {
-    sharedState = { uid, counts: warm, fetchedAt: 0 };
-    return warm;
+    sharedState = { uid, counts: { ...INITIAL, ...warm }, fetchedAt: 0 };
+    return sharedState.counts;
   }
   return INITIAL;
 }
@@ -44,12 +71,116 @@ function publishCounts(uid, nextCounts) {
     messages: normalizeCount(nextCounts?.messages),
     notifications: normalizeCount(nextCounts?.notifications),
     network: normalizeCount(nextCounts?.network),
+    home: normalizeCount(nextCounts?.home),
+    vibes: normalizeCount(nextCounts?.vibes),
+    profile: normalizeCount(nextCounts?.profile),
   };
   sharedState = { uid, counts: normalized, fetchedAt: Date.now() };
   if (uid) writeWarmNavBadges(uid, normalized);
   for (const listener of badgeListeners) {
     listener(uid, normalized);
   }
+}
+
+let secondaryInFlight = { uid: null, promise: null };
+let secondaryFetchedAt = 0;
+
+async function refreshSecondaryBadges(uid, followReqCountHint = null, force = false) {
+  if (!uid || badgeListeners.size === 0) return null;
+  if (secondaryInFlight.uid === uid && secondaryInFlight.promise) {
+    return secondaryInFlight.promise;
+  }
+  const now = Date.now();
+  if (!force && secondaryFetchedAt > 0 && now - secondaryFetchedAt < BADGE_FOCUS_COOLDOWN_MS) {
+    return null;
+  }
+
+  const promise = (async () => {
+    try {
+      const [storyMod, analyticsMod, userMod] = await Promise.all([
+        import('../services/storyService.js').catch(() => null),
+        import('../services/analyticsService.js').catch(() => null),
+        followReqCountHint === null ? import('../services/userService.js').catch(() => null) : Promise.resolve(null),
+      ]);
+      if (badgeListeners.size === 0) return null;
+
+      const storySvc = storyMod?.getStoryService?.() || storyMod?.default || null;
+      const analyticsSvc = analyticsMod?.getAnalyticsService?.() || analyticsMod?.default || null;
+      const userSvc = userMod?.getUserService?.() || null;
+
+      const [vibesRes, analyticsRes, followRequestsRes] = await Promise.allSettled([
+        storySvc && typeof storySvc.getStoriesFeed === 'function'
+          ? storySvc.getStoriesFeed(uid, { cacheFirst: true, limit: 30 })
+          : Promise.resolve(null),
+        analyticsSvc && typeof analyticsSvc.getUserAnalytics === 'function'
+          ? analyticsSvc.getUserAnalytics(uid, '30d')
+          : Promise.resolve(null),
+        followReqCountHint === null && userSvc && typeof userSvc.getFollowRequests === 'function'
+          ? userSvc.getFollowRequests(uid, { hydrateProfiles: false })
+          : Promise.resolve(null),
+      ]);
+
+      if (badgeListeners.size === 0) return null;
+      secondaryFetchedAt = Date.now();
+
+      const liveSeed = getSeedCounts(uid);
+      let nextVibes = liveSeed.vibes;
+      if (vibesRes.status === 'fulfilled' && Array.isArray(vibesRes.value?.groups)) {
+        nextVibes = vibesRes.value.groups.filter((g) => {
+          if (!g?.userId || g.userId === uid) return false;
+          const list = Array.isArray(g.stories) ? g.stories : [];
+          return list.some((s) => s && !s.isDeleted && s.seen !== true && s.viewed !== true);
+        }).length;
+      }
+
+      const followReqCount = followReqCountHint !== null
+        ? normalizeCount(followReqCountHint)
+        : (followRequestsRes.status === 'fulfilled' && Array.isArray(followRequestsRes.value?.requests)
+          ? followRequestsRes.value.requests.length
+          : 0);
+
+      let nextProfile = liveSeed.profile;
+      if (analyticsRes.status === 'fulfilled' && typeof analyticsRes.value?.totalViews === 'number') {
+        const totalViews = Math.max(0, Math.floor(analyticsRes.value.totalViews));
+        const seenBaseline = readSeenProfileViews(uid);
+        let unseenViews = 0;
+        if (seenBaseline === null) {
+          try {
+            if (typeof window !== 'undefined' && window.localStorage) {
+              window.localStorage.setItem(`${SEEN_PROFILE_VIEWS_PREFIX}${uid}`, String(totalViews));
+            }
+          } catch {
+            /* ignore storage quota errors */
+          }
+          unseenViews = 0;
+        } else {
+          unseenViews = Math.max(0, totalViews - seenBaseline);
+        }
+        nextProfile = normalizeCount(unseenViews + followReqCount);
+      } else if (followReqCountHint !== null || followRequestsRes.status === 'fulfilled') {
+        nextProfile = normalizeCount(followReqCount);
+      }
+
+      const latest = getSeedCounts(uid);
+      if (latest.vibes !== nextVibes || latest.profile !== nextProfile) {
+        publishCounts(uid, {
+          ...latest,
+          vibes: nextVibes,
+          profile: nextProfile,
+        });
+      }
+      return { vibes: nextVibes, profile: nextProfile };
+    } catch {
+      return null;
+    } finally {
+      if (secondaryInFlight.uid === uid) {
+        secondaryInFlight = { uid: null, promise: null };
+      }
+    }
+  })();
+
+  secondaryInFlight = { uid, promise };
+  return promise;
 }
 
 async function fetchBadgesShared(uid, force = false) {
@@ -71,13 +202,15 @@ async function fetchBadgesShared(uid, force = false) {
 
   const promise = (async () => {
     try {
-      const { getMessagingService } = await import('../services/messagesService.js');
-      const { getNotificationsService } = await import('../services/notificationsService.js');
-      const { getUserService } = await import('../services/userService.js');
+      const [msgMod, notifMod, userMod] = await Promise.all([
+        import('../services/messagesService.js'),
+        import('../services/notificationsService.js'),
+        import('../services/userService.js'),
+      ]);
 
-      const msgSvc = getMessagingService();
-      const notifSvc = getNotificationsService();
-      const userSvc = getUserService();
+      const msgSvc = msgMod.getMessagingService();
+      const notifSvc = notifMod.getNotificationsService();
+      const userSvc = userMod.getUserService();
 
       const [messagesRes, statsRes, requestsRes, followRequestsRes] = await Promise.allSettled([
         msgSvc.getTotalUnreadCount(uid),
@@ -115,18 +248,19 @@ async function fetchBadgesShared(uid, force = false) {
         }
       }
 
+      const followReqCount =
+        followRequestsRes.status === 'fulfilled' && Array.isArray(followRequestsRes.value?.requests)
+          ? followRequestsRes.value.requests.length
+          : 0;
+      const friendReqCount =
+        requestsRes.status === 'fulfilled' && Array.isArray(requestsRes.value?.requests)
+          ? requestsRes.value.requests.length
+          : 0;
+
       const bothRequestsSettled =
         requestsRes.status === 'fulfilled' || followRequestsRes.status === 'fulfilled';
       let nextNetwork = prev.network;
       if (bothRequestsSettled) {
-        const friendReqCount =
-          requestsRes.status === 'fulfilled' && Array.isArray(requestsRes.value?.requests)
-            ? requestsRes.value.requests.length
-            : 0;
-        const followReqCount =
-          followRequestsRes.status === 'fulfilled' && Array.isArray(followRequestsRes.value?.requests)
-            ? followRequestsRes.value.requests.length
-            : 0;
         if (requestsRes.status === 'fulfilled' && followRequestsRes.status === 'fulfilled') {
           nextNetwork = friendReqCount + followReqCount;
         } else if (requestsRes.status === 'fulfilled') {
@@ -136,12 +270,21 @@ async function fetchBadgesShared(uid, force = false) {
         }
       }
 
+      // Preserve live Home, Vibes, and Profile counts while fast core shards publish immediately
+      const liveSeed = getSeedCounts(uid);
       const nextCounts = {
         messages: nextMessages,
         notifications: nextNotifications,
         network: nextNetwork,
+        home: liveSeed.home,
+        vibes: liveSeed.vibes,
+        profile: Math.max(liveSeed.profile, followReqCount),
       };
       publishCounts(uid, nextCounts);
+
+      // Hydrate Vibes unseen count and Profile unseen views asynchronously without blocking core badges
+      void refreshSecondaryBadges(uid, followReqCount, false);
+
       return nextCounts;
     } catch (err) {
       logger.warn('[useNavBadges] badge refresh failed; keeping the previous counts', {
@@ -242,6 +385,27 @@ function syncGlobalBadgeEvents(uid) {
     }
     requestSharedRefresh(uid, true);
   };
+  const onHomeFeedNewPosts = (e) => {
+    const count = normalizeCount(e?.detail?.count);
+    const baseCounts = getSeedCounts(uid);
+    if (baseCounts.home !== count) {
+      publishCounts(uid, { ...baseCounts, home: count });
+    }
+  };
+  const onVibesChanged = () => {
+    void refreshSecondaryBadges(uid, null, true);
+  };
+  const onProfileUpdatesChanged = (e) => {
+    const detail = e?.detail || {};
+    if (detail.userId && detail.userId !== uid) return;
+    if (typeof detail.unseenProfileViews === 'number') {
+      const baseCounts = getSeedCounts(uid);
+      if (detail.unseenProfileViews === 0 && baseCounts.profile > 0) {
+        publishCounts(uid, { ...baseCounts, profile: Math.max(0, normalizeCount(detail.followRequests)) });
+      }
+    }
+    void refreshSecondaryBadges(uid, null, true);
+  };
   const onSwMessage = (event) => {
     if (event?.data?.type !== 'PUSH_RECEIVED') return;
     const pushType = event.data?.pushType || '';
@@ -272,6 +436,11 @@ function syncGlobalBadgeEvents(uid) {
   window.addEventListener('arvdoul:notifications_header_state', onNotificationsHeaderState);
   window.addEventListener('arvdoul:friend-request-changed', onMessageEvent);
   window.addEventListener('arvdoul:follow-request-changed', onMessageEvent);
+  window.addEventListener('arvdoul:home_feed_new_posts', onHomeFeedNewPosts);
+  window.addEventListener('arvdoul:vibes_updated', onVibesChanged);
+  window.addEventListener('arvdoul:vibes_viewed', onVibesChanged);
+  window.addEventListener('arvdoul:vibes_seen', onVibesChanged);
+  window.addEventListener('arvdoul:profile_updates_changed', onProfileUpdatesChanged);
   const swContainer = typeof navigator !== 'undefined' ? navigator.serviceWorker : null;
   swContainer?.addEventListener?.('message', onSwMessage);
 
@@ -293,6 +462,11 @@ function syncGlobalBadgeEvents(uid) {
       window.removeEventListener('arvdoul:notifications_header_state', onNotificationsHeaderState);
       window.removeEventListener('arvdoul:friend-request-changed', onMessageEvent);
       window.removeEventListener('arvdoul:follow-request-changed', onMessageEvent);
+      window.removeEventListener('arvdoul:home_feed_new_posts', onHomeFeedNewPosts);
+      window.removeEventListener('arvdoul:vibes_updated', onVibesChanged);
+      window.removeEventListener('arvdoul:vibes_viewed', onVibesChanged);
+      window.removeEventListener('arvdoul:vibes_seen', onVibesChanged);
+      window.removeEventListener('arvdoul:profile_updates_changed', onProfileUpdatesChanged);
       swContainer?.removeEventListener?.('message', onSwMessage);
     },
   };

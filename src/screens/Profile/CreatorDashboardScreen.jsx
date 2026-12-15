@@ -17,6 +17,11 @@ import { MIN_CREATOR_PAYOUT_MINOR } from '../../shared/levelConfig.cjs';
 import { resolveCreatorFlag } from '../../services/profileReadModel.js';
 import { getLiveService } from '../../services/liveService';
 import { getNotificationsService } from '../../services/notificationsService.js';
+import { getProfileViewers } from '../../services/analyticsService.js';
+import { markProfileViewsSeen } from '../../hooks/useNavBadges.js';
+import { LazyImage } from '../../components/Shared/LazyImage';
+import { getSafeAvatarUrl } from '../../utils/avatarUtils.js';
+import { pickDisplayName, pickHandle } from '../../services/profileReadModel.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
@@ -120,6 +125,32 @@ export default function CreatorDashboardScreen() {
       })
       .catch((err) => {
         if (!cancelled) setFeedback({ loading: false, items: [], error: err?.message || 'Activity is unavailable.' });
+      });
+    return () => { cancelled = true; };
+  }, [currentUserId]);
+
+  useEffect(() => {
+    if (currentUserId && typeof analytics?.totalViews === 'number') {
+      markProfileViewsSeen(currentUserId, analytics.totalViews);
+    }
+  }, [currentUserId, analytics?.totalViews]);
+
+  const [profileViewers, setProfileViewers] = useState({ loading: true, items: [], error: null });
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+    let cancelled = false;
+    setProfileViewers((prev) => ({ ...prev, loading: true, error: null }));
+    getProfileViewers(currentUserId, { limit: 20 })
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.success) {
+          setProfileViewers({ loading: false, items: Array.isArray(res.viewers) ? res.viewers : [], error: null });
+        } else {
+          setProfileViewers({ loading: false, items: [], error: res?.error || 'Could not load profile viewers.' });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setProfileViewers({ loading: false, items: [], error: err?.message || 'Could not load profile viewers.' });
       });
     return () => { cancelled = true; };
   }, [currentUserId]);
@@ -631,6 +662,81 @@ export default function CreatorDashboardScreen() {
                 </div>
                 <Calendar className="w-6 h-6 text-purple-500" />
               </div>
+            </div>
+
+            {/* Recent Profile Viewers */}
+            <div className={cn(
+              'p-4 sm:p-5 rounded-2xl',
+              'bg-white dark:bg-white/[0.025]',
+              blurEnabled ? 'backdrop-blur-2xl' : '',
+              'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
+            )}>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-blue-500" aria-hidden="true" />
+                  <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
+                    Recent Profile Viewers
+                  </h3>
+                </div>
+                {profileViewers.items.length > 0 && (
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                    {profileViewers.items.length} recent
+                  </span>
+                )}
+              </div>
+              {profileViewers.loading ? (
+                <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Loading profile viewers…</span>
+                </div>
+              ) : profileViewers.error ? (
+                <p className="text-sm text-rose-500">{profileViewers.error}</p>
+              ) : profileViewers.items.length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  No profile viewers recorded yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-200/60 dark:divide-white/[0.06]">
+                  {profileViewers.items.map((item) => {
+                    const prof = item.profile || {};
+                    const name = pickDisplayName([prof.displayName, prof.name], {
+                      fallback: item.viewerId ? `user ${String(item.viewerId).slice(0, 6)}` : 'Arvdoul member',
+                    });
+                    const handle = pickHandle([prof.username], { fallback: '' });
+                    const avatar = getSafeAvatarUrl(prof.photoURL, name, item.viewerId);
+                    const dateLabel = item.viewedAt
+                      ? item.viewedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                      : (item.date || '');
+                    return (
+                      <button
+                        key={item.id || item.viewerId}
+                        type="button"
+                        onClick={() => navigate(`/profile/${encodeURIComponent(item.viewerId)}`)}
+                        className="w-full min-h-[52px] py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] rounded-xl px-2 -mx-2 transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <LazyImage
+                            src={avatar}
+                            alt={name}
+                            className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200 dark:border-white/15"
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">{name}</span>
+                            {handle && (
+                              <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">@{handle}</span>
+                            )}
+                          </span>
+                        </span>
+                        {dateLabel && (
+                          <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                            {dateLabel}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </>
         )}

@@ -768,6 +768,8 @@ const PostWithTracking = React.memo(({
   authorStanding,
   viewerState,
   initialFollowState,
+  vibeRing,
+  deferViewerHydration,
 }) => {
   const { register, unregister } = useContext(VisibilityContext);
   const [isVisible, setIsVisible] = useState(false);
@@ -822,6 +824,8 @@ const PostWithTracking = React.memo(({
           authorStanding={authorStanding}
           viewerState={viewerState}
           initialFollowState={initialFollowState}
+          vibeRing={vibeRing}
+          deferViewerHydration={deferViewerHydration}
         />
       </ErrorBoundary>
     </div>
@@ -1109,7 +1113,7 @@ export default function HomeScreen() {
   // bounded batch so PostCard can render real badges instead of the dead
   // `post.authorLevel`/`post.isVerified` reads.
   const authorStanding = useAuthorStanding(feed);
-  const { viewerStatesByPostId, followStateByAuthorId } = useFeedCardHydration(feed, user?.uid || null);
+  const { viewerStatesByPostId, followStateByAuthorId, vibeRingByAuthorId, hydrating: feedHydrationPending } = useFeedCardHydration(feed, user?.uid || null);
   const feedRef = useRef([]);
   useEffect(() => { feedRef.current = feed; }, [feed]);
   useEffect(() => { feedRuntimeRef.current.feed = feed; }, [feed]);
@@ -1155,6 +1159,14 @@ export default function HomeScreen() {
   const pendingNewPostIdsRef = useRef([]);
   const pendingNewPostsMapRef = useRef(new Map());
   const flushTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    window.dispatchEvent(new CustomEvent('arvdoul:home_feed_new_posts', {
+      detail: { count: newPostsCount },
+    }));
+    return undefined;
+  }, [newPostsCount]);
 
   const [activePost, setActivePost] = useState(null);
   const [showComments, setShowComments] = useState(false);
@@ -2498,6 +2510,8 @@ export default function HomeScreen() {
                       authorStanding={authorStanding[post.authorId]}
                       viewerState={viewerStatesByPostId[post.id]}
                       initialFollowState={followStateByAuthorId[post.authorId]}
+                      vibeRing={vibeRingByAuthorId[post.authorId]}
+                      deferViewerHydration={feedHydrationPending}
                     />
                   </div>
                 )}

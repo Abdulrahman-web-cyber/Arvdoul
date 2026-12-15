@@ -50,6 +50,10 @@ import { PROFILE_TABS } from '../../config/profileContracts.js';
 import { BRAND_GRADIENT, brandRgba, brandHexRgba, tokens } from '../../design-system/tokens.js';
 import { getAdaptiveTuning } from '../../utils/deviceCapabilities.js';
 import { prefetchRoute } from '../../utils/routePrefetcher.js';
+import { markProfileViewsSeen } from '../../hooks/useNavBadges.js';
+import { LazyImage } from '../../components/Shared/LazyImage';
+import { getSafeAvatarUrl } from '../../utils/avatarUtils.js';
+import { pickDisplayName, pickHandle } from '../../services/profileReadModel.js';
 import { toast } from 'sonner';
 
 // Core above-the-fold profile components (eager for instant frame-1 paint)
@@ -981,6 +985,34 @@ export default function ProfileMyScreen() {
     return undefined;
   }, [currentUserId, isOwnerView, timeframe]);
 
+  useEffect(() => {
+    if (!currentUserId || !isOwnerView || typeof analytics?.totalViews !== 'number') return;
+    markProfileViewsSeen(currentUserId, analytics.totalViews);
+  }, [currentUserId, isOwnerView, analytics?.totalViews]);
+
+  const [viewersSheetOpen, setViewersSheetOpen] = useState(false);
+  const [viewersState, setViewersState] = useState({ loading: false, items: [], error: null });
+
+  const openProfileViewers = useCallback(async ({ forceRefresh = false } = {}) => {
+    const uid = uidRef.current;
+    if (!uid || viewAsRef.current !== 'owner') return;
+    setViewersSheetOpen(true);
+    setViewersState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const { getProfileViewers } = await import('../../services/analyticsService.js');
+      const res = await getProfileViewers(uid, { limit: 40, forceRefresh });
+      if (!mountedRef.current || uidRef.current !== uid) return;
+      if (res?.success) {
+        setViewersState({ loading: false, items: Array.isArray(res.viewers) ? res.viewers : [], error: null });
+      } else {
+        setViewersState({ loading: false, items: [], error: res?.error || 'Could not load profile viewers.' });
+      }
+    } catch (err) {
+      if (!mountedRef.current || uidRef.current !== uid) return;
+      setViewersState({ loading: false, items: [], error: err?.message || 'Could not load profile viewers.' });
+    }
+  }, []);
+
   // Pending friend & follow requests badge count (owner view only, refreshed on request events)
   useEffect(() => {
     if (!currentUserId || !isOwnerView) return undefined;
@@ -1646,7 +1678,15 @@ export default function ProfileMyScreen() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center flex-wrap">
+              <button
+                type="button"
+                onClick={() => openProfileViewers({ forceRefresh: false })}
+                className="pms-btn pms-glass min-h-[44px] !px-3.5 text-xs sm:text-sm"
+              >
+                <Eye className="w-4 h-4" aria-hidden="true" />
+                <span>Viewers</span>
+              </button>
               <button
                 type="button"
                 onClick={() => settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframeRef.current || '30d', { forceRefresh: true }))}
@@ -1987,6 +2027,111 @@ export default function ProfileMyScreen() {
             theme={theme}
           />
         </LazyModal>
+      )}
+
+      {viewersSheetOpen && isOwnerView && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profile viewers"
+          onClick={() => setViewersSheetOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="pms-glass w-full sm:max-w-md max-h-[82vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden"
+            data-tier="deep"
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b" style={{ borderColor: 'var(--rim-bd)' }}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl text-white grid place-items-center shrink-0" style={{ background: BRAND_GRADIENT }}>
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-extrabold truncate" style={{ color: 'var(--tx)' }}>Profile Viewers</h2>
+                  <p className="text-xs truncate" style={{ color: 'var(--tx2)' }}>Recent accounts who visited your profile</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openProfileViewers({ forceRefresh: true })}
+                  disabled={viewersState.loading}
+                  aria-label="Refresh profile viewers"
+                  className="pms-btn pms-glass min-h-[44px] min-w-[44px] !px-0"
+                >
+                  <RefreshCw className={cn('w-4 h-4', viewersState.loading && 'animate-spin')} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewersSheetOpen(false)}
+                  aria-label="Close profile viewers"
+                  className="pms-btn pms-glass min-h-[44px] min-w-[44px] !px-0"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
+              {viewersState.loading ? (
+                <div className="py-10 text-center text-sm" style={{ color: 'var(--tx2)' }}>Loading recent viewers…</div>
+              ) : viewersState.error ? (
+                <div className="py-8 text-center space-y-3">
+                  <p className="text-sm text-rose-400">{viewersState.error}</p>
+                  <button type="button" onClick={() => openProfileViewers({ forceRefresh: true })} className="pms-btn">
+                    Retry
+                  </button>
+                </div>
+              ) : viewersState.items.length === 0 ? (
+                <div className="py-10 text-center space-y-1.5">
+                  <p className="text-sm font-semibold" style={{ color: 'var(--tx)' }}>No profile viewers recorded yet</p>
+                  <p className="text-xs" style={{ color: 'var(--tx2)' }}>When members visit your profile, recent visitors appear here.</p>
+                </div>
+              ) : (
+                viewersState.items.map((item) => {
+                  const prof = item.profile || {};
+                  const name = pickDisplayName([prof.displayName, prof.name], {
+                    fallback: item.viewerId ? `user ${String(item.viewerId).slice(0, 6)}` : 'Arvdoul member',
+                  });
+                  const handle = pickHandle([prof.username], { fallback: '' });
+                  const avatar = getSafeAvatarUrl(prof.photoURL, name, item.viewerId);
+                  const dateLabel = item.viewedAt
+                    ? item.viewedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                    : (item.date || '');
+                  return (
+                    <button
+                      key={item.id || item.viewerId}
+                      type="button"
+                      onClick={() => {
+                        setViewersSheetOpen(false);
+                        navigate(`/profile/${encodeURIComponent(item.viewerId)}`);
+                      }}
+                      className="w-full min-h-[56px] flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl transition-colors hover:bg-black/5 dark:hover:bg-white/5 text-left cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <LazyImage
+                          src={avatar}
+                          alt={name}
+                          className="w-10 h-10 rounded-full object-cover shrink-0 border border-white/15"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-bold truncate" style={{ color: 'var(--tx)' }}>{name}</span>
+                          {handle && <span className="block text-xs truncate" style={{ color: 'var(--tx2)' }}>@{handle}</span>}
+                        </span>
+                      </span>
+                      {dateLabel && (
+                        <span className="text-xs font-medium shrink-0 tabular-nums" style={{ color: 'var(--tx2)' }}>
+                          {dateLabel}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Persistent banner for simulated view-as perspectives */}

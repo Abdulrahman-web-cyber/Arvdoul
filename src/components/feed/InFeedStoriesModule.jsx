@@ -70,13 +70,14 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   creatorsCountRef.current = creators.length;
 
   useEffect(() => {
-    const syncQueue = () => {
+    let cancelled = false;
+    const syncQueue = async () => {
       if (!user?.uid) {
-        setQueueStatus({ pending: 0, failed: 0 });
+        if (!cancelled) setQueueStatus({ pending: 0, failed: 0 });
         return;
       }
-      const next = storyService.getQueueStatus?.(user.uid) || { pending: 0, failed: 0 };
-      setQueueStatus(next);
+      const next = (await storyService.getQueueStatus?.(user.uid).catch(() => null)) || { pending: 0, failed: 0 };
+      if (!cancelled) setQueueStatus(next);
     };
     syncQueue();
     const goOffline = () => setIsOffline(true);
@@ -86,15 +87,21 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       syncQueue();
     };
     const onVibesUpdated = () => setReloadNonce((n) => n + 1);
+    const onAuthChanged = () => syncQueue();
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
     window.addEventListener('arvdoul:vibes_updated', onVibesUpdated);
+    window.addEventListener('arvdoul:vibes_viewed', onVibesUpdated);
     window.addEventListener('arvdoul:vibes_queue_changed', syncQueue);
+    window.addEventListener('arvdoul:auth_changed', onAuthChanged);
     return () => {
+      cancelled = true;
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online', goOnline);
       window.removeEventListener('arvdoul:vibes_updated', onVibesUpdated);
+      window.removeEventListener('arvdoul:vibes_viewed', onVibesUpdated);
       window.removeEventListener('arvdoul:vibes_queue_changed', syncQueue);
+      window.removeEventListener('arvdoul:auth_changed', onAuthChanged);
     };
   }, [user?.uid]);
 
@@ -274,7 +281,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
     setRetryingQueue(true);
     try {
       await storyService.retryPendingUploads?.(user.uid);
-      setQueueStatus(storyService.getQueueStatus?.(user.uid) || { pending: 0, failed: 0 });
+      const next = (await storyService.getQueueStatus?.(user.uid).catch(() => null)) || { pending: 0, failed: 0 };
+      setQueueStatus(next);
       setReloadNonce((n) => n + 1);
     } finally {
       setRetryingQueue(false);
