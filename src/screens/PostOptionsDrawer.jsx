@@ -305,7 +305,7 @@ export default function PostOptionsDrawer({
     let cancelled = false;
     firestoreService.getPostViewerState?.(safePost.id, currentUser.uid)
       .then((state) => {
-        if (!cancelled && mountedRef.current && state) {
+        if (!cancelled && mountedRef.current && state && state.resolved !== false) {
           dispatchUI({ type: 'SET_SAVED', payload: Boolean(state.saved) });
         }
       })

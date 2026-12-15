@@ -1117,22 +1117,7 @@ function PostCardContent({
 
   const normalizedPropStats = useMemo(
     () => extractNormalizedPostStats(post),
-    [
-      post.stats,
-      post.likesCount,
-      post.likes,
-      post.commentsCount,
-      post.comments,
-      post.sharesCount,
-      post.shares,
-      post.savesCount,
-      post.saves,
-      post.giftsCount,
-      post.gifts,
-      post.giftValue,
-      post.viewsCount,
-      post.views,
-    ]
+    [post]
   );
 
   const initialSeededStats = useMemo(() => {
@@ -1320,7 +1305,7 @@ function PostCardContent({
     let cancelled = false;
     Promise.resolve()
       .then(() => callService(firestoreService.getPostViewerState, postId, uid))
-      .then((state) => { if (!cancelled && state) apply(state); })
+      .then((state) => { if (!cancelled && state && state.resolved !== false) apply(state); })
       .catch(() => { /* viewer state stays at its local defaults */ });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the four fields above are the only viewerState reads

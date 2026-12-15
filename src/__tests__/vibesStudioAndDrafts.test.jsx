@@ -105,7 +105,7 @@ describe('CreateStory Vibes Studio UI & Flows', () => {
     );
 
     expect(await screen.findByText('Create a Vibe')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Choose Media' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open media gallery/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enable Camera' })).toBeInTheDocument();
   });
 
@@ -201,7 +201,7 @@ describe('CreateStory Vibes Studio UI & Flows', () => {
     expect(payload.ctaUrl).toBe('https://arvdoul.com/live');
   });
 
-  test('renders Audio Vibe capture & upload controls in AUDIO mode', async () => {
+  test('renders Audio Vibe capture with one gallery picker in AUDIO mode', async () => {
     render(
       <MemoryRouter>
         <CreateStory />
@@ -211,8 +211,9 @@ describe('CreateStory Vibes Studio UI & Flows', () => {
     const audioButtons = screen.getAllByRole('button', { name: 'AUDIO' });
     fireEvent.click(audioButtons[0]);
 
-    expect(screen.getByText('Record or Upload Audio')).toBeInTheDocument();
+    expect(screen.getAllByText('Record Audio').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Record Audio/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Upload Audio/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Upload Audio/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open media gallery/i })).toBeInTheDocument();
   });
 });

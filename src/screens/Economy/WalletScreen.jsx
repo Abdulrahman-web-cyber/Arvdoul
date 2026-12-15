@@ -169,10 +169,8 @@ export default function WalletScreen() {
         toast.info('Purchase queued — it will complete when you are back online.');
         setPaymentPkg(null);
       } else {
-        toast.error(res?.error || 'Purchase could not be completed.');
+        throw new Error(res?.error || res?.message || 'Purchase could not be completed.');
       }
-    } catch (err) {
-      toast.error(err?.message || 'Purchase failed.');
     } finally {
       setPurchasing(false);
     }
@@ -752,6 +750,7 @@ export default function WalletScreen() {
         open={!!paymentPkg}
         title={paymentPkg ? `Buy ${paymentPkg.coins.toLocaleString()} Coins` : 'Buy Coins'}
         amountLabel={paymentPkg ? paymentPkg.price : ''}
+        amountCents={paymentPkg?.priceUsdCents}
         onConfirm={confirmPurchase}
         onClose={() => setPaymentPkg(null)}
       />

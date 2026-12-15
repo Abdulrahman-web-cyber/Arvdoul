@@ -125,18 +125,19 @@ test('a legacy account without searchTokens is reachable by paging the directory
   }));
 
   const svc = getSearchService();
-  const page1 = await svc._firestoreSearchUsers('niger resident', 20, null);
-  expect(page1.hits).toEqual([]);
-  expect(page1.hasMore).toBe(true);
-  expect(typeof page1.lastSnapshot).toBe('string');
-
-  const page2 = await svc._firestoreSearchUsers('niger resident', 20, page1.lastSnapshot);
-  expect(page2.hits).toEqual([]);
-  expect(page2.hasMore).toBe(true);
-
-  const page3 = await svc._firestoreSearchUsers('niger resident', 20, page2.lastSnapshot);
-  expect(page3.hits.map((h) => h.id)).toContain('u119');
-  expect(page3.hasMore).toBe(false);
+  // The directory sweep may scan several pages in one request, so the legacy
+  // account can arrive on page 1. Reachability (not a fixed page index) is the
+  // contract: page through until the cursor is exhausted.
+  let page = await svc._firestoreSearchUsers('niger resident', 20, null);
+  const seen = page.hits.map((h) => h.id);
+  let guard = 0;
+  while (!seen.includes('u119') && page.hasMore && guard < 10) {
+    expect(typeof page.lastSnapshot).toBe('string');
+    page = await svc._firestoreSearchUsers('niger resident', 20, page.lastSnapshot);
+    seen.push(...page.hits.map((h) => h.id));
+    guard += 1;
+  }
+  expect(seen).toContain('u119');
 });
 
 test('user search is served by Firestore even when an Algolia client exists', async () => {

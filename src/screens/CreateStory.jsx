@@ -1954,12 +1954,12 @@ export default function CreateStory() {
                         ? 'Microphone permission blocked'
                         : audioPermission === 'unavailable'
                           ? 'Microphone unavailable on this browser'
-                          : 'Record or Upload Audio'}
+                          : 'Record Audio'}
                   </p>
                   <p className="text-white/65 text-xs leading-relaxed">
                     {audioPermission === 'denied'
-                      ? 'Allow microphone access in browser settings, or upload an MP3, M4A, WAV, or OGG clip.'
-                      : 'Capture a voice note up to 60 seconds or choose an audio file from your device.'}
+                      ? 'Allow microphone access in browser settings, or pick an MP3, M4A, WAV, or OGG clip from Gallery below.'
+                      : 'Capture a voice note up to 60 seconds, or pick an audio file from Gallery below.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1973,15 +1973,6 @@ export default function CreateStory() {
                     <Mic className="w-4 h-4" aria-hidden="true" />
                     <span>{isRecording ? 'Stop Recording' : audioPermission === 'requesting' ? 'Requesting…' : 'Record Audio'}</span>
                   </button>
-                  {!isRecording && (
-                    <button
-                      type="button"
-                      onClick={openMediaPicker}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-white cursor-pointer"
-                    >
-                      Upload Audio
-                    </button>
-                  )}
                 </div>
               </div>
             ) : cameraActive ? (
@@ -2007,19 +1998,11 @@ export default function CreateStory() {
                   </p>
                   <p className="text-white/65 text-xs leading-relaxed">
                     {cameraPermission === 'denied'
-                      ? 'Allow camera access in browser settings, or pick a photo/video from Gallery.'
-                      : 'Choose media from your device, drag & drop a file, or enable your camera.'}
+                      ? 'Allow camera access in browser settings, or pick a photo/video from Gallery below.'
+                      : 'Pick media from Gallery below, drag & drop a file, or enable your camera.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={openMediaPicker}
-                    className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
-                    style={{ background: BRAND_GRADIENT }}
-                  >
-                    Choose Media
-                  </button>
                   <button
                     type="button"
                     onClick={() => requestCameraAccess()}
@@ -2035,14 +2018,6 @@ export default function CreateStory() {
 
             {capturedPreview && !isTextMode && !isEventMode && !activeTool && (
               <div className="absolute top-16 right-3.5 z-20 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={openMediaPicker}
-                  aria-label="Replace selected media"
-                  className="min-h-[36px] px-3 py-1 rounded-full bg-black/65 hover:bg-black/80 backdrop-blur-md border border-white/20 text-[11px] font-bold text-white transition-colors cursor-pointer"
-                >
-                  Replace
-                </button>
                 <button
                   type="button"
                   onClick={clearPreview}
@@ -3095,7 +3070,7 @@ export default function CreateStory() {
 
             {/* Shutter / Gallery Row */}
             <div className="flex items-center justify-between px-2">
-              {!isTextMode ? (
+              {!isTextMode && !isEventMode ? (
                 <button
                   type="button"
                   onClick={openMediaPicker}

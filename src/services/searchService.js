@@ -136,6 +136,17 @@ const SEARCH_CONFIG = {
     USE_TOKENIZED_SEARCH: true,
     MAX_RESULTS: 50,
     MAX_TOKENS: 10,
+    // The legacy-directory sweep is the slowest leg of a cold user search.
+    // Run it alongside the indexed queries and reuse the first page briefly
+    // while the viewer is typing, instead of re-reading 50-100 accounts per
+    // keystroke.
+    DIRECTORY_SCAN_PAGE: 50,
+    DIRECTORY_SCAN_CACHE_TTL: 30 * 1000,
+    DIRECTORY_SCAN_CACHE_MAX: 12,
+    // A legacy account may sit far past the first directory page. Scan a few
+    // bounded pages only when the indexed queries found nothing, so a name
+    // search still reaches users whose denormalised fields were never written.
+    DIRECTORY_SCAN_MAX_PAGES: 3,
   },
 
   PERSONALIZATION: {
@@ -393,6 +404,7 @@ class UltimateSearchService {
     // re-running page 1.
     this.fallbackCursorCache = new Map();
     this.fallbackCursorSeq = 0;
+    this.directoryScanCache = new Map();
   }
 
   /**
@@ -1075,25 +1087,58 @@ class UltimateSearchService {
     // Spark-safe replacement for the server callable: it reaches accounts whose
     // legacy documents never received `searchTokens`/`displayNameLower`, and it
     // paginates with the same cursor the caller stores in `nextCursorByIndex`.
-    const scanPageSize = Math.min(Math.max(limitCount, 50), 100);
+    const scanPageSize = Math.min(
+      Math.max(limitCount, SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_PAGE),
+      100
+    );
     const scanDirectoryPage = async (afterId = null) => {
+      const cacheKey = `${viewerId || 'anon'}:${afterId || 'start'}`;
+      const cached = this.directoryScanCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_CACHE_TTL) {
+        return cached.page;
+      }
       try {
         const constraints = [orderBy(documentId())];
         if (afterId) constraints.push(startAfter(afterId));
         constraints.push(firestoreLimit(scanPageSize));
         const snap = await getDocs(firestoreQuery(usersRef, ...constraints));
-        addDocs(snap.docs);
         const lastId = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1].id : null;
-        return { size: snap.docs.length, lastId };
+        const page = { docs: snap.docs, size: snap.docs.length, lastId };
+        this.directoryScanCache.set(cacheKey, { page, ts: Date.now() });
+        while (this.directoryScanCache.size > SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_CACHE_MAX) {
+          this.directoryScanCache.delete(this.directoryScanCache.keys().next().value);
+        }
+        return page;
       } catch (err) {
         logger.debug('[Search] global user directory scan failed', { error: err?.message });
         // `-1` means "unknown": do not let a failed sweep claim the directory
         // is exhausted and cut off the indexed-query pages.
-        return { size: -1, lastId: null };
+        return { docs: [], size: -1, lastId: null };
       }
     };
 
+    const scanDirectoryPages = async (afterId = null, maxPages = SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES) => {
+      const docs = [];
+      let cursor = afterId;
+      let lastPage = null;
+      for (let page = 0; page < maxPages; page += 1) {
+        lastPage = await scanDirectoryPage(cursor);
+        if (!lastPage || lastPage.size <= 0) break;
+        docs.push(...lastPage.docs);
+        cursor = lastPage.lastId;
+        if (lastPage.size < scanPageSize) break;
+      }
+      return {
+        docs,
+        size: lastPage?.size || 0,
+        lastId: lastPage?.lastId || cursor || null,
+        scanned: docs.length,
+      };
+    };
+
     const applyScanResult = (scan) => {
+      if (!scan) return;
+      addDocs(scan.docs);
       if (scan.size > 0) {
         globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
         globalHasMore = Boolean(globalNextCursor);
@@ -1124,6 +1169,20 @@ class UltimateSearchService {
       applyScanResult(scan);
     } else {
       const userQueries = [];
+      if (tokens.length === 0) {
+        // Empty-query discovery must not be limited to the first 50 document
+        // ids. Order the real directory by follower count so creators from any
+        // region are reachable (single-field index is automatic).
+        userQueries.push({
+          label: 'global directory by followers',
+          run: () => {
+            const constraints = [orderBy('followerCount', 'desc')];
+            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+            constraints.push(firestoreLimit(limitCount));
+            return getDocs(firestoreQuery(usersRef, ...constraints));
+          },
+        });
+      }
       if (tokens.length > 0) {
         const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
         const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
@@ -1200,9 +1259,13 @@ class UltimateSearchService {
         }
       }
 
-      const [callableRes, settled] = await Promise.all([
+      // Start the legacy-directory sweep alongside the indexed queries. It is
+      // the slowest leg, and running it serially added a second round trip to
+      // every cold search.
+      const [callableRes, settled, scan] = await Promise.all([
         callableTask,
         Promise.allSettled(userQueries.map((queryDef) => queryDef.run())),
+        scanDirectoryPage(globalNextCursor || null),
       ]);
       applyCallableResult(callableRes);
 
@@ -1219,14 +1282,35 @@ class UltimateSearchService {
         if (!lastSnapshot) lastSnapshot = snap.docs[snap.docs.length - 1];
       });
 
-      // Always sweep one directory page. Indexed queries only find accounts
-      // whose denormalised fields exist; a legacy account with no
-      // `searchTokens`/`displayNameLower` (and every account on a Spark
-      // deployment where the global callable is not deployed) is only reachable
-      // through this cursor-paged sweep. The scan also supplies the pagination
-      // cursor, so deeper pages keep working without Functions.
-      const scan = await scanDirectoryPage(globalNextCursor || null);
-      applyScanResult(scan);
+      // Sweep one directory page only when the indexed queries did not fill the
+      // page. Indexed queries only find accounts whose denormalised fields
+      // exist; a legacy account with no `searchTokens`/`displayNameLower` (and
+      // every account on Spark where the global callable is not deployed) is
+      // only reachable through this cursor-paged sweep. The scan also supplies
+      // the pagination cursor, so deeper pages keep working without Functions.
+      let effectiveScan = scan;
+      if (tokens.length > 0 && docMap.size === 0 && scan?.size === scanPageSize) {
+        const more = await scanDirectoryPages(
+          scan.lastId,
+          Math.max(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES - 1)
+        );
+        effectiveScan = {
+          docs: [...(scan.docs || []), ...(more.docs || [])],
+          size: more.size,
+          lastId: more.lastId || scan.lastId,
+          scanned: (scan.scanned || scan.size || 0) + (more.scanned || 0),
+        };
+      }
+      if (docMap.size < limitCount) {
+        applyScanResult(effectiveScan);
+      } else {
+        globalHasMore = true;
+        // Keep the directory cursor so the next page can still reach legacy
+        // accounts the indexed queries cannot see.
+        if (scan?.size > 0) {
+          globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
+        }
+      }
     }
 
     const docs = Array.from(docMap.values());
@@ -2173,6 +2257,7 @@ class UltimateSearchService {
     // graph mutation or an account switch.
     this.blockCache.clear();
     this.fallbackCursorCache.clear();
+    this.directoryScanCache.clear();
   }
 
   /**

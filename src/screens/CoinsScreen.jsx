@@ -283,9 +283,9 @@ export default function CoinsScreen() {
         await loadTransactions();
       } else if (res?.offlineQueued) {
         toast.info('Purchase queued — will be processed when you are back online.');
+      } else {
+        throw new Error(res?.message || res?.error || 'Purchase could not be completed.');
       }
-    } catch (err) {
-      toast.error(err?.message || 'Purchase failed. Please try again.');
     } finally {
       if (mountedRef.current) {
         setPurchasing(null);
@@ -362,10 +362,8 @@ export default function CoinsScreen() {
         window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
         await Promise.all([loadBalance(), loadTransactions(), loadSubscriptionStatus()]);
       } else {
-        toast.error(res?.message || 'Subscription failed.');
+        throw new Error(res?.message || 'Subscription failed.');
       }
-    } catch (err) {
-      toast.error(err?.message || 'Subscription failed.');
     } finally {
       if (mountedRef.current) {
         setPurchasing(null);
@@ -1175,6 +1173,7 @@ export default function CoinsScreen() {
         open={!!paymentPkg}
         title="Buy Coins"
         amountLabel={paymentPkg ? paymentPkg.price : ''}
+        amountCents={paymentPkg?.priceUsdCents}
         onConfirm={confirmPurchase}
         onClose={() => setPaymentPkg(null)}
       />
@@ -1182,6 +1181,7 @@ export default function CoinsScreen() {
         open={!!subTier}
         title={`Subscribe to ${subTier ? subTier.name : ''}`}
         amountLabel={subTier ? subTier.price : ''}
+        amountCents={subTier?.priceUsdCents}
         onConfirm={confirmSubscription}
         onClose={() => setSubTier(null)}
       />

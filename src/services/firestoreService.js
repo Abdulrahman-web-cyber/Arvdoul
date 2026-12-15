@@ -1997,11 +1997,13 @@ class EnterpriseFirestoreService {
     const promise = (async () => {
       await this.ensureInitialized();
       const { doc, getDoc } = this.firestoreMethods;
+      let resolved = true;
       const read = async (subcollection) => {
         try {
           const snap = await getDoc(doc(this.firestore, 'posts', postId, subcollection, userId));
           return snap.exists() ? snap.data() : null;
         } catch {
+          resolved = false;
           return null;
         }
       };
@@ -2010,13 +2012,17 @@ class EnterpriseFirestoreService {
         read('saves'),
         read(CONFIG.REACTIONS_SUBCOLLECTION),
       ]);
-      return { like, save, reaction };
-    })().then(({ like, save, reaction }) => {
+      return { like, save, reaction, resolved };
+    })().then(({ like, save, reaction, resolved }) => {
       const state = {
         liked: Boolean(like),
         saved: Boolean(save),
         reaction: reaction?.type || null,
+        resolved,
       };
+      // A failed read is "unknown", not "not liked". Caching it as false would
+      // make a stale seed turn a real like into an unlike on the next tap.
+      if (!resolved) return { ...state };
       if (this.viewerStateCache.size >= 500) {
         const oldest = this.viewerStateCache.keys().next().value;
         if (oldest) this.viewerStateCache.delete(oldest);
@@ -2056,6 +2062,9 @@ class EnterpriseFirestoreService {
     await this.ensureInitialized();
     const { collection, query, where, documentId, limit: fLimit, getDocs } = this.firestoreMethods;
     const liked = new Set();
+    // A partial chunk read must not be mistaken for "none of these are liked";
+    // callers use this flag to keep unresolved ids retryable.
+    liked.complete = true;
     for (let i = 0; i < ids.length; i += 30) {
       const chunk = ids.slice(i, i + 30);
       try {
@@ -2066,7 +2075,7 @@ class EnterpriseFirestoreService {
         ));
         snap.forEach((d) => liked.add(d.id));
       } catch {
-        // A denied/absent read leaves those ids unresolved (treated as not liked).
+        liked.complete = false;
       }
     }
     return liked;
@@ -2082,6 +2091,7 @@ class EnterpriseFirestoreService {
     await this.ensureInitialized();
     const { collection, query, where, documentId, limit: fLimit, getDocs } = this.firestoreMethods;
     const saved = new Set();
+    saved.complete = true;
     for (let i = 0; i < ids.length; i += 30) {
       const chunk = ids.slice(i, i + 30);
       try {
@@ -2092,7 +2102,7 @@ class EnterpriseFirestoreService {
         ));
         snap.forEach((d) => saved.add(d.id));
       } catch {
-        // Leave unresolved ids as not saved on read failure.
+        saved.complete = false;
       }
     }
     return saved;

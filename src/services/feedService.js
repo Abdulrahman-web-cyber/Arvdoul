@@ -2043,9 +2043,21 @@ class UltimateFeedService {
       });
       scoredPosts = this._applySessionBoosts(userId, scoredPosts);
       scoredPosts = scoredPosts.filter(p => !notInterestedPosts.has(p.id));
-      const diversified = featureFlagService.isEnabled('feed.diversity_rerank')
+      let diversified = featureFlagService.isEnabled('feed.diversity_rerank')
         ? this._applyDiversityOptimized(scoredPosts, userId, limit, sessionSeed, topicStreaks)
         : scoredPosts;
+      if (isForYouTab) {
+        const discoveryPool = [
+          ...(Array.isArray(feedSources.for_you) ? feedSources.for_you : []),
+          ...(Array.isArray(feedSources.discover) ? feedSources.discover : []),
+        ];
+        diversified = this._ensureGlobalDiscovery(diversified, discoveryPool, userId, {
+          limit,
+          followingSet,
+          hiddenPosts,
+          excludeIds: workingCursor ? scrollSeenIds : null,
+        });
+      }
       const monetisedFeed = await this._insertMonetizationOptimized(diversified, userId, options);
       const finalFeed = this._finalizeFeedOptimized(monetisedFeed, userId, options);
       finalFeed.forEach((p) => { if (p?.id && !p.isAd) scrollSeenIds.add(p.id); });
@@ -2655,8 +2667,11 @@ class UltimateFeedService {
           const snapshot = picked.sourcePostSnapshot || {};
           return {
             id: picked.sourcePostId || picked.id || `ad_${userId}_${adIndex}`,
-            campaignId: picked.campaignId || picked.id,
-            adCampaignId: picked.campaignId || picked.id,
+            // House inventory has no paid campaign document; stamping its own
+            // id as campaignId made the card treat it as a billed campaign.
+            campaignId: picked.isHouseAd ? null : (picked.campaignId || picked.id),
+            adCampaignId: picked.isHouseAd ? null : (picked.campaignId || picked.id),
+            isHouseAd: Boolean(picked.isHouseAd),
             type: 'ad',
             adType: picked.promotionKind || 'post',
             title: picked.headline || picked.title || 'Sponsored',
@@ -2907,6 +2922,53 @@ class UltimateFeedService {
 
   _countSources(sources) {
     return Object.keys(sources).reduce((acc, key) => { acc[key] = sources[key]?.length || 0; return acc; }, {});
+  }
+
+  /**
+   * Guarantee that a For You page contains public posts from outside the
+   * viewer's follow graph. Ranking alone can fill the page with followed
+   * authors, which made a cross-region creator invisible even though their
+   * public post was in the same query result. This only reorders the page that
+   * was already fetched; it never fabricates a post or a second read.
+   */
+  _ensureGlobalDiscovery(posts, discoveryPool, userId, options = {}) {
+    const {
+      limit = FEED_CONFIG.ALGORITHM.DEFAULT_PAGE_LIMIT,
+      followingSet = new Set(),
+      hiddenPosts = new Set(),
+      excludeIds = null,
+    } = options;
+    if (!Array.isArray(posts) || !Array.isArray(discoveryPool) || discoveryPool.length === 0) {
+      return posts;
+    }
+    const present = new Set(posts.map((p) => p?.id).filter(Boolean));
+    const isStranger = (p) => p?.authorId && p.authorId !== userId && !followingSet.has(p.authorId);
+    const strangerCount = posts.filter((p) => !p?.isAd && isStranger(p)).length;
+    const target = Math.min(4, Math.max(2, Math.round(limit * 0.15)));
+    const needed = Math.max(0, target - strangerCount);
+    if (needed === 0) return posts;
+
+    const candidates = discoveryPool.filter((p) => {
+      if (!p?.id || p.isAd || present.has(p.id)) return false;
+      if (hiddenPosts.has(p.id) || excludeIds?.has?.(p.id)) return false;
+      if (!isSafeFeedItem(p) || !isStranger(p)) return false;
+      return true;
+    }).slice(0, needed);
+    if (candidates.length === 0) return posts;
+
+    const result = [...posts];
+    candidates.forEach((candidate, index) => {
+      const insertAt = Math.min(
+        result.length,
+        Math.max(1, Math.round(((index + 1) * result.length) / (candidates.length + 1)))
+      );
+      result.splice(insertAt, 0, {
+        ...candidate,
+        _source: candidate._source || 'discover',
+        _globalDiscovery: true,
+      });
+    });
+    return result;
   }
 
   _finalizeFeedOptimized(posts, userId, options) {

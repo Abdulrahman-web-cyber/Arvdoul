@@ -3,15 +3,16 @@
 // Real card collection via Stripe Elements → PaymentMethod → server-verified
 // purchase. No free-coin paths, no mocks.
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { loadStripe } from '@stripe/stripe-js/pure';
-import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
+import { Elements, CardElement, PaymentRequestButtonElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { Loader2, X, CreditCard, Lock, Coins } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { logIgnored } from '../../utils/logIgnored.js';
 import { cn } from '../../lib/utils';
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || null;
@@ -20,10 +21,75 @@ if (PUBLISHABLE_KEY) {
   stripePromise = loadStripe(PUBLISHABLE_KEY);
 }
 
-function CheckoutForm({ amountLabel, onSubmit, onCancel, isDark }) {
+function parseAmountCents(label) {
+  const match = String(label || '').replace(/,/g, '').match(/\d+(?:\.\d{1,2})?/);
+  if (!match) return 0;
+  return Math.round(Number(match[0]) * 100);
+}
+
+function CheckoutForm({ amountLabel, amountCents, currency = 'usd', onSubmit, onCancel, isDark }) {
   const stripe = useStripe();
   const elements = useElements();
   const [processing, setProcessing] = useState(false);
+  const [paymentRequest, setPaymentRequest] = useState(null);
+  // Parents pass inline handlers; keeping one in the effect deps would rebuild
+  // the wallet sheet on every parent render.
+  const onSubmitRef = useRef(onSubmit);
+  useEffect(() => { onSubmitRef.current = onSubmit; }, [onSubmit]);
+
+  const resolvedAmountCents = useMemo(
+    () => (Number.isFinite(amountCents) && amountCents > 0 ? amountCents : parseAmountCents(amountLabel)),
+    [amountCents, amountLabel]
+  );
+
+  // Apple Pay / Google Pay through the same server-verified Stripe PaymentIntent
+  // path as the card form. The wallet only appears when the browser reports a
+  // usable payment method; otherwise the card form remains the checkout.
+  useEffect(() => {
+    if (!stripe || resolvedAmountCents <= 0) return undefined;
+    let active = true;
+    let request = null;
+    try {
+      request = stripe.paymentRequest({
+        country: 'US',
+        currency: String(currency || 'usd').toLowerCase(),
+        total: { label: amountLabel || 'Arvdoul purchase', amount: resolvedAmountCents },
+        requestPayerName: true,
+        requestPayerEmail: true,
+      });
+    } catch {
+      return undefined;
+    }
+    const onPaymentMethod = async (event) => {
+      setProcessing(true);
+      try {
+        await onSubmitRef.current(event.paymentMethod.id, {
+          confirmCardPayment: (clientSecret) =>
+            stripe.confirmCardPayment(clientSecret, { payment_method: event.paymentMethod.id }),
+        });
+        event.complete('success');
+      } catch (err) {
+        event.complete('fail');
+        toast.error(err?.message || 'Payment failed. Please try again.');
+      } finally {
+        if (active) setProcessing(false);
+      }
+    };
+    request.on('paymentmethod', onPaymentMethod);
+    request.canMakePayment()
+      .then((available) => {
+        if (active && available) setPaymentRequest(request);
+      })
+      .catch(logIgnored('src/components/Shared/PaymentModal.jsx:canMakePayment'));
+    return () => {
+      active = false;
+      try {
+        request.off('paymentmethod', onPaymentMethod);
+      } catch (err) {
+        logIgnored('src/components/Shared/PaymentModal.jsx:offPaymentMethod')(err);
+      }
+    };
+  }, [stripe, resolvedAmountCents, currency, amountLabel]);
 
   const cardOptions = {
     style: {
@@ -59,6 +125,19 @@ function CheckoutForm({ amountLabel, onSubmit, onCancel, isDark }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {paymentRequest && (
+        <div className="space-y-3">
+          <PaymentRequestButtonElement
+            options={{ paymentRequest }}
+            className="w-full"
+          />
+          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wide text-slate-400">
+            <span className="h-px flex-1 bg-slate-200 dark:bg-white/10" />
+            <span>or pay with card</span>
+            <span className="h-px flex-1 bg-slate-200 dark:bg-white/10" />
+          </div>
+        </div>
+      )}
       <div className={cn(
         "rounded-xl border p-4",
         isDark ? "bg-white/[0.04] border-white/[0.12]" : "bg-slate-50 border-slate-200"
@@ -95,7 +174,7 @@ function CheckoutForm({ amountLabel, onSubmit, onCancel, isDark }) {
   );
 }
 
-export default function PaymentModal({ open, title, amountLabel, onConfirm, onClose }) {
+export default function PaymentModal({ open, title, amountLabel, amountCents, currency = 'usd', onConfirm, onClose }) {
   const { theme } = useTheme();
   const isDark = theme !== 'light';
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
@@ -168,7 +247,14 @@ export default function PaymentModal({ open, title, amountLabel, onConfirm, onCl
               </div>
             ) : (
               <Elements stripe={stripePromise}>
-                <CheckoutForm amountLabel={amountLabel} onSubmit={onConfirm} onCancel={onClose} isDark={isDark} />
+                <CheckoutForm
+                  amountLabel={amountLabel}
+                  amountCents={amountCents}
+                  currency={currency}
+                  onSubmit={onConfirm}
+                  onCancel={onClose}
+                  isDark={isDark}
+                />
               </Elements>
             )}
           </motion.div>

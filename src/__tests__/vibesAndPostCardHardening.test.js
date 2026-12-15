@@ -78,7 +78,7 @@ describe('Vibes Online Publishing, Offline Queue & Visibility', () => {
     expect(src).toContain('async retryPendingUploads(');
     expect(src).toContain('_emitQueueChanged(');
     expect(src).toContain("where('selectedUserIds', 'array-contains', viewerId)");
-    expect(src).toContain('this._fetchPublicVibesFallback(userId, pageSize)');
+    expect(src).toContain('this._fetchPublicVibesPage(userId, pageSize)');
   });
 
   test('functions/stories.js and firestore.indexes.json support selectedUserIds and moderateStory fanout', () => {

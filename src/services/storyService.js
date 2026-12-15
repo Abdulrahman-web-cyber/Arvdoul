@@ -1106,7 +1106,12 @@ class UltimateStoryService {
 
   async getStoriesFeed(userId, options = {}) {
     await this.ensureInitialized();
-    const { limit: feedLimit = STORY_CONFIG.FEED.LIMIT, lastDocId = null, cacheFirst = true } = options;
+    const {
+      limit: feedLimit = STORY_CONFIG.FEED.LIMIT,
+      lastDocId = null,
+      publicCursor = null,
+      cacheFirst = true,
+    } = options;
     const authUid = this._getSessionUid();
     const effectiveUid = userId || authUid || null;
     // Do not require the service's cached auth object to have caught up with
@@ -1124,7 +1129,8 @@ class UltimateStoryService {
       };
     }
 
-    const cacheKey = `feed_${effectiveUid}_${feedLimit}_${lastDocId || 'none'}`;
+    const isFirstPage = !lastDocId && !publicCursor;
+    const cacheKey = `feed_${effectiveUid}_${feedLimit}_${lastDocId || 'none'}_${publicCursor?.id || 'none'}`;
     if (cacheFirst) {
       const cached = this.feedCache.get(cacheKey);
       if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
@@ -1136,6 +1142,7 @@ class UltimateStoryService {
 
     const feedRef = this.fs.collection(this.firestore, 'users', effectiveUid, 'feeds');
     const loadFeedPage = async () => {
+      if (!lastDocId && !isFirstPage) return { docs: [] };
       try {
         let q = this.fs.query(feedRef,
           this.fs.orderBy('createdAt', 'desc'),
@@ -1157,14 +1164,22 @@ class UltimateStoryService {
       }
     };
 
+    // Public discovery pages independently of the follow fan-out, so a viewer
+    // with no follows (or one whose feed cursor is exhausted) can still page
+    // through public Vibes from anywhere.
+    const publicPagePromise = (isFirstPage || publicCursor)
+      ? this._fetchPublicVibesPage(effectiveUid, feedLimit, { cursor: publicCursor })
+      : Promise.resolve({ stories: [], nextCursor: null, hasMore: false });
+
     // These reads are independent; awaiting them in series added multiple
     // round trips to every first Vibe paint.
-    const [hiddenAuthors, feedSnap, ownStories, pulled, peerVibes] = await Promise.all([
+    const [hiddenAuthors, feedSnap, ownStories, pulled, peerVibes, publicPage] = await Promise.all([
       this._getHiddenAuthors(effectiveUid),
       loadFeedPage(),
-      !lastDocId ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
-      !lastDocId ? this._fetchPersonalizedVibes(effectiveUid, feedLimit) : Promise.resolve([]),
-      !lastDocId ? this._fetchPeerAudienceVibesFallback(effectiveUid, { pageSize: feedLimit }).catch(() => []) : Promise.resolve([]),
+      isFirstPage ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
+      isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, feedLimit, { publicPage: publicPagePromise }) : Promise.resolve([]),
+      isFirstPage ? this._fetchPeerAudienceVibesFallback(effectiveUid, { pageSize: feedLimit }).catch(() => []) : Promise.resolve([]),
+      publicPagePromise,
     ]);
     const feedEntries = feedSnap.docs
       .map(d => ({ id: d.id, ...d.data() }))
@@ -1193,8 +1208,9 @@ class UltimateStoryService {
       }
     }
 
-    // Merge server pull-model Vibes + direct authorized peer Vibes (friends/following/selected).
-    for (const s of [...peerVibes, ...pulled]) {
+    // Merge server pull-model Vibes, direct authorized peer Vibes and the
+    // public page (the public page is the only source on a cursor load-more).
+    for (const s of [...publicPage.stories, ...peerVibes, ...pulled]) {
       if (!s?.id || seenStoryIds.has(s.id) || hiddenAuthors.has(s.userId)) continue;
       if (s.isDeleted || s.status === 'expired' || s.status === 'removed' || s.moderationStatus === 'rejected' || s.moderationStatus === 'removed' || this._isStoryExpired(s)) continue;
       seenStoryIds.add(s.id);
@@ -1214,8 +1230,9 @@ class UltimateStoryService {
     const result = {
       success: true,
       groups: groupsWithSeen,
-      hasMore: feedSnap.docs.length === (feedLimit + 20),
+      hasMore: feedSnap.docs.length === (feedLimit + 20) || Boolean(publicPage.hasMore),
       lastDocId: lastDocSnapshot?.id || null,
+      publicCursor: publicPage.nextCursor || null,
       count: withAds.length,
     };
     // An empty first paint is usually "auth had not settled yet", not "nobody
@@ -1231,7 +1248,7 @@ class UltimateStoryService {
    * Pull-model leg for accounts the write-side fan-out skips. The callable
    * resolves followed/public visibility server-side; this only merges its page.
    */
-  async _fetchPersonalizedVibes(userId, pageSize) {
+  async _fetchPersonalizedVibes(userId, pageSize, { publicPage = null } = {}) {
     if (!userId) return [];
     const cacheKey = `pull_${userId}_${pageSize}`;
     const cached = this.feedCache.get(cacheKey);
@@ -1250,10 +1267,11 @@ class UltimateStoryService {
     }
     // Public discovery is nationwide even when the callable returns a
     // following-only page; merge both legs instead of skipping the fallback.
-    const [publicFallback, peerFallback] = await Promise.all([
-      this._fetchPublicVibesFallback(userId, pageSize),
+    const [publicResult, peerFallback] = await Promise.all([
+      publicPage ? Promise.resolve(publicPage) : this._fetchPublicVibesPage(userId, pageSize),
       this._fetchPeerAudienceVibesFallback(userId, { pageSize }),
     ]);
+    const publicFallback = publicResult.stories;
     const byId = new Map();
     [...callableFeed, ...peerFallback, ...publicFallback].forEach((s) => {
       if (s?.id && !byId.has(s.id)) byId.set(s.id, s);
@@ -1458,20 +1476,19 @@ class UltimateStoryService {
    * The list rule admits `visibility == 'public' && isDeleted == false`; the
    * remaining lifecycle fields are filtered here.
    */
-  async _fetchPublicVibesFallback(userId, pageSize) {
+  async _fetchPublicVibesPage(userId, pageSize, { cursor = null } = {}) {
+    const empty = { stories: [], nextCursor: null, hasMore: false };
     try {
-      if (!userId) return [];
-      const cacheKey = `public_${userId}_${pageSize}`;
+      if (!userId) return empty;
+      const cacheKey = cursor ? null : `public_${userId}_${pageSize}`;
       if (cacheKey) {
         const cached = this.feedCache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
           return cached.data;
         }
       }
-      const hiddenPromise = userId
-        ? import('./socialGraphService.js')
-            .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(userId))
-        : Promise.resolve(new Set());
+      const hiddenPromise = import('./socialGraphService.js')
+        .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(userId));
       const maxRows = Math.min(60, Math.max(pageSize, 20));
       const storiesCol = this.fs.collection(this.firestore, 'stories');
       // Keep the public read to the two fields the list rule proves and one
@@ -1483,25 +1500,28 @@ class UltimateStoryService {
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
         this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(maxRows)
+        ...(cursor ? [this.fs.startAfter(cursor)] : []),
+        this.fs.limit(maxRows + 1)
       );
       const publicUnorderedFallbackQ = this.fs.query(
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
-        this.fs.limit(maxRows)
+        this.fs.limit(maxRows + 1)
       );
       const readPublic = async (q) => this.fs.getDocs(q).catch(() => null);
       const [orderedSnap, hiddenAuthors] = await Promise.all([
         readPublic(publicOrderedQ),
         hiddenPromise,
       ]);
-      let snap = orderedSnap;
-      if (!snap || snap.docs.length === 0) {
-        snap = await readPublic(publicUnorderedFallbackQ);
-      }
+      // A cursor page must keep the ordered shape; replaying the unordered
+      // fallback from an ordered cursor would repeat or skip rows.
+      const snap = orderedSnap && orderedSnap.docs.length > 0
+        ? orderedSnap
+        : (cursor ? null : await readPublic(publicUnorderedFallbackQ));
       const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
-      const results = (snap?.docs || [])
+      const docs = (snap?.docs || []).slice(0, maxRows);
+      const results = docs
         .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
         .filter((story) => {
           if (!story || story.userId === userId) return false;
@@ -1510,14 +1530,24 @@ class UltimateStoryService {
           if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') return false;
           return !this._isStoryExpired(story);
         });
-      if (cacheKey && results.length > 0) {
-        this.feedCache.set(cacheKey, { data: results, timestamp: Date.now() });
+      const page = {
+        stories: results,
+        nextCursor: (snap?.docs?.length || 0) > maxRows ? docs[docs.length - 1] : null,
+        hasMore: (snap?.docs?.length || 0) > maxRows,
+      };
+      if (cacheKey && page.stories.length > 0) {
+        this.feedCache.set(cacheKey, { data: page, timestamp: Date.now() });
       }
-      return results;
+      return page;
     } catch (err) {
       logger.warn('[Story] public Vibe fallback unavailable', { error: err?.message });
-      return [];
+      return empty;
     }
+  }
+
+  async _fetchPublicVibesFallback(userId, pageSize) {
+    const page = await this._fetchPublicVibesPage(userId, pageSize);
+    return page.stories;
   }
 
   async _fetchStoriesBatch(storyIds, userId) {
@@ -1667,7 +1697,7 @@ class UltimateStoryService {
   getCachedFeedSnapshot(userId, options = {}) {
     if (!userId) return null;
     const { limit: feedLimit = STORY_CONFIG.FEED.LIMIT, lastDocId = null } = options;
-    const cacheKey = `feed_${userId}_${feedLimit}_${lastDocId || 'none'}`;
+    const cacheKey = `feed_${userId}_${feedLimit}_${lastDocId || 'none'}_none`;
     const cached = this.feedCache.get(cacheKey);
     return cached?.data ? { ...cached.data, cached: true } : null;
   }
