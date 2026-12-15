@@ -378,27 +378,117 @@ export default function CoinsScreen() {
     loadSubscriptionStatus();
   }, [loadSubscriptionStatus]);
 
-  const coinsWebAdConfigured = adMobService.isWebAdSenseConfigured('coins');
+  const coinsWebAdConfigured = adMobService.isWebAdSenseConfigured?.('coins') ?? false;
+  const coinsNativeAdConfigured = adMobService.isNativeAdMobConfigured?.() ?? false;
   const coinsAdNetCfg = coinsWebAdConfigured ? getAdNetworkConfig() : null;
-  const coinsWebSlot = coinsWebAdConfigured ? adMobService.getWebSlotId('coins') : '';
+  const coinsWebSlot = coinsWebAdConfigured ? (adMobService.getWebSlotId?.('coins') || '') : '';
+  const coinsAdInsRef = useRef(null);
+  const [coinsAdHidden, setCoinsAdHidden] = useState(false);
 
   useEffect(() => {
-    if (!coinsWebAdConfigured || coinsAdSensePushedRef.current) return undefined;
+    if (!coinsWebAdConfigured || coinsAdHidden) return undefined;
     let active = true;
-    adMobService.initialize().then((ready) => {
-      if (!active || !ready || coinsAdSensePushedRef.current) return;
-      try {
-        if (typeof window !== 'undefined') {
-          window.adsbygoogle = window.adsbygoogle || [];
-          window.adsbygoogle.push({});
-          coinsAdSensePushedRef.current = true;
+    let statusObserver = null;
+    let watchdog = null;
+    const insEl = coinsAdInsRef.current;
+
+    if (!coinsAdSensePushedRef.current) {
+      adMobService.initialize().then((ready) => {
+        if (!active || coinsAdSensePushedRef.current) return;
+        if (!ready) {
+          setCoinsAdHidden(true);
+          return;
         }
-      } catch (e) {
-        logger.warn('CoinsScreen AdSense push skipped', { error: e?.message });
+        try {
+          if (typeof adMobService.pushAdSenseSlot === 'function') {
+            const ok = adMobService.pushAdSenseSlot(insEl);
+            if (!ok) {
+              setCoinsAdHidden(true);
+              return;
+            }
+            coinsAdSensePushedRef.current = true;
+          } else if (typeof window !== 'undefined') {
+            if (insEl?.getAttribute('data-adsbygoogle-status') !== 'done') {
+              window.adsbygoogle = window.adsbygoogle || [];
+              window.adsbygoogle.push({});
+            }
+            coinsAdSensePushedRef.current = true;
+          }
+        } catch (e) {
+          logger.warn('CoinsScreen AdSense push skipped', { error: e?.message });
+          setCoinsAdHidden(true);
+        }
+      });
+    }
+
+    if (insEl) {
+      const checkStatus = () => {
+        if (!active) return;
+        const st = insEl.getAttribute('data-ad-status');
+        if (st === 'unfilled') {
+          if (watchdog) clearTimeout(watchdog);
+          setCoinsAdHidden(true);
+        } else if (st === 'filled' && watchdog) {
+          clearTimeout(watchdog);
+          watchdog = null;
+        }
+      };
+      checkStatus();
+      if (typeof MutationObserver !== 'undefined') {
+        statusObserver = new MutationObserver(checkStatus);
+        statusObserver.observe(insEl, {
+          attributes: true,
+          attributeFilter: ['data-ad-status', 'data-adsbygoogle-status'],
+        });
       }
-    });
-    return () => { active = false; };
-  }, [coinsWebAdConfigured]);
+      watchdog = setTimeout(() => {
+        if (!active) return;
+        if (insEl.getAttribute('data-ad-status') !== 'filled') {
+          setCoinsAdHidden(true);
+        }
+      }, 4500);
+    }
+
+    return () => {
+      active = false;
+      statusObserver?.disconnect();
+      if (watchdog) clearTimeout(watchdog);
+    };
+  }, [coinsWebAdConfigured, coinsAdHidden]);
+
+  useEffect(() => {
+    if (!coinsNativeAdConfigured) return undefined;
+    let active = true;
+    let acquired = false;
+    const bannerOpts = { position: 'BOTTOM_CENTER', margin: 64 };
+    const initNativeBanner = async () => {
+      const res = typeof adMobService.acquireNativeBanner === 'function'
+        ? await adMobService.acquireNativeBanner('coins_screen', bannerOpts)
+        : await adMobService.showNativeBanner?.(bannerOpts);
+      if (!active) {
+        if (res?.shown) {
+          if (typeof adMobService.releaseNativeBanner === 'function') {
+            adMobService.releaseNativeBanner('coins_screen');
+          } else {
+            adMobService.hideNativeBanner?.();
+          }
+        }
+        return;
+      }
+      if (res?.shown) acquired = true;
+    };
+    initNativeBanner();
+    return () => {
+      active = false;
+      if (acquired) {
+        if (typeof adMobService.releaseNativeBanner === 'function') {
+          adMobService.releaseNativeBanner('coins_screen');
+        } else {
+          adMobService.hideNativeBanner?.();
+        }
+      }
+    };
+  }, [coinsNativeAdConfigured]);
 
   // Recipient lookup for Share / Send Coins modal
   useEffect(() => {
@@ -871,14 +961,15 @@ export default function CoinsScreen() {
           </div>
         </div>
 
-        {coinsWebAdConfigured && coinsAdNetCfg?.adSenseClientId && coinsWebSlot && (
+        {coinsWebAdConfigured && !coinsAdHidden && coinsAdNetCfg?.adSenseClientId && coinsWebSlot && (
           <div className={cn("rounded-2xl border overflow-hidden", colors.card, colors.border)}>
             <div className="px-4 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
-              <span className="font-semibold text-purple-400">Sponsored Partner</span>
+              <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Sponsored Partner</span>
               <span>Google AdSense</span>
             </div>
             <div className="px-4 pb-3">
               <ins
+                ref={coinsAdInsRef}
                 className="adsbygoogle block w-full"
                 style={{ display: 'block' }}
                 data-ad-client={coinsAdNetCfg.adSenseClientId}

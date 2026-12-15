@@ -1,7 +1,7 @@
 // src/services/adMobService.js
 // Unified AdMob (Capacitor Android/iOS native plugin) & Google AdSense Web bridge.
 // Strictly config-driven via VITE_* env vars: no hardcoded demo publisher IDs,
-// no synthetic creatives, and no client-side coin minting.
+// no synthetic creatives, and no client-side coin/XP minting.
 
 import { logger } from '../utils/Logger.js';
 
@@ -9,24 +9,31 @@ const isBrowser = typeof window !== 'undefined';
 
 export function getAdNetworkConfig() {
   try {
+    const env = import.meta.env || {};
     return {
-      adMobAppId: String(import.meta.env?.VITE_ADMOB_APP_ID || '').trim(),
-      bannerId: String(import.meta.env?.VITE_ADMOB_BANNER_ID || '').trim(),
-      interstitialId: String(import.meta.env?.VITE_ADMOB_INTERSTITIAL_ID || '').trim(),
-      rewardedId: String(import.meta.env?.VITE_ADMOB_REWARDED_ID || '').trim(),
-      adSenseClientId: String(import.meta.env?.VITE_ADSENSE_CLIENT_ID || '').trim(),
-      adSenseSlotFeed: String(import.meta.env?.VITE_ADSENSE_SLOT_FEED || '').trim(),
-      adSenseSlotSearch: String(import.meta.env?.VITE_ADSENSE_SLOT_SEARCH || '').trim(),
-      adSenseSlotCoins: String(import.meta.env?.VITE_ADSENSE_SLOT_COINS || '').trim(),
-      adSenseSlotExplore: String(import.meta.env?.VITE_ADSENSE_SLOT_EXPLORE || '').trim(),
-      adSenseSlotSparks: String(import.meta.env?.VITE_ADSENSE_SLOT_SPARKS || '').trim(),
+      adMobAppId: String(env.VITE_ADMOB_APP_ID || '').trim(),
+      appOpenId: String(env.VITE_ADMOB_APP_OPEN_ID || '').trim(),
+      bannerId: String(env.VITE_ADMOB_BANNER_ID || '').trim(),
+      interstitialId: String(env.VITE_ADMOB_INTERSTITIAL_ID || '').trim(),
+      nativeAdId: String(env.VITE_ADMOB_NATIVE_ID || '').trim(),
+      rewardedId: String(env.VITE_ADMOB_REWARDED_ID || '').trim(),
+      testingMode: String(env.VITE_ADMOB_TESTING || '').trim().toLowerCase() === 'true',
+      adSenseClientId: String(env.VITE_ADSENSE_CLIENT_ID || '').trim(),
+      adSenseSlotFeed: String(env.VITE_ADSENSE_SLOT_FEED || '').trim(),
+      adSenseSlotSearch: String(env.VITE_ADSENSE_SLOT_SEARCH || '').trim(),
+      adSenseSlotCoins: String(env.VITE_ADSENSE_SLOT_COINS || '').trim(),
+      adSenseSlotExplore: String(env.VITE_ADSENSE_SLOT_EXPLORE || '').trim(),
+      adSenseSlotSparks: String(env.VITE_ADSENSE_SLOT_SPARKS || '').trim(),
     };
   } catch {
     return {
       adMobAppId: '',
+      appOpenId: '',
       bannerId: '',
       interstitialId: '',
+      nativeAdId: '',
       rewardedId: '',
+      testingMode: false,
       adSenseClientId: '',
       adSenseSlotFeed: '',
       adSenseSlotSearch: '',
@@ -42,6 +49,12 @@ class AdMobService {
     this._initialized = false;
     this._initPromise = null;
     this._webScriptPromise = null;
+    this._registeredPlugin = null;
+    this._consentRequested = false;
+    this._bannerOwners = new Map();
+    this._activeBannerSignature = null;
+    this._interstitialPrepared = false;
+    this._rewardedPrepared = false;
   }
 
   _getNativePlugin() {
@@ -50,12 +63,24 @@ class AdMobService {
     if (!cap) return null;
     const isNative = typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : false;
     if (!isNative) return null;
-    return cap.Plugins?.AdMob || null;
+    const direct = cap.Plugins?.AdMob || cap.AdMob || null;
+    if (direct) return direct;
+    if (!this._registeredPlugin && typeof cap.registerPlugin === 'function') {
+      try {
+        this._registeredPlugin = cap.registerPlugin('AdMob') || null;
+      } catch {
+        this._registeredPlugin = null;
+      }
+    }
+    return this._registeredPlugin;
   }
 
   isNativeAdMobConfigured() {
     const cfg = getAdNetworkConfig();
-    return Boolean(this._getNativePlugin() && (cfg.bannerId || cfg.interstitialId || cfg.rewardedId));
+    return Boolean(
+      this._getNativePlugin() &&
+        (cfg.bannerId || cfg.interstitialId || cfg.rewardedId || cfg.nativeAdId || cfg.appOpenId)
+    );
   }
 
   isWebAdSenseConfigured(placement = 'home') {
@@ -67,6 +92,22 @@ class AdMobService {
 
   isGoogleAdsConfigured(placement = 'home') {
     return this.isNativeAdMobConfigured() || this.isWebAdSenseConfigured(placement);
+  }
+
+  getCapabilities(placement = 'home') {
+    const cfg = getAdNetworkConfig();
+    const nativePlugin = Boolean(this._getNativePlugin());
+    return {
+      nativePlugin,
+      nativeConfigured: this.isNativeAdMobConfigured(),
+      webConfigured: this.isWebAdSenseConfigured(placement),
+      bannerSupported: Boolean(nativePlugin && cfg.bannerId),
+      interstitialSupported: Boolean(nativePlugin && cfg.interstitialId),
+      rewardedSupported: Boolean(nativePlugin && cfg.rewardedId),
+      nativeCardSupported: Boolean(nativePlugin && cfg.nativeAdId),
+      appOpenSupported: Boolean(nativePlugin && cfg.appOpenId),
+      testingMode: Boolean(cfg.testingMode),
+    };
   }
 
   getWebSlotId(placement = 'home') {
@@ -82,16 +123,21 @@ class AdMobService {
     return cfg.adSenseSlotFeed || cfg.adSenseSlotSearch || '';
   }
 
-  getGoogleAdDescriptor(placement = 'home') {
+  getGoogleAdDescriptor(placement = 'home', options = {}) {
     const cfg = getAdNetworkConfig();
+    const preferNativeFormat = options?.format === 'native';
     if (this.isNativeAdMobConfigured()) {
+      const unitId = preferNativeFormat
+        ? (cfg.nativeAdId || cfg.bannerId || cfg.interstitialId || cfg.rewardedId)
+        : (cfg.bannerId || cfg.nativeAdId || cfg.interstitialId || cfg.rewardedId);
       return {
         configured: true,
         network: 'admob',
         placement,
-        adUnitId: cfg.bannerId || cfg.interstitialId || cfg.rewardedId,
+        adFormat: preferNativeFormat && cfg.nativeAdId ? 'native' : 'banner',
+        adUnitId: unitId,
         adClientId: cfg.adMobAppId || null,
-        adSlotId: cfg.bannerId || null,
+        adSlotId: cfg.bannerId || cfg.nativeAdId || null,
       };
     }
     const slotId = this.getWebSlotId(placement);
@@ -100,6 +146,7 @@ class AdMobService {
         configured: true,
         network: 'adsense',
         placement,
+        adFormat: 'auto',
         adUnitId: slotId,
         adClientId: cfg.adSenseClientId,
         adSlotId: slotId,
@@ -109,10 +156,34 @@ class AdMobService {
       configured: false,
       network: null,
       placement,
+      adFormat: null,
       adUnitId: null,
       adClientId: null,
       adSlotId: null,
     };
+  }
+
+  async requestConsent() {
+    const plugin = this._getNativePlugin();
+    if (!plugin || typeof plugin.requestConsentInfo !== 'function') {
+      return { status: 'NOT_REQUIRED' };
+    }
+    if (this._consentRequested) return { status: 'CACHED' };
+    this._consentRequested = true;
+    try {
+      const cfg = getAdNetworkConfig();
+      const info = await plugin.requestConsentInfo({
+        debugGeography: cfg.testingMode ? 'EEA' : undefined,
+      });
+      const status = String(info?.status || info?.consentStatus || '').toUpperCase();
+      if (status === 'REQUIRED' && info?.isConsentFormAvailable !== false && typeof plugin.showConsentForm === 'function') {
+        await plugin.showConsentForm().catch(() => null);
+      }
+      return info || { status: status || 'OBTAINED' };
+    } catch (err) {
+      logger.warn('[AdMobService] UMP consent request skipped:', err?.message || err);
+      return { status: 'ERROR' };
+    }
   }
 
   async initialize() {
@@ -128,12 +199,17 @@ class AdMobService {
           if (typeof plugin.initialize === 'function') {
             await plugin.initialize({
               requestTrackingAuthorization: true,
-              initializeForTesting: false,
+              initializeForTesting: Boolean(cfg.testingMode),
             });
           }
-          if (typeof plugin.requestConsentInfo === 'function') {
-            await plugin.requestConsentInfo().catch(() => null);
+          if (typeof plugin.setRequestConfiguration === 'function') {
+            await plugin.setRequestConfiguration({
+              maxAdContentRating: 'PG',
+              tagForChildDirectedTreatment: false,
+              tagForUnderAgeOfConsent: false,
+            }).catch(() => null);
           }
+          await this.requestConsent();
           this._initialized = true;
           return true;
         } catch (err) {
@@ -162,7 +238,19 @@ class AdMobService {
 
     const existing = document.querySelector('script[data-arvdoul-adsense="1"]');
     if (existing) {
-      return Promise.resolve(true);
+      const state = existing.dataset.arvdoulAdsenseState;
+      if (state === 'loaded' || Array.isArray(window.adsbygoogle) || existing.readyState === 'complete') {
+        return Promise.resolve(true);
+      }
+      if (state === 'error') {
+        existing.remove();
+      } else {
+        return new Promise((resolve) => {
+          existing.addEventListener('load', () => resolve(true), { once: true });
+          existing.addEventListener('error', () => resolve(false), { once: true });
+          setTimeout(() => resolve(Array.isArray(window.adsbygoogle)), 3500);
+        });
+      }
     }
 
     this._webScriptPromise = new Promise((resolve) => {
@@ -171,9 +259,14 @@ class AdMobService {
         script.async = true;
         script.crossOrigin = 'anonymous';
         script.dataset.arvdoulAdsense = '1';
+        script.dataset.arvdoulAdsenseState = 'loading';
         script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
-        script.onload = () => resolve(true);
+        script.onload = () => {
+          script.dataset.arvdoulAdsenseState = 'loaded';
+          resolve(true);
+        };
         script.onerror = () => {
+          script.dataset.arvdoulAdsenseState = 'error';
           this._webScriptPromise = null;
           resolve(false);
         };
@@ -187,20 +280,62 @@ class AdMobService {
     return this._webScriptPromise;
   }
 
+  pushAdSenseSlot(insElement) {
+    if (!isBrowser || !insElement) return false;
+    if (insElement.getAttribute('data-adsbygoogle-status') === 'done') {
+      return true;
+    }
+    try {
+      window.adsbygoogle = window.adsbygoogle || [];
+      window.adsbygoogle.push({});
+      return true;
+    } catch (err) {
+      logger.warn('[AdMobService] AdSense push skipped:', err?.message || err);
+      return false;
+    }
+  }
+
+  async _addNativeListener(plugin, eventName, handler) {
+    if (!plugin || typeof plugin.addListener !== 'function') return null;
+    try {
+      const handle = await plugin.addListener(eventName, handler);
+      return handle || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async _cleanupListeners(handles = []) {
+    await Promise.all(
+      handles.map(async (h) => {
+        try {
+          if (h && typeof h.remove === 'function') await h.remove();
+        } catch {
+          // ignore teardown errors
+        }
+      })
+    );
+  }
+
   async showNativeBanner(options = {}) {
     const plugin = this._getNativePlugin();
     const cfg = getAdNetworkConfig();
     if (!plugin || !cfg.bannerId || typeof plugin.showBanner !== 'function') {
       return { shown: false, reason: 'native_banner_unconfigured' };
     }
+    const position = options.position || 'BOTTOM_CENTER';
+    const margin = Number.isFinite(options.margin) ? options.margin : 56;
+    const signature = `${cfg.bannerId}:${position}:${margin}`;
     try {
       await this.initialize();
       await plugin.showBanner({
         adId: cfg.bannerId,
-        position: options.position || 'BOTTOM_CENTER',
-        margin: Number.isFinite(options.margin) ? options.margin : 56,
-        isTesting: false,
+        adSize: options.adSize || 'ADAPTIVE_BANNER',
+        position,
+        margin,
+        isTesting: Boolean(cfg.testingMode),
       });
+      this._activeBannerSignature = signature;
       return { shown: true, adUnitId: cfg.bannerId };
     } catch (err) {
       logger.warn('[AdMobService] Native banner error:', err?.message || err);
@@ -208,13 +343,80 @@ class AdMobService {
     }
   }
 
+  async acquireNativeBanner(ownerKey, options = {}) {
+    const key = String(ownerKey || 'default');
+    const position = options.position || 'BOTTOM_CENTER';
+    const margin = Number.isFinite(options.margin) ? options.margin : 56;
+    const adSize = options.adSize || 'ADAPTIVE_BANNER';
+    const cfg = getAdNetworkConfig();
+    const nextSignature = `${cfg.bannerId}:${position}:${margin}`;
+
+    this._bannerOwners.set(key, { position, margin, adSize });
+    if (this._activeBannerSignature === nextSignature) {
+      return { shown: true, reused: true, adUnitId: cfg.bannerId, ownerCount: this._bannerOwners.size };
+    }
+
+    const res = await this.showNativeBanner({ position, margin, adSize });
+    if (!res?.shown) {
+      this._bannerOwners.delete(key);
+    }
+    return { ...res, ownerCount: this._bannerOwners.size };
+  }
+
+  async releaseNativeBanner(ownerKey) {
+    const key = String(ownerKey || 'default');
+    if (!this._bannerOwners.has(key)) return false;
+    this._bannerOwners.delete(key);
+
+    if (this._bannerOwners.size === 0) {
+      return this.hideNativeBanner();
+    }
+
+    const remaining = Array.from(this._bannerOwners.values()).pop();
+    if (remaining) {
+      const cfg = getAdNetworkConfig();
+      const nextSignature = `${cfg.bannerId}:${remaining.position}:${remaining.margin}`;
+      if (nextSignature !== this._activeBannerSignature) {
+        await this.showNativeBanner(remaining);
+      }
+    }
+    return true;
+  }
+
   async hideNativeBanner() {
     const plugin = this._getNativePlugin();
-    if (!plugin || typeof plugin.hideBanner !== 'function') return false;
+    this._activeBannerSignature = null;
+    if (!plugin || (typeof plugin.hideBanner !== 'function' && typeof plugin.removeBanner !== 'function')) {
+      return false;
+    }
     try {
-      await plugin.hideBanner();
+      if (typeof plugin.hideBanner === 'function') {
+        await plugin.hideBanner();
+      } else if (typeof plugin.removeBanner === 'function') {
+        await plugin.removeBanner();
+      }
       return true;
     } catch {
+      return false;
+    }
+  }
+
+  async prepareNativeRewardedAd() {
+    const plugin = this._getNativePlugin();
+    const cfg = getAdNetworkConfig();
+    if (!plugin || !cfg.rewardedId || typeof plugin.prepareRewardVideoAd !== 'function') {
+      return false;
+    }
+    try {
+      await this.initialize();
+      await plugin.prepareRewardVideoAd({
+        adId: cfg.rewardedId,
+        isTesting: Boolean(cfg.testingMode),
+      });
+      this._rewardedPrepared = true;
+      return true;
+    } catch {
+      this._rewardedPrepared = false;
       return false;
     }
   }
@@ -225,19 +427,69 @@ class AdMobService {
     if (!plugin || !cfg.rewardedId) {
       return { shown: false, rewarded: false, reason: 'native_rewarded_unconfigured' };
     }
+    const handles = [];
+    let rewardFromEvent = null;
+    let failedError = null;
     try {
       await this.initialize();
-      await plugin.prepareRewardVideoAd({ adId: cfg.rewardedId });
+      handles.push(
+        await this._addNativeListener(plugin, 'rewardedAdRewarded', (reward) => {
+          rewardFromEvent = reward || { type: 'ad_view', amount: 1 };
+        }),
+        await this._addNativeListener(plugin, 'rewardedAdFailedToLoad', (err) => {
+          failedError = err?.message || 'admob_rewarded_load_failed';
+        }),
+        await this._addNativeListener(plugin, 'rewardedAdFailedToShow', (err) => {
+          failedError = err?.message || 'admob_rewarded_show_failed';
+        })
+      );
+
+      if (!this._rewardedPrepared && typeof plugin.prepareRewardVideoAd === 'function') {
+        await plugin.prepareRewardVideoAd({
+          adId: cfg.rewardedId,
+          isTesting: Boolean(cfg.testingMode),
+        });
+      }
+      this._rewardedPrepared = false;
+
+      if (failedError) {
+        return { shown: false, rewarded: false, error: failedError };
+      }
+
       const rewardItem = await plugin.showRewardVideoAd();
+      const resolvedReward = rewardItem || rewardFromEvent || null;
       return {
         shown: true,
-        rewarded: Boolean(rewardItem),
-        rewardItem: rewardItem || null,
+        rewarded: Boolean(resolvedReward),
+        rewardItem: resolvedReward,
         adUnitId: cfg.rewardedId,
       };
     } catch (err) {
+      this._rewardedPrepared = false;
       logger.warn('[AdMobService] Native rewarded ad error:', err?.message || err);
       return { shown: false, rewarded: false, error: err?.message || 'admob_failed' };
+    } finally {
+      await this._cleanupListeners(handles);
+    }
+  }
+
+  async prepareNativeInterstitial() {
+    const plugin = this._getNativePlugin();
+    const cfg = getAdNetworkConfig();
+    if (!plugin || !cfg.interstitialId || typeof plugin.prepareInterstitial !== 'function') {
+      return false;
+    }
+    try {
+      await this.initialize();
+      await plugin.prepareInterstitial({
+        adId: cfg.interstitialId,
+        isTesting: Boolean(cfg.testingMode),
+      });
+      this._interstitialPrepared = true;
+      return true;
+    } catch {
+      this._interstitialPrepared = false;
+      return false;
     }
   }
 
@@ -247,14 +499,62 @@ class AdMobService {
     if (!plugin || !cfg.interstitialId) {
       return { shown: false, reason: 'native_interstitial_unconfigured' };
     }
+    const handles = [];
+    let failedError = null;
     try {
       await this.initialize();
-      await plugin.prepareInterstitial({ adId: cfg.interstitialId });
+      handles.push(
+        await this._addNativeListener(plugin, 'interstitialAdFailedToLoad', (err) => {
+          failedError = err?.message || 'admob_interstitial_load_failed';
+        }),
+        await this._addNativeListener(plugin, 'interstitialAdFailedToShow', (err) => {
+          failedError = err?.message || 'admob_interstitial_show_failed';
+        })
+      );
+
+      if (!this._interstitialPrepared && typeof plugin.prepareInterstitial === 'function') {
+        await plugin.prepareInterstitial({
+          adId: cfg.interstitialId,
+          isTesting: Boolean(cfg.testingMode),
+        });
+      }
+      this._interstitialPrepared = false;
+
+      if (failedError) {
+        return { shown: false, error: failedError };
+      }
+
       await plugin.showInterstitial();
       return { shown: true, adUnitId: cfg.interstitialId };
     } catch (err) {
+      this._interstitialPrepared = false;
       logger.warn('[AdMobService] Native interstitial ad error:', err?.message || err);
       return { shown: false, error: err?.message || 'admob_failed' };
+    } finally {
+      await this._cleanupListeners(handles);
+    }
+  }
+
+  async showNativeAppOpen() {
+    const plugin = this._getNativePlugin();
+    const cfg = getAdNetworkConfig();
+    if (!plugin || !cfg.appOpenId) {
+      return { shown: false, reason: 'native_app_open_unconfigured' };
+    }
+    try {
+      await this.initialize();
+      if (typeof plugin.prepareAppOpenAd === 'function' && typeof plugin.showAppOpenAd === 'function') {
+        await plugin.prepareAppOpenAd({
+          adId: cfg.appOpenId,
+          isTesting: Boolean(cfg.testingMode),
+        });
+        await plugin.showAppOpenAd();
+        return { shown: true, adUnitId: cfg.appOpenId };
+      }
+      return { shown: false, reason: 'app_open_unsupported_by_plugin' };
+    } catch (err) {
+      logger.warn('[AdMobService] Native App Open ad error:', err?.message || err);
+      return { shown: false, error: err?.message || 'admob_app_open_failed' };
     }
   }
 }

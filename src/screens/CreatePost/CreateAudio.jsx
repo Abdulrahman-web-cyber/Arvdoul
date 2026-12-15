@@ -9,7 +9,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
-import { MAX_FILE_SIZE_BYTES, SURFACE_GLASS_CLASS } from './createPostConstants.js';
+import { MAX_FILE_SIZE_BYTES, SURFACE_GLASS_CLASS, SURFACE_WELL_CLASS } from './createPostConstants.js';
 import {
   createMediaRecorderWithBestAudio,
   createRecordedAudioBlobAndFile,
@@ -321,7 +321,7 @@ export default function CreateAudio() {
       {/* Studio Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Audio Studio
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -333,9 +333,9 @@ export default function CreateAudio() {
           <button
             type="button"
             onClick={() => navigate('/audio-editor')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/70 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            <Sliders className="w-3.5 h-3.5 text-arvdoul-purple" />
+            <Sliders className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
             <span>Open Studio</span>
           </button>
 
@@ -366,15 +366,15 @@ export default function CreateAudio() {
               className={cn(
                 'p-6 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark
-                  ? 'border-white/15 bg-white/[0.03] hover:border-arvdoul-purple'
-                  : 'border-slate-300 bg-slate-50/70 hover:border-arvdoul-purple'
+                  ? 'border-white/[0.12] bg-[#0F1B44]/45 hover:border-[#818CF8]'
+                  : 'border-slate-300 bg-slate-50/70 hover:border-[#4431F7]'
               )}
             >
-              <div className="w-12 h-12 rounded-2xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-[#4431F7]/12 dark:bg-[#818CF8]/16 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center">
                 <Upload className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-white">Choose Audio File</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Choose Audio File</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   MP3, WAV, AAC up to 100MB
                 </p>
@@ -391,20 +391,20 @@ export default function CreateAudio() {
                 isRecording
                   ? 'border-rose-500 bg-rose-500/10'
                   : isDark
-                  ? 'border-white/15 bg-white/[0.03] hover:border-rose-500'
+                  ? 'border-white/[0.12] bg-[#0F1B44]/45 hover:border-rose-400'
                   : 'border-slate-300 bg-slate-50/70 hover:border-rose-500'
               )}
             >
               <div
                 className={cn(
                   'w-12 h-12 rounded-2xl flex items-center justify-center transition-transform',
-                  isRecording ? 'bg-rose-500 text-white scale-105' : 'bg-rose-500/15 text-rose-500'
+                  isRecording ? 'bg-rose-500 text-white scale-105' : 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
                 )}
               >
                 {isRecording ? <Square className="w-5 h-5" /> : <Mic className="w-6 h-6" />}
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                   {isRecording ? `Recording (${recordDuration}s)` : 'Record Live Voice'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -417,7 +417,7 @@ export default function CreateAudio() {
           <div
             className={cn(
               'p-4 rounded-2xl border space-y-4',
-              isDark ? 'bg-[#03071B]/60 border-white/10' : 'bg-white/80 border-slate-200/80'
+              SURFACE_WELL_CLASS
             )}
           >
             <div className="flex items-start gap-3">
@@ -427,14 +427,14 @@ export default function CreateAudio() {
                 aria-label="Choose cover artwork"
                 className={cn(
                   'w-20 h-20 rounded-xl overflow-hidden border flex flex-col items-center justify-center flex-shrink-0 group relative focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'bg-[#080F2E] border-white/15' : 'bg-slate-100 border-slate-200'
+                  isDark ? 'bg-[#0B1435] border-white/[0.1]' : 'bg-slate-100 border-slate-200'
                 )}
               >
                 {coverUrl ? (
                   <LazyImage src={coverUrl} alt="Track cover art" className="w-full h-full object-cover" />
                 ) : (
                   <div className="text-center p-1 text-slate-400">
-                    <Image className="w-5 h-5 mx-auto mb-1 opacity-75 group-hover:text-arvdoul-purple" />
+                    <Image className="w-5 h-5 mx-auto mb-1 opacity-75 group-hover:text-[#4431F7] dark:group-hover:text-[#A5B4FC]" />
                     <span className="text-[11px] block font-medium">Cover</span>
                   </div>
                 )}
@@ -451,7 +451,7 @@ export default function CreateAudio() {
                     value={trackTitle}
                     onChange={(e) => setTrackTitle(e.target.value)}
                     placeholder="Track title..."
-                    className="text-sm font-bold bg-transparent border-b border-transparent hover:border-arvdoul-purple focus:border-arvdoul-purple outline-none w-full text-slate-900 dark:text-white py-1"
+                    className="text-sm font-bold bg-transparent border-b border-transparent hover:border-[#4431F7] dark:hover:border-[#818CF8] focus:border-[#4431F7] dark:focus:border-[#818CF8] outline-none w-full text-slate-900 dark:text-slate-100 py-1"
                   />
                   <button
                     type="button"
@@ -469,11 +469,11 @@ export default function CreateAudio() {
                   value={artistName}
                   onChange={(e) => setArtistName(e.target.value)}
                   placeholder="Artist or creator name..."
-                  className="text-xs bg-transparent border-b border-transparent hover:border-arvdoul-purple focus:border-arvdoul-purple outline-none w-full text-slate-600 dark:text-slate-300 py-1"
+                  className="text-xs bg-transparent border-b border-transparent hover:border-[#4431F7] dark:hover:border-[#818CF8] focus:border-[#4431F7] dark:focus:border-[#818CF8] outline-none w-full text-slate-600 dark:text-slate-300 py-1"
                 />
 
                 <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  <span className="font-medium text-arvdoul-purple">{selectedGenre}</span>
+                  <span className="font-medium text-[#4431F7] dark:text-[#A5B4FC]">{selectedGenre}</span>
                   {audioFile?.size && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -484,7 +484,7 @@ export default function CreateAudio() {
               </div>
             </div>
 
-            <audio controls src={previewUrl || persistedAudioUrl} className="w-full h-10 rounded-xl" />
+            <audio controls src={previewUrl || persistedAudioUrl} className="w-full h-10 rounded-xl dark:[color-scheme:dark]" />
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -546,12 +546,13 @@ export default function CreateAudio() {
                   type="button"
                   onClick={() => setSelectedGenre(genre)}
                   aria-pressed={active}
+                  style={active ? { background: BRAND_GRADIENT } : undefined}
                   className={cn(
                     'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     active
-                      ? 'bg-arvdoul-purple text-white shadow-sm'
+                      ? 'text-white shadow-sm'
                       : isDark
-                      ? 'bg-white/[0.05] border border-white/10 text-slate-300 hover:bg-white/10'
+                      ? 'bg-[#0F1B44]/55 border border-white/[0.08] text-slate-300 hover:bg-[#142254]'
                       : 'bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200'
                   )}
                 >
@@ -573,7 +574,7 @@ export default function CreateAudio() {
           <div
             className={cn(
               'rounded-2xl border p-3.5 focus-within:ring-2 focus-within:ring-arvdoul-purple transition-shadow',
-              isDark ? 'bg-[#03071B]/60 border-white/10' : 'bg-white/80 border-slate-200/80'
+              SURFACE_WELL_CLASS
             )}
           >
             <textarea
@@ -583,21 +584,21 @@ export default function CreateAudio() {
               maxLength={MAX_CAPTION_LENGTH}
               onChange={(e) => dispatch({ type: 'SET_CONTENT', payload: e.target.value })}
               placeholder="Share the story behind this track, recording gear, or collaborators..."
-              className="w-full min-h-[92px] bg-transparent resize-none outline-none text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              className="w-full min-h-[92px] bg-transparent resize-none outline-none text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
             />
-            <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/10 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => insertTag('#NewMusic')}
-                  className="hover:text-arvdoul-purple font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="hover:text-[#4431F7] dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   #NewMusic
                 </button>
                 <button
                   type="button"
                   onClick={() => insertTag('#ArvdoulAudio')}
-                  className="hover:text-arvdoul-purple font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="hover:text-[#4431F7] dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   #ArvdoulAudio
                 </button>

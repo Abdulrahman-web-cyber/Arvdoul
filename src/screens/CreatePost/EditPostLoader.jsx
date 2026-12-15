@@ -442,7 +442,7 @@ export default function EditPostLoader() {
   return (
     <div className="max-w-3xl mx-auto px-4 pt-3">
       {loadingEdit && (
-        <div className="p-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-white/90 dark:bg-[#080F2E]/85 backdrop-blur-xl flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200">
+        <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#0A1332]/84 backdrop-blur-xl flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200">
           <LoadingSpinner size="sm" />
           <span>Loading post for editing...</span>
         </div>

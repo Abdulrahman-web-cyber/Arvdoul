@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS, VISIBILITY_OPTIONS } from '../createPostConstants.js';
+import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 import { LocationPanel } from '../ComposerPanels.jsx';
 import { LazyImage } from '../../../components/Shared/LazyImage.jsx';
 import { normalizeHandle } from '../../../utils/entityParser.js';
@@ -110,11 +111,11 @@ export default function AudienceDistributionSection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
           03
         </span>
         <div>
-          <h3 id="heading-audience" className="text-sm font-semibold text-slate-900 dark:text-white">
+          <h3 id="heading-audience" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Audience &amp; Distribution
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -135,10 +136,11 @@ export default function AudienceDistributionSection() {
                 key={opt.value}
                 type="button"
                 onClick={() => dispatch({ type: 'SET_VISIBILITY', payload: opt.value })}
+                style={isSelected ? { background: BRAND_GRADIENT } : undefined}
                 className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold transition-all border ${
                   isSelected
-                    ? 'bg-arvdoul-purple text-white border-arvdoul-purple shadow-sm'
-                    : 'bg-slate-50 dark:bg-white/[0.04] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10'
+                    ? 'text-white border-transparent shadow-sm'
+                    : 'bg-slate-50 dark:bg-[#0F1B44]/55 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
                 }`}
               >
                 {opt.label}
@@ -159,7 +161,7 @@ export default function AudienceDistributionSection() {
           return (
             <label
               key={item.key}
-              className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] cursor-pointer"
+              className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer"
             >
               <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
                 {item.label}
@@ -168,7 +170,7 @@ export default function AudienceDistributionSection() {
                 type="checkbox"
                 checked={checked}
                 onChange={() => toggleDist(item.key)}
-                className="w-4 h-4 accent-arvdoul-purple rounded"
+                className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
               />
             </label>
           );
@@ -234,7 +236,7 @@ export default function AudienceDistributionSection() {
             </button>
           </div>
           {(searchingMentions || mentionSuggestions.length > 0) && (
-            <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0D1330] shadow-lg overflow-hidden z-20">
+            <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] shadow-lg overflow-hidden z-20">
               {searchingMentions && mentionSuggestions.length === 0 ? (
                 <div className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
                   Searching creators...
@@ -245,7 +247,7 @@ export default function AudienceDistributionSection() {
                     key={candidate.uid || candidate.id || candidate.username}
                     type="button"
                     onClick={() => addMentionHandle(candidate.username)}
-                    className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
+                    className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
                   >
                     <LazyImage
                       src={candidate.photoURL || '/assets/default-profile.png'}
@@ -253,7 +255,7 @@ export default function AudienceDistributionSection() {
                       className="w-7 h-7 rounded-full object-cover shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {candidate.displayName || candidate.username}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">

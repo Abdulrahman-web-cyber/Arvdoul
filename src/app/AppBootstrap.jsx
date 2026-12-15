@@ -143,6 +143,15 @@ const SystemInitializer = ({ onReady = () => {} }) => {
           import('../utils/localContentCache.js')
             .then(({ sweepStaleWarmCaches }) => sweepStaleWarmCaches?.({ currentUid }))
             .catch(logIgnored('src/app/AppBootstrap.jsx:135'));
+
+          import('../services/adMobService.js')
+            .then(({ adMobService }) => {
+              if (adMobService?.isGoogleAdsConfigured?.()) {
+                return adMobService.initialize();
+              }
+              return false;
+            })
+            .catch(logIgnored('src/app/AppBootstrap.jsx:adMobWarm'));
         };
         if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
           idleHandle = window.requestIdleCallback(runIdleWarmMaintenance, { timeout: 900 });

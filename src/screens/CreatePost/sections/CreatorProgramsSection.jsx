@@ -57,11 +57,11 @@ export default function CreatorProgramsSection() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
             06
           </span>
           <div>
-            <h3 id="heading-programs" className="text-sm font-semibold text-slate-900 dark:text-white">
+            <h3 id="heading-programs" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Creator Monetization &amp; Eligibility
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -90,7 +90,7 @@ export default function CreatorProgramsSection() {
           return (
             <label
               key={item.key}
-              className={`flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] ${
+              className={`flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 ${
                 disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
               }`}
             >
@@ -102,7 +102,7 @@ export default function CreatorProgramsSection() {
                 disabled={disabled}
                 checked={disabled ? false : checked}
                 onChange={() => toggleProgram(item.key)}
-                className="w-4 h-4 accent-arvdoul-purple rounded"
+                className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
               />
             </label>
           );
@@ -113,25 +113,25 @@ export default function CreatorProgramsSection() {
         <button
           type="button"
           onClick={() => navigate('/wallet')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] text-left hover:border-arvdoul-purple/50 transition-colors"
+          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-[#0F1B44]/55 text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 transition-colors"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Virtual Coins Wallet</span>
             <Coins className="w-3.5 h-3.5 text-amber-500" />
           </div>
-          <p className="font-semibold text-slate-900 dark:text-white">Gifts, Tips &amp; Purchases</p>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">Gifts, Tips &amp; Purchases</p>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('/creator-payout')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] text-left hover:border-arvdoul-purple/50 transition-colors"
+          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-[#0F1B44]/55 text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 transition-colors"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Creator Earnings Ledger</span>
             <Banknote className="w-3.5 h-3.5 text-emerald-500" />
           </div>
-          <p className="font-semibold text-slate-900 dark:text-white">
+          <p className="font-semibold text-slate-900 dark:text-slate-100">
             {payoutReady ? 'Payouts Connected' : 'Manage Creator Payouts'}
           </p>
         </button>
@@ -139,13 +139,13 @@ export default function CreatorProgramsSection() {
         <button
           type="button"
           onClick={() => navigate('/ads/billing')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] text-left hover:border-arvdoul-purple/50 transition-colors"
+          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-[#0F1B44]/55 text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 transition-colors"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Advertiser Billing</span>
             <CreditCard className="w-3.5 h-3.5 text-blue-500" />
           </div>
-          <p className="font-semibold text-slate-900 dark:text-white">Separate Ad Spend Ledger</p>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">Separate Ad Spend Ledger</p>
         </button>
       </div>
     </section>

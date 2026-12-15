@@ -105,11 +105,11 @@ const EventPreview = React.memo(({ eventData }) => {
           className="w-full h-40 object-cover rounded-xl"
         />
       )}
-      <h3 className="font-bold text-lg text-slate-900 dark:text-white">
+      <h3 className="font-bold text-lg text-slate-900 dark:text-slate-100">
         {name || 'Untitled Event'}
       </h3>
       {date && (
-        <p className="text-xs font-medium text-arvdoul-purple flex items-center gap-1.5">
+        <p className="text-xs font-medium text-[#4431F7] dark:text-[#A5B4FC] flex items-center gap-1.5">
           <Calendar className="w-3.5 h-3.5" />
           <span>{new Date(date).toLocaleString()}</span>
         </p>
@@ -406,7 +406,7 @@ export default function CreateEvent() {
       {/* Studio Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Create Event
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -418,7 +418,7 @@ export default function CreateEvent() {
           <button
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/70 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {previewOpen ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -539,7 +539,7 @@ export default function CreateEvent() {
                   className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     active
                       ? 'border-transparent text-white shadow-sm'
-                      : 'border-slate-200 dark:border-white/12 bg-white/70 dark:bg-white/[0.04] text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10'
+                      : 'border-slate-200 dark:border-white/[0.08] bg-white/75 dark:bg-[#0F1B44]/55 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#142254]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -583,13 +583,13 @@ export default function CreateEvent() {
               )}
             </div>
             {locationShow && locationSuggestions.length > 0 && (
-              <div className="absolute z-20 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#080F2E] shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-white/10">
+              <div className="absolute z-20 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.08]">
                 {locationSuggestions.map((item, idx) => (
                   <button
                     key={`${item.lat}-${item.lon}-${idx}`}
                     type="button"
                     onMouseDown={() => handleLocationSelect(item)}
-                    className="w-full text-left px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                    className="w-full text-left px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
                   >
                     {item.displayName}
                   </button>
@@ -650,7 +650,7 @@ export default function CreateEvent() {
               type="button"
               onClick={() => coverInputRef.current?.click()}
               disabled={uploadingCover}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-arvdoul-purple hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-50"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/70 text-xs font-semibold text-[#4431F7] dark:text-[#A5B4FC] hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-50"
             >
               {uploadingCover ? <LoadingSpinner size="xs" /> : <Upload className="w-4 h-4" />}
               <span>{uploadingCover ? 'Uploading...' : 'Upload Cover'}</span>
@@ -702,8 +702,8 @@ export default function CreateEvent() {
           {uploadingCover && (
             <div className="mt-2.5 w-full bg-slate-200 dark:bg-white/10 rounded-full h-1.5 overflow-hidden">
               <div
-                className="bg-arvdoul-purple h-1.5 rounded-full transition-all duration-300"
-                style={{ width: `${Math.min(uploadProgress || 0, 100)}%` }}
+                className="h-1.5 rounded-full transition-all duration-300"
+                style={{ width: `${Math.min(uploadProgress || 0, 100)}%`, background: BRAND_GRADIENT }}
               />
             </div>
           )}
@@ -719,7 +719,7 @@ export default function CreateEvent() {
               type="checkbox"
               checked={rsvpEnabled}
               onChange={handleRsvpToggle}
-              className="w-4 h-4 rounded accent-arvdoul-purple focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="w-4 h-4 rounded accent-[#4431F7] dark:accent-[#818CF8] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
             <span>Enable RSVP registration</span>
           </label>

@@ -3,7 +3,7 @@ import { brandRgba } from '../../design-system/tokens.js';
 
 export { BRAND_GRADIENT as ARVDOUL_GRADIENT } from '../../design-system/tokens.js';
 export const ARVDOUL_SHADOW = `0 12px 40px ${brandRgba(0.35)}`;
-export const ARVDOUL_GLOW = '0 0 30px rgba(147,51,234,0.25)';
+export const ARVDOUL_GLOW = `0 0 30px ${brandRgba(0.25)}`;
 
 export const TOKENS = {
   // Border Radius
@@ -58,20 +58,20 @@ export const THEME_TOKENS = {
     grid: 'rgba(0,0,0,0.05)',
   },
   dark: {
-    bg: '#05070C',
-    card: '#0C1426',
-    cardBorder: '#1A2440',
-    text: '#FFFFFF',
-    textSecondary: '#8899BB',
-    textMuted: '#4A5A7A',
-    shadow: '0 8px 40px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.2)',
-    hover: '#14203A',
-    glass: 'rgba(12,20,38,0.72)',
-    glassBorder: 'rgba(255,255,255,0.06)',
-    elevation: '0 12px 48px rgba(0,0,0,0.6), 0 2px 12px rgba(0,0,0,0.3)',
-    overlay: 'rgba(0,0,0,0.85)',
-    canvas: '#0A0E1A',
-    grid: 'rgba(255,255,255,0.03)',
+    bg: '#03071B',
+    card: '#0A1332',
+    cardBorder: 'rgba(255,255,255,0.08)',
+    text: '#F1F5F9',
+    textSecondary: '#94A3B8',
+    textMuted: '#64748B',
+    shadow: '0 8px 40px rgba(2,4,18,0.55), 0 2px 8px rgba(2,4,18,0.28)',
+    hover: '#121E48',
+    glass: 'rgba(10,19,50,0.82)',
+    glassBorder: 'rgba(255,255,255,0.09)',
+    elevation: '0 12px 48px rgba(2,4,18,0.62), 0 2px 12px rgba(2,4,18,0.32)',
+    overlay: 'rgba(3,7,27,0.86)',
+    canvas: '#050B21',
+    grid: 'rgba(255,255,255,0.04)',
   },
   amoled: {
     bg: '#000000',

@@ -44,11 +44,11 @@ export default function SchedulingLifecycleSection() {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
             10
           </span>
           <div>
-            <h3 id="heading-schedule" className="text-sm font-semibold text-slate-900 dark:text-white">
+            <h3 id="heading-schedule" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Scheduling &amp; Lifecycle
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -85,7 +85,7 @@ export default function SchedulingLifecycleSection() {
         </div>
 
         <div className="space-y-2 pt-0 sm:pt-5">
-          <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] cursor-pointer">
+          <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer">
             <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
               Notify followers on publish
             </span>
@@ -93,14 +93,14 @@ export default function SchedulingLifecycleSection() {
               type="checkbox"
               checked={lifecycle.notifyFollowers !== false}
               onChange={(e) => updateLifecycle({ notifyFollowers: e.target.checked })}
-              className="w-4 h-4 accent-arvdoul-purple rounded"
+              className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
             />
           </label>
         </div>
       </div>
 
-      <div className="p-3.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-2">
-        <span className="text-xs font-semibold text-slate-900 dark:text-white block">
+      <div className="p-3.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08] space-y-2">
+        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 block">
           Pre-Publish Readiness Checklist
         </span>
         <ul className="space-y-1.5 text-xs">

@@ -57,10 +57,10 @@ function updateActiveOption(component, activeIndex, prefix) {
   options.forEach((opt, i) => {
     if (i === clamped) {
       opt.setAttribute('aria-selected', 'true');
-      opt.classList.add('bg-arvdoul-purple/15', 'text-arvdoul-purple');
+      opt.classList.add('bg-[#4431F7]/15', 'dark:bg-[#818CF8]/18', 'text-[#4431F7]', 'dark:text-[#A5B4FC]');
     } else {
       opt.removeAttribute('aria-selected');
-      opt.classList.remove('bg-arvdoul-purple/15', 'text-arvdoul-purple');
+      opt.classList.remove('bg-[#4431F7]/15', 'dark:bg-[#818CF8]/18', 'text-[#4431F7]', 'dark:text-[#A5B4FC]');
     }
   });
   component.setAttribute('aria-activedescendant', `${prefix}-${clamped}`);
@@ -117,7 +117,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
           component = document.createElement('div');
           component.setAttribute('role', 'listbox');
           component.className =
-            'mention-dropdown z-[70] bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/12 rounded-xl shadow-xl p-1.5 min-w-[220px]';
+            'mention-dropdown z-[70] bg-white dark:bg-[#0D1638] border border-slate-200 dark:border-white/[0.09] rounded-xl shadow-xl p-1.5 min-w-[220px]';
           const instances = tippy(document.body, {
             getReferenceClientRect: props.clientRect,
             appendTo: () => document.body,
@@ -154,7 +154,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
               row.setAttribute('role', 'option');
               row.id = `mention-option-${idx}`;
               row.className =
-                'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-900 dark:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 transition-colors';
+                'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors';
 
               const safeLabel = String(item.label || 'member');
               const validAvatar =
@@ -169,7 +169,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
               } else {
                 const fallback = document.createElement('div');
                 fallback.className =
-                  'w-6 h-6 rounded-full bg-arvdoul-purple/20 flex items-center justify-center text-xs font-bold text-arvdoul-purple shrink-0';
+                  'w-6 h-6 rounded-full bg-[#4431F7]/15 dark:bg-[#818CF8]/18 flex items-center justify-center text-xs font-bold text-[#4431F7] dark:text-[#A5B4FC] shrink-0';
                 fallback.textContent = (safeLabel[0] || 'U').toUpperCase();
                 row.appendChild(fallback);
               }
@@ -261,7 +261,7 @@ export function createHashtagSuggestion(
           component = document.createElement('div');
           component.setAttribute('role', 'listbox');
           component.className =
-            'hashtag-dropdown z-[70] bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/12 rounded-xl shadow-xl p-1.5 min-w-[180px]';
+            'hashtag-dropdown z-[70] bg-white dark:bg-[#0D1638] border border-slate-200 dark:border-white/[0.09] rounded-xl shadow-xl p-1.5 min-w-[180px]';
           const instances = tippy(document.body, {
             getReferenceClientRect: props.clientRect,
             appendTo: () => document.body,
@@ -298,7 +298,7 @@ export function createHashtagSuggestion(
               btn.setAttribute('role', 'option');
               btn.id = `hashtag-option-${idx}`;
               btn.className =
-                'w-full text-left px-3 py-2 text-sm text-slate-900 dark:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 transition-colors';
+                'w-full text-left px-3 py-2 text-sm text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors';
               btn.textContent = `#${item.label}`;
               btn.addEventListener('click', () => {
                 props.command({ id: item.id, label: item.label });

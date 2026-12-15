@@ -5,6 +5,7 @@ import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { COMMERCIAL_TYPES, INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
+import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 import collaborationService from '../../../services/collaborationService.js';
 import creatorEarningsService from '../../../services/creatorEarningsService.js';
 
@@ -97,11 +98,11 @@ export default function CommercialPartnershipsSection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
           05
         </span>
         <div>
-          <h3 id="heading-commercial" className="text-sm font-semibold text-slate-900 dark:text-white">
+          <h3 id="heading-commercial" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Commercial &amp; Brand Partnerships
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -120,12 +121,12 @@ export default function CommercialPartnershipsSection() {
               onClick={() => updateCommercial({ disclosureType: type.id })}
               className={`p-3 rounded-xl border text-left transition-all ${
                 active
-                  ? 'border-arvdoul-purple bg-arvdoul-purple/10'
-                  : 'border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]'
+                  ? 'border-[#4431F7]/50 dark:border-[#818CF8]/45 bg-[#4431F7]/8 dark:bg-[#818CF8]/14'
+                  : 'border-slate-200 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                   {type.label}
                 </span>
                 {type.badge && (
@@ -143,9 +144,9 @@ export default function CommercialPartnershipsSection() {
       </div>
 
       {disclosureType === 'paid_partnership' && (
-        <div className="p-3.5 rounded-xl border border-amber-500/25 bg-amber-500/5 space-y-3">
+        <div className="p-3.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-900 dark:text-white">
+            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
               Brand Partner Tag &amp; Ad Authorization
             </span>
             {commercial.brandPartnerName && (
@@ -168,9 +169,9 @@ export default function CommercialPartnershipsSection() {
           </div>
 
           {commercial.brandPartnerName ? (
-            <div className="p-2.5 rounded-lg bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 flex items-center justify-between gap-2 text-xs">
+            <div className="p-2.5 rounded-lg bg-white dark:bg-[#0F1B44]/70 border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs">
               <div>
-                <p className="font-semibold text-slate-900 dark:text-white">
+                <p className="font-semibold text-slate-900 dark:text-slate-100">
                   {commercial.brandPartnerName}
                 </p>
                 {commercial.brandPartnerHandle && (
@@ -183,7 +184,8 @@ export default function CommercialPartnershipsSection() {
                 type="button"
                 onClick={handleIssueAdAuthCode}
                 disabled={issuingAuth}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-arvdoul-purple text-white text-xs font-semibold disabled:opacity-50"
+                style={{ background: BRAND_GRADIENT }}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 shadow-sm"
               >
                 {issuingAuth ? 'Generating...' : 'Generate Ad Auth Code'}
               </button>
@@ -199,7 +201,7 @@ export default function CommercialPartnershipsSection() {
                 className={INPUT_CLASS}
               />
               {partnerResults.length > 0 && (
-                <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080F2E] max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-white/5">
+                <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06]">
                   {partnerResults.map((u) => (
                     <button
                       key={u.uid || u.id}
@@ -213,9 +215,9 @@ export default function CommercialPartnershipsSection() {
                         setPartnerQuery('');
                         setPartnerResults([]);
                       }}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-white/10 flex items-center justify-between"
+                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center justify-between"
                     >
-                      <span className="font-semibold">{u.displayName || u.name || u.username}</span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">{u.displayName || u.name || u.username}</span>
                       {u.username && <span className="text-slate-400">@{u.username}</span>}
                     </button>
                   ))}
@@ -230,7 +232,7 @@ export default function CommercialPartnershipsSection() {
                 <span className="text-emerald-700 dark:text-emerald-300 font-semibold block">
                   Active Ad Authorization Code
                 </span>
-                <span className="font-mono text-slate-900 dark:text-white">
+                <span className="font-mono text-slate-900 dark:text-slate-100">
                   {commercial.adAuthorizationCode}
                 </span>
               </div>
@@ -243,7 +245,7 @@ export default function CommercialPartnershipsSection() {
       {disclosureType !== 'none' && (
         <div className="space-y-3 pt-1">
           {(savedLinks.length > 0 || savedCodes.length > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
               {savedLinks.length > 0 && (
                 <div>
                   <label

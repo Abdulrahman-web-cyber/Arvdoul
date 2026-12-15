@@ -1606,10 +1606,10 @@ function StepIndicator() {
   ];
 
   return (
-    <div className="sticky top-0 z-20 px-4 py-2.5 bg-[#F6F8FC]/85 dark:bg-[#03071B]/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/10">
+    <div className="sticky top-0 z-20 px-4 py-2.5 bg-[#F6F8FC]/92 dark:bg-[#070E2A]/92 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/[0.08]">
       <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
         <div className="relative flex items-center justify-between w-full max-w-xs mx-auto sm:mx-0">
-          <div className="absolute top-1/2 left-4 right-4 h-0.5 bg-slate-200 dark:bg-white/15 -translate-y-1/2 rounded-full" />
+          <div className="absolute top-1/2 left-4 right-4 h-0.5 bg-slate-200 dark:bg-white/[0.12] -translate-y-1/2 rounded-full" />
           <div
             className="absolute top-1/2 left-4 h-0.5 -translate-y-1/2 rounded-full transition-all duration-300"
             style={{
@@ -1628,7 +1628,7 @@ function StepIndicator() {
                   if (step.num <= state.step) dispatch({ type: 'SET_STEP', payload: step.num });
                 }}
                 disabled={step.num > state.step}
-                className="relative z-10 min-h-[44px] flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#F6F8FC] dark:bg-[#03071B] disabled:opacity-60"
+                className="relative z-10 min-h-[44px] flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#F6F8FC] dark:bg-[#070E2A] disabled:opacity-60"
                 aria-label={`Step ${step.num}: ${step.label}`}
               >
                 <span
@@ -1636,8 +1636,8 @@ function StepIndicator() {
                     isCurrent
                       ? 'text-white shadow-md'
                       : isActive
-                      ? 'bg-arvdoul-purple/15 text-arvdoul-purple'
-                      : 'bg-slate-200 dark:bg-white/10 text-slate-500'
+                      ? 'bg-[#4431F7]/12 dark:bg-[#818CF8]/16 text-[#4431F7] dark:text-[#A5B4FC]'
+                      : 'bg-slate-200/90 dark:bg-[#14204E] text-slate-600 dark:text-slate-300'
                   }`}
                   style={isCurrent ? { background: BRAND_GRADIENT } : {}}
                 >
@@ -1646,7 +1646,7 @@ function StepIndicator() {
                 <span
                   className={`text-xs font-medium whitespace-nowrap ${
                     isCurrent
-                      ? 'text-slate-900 dark:text-white font-semibold'
+                      ? 'text-slate-900 dark:text-slate-100 font-semibold'
                       : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
@@ -1734,11 +1734,11 @@ const LauncherGrid = React.memo(() => {
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
                   Sponsored &amp; Promoted Post
                 </h2>
                 <span aria-hidden="true" className="text-xs text-slate-400">·</span>
-                <span className="text-xs font-semibold text-[#4431F7] dark:text-[#7FE7FF] whitespace-nowrap">
+                <span className="text-xs font-semibold text-[#4431F7] dark:text-[#A5B4FC] whitespace-nowrap">
                   Ads Studio
                 </span>
               </div>
@@ -1758,7 +1758,7 @@ const LauncherGrid = React.memo(() => {
                 type="button"
                 onClick={() => startAdPost(adFormat.id)}
                 onPointerEnter={() => preloadEditor(adFormat.id)}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-white/[0.05] hover:border-[#8B1EF3]/45 dark:hover:border-white/25 text-xs font-semibold text-slate-800 dark:text-white transition-all cursor-pointer whitespace-nowrap truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/[0.08] bg-slate-50/90 dark:bg-[#0F1B44]/65 hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-all cursor-pointer whitespace-nowrap truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 {adFormat.label}
               </button>
@@ -1778,7 +1778,7 @@ const LauncherGrid = React.memo(() => {
               <RotateCcw className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 Continue Draft
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
@@ -1808,7 +1808,7 @@ const LauncherGrid = React.memo(() => {
             onClick={() => setDraftsOpen((v) => !v)}
             className="w-full min-h-[44px] flex items-center justify-between text-left"
           >
-            <span className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
+            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               Saved Drafts ({draftsList.length})
             </span>
             <ChevronDown
@@ -1837,7 +1837,7 @@ const LauncherGrid = React.memo(() => {
                     <LazyVirtuoso
                       data={draftsList}
                       itemContent={(_index, draft) => (
-                        <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.06] mb-2">
+                        <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/60 dark:border-white/[0.08] mb-2">
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                               <span className="font-semibold capitalize text-[#4431F7] dark:text-[#C4B5FD]">
@@ -1846,7 +1846,7 @@ const LauncherGrid = React.memo(() => {
                               <span aria-hidden="true">·</span>
                               <span>{new Date(draft.updatedAt).toLocaleDateString()}</span>
                             </div>
-                            <p className="text-sm text-slate-900 dark:text-white truncate mt-0.5">
+                            <p className="text-sm text-slate-900 dark:text-slate-100 truncate mt-0.5">
                               {draft.data?.content?.slice(0, 60) || 'Untitled draft'}
                             </p>
                           </div>
@@ -1854,7 +1854,7 @@ const LauncherGrid = React.memo(() => {
                             <button
                               type="button"
                               onClick={() => loadVersions(draft.id)}
-                              className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 whitespace-nowrap"
+                              className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/[0.08] whitespace-nowrap"
                             >
                               History
                             </button>
@@ -1963,7 +1963,7 @@ const LauncherGrid = React.memo(() => {
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white truncate text-balance">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate text-balance">
               Create Post
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -1976,7 +1976,7 @@ const LauncherGrid = React.memo(() => {
           <button
             type="button"
             onClick={loadTemplates}
-            className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/88 dark:bg-[#0B1435]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/[0.08] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/[0.09] bg-white/88 dark:bg-[#0A1332]/84 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#111E4A] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <LayoutTemplate className="w-4 h-4 text-[#4431F7] dark:text-[#C4B5FD]" />
             <span>Templates</span>
@@ -1995,7 +1995,7 @@ const LauncherGrid = React.memo(() => {
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               activeSidePanel === 'schedule'
                 ? 'text-[#4431F7] dark:text-[#C4B5FD]'
-                : 'border-slate-200/90 dark:border-white/12 bg-white/88 dark:bg-[#0B1435]/80 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/[0.08]'
+                : 'border-slate-200/90 dark:border-white/[0.09] bg-white/88 dark:bg-[#0A1332]/84 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#111E4A]'
             }`}
           >
             <Calendar className="w-4 h-4" />
@@ -2017,7 +2017,7 @@ const LauncherGrid = React.memo(() => {
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               activeSidePanel === 'analytics'
                 ? 'text-[#4431F7] dark:text-[#C4B5FD]'
-                : 'border-slate-200/90 dark:border-white/12 bg-white/88 dark:bg-[#0B1435]/80 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/[0.08]'
+                : 'border-slate-200/90 dark:border-white/[0.09] bg-white/88 dark:bg-[#0A1332]/84 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#111E4A]'
             }`}
           >
             <BarChart2 className="w-4 h-4" />
@@ -2040,20 +2040,20 @@ const LauncherGrid = React.memo(() => {
                   onPointerDown={() => preloadEditor(type.id)}
                   onPointerEnter={() => preloadEditor(type.id)}
                   onFocus={() => preloadEditor(type.id)}
-                  className={`${SURFACE_GLASS_CLASS} group relative flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 px-2 py-2 sm:px-2.5 sm:py-2 min-h-[54px] sm:min-h-[52px] rounded-xl text-center sm:text-left hover:border-[#8B1EF3]/45 dark:hover:border-white/25 hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple cursor-pointer`}
+                  className={`${SURFACE_GLASS_CLASS} group relative flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 px-2 py-2 sm:px-2.5 sm:py-2 min-h-[54px] sm:min-h-[52px] rounded-xl text-center sm:text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple cursor-pointer`}
                   aria-label={`Create ${type.label}`}
                 >
                   <type.icon className="w-6 h-6 sm:w-7 sm:h-7 shrink-0 transition-transform duration-150 group-hover:scale-105" />
                   {draftCount > 0 && (
                     <span
-                      className="absolute top-1.5 right-2 text-[10px] font-bold text-[#4431F7] dark:text-[#7FE7FF] tabular-nums leading-none"
+                      className="absolute top-1.5 right-2 text-[10px] font-bold text-[#4431F7] dark:text-[#A5B4FC] tabular-nums leading-none"
                       title={`${draftCount} draft${draftCount === 1 ? '' : 's'}`}
                     >
                       {draftCount}
                     </span>
                   )}
                   <div className="min-w-0 w-full sm:flex-1">
-                    <span className="block text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                    <span className="block text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 leading-tight truncate">
                       {type.label}
                     </span>
                     <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate mt-0.5">
@@ -2104,17 +2104,17 @@ function CreatorShell({ children }) {
   return (
     <div className="flex flex-col min-h-full bg-[#F6F8FC] dark:bg-[#03071B]">
       {!hasTopAppBar && (
-        <div className="h-14 px-4 sm:px-6 bg-white/80 dark:bg-[#080F2E]/70 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
+        <div className="h-14 px-4 sm:px-6 bg-white/85 dark:bg-[#070E2A]/88 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={goBackToLauncher}
               aria-label="Back to post formats"
-              className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+              className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <span className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+            <span className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
               {state.editPostId ? `Edit ${typeLabel}` : `Create ${typeLabel}`}
             </span>
           </div>
@@ -2142,7 +2142,7 @@ function CreatePostShell({ children }) {
         {children}
       </div>
       {!hasTopAppBar && (
-        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 relative flex justify-between items-center gap-2.5 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/95 dark:bg-[#03071B]/95 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
+        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 relative flex justify-between items-center gap-2.5 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/95 dark:bg-[#070E2A]/94 backdrop-blur-xl border-t border-slate-200/75 dark:border-white/[0.08]">
           {state.loading && (
             <div
               className="absolute top-0 inset-x-0 h-[2px] animate-pulse"
@@ -2155,7 +2155,7 @@ function CreatePostShell({ children }) {
               if (state.step <= 1) goBackToLauncher();
               else dispatch({ type: 'SET_STEP', payload: state.step - 1 });
             }}
-            className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/65 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-[#142254] transition-colors cursor-pointer"
           >
             {state.step === 3 ? 'Back to Edit' : 'Back'}
           </button>
@@ -2167,7 +2167,7 @@ function CreatePostShell({ children }) {
                   type="button"
                   onClick={saveDraft}
                   aria-label="Save Draft"
-                  className="inline-flex min-h-[44px] px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors items-center gap-1.5 cursor-pointer"
+                  className="inline-flex min-h-[44px] px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/80 dark:bg-[#0F1B44]/55 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#142254] transition-colors items-center gap-1.5 cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Save Draft</span>
@@ -2299,11 +2299,11 @@ function CreatePostContent() {
               <div className="max-w-5xl mx-auto pt-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                   <div className="flex items-center gap-2.5">
-                    <span className="w-7 h-7 rounded-lg bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
+                    <span className="w-7 h-7 rounded-lg bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
                       01
                     </span>
                     <div>
-                      <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                         Content Studio
                       </h2>
                       <p className="text-xs text-slate-500 dark:text-slate-400">

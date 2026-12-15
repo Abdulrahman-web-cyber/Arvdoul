@@ -1,6 +1,7 @@
 // src/screens/CreatePost/sections/EngagementCommunitySection.jsx
 import { useCreatePostState } from '../CreatePostContext.jsx';
 import { COMMENT_MODES, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
+import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 
 export default function EngagementCommunitySection() {
   const { state, dispatch } = useCreatePostState();
@@ -30,11 +31,11 @@ export default function EngagementCommunitySection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
           04
         </span>
         <div>
-          <h3 id="heading-engagement" className="text-sm font-semibold text-slate-900 dark:text-white">
+          <h3 id="heading-engagement" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Engagement &amp; Community Controls
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -55,10 +56,11 @@ export default function EngagementCommunitySection() {
                 key={m.id}
                 type="button"
                 onClick={() => setCommentMode(m.id)}
+                style={active ? { background: BRAND_GRADIENT } : undefined}
                 className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
                   active
-                    ? 'bg-arvdoul-purple text-white border-arvdoul-purple'
-                    : 'bg-slate-50 dark:bg-white/[0.04] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10'
+                    ? 'text-white border-transparent shadow-sm'
+                    : 'bg-slate-50 dark:bg-[#0F1B44]/55 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
                 }`}
               >
                 {m.label}
@@ -77,7 +79,7 @@ export default function EngagementCommunitySection() {
         ].map((item) => (
           <label
             key={item.key}
-            className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] cursor-pointer"
+            className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55 cursor-pointer"
           >
             <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
               {item.label}
@@ -86,7 +88,7 @@ export default function EngagementCommunitySection() {
               type="checkbox"
               checked={eng[item.key] !== false}
               onChange={() => toggleControl(item.key)}
-              className="w-4 h-4 accent-arvdoul-purple rounded"
+              className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
             />
           </label>
         ))}

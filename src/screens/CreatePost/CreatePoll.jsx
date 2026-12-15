@@ -7,7 +7,7 @@ import { CheckCircle2, CheckSquare, Circle, Edit3, Eye, Plus, Save, X } from 'lu
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
-import { INPUT_CLASS, SURFACE_GLASS_CLASS } from './createPostConstants.js';
+import { INPUT_CLASS, SURFACE_GLASS_CLASS, SURFACE_WELL_CLASS } from './createPostConstants.js';
 import 'react-datepicker/dist/react-datepicker.css';
 
 const DateTimePicker = lazy(() => import('react-datepicker'));
@@ -27,7 +27,7 @@ const normalise = (str) =>
 const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) => (
   <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-3`}>
     <div className="flex items-center justify-between gap-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-purple">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4431F7] dark:text-[#A5B4FC]">
         Poll Preview
       </p>
       {closesAt && (
@@ -36,19 +36,19 @@ const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) 
         </span>
       )}
     </div>
-    <h3 className="font-semibold text-base text-slate-900 dark:text-white">
+    <h3 className="font-semibold text-base text-slate-900 dark:text-slate-100">
       {question || 'Your poll question'}
     </h3>
     <div className="space-y-2">
       {options.map((opt, idx) => (
         <div
           key={opt.id}
-          className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#03071B]/60"
+          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border ${SURFACE_WELL_CLASS}`}
         >
           {allowMultiple ? (
-            <CheckSquare className="w-4 h-4 text-arvdoul-purple shrink-0" />
+            <CheckSquare className="w-4 h-4 text-[#4431F7] dark:text-[#A5B4FC] shrink-0" />
           ) : (
-            <Circle className="w-4 h-4 text-arvdoul-purple shrink-0" />
+            <Circle className="w-4 h-4 text-[#4431F7] dark:text-[#A5B4FC] shrink-0" />
           )}
           <span className="text-sm text-slate-800 dark:text-slate-200">
             {opt.value || `Option ${idx + 1}`}
@@ -190,7 +190,7 @@ export default function CreatePoll() {
     <div className="max-w-3xl mx-auto w-full py-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Create Poll
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -203,7 +203,7 @@ export default function CreatePoll() {
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
             aria-label={previewOpen ? 'Switch to poll editor' : 'Preview poll'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/70 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -260,7 +260,7 @@ export default function CreatePoll() {
             {optionsWithIds.map((opt, idx) => (
               <div
                 key={opt.id}
-                className="flex items-center gap-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/95 dark:bg-[#03071B]/60 pl-3.5 pr-1.5 py-1 focus-within:ring-2 focus-within:ring-arvdoul-purple"
+                className={`flex items-center gap-2 rounded-xl border ${SURFACE_WELL_CLASS} pl-3.5 pr-1.5 py-1 focus-within:ring-2 focus-within:ring-arvdoul-purple`}
               >
                 <input
                   type="text"
@@ -273,7 +273,7 @@ export default function CreatePoll() {
                   onKeyDown={(e) => handleOptionKeyDown(e, idx)}
                   placeholder={`Option ${idx + 1}`}
                   maxLength={MAX_OPTION_LEN}
-                  className="flex-1 bg-transparent py-2 text-sm text-slate-900 dark:text-white outline-none placeholder:text-slate-400"
+                  className="flex-1 bg-transparent py-2 text-sm text-slate-800 dark:text-slate-100 outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   aria-label={`Option ${idx + 1}`}
                 />
                 <button
@@ -313,7 +313,7 @@ export default function CreatePoll() {
                   dispatch({ type: 'SET_ALLOW_MULTIPLE', payload: e.target.checked })
                 }
                 aria-label="Allow multiple choices"
-                className="w-4 h-4 rounded text-arvdoul-purple focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-4 h-4 rounded accent-[#4431F7] dark:accent-[#818CF8] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               />
               <span>Allow multiple choices</span>
             </label>

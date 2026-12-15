@@ -21,7 +21,7 @@ const LinkPreviewCard = React.memo(({ metadata }) => {
   const { title, description, image, siteName } = metadata;
   return (
     <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-2.5`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-purple">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4431F7] dark:text-[#A5B4FC]">
         Link Card Preview
       </p>
       {image && (
@@ -30,13 +30,13 @@ const LinkPreviewCard = React.memo(({ metadata }) => {
           alt={title || 'Link preview image'}
           loading="lazy"
           referrerPolicy="no-referrer"
-          className="w-full h-44 object-cover rounded-xl border border-slate-200/70 dark:border-white/10"
+          className="w-full h-44 object-cover rounded-xl border border-slate-200/70 dark:border-white/[0.08]"
           onError={(e) => {
             e.currentTarget.style.display = 'none';
           }}
         />
       )}
-      <h3 className="font-semibold text-base text-slate-900 dark:text-white line-clamp-2">
+      <h3 className="font-semibold text-base text-slate-900 dark:text-slate-100 line-clamp-2">
         {title || 'Untitled link'}
       </h3>
       {description && (
@@ -44,7 +44,7 @@ const LinkPreviewCard = React.memo(({ metadata }) => {
           {description}
         </p>
       )}
-      {siteName && <p className="text-xs font-medium text-arvdoul-purple">{siteName}</p>}
+      {siteName && <p className="text-xs font-medium text-[#4431F7] dark:text-[#A5B4FC]">{siteName}</p>}
     </div>
   );
 });
@@ -225,7 +225,7 @@ export default function CreateLink() {
     <div className="max-w-3xl mx-auto w-full py-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Share a Link
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -238,7 +238,7 @@ export default function CreateLink() {
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
             aria-label={previewOpen ? 'Switch to link editor' : 'Preview link card'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white/85 dark:bg-[#0F1B44]/70 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -290,7 +290,7 @@ export default function CreateLink() {
             </p>
           )}
           {scraping && (
-            <div className="flex items-center gap-2 mt-2 text-xs text-arvdoul-purple">
+            <div className="flex items-center gap-2 mt-2 text-xs text-[#4431F7] dark:text-[#A5B4FC]">
               <LoadingSpinner size="xs" />
               <span>Fetching link metadata...</span>
             </div>

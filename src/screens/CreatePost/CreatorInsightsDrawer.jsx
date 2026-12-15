@@ -104,7 +104,7 @@ export default function CreatorInsightsDrawer({
               <Calendar className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 Scheduled Queue
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -150,7 +150,7 @@ export default function CreatorInsightsDrawer({
             {serverScheduledPosts.map((post) => (
               <div
                 key={`srv-${post.id}`}
-                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]"
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -184,7 +184,7 @@ export default function CreatorInsightsDrawer({
             {scheduledDrafts.map((draft) => (
               <div
                 key={`dft-${draft.id}`}
-                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]"
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -227,7 +227,7 @@ export default function CreatorInsightsDrawer({
             <BarChart3 className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
               Creator Insights
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -282,38 +282,38 @@ export default function CreatorInsightsDrawer({
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/8">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Total Views</p>
-              <p className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+              <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.totalViews ?? '—'}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/8">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Total Reach</p>
-              <p className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+              <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.totalReach ?? '—'}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/8">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Engagement</p>
-              <p className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+              <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.totalEngagement ?? '—'}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/8">
+            <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Coins Earned</p>
-              <p className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+              <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {analyticsData?.coinsEarned ?? '—'}
               </p>
             </div>
           </div>
 
-          <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-xs tabular-nums">
+          <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-xs tabular-nums">
             <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
               <TrendingUp className="w-4 h-4 text-[#4431F7] dark:text-[#C4B5FD]" aria-hidden="true" />
               <span>Engagement Change</span>
             </div>
-            <span className="font-semibold text-slate-900 dark:text-white">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
               {typeof analyticsData?.changes?.engagement === 'number'
                 ? `${analyticsData.changes.engagement >= 0 ? '+' : ''}${Math.round(
                     analyticsData.changes.engagement
@@ -343,7 +343,7 @@ export default function CreatorInsightsDrawer({
                     key={post.id || idx}
                     type="button"
                     onClick={() => post.id && navigate(`/post/${post.id}/analytics`)}
-                    className="w-full min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-100/75 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.07] text-xs hover:bg-slate-200/70 dark:hover:bg-white/[0.08] transition-colors text-left"
+                    className="w-full min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-100/75 dark:bg-[#0F1B44]/55 border border-slate-200/60 dark:border-white/[0.08] text-xs hover:bg-slate-200/70 dark:hover:bg-[#132252]/75 transition-colors text-left"
                   >
                     <span className="truncate font-medium text-slate-900 dark:text-slate-100">
                       {post.content || post.title || 'Untitled Post'}

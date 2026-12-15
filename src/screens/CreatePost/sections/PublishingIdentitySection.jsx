@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
+import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 import { pickDisplayName, deriveHandle } from '../../../services/profileReadModel.js';
 import { getCommunityService } from '../../../services/communityService.js';
 import { LazyImage } from '../../../components/Shared/LazyImage.jsx';
@@ -102,11 +103,11 @@ export default function PublishingIdentitySection() {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
             02
           </span>
           <div>
-            <h3 id="heading-identity" className="text-sm font-semibold text-slate-900 dark:text-white">
+            <h3 id="heading-identity" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Publishing Identity
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -116,7 +117,7 @@ export default function PublishingIdentitySection() {
         </div>
       </div>
 
-      <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+      <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44]/55 border border-slate-200/70 dark:border-white/[0.08]">
         {user?.photoURL ? (
           <LazyImage
             src={user.photoURL}
@@ -124,12 +125,12 @@ export default function PublishingIdentitySection() {
             className="w-10 h-10 rounded-full object-cover shrink-0"
           />
         ) : (
-          <div className="w-10 h-10 rounded-full bg-arvdoul-purple/20 text-arvdoul-purple flex items-center justify-center font-bold text-sm shrink-0">
+          <div className="w-10 h-10 rounded-full bg-[#4431F7]/12 dark:bg-[#818CF8]/16 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-sm shrink-0">
             {authorName[0]?.toUpperCase() || 'U'}
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{authorName}</p>
+          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{authorName}</p>
           <p className="text-xs text-slate-500 dark:text-slate-400 truncate">@{handle}</p>
         </div>
       </div>
@@ -146,10 +147,11 @@ export default function PublishingIdentitySection() {
                 key={mode.id}
                 type="button"
                 onClick={() => dispatch({ type: 'SET_IDENTITY_META', payload: { publishAs: mode.id } })}
+                style={active ? { background: BRAND_GRADIENT } : undefined}
                 className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
                   active
-                    ? 'bg-arvdoul-purple text-white border-arvdoul-purple'
-                    : 'bg-slate-50 dark:bg-white/[0.04] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10'
+                    ? 'text-white border-transparent shadow-sm'
+                    : 'bg-slate-50 dark:bg-[#0F1B44]/55 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
                 }`}
               >
                 {mode.label}
@@ -160,7 +162,7 @@ export default function PublishingIdentitySection() {
       </div>
 
       {meta.publishAs === 'community' && (
-        <div className="space-y-2.5 p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]">
+        <div className="space-y-2.5 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]/55">
           {loadingCommunities ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">Loading your joined communities...</p>
           ) : communities.length > 0 ? (
@@ -236,15 +238,15 @@ export default function PublishingIdentitySection() {
             <span className="text-[11px] text-slate-400 mt-1 block">Searching creators...</span>
           )}
           {collabResults.length > 0 && (
-            <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#080F2E] shadow-lg max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-white/5">
+            <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] shadow-lg max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06]">
               {collabResults.map((u) => (
                 <button
                   key={u.uid || u.id}
                   type="button"
                   onClick={() => addCollaborator(u)}
-                  className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-white/10 flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center justify-between"
                 >
-                  <span className="font-semibold text-slate-900 dark:text-white">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {u.displayName || u.name || u.username}
                   </span>
                   {u.username && (
@@ -261,14 +263,14 @@ export default function PublishingIdentitySection() {
             {collaborators.map((c) => (
               <div
                 key={c.uid}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-arvdoul-purple/12 text-arvdoul-purple text-xs font-semibold"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#4431F7]/10 dark:bg-[#818CF8]/16 text-[#4431F7] dark:text-[#A5B4FC] text-xs font-semibold"
               >
                 <span>{c.displayName || `@${c.username}`}</span>
                 <button
                   type="button"
                   onClick={() => removeCollaborator(c.uid)}
                   aria-label={`Remove collaborator ${c.displayName}`}
-                  className="p-0.5 rounded hover:bg-arvdoul-purple/20"
+                  className="p-0.5 rounded hover:bg-[#4431F7]/15 dark:hover:bg-[#818CF8]/20"
                 >
                   <X className="w-3 h-3" />
                 </button>

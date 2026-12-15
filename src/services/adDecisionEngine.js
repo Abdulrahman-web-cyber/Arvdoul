@@ -238,7 +238,9 @@ export async function selectAdForPlacement({
   const googleAd = () => {
     if (!allowGoogleAds || safePlacement === 'messages') return null;
     if (!adMobService.isGoogleAdsConfigured(safePlacement)) return null;
-    const descriptor = adMobService.getGoogleAdDescriptor(safePlacement);
+    const descriptor = adMobService.getGoogleAdDescriptor(safePlacement, {
+      format: safePlacement === 'home' || safePlacement === 'explore' ? 'native' : 'banner',
+    });
     if (!descriptor?.configured) return null;
     const googleId = `google_${safePlacement}_${descriptor.adSlotId || descriptor.adUnitId || 'unit'}`;
     if (hiddenIds.has(googleId)) return null;
@@ -251,6 +253,7 @@ export async function selectAdForPlacement({
       adClientId: descriptor.adClientId,
       adSlotId: descriptor.adSlotId,
       adUnitId: descriptor.adUnitId,
+      adFormat: descriptor.adFormat || 'auto',
       brandName: 'Google Ads',
       advertiserName: 'Google Ads',
       headline: 'Sponsored Partner Ad',
