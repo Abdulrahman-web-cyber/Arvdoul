@@ -59,6 +59,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   );
   const [hasMore, setHasMore] = useState(false);
   const [lastDocId, setLastDocId] = useState(null);
+  const [publicCursor, setPublicCursor] = useState(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [queueStatus, setQueueStatus] = useState({ pending: 0, failed: 0 });
   const [retryingQueue, setRetryingQueue] = useState(false);
@@ -149,6 +150,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           setCreators([]);
           setHasMore(false);
           setLastDocId(null);
+          setPublicCursor(null);
           setLoading(false);
           setError(null);
         }
@@ -163,6 +165,9 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         setLoading(false);
       }
       setError(null);
+      setHasMore(false);
+      setLastDocId(null);
+      setPublicCursor(null);
       try {
         const feedData = await storyService.getStoriesFeed?.(user.uid, {
           cacheFirst: reloadNonce === 0,
@@ -186,6 +191,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         setCreators(hydratedOthers);
         setHasMore(Boolean(feedData?.hasMore));
         setLastDocId(feedData?.lastDocId || null);
+        setPublicCursor(feedData?.publicCursor || null);
         warmAppliedUidRef.current = user.uid;
         writeWarmStories(user.uid, { ownGroup: nextOwnGroup, creators: hydratedOthers }, 'vibes_strip');
         const firstMediaStories = others.flatMap((g) => g.stories || []).filter((s) => s?.media?.url);
@@ -223,13 +229,14 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   }, [loading]);
 
   const handleLoadMore = async () => {
-    if (!user?.uid || !hasMore || loadingMore || !lastDocId) return;
+    if (!user?.uid || !hasMore || loadingMore || (!lastDocId && !publicCursor)) return;
     setLoadingMore(true);
     try {
       const next = await storyService.getStoriesFeed(user.uid, {
         cacheFirst: false,
         limit: 12,
         lastDocId,
+        publicCursor,
       });
       const existingIds = new Set([user.uid, ...creators.map((c) => c.id)]);
       const freshGroups = (next?.groups || []).filter((g) => !existingIds.has(g.userId));
@@ -245,6 +252,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       });
       setHasMore(Boolean(next?.hasMore));
       setLastDocId(next?.lastDocId || null);
+      setPublicCursor(next?.publicCursor || null);
     } catch (err) {
       setError(err?.message || 'Could not load more Vibes.');
     } finally {

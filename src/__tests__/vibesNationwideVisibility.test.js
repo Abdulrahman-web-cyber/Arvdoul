@@ -57,10 +57,27 @@ function makeFs(stories) {
     where: (field, op, value) => ({ type: 'where', field, op, value }),
     orderBy: (field, direction = 'asc') => ({ type: 'orderBy', field, direction }),
     limit: (value) => ({ type: 'limit', value }),
+    startAfter: (value) => ({ type: 'startAfter', value }),
     getDocs: async (q) => {
       let rows = q.ref.name === 'stories' ? [...stories] : [];
       for (const c of (q.constraints || []).filter((x) => x.type === 'where')) {
         rows = rows.filter((d) => match(d.data(), c));
+      }
+      const order = (q.constraints || []).find((x) => x.type === 'orderBy');
+      if (order) {
+        const dir = order.direction === 'desc' ? -1 : 1;
+        rows.sort((a, b) => {
+          const av = a.data()[order.field];
+          const bv = b.data()[order.field];
+          if (av === bv) return 0;
+          return av > bv ? dir : -dir;
+        });
+      }
+      const after = (q.constraints || []).find((x) => x.type === 'startAfter');
+      if (after) {
+        const afterId = typeof after.value === 'string' ? after.value : after.value?.id;
+        const idx = rows.findIndex((d) => d.id === afterId);
+        if (idx >= 0) rows = rows.slice(idx + 1);
       }
       const cap = (q.constraints || []).find((x) => x.type === 'limit');
       if (cap) rows = rows.slice(0, cap.value);
@@ -183,5 +200,28 @@ test('public discovery is merged even when the callable returns a following page
     && !q.constraints?.some((c) => c.field === 'userId'));
   expect(publicQuery).toBeTruthy();
   expect(publicQuery.constraints.some((c) => c.field === 'expiresAt')).toBe(false);
+  svc.destroy();
+});
+
+test('public Vibes page past the newest 20 so distant creators stay reachable', async () => {
+  const stories = Array.from({ length: 21 }, (_, i) => ({
+    id: `vibe-${i}`,
+    data: () => ({ userId: `creator-${i}`, visibility: 'public', isDeleted: false, createdAt: 100 - i }),
+  }));
+  const svc = getStoryService();
+  svc.initialized = true;
+  svc.firestore = {};
+  svc.auth = { currentUser: { uid: 'viewer' } };
+  svc.fs = makeFs(stories);
+  svc.feedCache.clear();
+
+  const first = await svc._fetchPublicVibesPage('viewer', 20);
+  expect(first.stories).toHaveLength(20);
+  expect(first.hasMore).toBe(true);
+  expect(first.nextCursor?.id).toBe('vibe-19');
+
+  const second = await svc._fetchPublicVibesPage('viewer', 20, { cursor: first.nextCursor });
+  expect(second.stories.map((s) => s.id)).toEqual(['vibe-20']);
+  expect(second.hasMore).toBe(false);
   svc.destroy();
 });

@@ -1672,3 +1672,31 @@ publish a cancellation as an error — only a real timeout or provider failure.
 `relationshipResolved`. `profileStore.loadProfile` and `ProfilePublicScreen`
 reuse those flags and only fall back to `getRelationship` when the flag is
 absent; do not add a second graph read to the critical profile path.
+
+## Vibes discovery is nationwide and cursor-paged
+`storyService._fetchPublicVibesPage` reads public Vibes for every viewer
+(`visibility == 'public'` + `isDeleted == false`, ordered by `createdAt`, no
+`expiresAt` range) and returns `{ stories, nextCursor, hasMore }`. The first page
+is cached briefly; cursor pages are not. `getStoriesFeed` exposes `publicCursor`
+independently of the follow fan-out `lastDocId`, so a viewer with no follows can
+still page through Vibes from anywhere. `StoriesScreen` and
+`InFeedStoriesModule` must carry `publicCursor` on every load-more and reset it
+on refresh/sign-out. The Vibes *Discover* tab is the explicit public-stranger
+filter; it must never include sponsored entries. `vibesNationwideVisibility.test.js`
+and `vibesSearchHomeUxGuard.test.js` pin this.
+
+## Search fallback is bounded and warm
+`searchService._firestoreSearchUsers` runs the legacy user-directory sweep
+concurrently with the indexed queries, caches each page for 30 s
+(`directoryScanCache`), and only merges the sweep docs when the indexed results
+did not fill the page. Do not turn the sweep back into a serial second round
+trip or re-add its docs on every keystroke. `SearchResults` shows per-tab counts,
+a `N+` more-results hint and a filter-aware empty state; `aria-busy` reflects the
+loading state. `vibesSearchHomeUxGuard.test.js` pins the shape.
+
+## Create Story has one media picker per state
+The composer keeps exactly two `openMediaPicker` call sites: the event-cover
+control (event mode) and the bottom Gallery control (all other modes, including
+audio and captured previews). Do not re-add a centre "Choose Media", an audio
+"Upload Audio", or a floating "Replace" — they duplicate the Gallery/Replace
+controls and make the composer look like it has competing entry points.

@@ -68,6 +68,65 @@ function unwrapResult(result) {
   return result;
 }
 
+function matchesTab(result, tab, query) {
+  if (tab === 'all') return true;
+  const type = result.type?.toLowerCase();
+  if (!type) return false;
+  if (tab === 'people') {
+    return type === 'user' || type === 'users' || type === 'people' || type === 'citizen' || type === 'profile';
+  }
+  if (tab === 'communities') {
+    return type === 'community' || type === 'communities' || type === 'group' || type === 'groups';
+  }
+  if (tab === 'posts') {
+    return type === 'post' || type === 'posts' || type === 'article' || type === 'text' || type === 'link' || type === 'image' || type === 'poll' || type === 'question' || type === 'audio' || type === 'event';
+  }
+  if (tab === 'videos') {
+    return type === 'video' || type === 'videos' || type === 'clip' || type === 'short' || type === 'spark' || type === 'reel';
+  }
+  if (tab === 'images') {
+    return type === 'image' || type === 'images' || type === 'photo' || type === 'photos' || type === 'media' || Boolean(result.imageUrl || result.media?.some?.((m) => !m.type || m.type === 'image'));
+  }
+  if (tab === 'live') {
+    return type === 'live' || type === 'stream' || type === 'broadcast';
+  }
+  if (tab === 'events') {
+    return type === 'event' || type === 'events' || Boolean(result.event);
+  }
+  if (tab === 'polls') {
+    return type === 'poll' || type === 'polls' || Boolean(result.poll);
+  }
+  if (tab === 'questions') {
+    return type === 'question' || type === 'questions' || type === 'ask' || type === 'qa' || Boolean(result.question);
+  }
+  if (tab === 'audio') {
+    return type === 'audio' || Boolean(result.audio);
+  }
+  if (tab === 'places') {
+    return type === 'place' || type === 'places' || Boolean(result.location || result.event?.location);
+  }
+  if (tab === 'hashtags') {
+    const cleanNeedle = String(query || '').trim().replace(/^#/, '').toLowerCase();
+    const rawTags = Array.isArray(result.hashtags)
+      ? result.hashtags
+      : (Array.isArray(result.tags) ? result.tags : []);
+    const normalizedTags = rawTags.map((t) => String(t || '').replace(/^#/, '').toLowerCase());
+    const matchesQueryTag = cleanNeedle && (
+      normalizedTags.includes(cleanNeedle) ||
+      String(result.content || result.title || '').toLowerCase().includes(`#${cleanNeedle}`)
+    );
+    return (
+      type === 'hashtag' ||
+      type === 'hashtags' ||
+      type === 'tag' ||
+      type === 'tags' ||
+      Boolean(matchesQueryTag) ||
+      (!cleanNeedle && normalizedTags.length > 0)
+    );
+  }
+  return type === tab || type === tab.slice(0, -1);
+}
+
 /**
  * Search Results Component
  */
@@ -108,66 +167,19 @@ const SearchResults = memo(({
     [results]
   );
 
-  const filteredResults = useMemo(() => {
-    if (selectedTab === 'all') return normalizedResults;
-    return normalizedResults.filter((result) => {
-      const type = result.type?.toLowerCase();
-      if (!type) return false;
-      if (selectedTab === 'people') {
-        return type === 'user' || type === 'users' || type === 'people' || type === 'citizen' || type === 'profile';
-      }
-      if (selectedTab === 'communities') {
-        return type === 'community' || type === 'communities' || type === 'group' || type === 'groups';
-      }
-      if (selectedTab === 'posts') {
-        return type === 'post' || type === 'posts' || type === 'article' || type === 'text' || type === 'link' || type === 'image' || type === 'poll' || type === 'question' || type === 'audio' || type === 'event';
-      }
-      if (selectedTab === 'videos') {
-        return type === 'video' || type === 'videos' || type === 'clip' || type === 'short' || type === 'spark' || type === 'reel';
-      }
-      if (selectedTab === 'images') {
-        return type === 'image' || type === 'images' || type === 'photo' || type === 'photos' || type === 'media' || Boolean(result.imageUrl || result.media?.some?.((m) => !m.type || m.type === 'image'));
-      }
-      if (selectedTab === 'live') {
-        return type === 'live' || type === 'stream' || type === 'broadcast';
-      }
-      if (selectedTab === 'events') {
-        return type === 'event' || type === 'events' || Boolean(result.event);
-      }
-      if (selectedTab === 'polls') {
-        return type === 'poll' || type === 'polls' || Boolean(result.poll);
-      }
-      if (selectedTab === 'questions') {
-        return type === 'question' || type === 'questions' || type === 'ask' || type === 'qa' || Boolean(result.question);
-      }
-      if (selectedTab === 'audio') {
-        return type === 'audio' || Boolean(result.audio);
-      }
-      if (selectedTab === 'places') {
-        return type === 'place' || type === 'places' || Boolean(result.location || result.event?.location);
-      }
-      if (selectedTab === 'hashtags') {
-        const cleanNeedle = String(query || '').trim().replace(/^#/, '').toLowerCase();
-        const rawTags = Array.isArray(result.hashtags)
-          ? result.hashtags
-          : (Array.isArray(result.tags) ? result.tags : []);
-        const normalizedTags = rawTags.map((t) => String(t || '').replace(/^#/, '').toLowerCase());
-        const matchesQueryTag = cleanNeedle && (
-          normalizedTags.includes(cleanNeedle) ||
-          String(result.content || result.title || '').toLowerCase().includes(`#${cleanNeedle}`)
-        );
-        return (
-          type === 'hashtag' ||
-          type === 'hashtags' ||
-          type === 'tag' ||
-          type === 'tags' ||
-          Boolean(matchesQueryTag) ||
-          (!cleanNeedle && normalizedTags.length > 0)
-        );
-      }
-      return type === selectedTab || type === selectedTab.slice(0, -1);
-    });
-  }, [normalizedResults, selectedTab, query]);
+  const filteredResults = useMemo(
+    () => normalizedResults.filter((result) => matchesTab(result, selectedTab, query)),
+    [normalizedResults, selectedTab, query]
+  );
+
+  const tabCounts = useMemo(() => {
+    const counts = { all: normalizedResults.length };
+    for (const tab of TABS) {
+      if (tab.id === 'all') continue;
+      counts[tab.id] = normalizedResults.filter((result) => matchesTab(result, tab.id, query)).length;
+    }
+    return counts;
+  }, [normalizedResults, query]);
 
   const nonSponsoredCount = useMemo(
     () => filteredResults.filter((r) => !(r._isSponsored || r.source === 'sponsored' || r.metadata?.isSponsored)).length,
@@ -175,7 +187,7 @@ const SearchResults = memo(({
   );
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4 pb-8" aria-busy={loading}>
       {/* Sticky Category Tabs & Summary */}
       <div
         className={cn(
@@ -209,7 +221,17 @@ const SearchResults = memo(({
                 )}
               >
                 <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                {tab.label}
+                <span>{tab.label}</span>
+                {tabCounts[tab.id] > 0 && (
+                  <span
+                    className={cn(
+                      'min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center justify-center',
+                      isSelected ? 'bg-white/25 text-white' : isDark ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-600'
+                    )}
+                  >
+                    {tabCounts[tab.id] > 99 ? '99+' : tabCounts[tab.id]}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -220,7 +242,7 @@ const SearchResults = memo(({
             <span className={cn('truncate font-medium tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
               {loading && results.length === 0
                 ? 'Searching...'
-                : `${nonSponsoredCount} ${nonSponsoredCount === 1 ? 'result' : 'results'}${query ? ` for "${query}"` : ''}`}
+                : `${nonSponsoredCount}${hasMore ? '+' : ''} ${nonSponsoredCount === 1 && !hasMore ? 'result' : 'results'}${query ? ` for "${query}"` : ''}`}
             </span>
             <div className="flex items-center gap-2 shrink-0">
               {activeFilterCount > 0 && onOpenFilters && (
@@ -261,9 +283,15 @@ const SearchResults = memo(({
         <EmptyState
           icon={Search}
           title="No results found"
-          description={query ? `No results for "${query}"` : "Try a different search term or browse another category"}
-          actionLabel={onExploreClick ? "Open Explore Hub" : undefined}
-          onAction={onExploreClick || undefined}
+          description={
+            activeFilterCount > 0
+              ? 'Your filters are hiding every match. Adjust them or reset the search.'
+              : query
+                ? `No results for "${query}"`
+                : 'Try a different search term or browse another category'
+          }
+          actionLabel={activeFilterCount > 0 && onOpenFilters ? 'Adjust filters' : onExploreClick ? 'Open Explore Hub' : undefined}
+          onAction={activeFilterCount > 0 && onOpenFilters ? onOpenFilters : (onExploreClick || undefined)}
         />
       ) : (
         <div className="space-y-3">

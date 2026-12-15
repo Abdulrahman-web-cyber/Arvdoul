@@ -63,11 +63,12 @@ describe('paid post boost actually reaches viewers', () => {
     expect(feed).toMatch(/addSource\('boosted',\s*this\._getBoostedPosts\(/);
   });
 
-  test('boosted_posts has a composite (expiresAt, __name__) index', () => {
+  test('boosted_posts relies on the automatic single-field index', () => {
+    // Firestore rejects a composite whose only extra field is the implicit
+    // `__name__` tiebreak ("this index is not necessary"); a single-field
+    // `expiresAt` index already serves `where(expiresAt >) + orderBy(expiresAt)`.
     const idx = indexes.indexes.find((i) => i.collectionGroup === 'boosted_posts');
-    expect(idx).toBeTruthy();
-    const fields = idx.fields.map((f) => f.fieldPath);
-    expect(fields).toContain('expiresAt');
+    expect(idx).toBeUndefined();
   });
 
   test('rules keep the boost server-owned', () => {

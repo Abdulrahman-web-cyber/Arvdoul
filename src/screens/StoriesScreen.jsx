@@ -22,7 +22,8 @@ import {
   MapPin, Link2, AtSign, Timer, HelpCircle, ChevronLeft, ChevronRight,
   ExternalLink, Type, Video, Pause, Play, WifiOff, Shield, Check,
   Gift, Copy, Eye, Heart, Coins, MessageCircle, Award,
-  ThumbsUp, Laugh, PartyPopper, HandHeart, Frown, Flower2, Star, Crown, Gem, Rocket
+  ThumbsUp, Laugh, PartyPopper, HandHeart, Frown, Flower2, Star, Crown, Gem, Rocket,
+  Compass
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
 import { getSocialGraphService } from '../services/socialGraphService.js';
@@ -59,6 +60,7 @@ const GRID_SCROLL_KEY = 'arvdoul_vibes_grid_scroll';
 // Only categories with a real backing model are offered.
 const CATEGORY_TABS = [
   { id: 'all', label: 'All' },
+  { id: 'discover', label: 'Discover', icon: Compass },
   { id: 'sponsored', label: 'Sponsored', icon: Sparkles },
   { id: 'friends', label: 'Friends' },
   { id: 'following', label: 'Following' },
@@ -148,6 +150,7 @@ export default function StoriesScreen() {
   );
   const [feedHasMore, setFeedHasMore] = useState(false);
   const [feedLastDocId, setFeedLastDocId] = useState(null);
+  const [feedPublicCursor, setFeedPublicCursor] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Viewer State
@@ -435,10 +438,18 @@ export default function StoriesScreen() {
       setStoriesLoading(false);
       setInitialFeedSettled(true);
       setStoriesError(null);
+      setFeedHasMore(false);
+      setFeedLastDocId(null);
+      setFeedPublicCursor(null);
       return undefined;
     }
     let cancelled = false;
     const svc = getStoryService();
+    // A refresh starts a new page sequence; a stale cursor would append the
+    // previous sequence's next page.
+    setFeedHasMore(false);
+    setFeedLastDocId(null);
+    setFeedPublicCursor(null);
     const warmDirectory = readWarmStories(user.uid, 'directory');
     let hasInstantSnapshot = Array.isArray(warmDirectory) && warmDirectory.length > 0;
     if (hasInstantSnapshot) {
@@ -454,6 +465,7 @@ export default function StoriesScreen() {
         setStories(mapped);
         setFeedHasMore(Boolean(cachedSnapshot.hasMore));
         setFeedLastDocId(cachedSnapshot.lastDocId || null);
+        setFeedPublicCursor(cachedSnapshot.publicCursor || null);
         setStoriesLoading(false);
         writeWarmStories(user.uid, mapped, 'directory');
       });
@@ -472,6 +484,7 @@ export default function StoriesScreen() {
         setStories(mapped);
         setFeedHasMore(Boolean(feed?.hasMore));
         setFeedLastDocId(feed?.lastDocId || null);
+        setFeedPublicCursor(feed?.publicCursor || null);
         writeWarmStories(user.uid, mapped, 'directory');
       } catch (err) {
         if (!cancelled && !hasInstantSnapshot) {
@@ -490,13 +503,14 @@ export default function StoriesScreen() {
   }, [authLoading, user?.uid, storiesNonce, hydrateCreatorGroups]);
 
   const handleLoadMoreFeed = async () => {
-    if (!user?.uid || !feedHasMore || loadingMore || !feedLastDocId) return;
+    if (!user?.uid || !feedHasMore || loadingMore || (!feedLastDocId && !feedPublicCursor)) return;
     setLoadingMore(true);
     try {
       const next = await getStoryService().getStoriesFeed(user.uid, {
         cacheFirst: false,
         limit: 24,
         lastDocId: feedLastDocId,
+        publicCursor: feedPublicCursor,
       });
       const mapped = await hydrateCreatorGroups(next?.groups || []);
       setStories((prev) => {
@@ -527,6 +541,7 @@ export default function StoriesScreen() {
       });
       setFeedHasMore(Boolean(next?.hasMore));
       setFeedLastDocId(next?.lastDocId || null);
+      setFeedPublicCursor(next?.publicCursor || null);
     } catch (err) {
       toast.error(err?.message || 'Could not load more Vibes.');
     } finally {
@@ -658,6 +673,7 @@ export default function StoriesScreen() {
     const source = archivedPreviewGroup ? [archivedPreviewGroup, ...withDeepLink] : withDeepLink;
     return source.filter((story) => {
       if (activeCategory === 'sponsored' && !story.isSponsored) return false;
+      if (activeCategory === 'discover' && (story.isSponsored || story.user.category !== 'Discover')) return false;
       if (activeCategory === 'friends' && story.user.category !== 'Friends') return false;
       if (activeCategory === 'following' && story.user.category !== 'Following' && story.user.category !== 'Friends') return false;
 
