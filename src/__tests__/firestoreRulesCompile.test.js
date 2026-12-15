@@ -181,12 +181,16 @@ describe('firestore.rules content-moderation ownership (regression guards)', () 
     }
   });
 
-  test('videos: the owner update path excludes moderation + server-computed fields', () => {
+  test('videos: the legacy collection is server-write-only', () => {
     const body = blockBody('videos');
     expect(body).toBeTruthy();
-    expect(body).toMatch(/moderationStatus[\s\S]*isDeleted[\s\S]*rankingScore[\s\S]*viralScore/);
-    // The owner may still edit their own video, but only through the exclusion.
-    expect(body).toMatch(/resource\.data\.userId == uid\(\)/);
+    // No client path creates or edits a video, so the owner carve-out could only
+    // forge moderation, stats or a ranking score. Every write is admin/server.
+    expect(body).toMatch(/allow create: if isAdmin\(\);/);
+    expect(body).toMatch(/allow update: if isAdmin\(\);/);
+    expect(body).toMatch(/allow delete: if isAdmin\(\);/);
+    expect(body).not.toMatch(/allow create: if isSignedIn\(\)/);
+    expect(body).not.toMatch(/allow update: if isAdmin\(\) \|\| \(isSignedIn\(\)/);
   });
 
   test('stories: the owner update path excludes the moderation verdict', () => {

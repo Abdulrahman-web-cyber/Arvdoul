@@ -1129,11 +1129,40 @@ in the current code.
 | N846 | Checkout wallets | The payment sheet exposed only card entry. Added Stripe Payment Request (Apple Pay / Google Pay) on the same server-verified PaymentIntent path, exact cents from the canonical tables, and a failed purchase now rejects the wallet event instead of resolving as success. | `src/components/Shared/PaymentModal.jsx`; `CoinsScreen.jsx`; `SubscriptionScreen.jsx`; `Economy/WalletScreen.jsx`; `Advertising/AdBillingScreen.jsx`. |
 | N847 | Viewer like state | A failed viewer-state read was cached and applied as "not liked", so the next tap unliked a real like. Unresolved reads are now neither cached nor applied. | `src/services/firestoreService.js`; `src/screens/PostCard.jsx`; `src/screens/PostOptionsDrawer.jsx`; `globalDiscoveryAndConnectionsGuard.test.js`. |
 
+### Findings closed in the audit pass of 2026-12-15 (N848-N857)
 
-## Final verification (2026-12-10)
+| ID | Area | Finding | Fix / evidence |
+| --- | --- | --- | --- |
+| N848 | AI studio | `aiStudioService` posted to a relative `/api/ai/generate`, which only exists under the Express dev server. On Firebase Hosting the request returned `index.html`, so AI generation failed in the deployed app while the UI advertised it. | Generation now calls the `generateAIContent` callable (auth, rate limit, transactional budget, server-side key); `VITE_AI_GATEWAY_URL` is an explicit opt-in and a missing provider key surfaces the callable error. `src/services/aiStudioService.js`; `src/services/callableService.js`. |
+| N849 | Live / Spaces | The room client opened `ws://<host>/ws`. Firebase Hosting answers every path with `index.html`, so the WebSocket upgrade never completed and no peer could negotiate. | Firestore signaling transport (`live_rooms/{roomId}/{participants,signals,room_events}`) is the default; the WebSocket is opt-in through `VITE_REALTIME_WS_URL`. Presence heartbeat 25 s, stale roster entry dropped after 90 s. `src/services/realtimeRoomClient.js`; `firestore.rules`; `realtimeRoomTransport.test.js`. |
+| N850 | Firestore rules | `story_replies` was world-readable, exposing private/followers-only replies to anyone with a document id. | Read scoped to the two parties or an admin. `firestore.rules`; `readScopePrivacyRules.test.js`. |
+| N851 | Firestore rules | `posts` create accepted client-supplied engagement counters, so a new post could be born with fabricated likes/comments/shares/saves. | Create pins `stats.*` to `0`; the sharded counters are the only source. `firestore.rules`; `firestoreRulesCompile.test.js`. |
+| N852 | Firestore rules | `videos/{id}` allowed a signed-in owner to update `moderationStatus`, `stats`, `rankingScore` and `viralScore` on a collection no client writes (Sparks live in `posts`). | Client create/update/delete denied; admin path retained. `firestore.rules`; `firestoreRulesCompile.test.js`. |
+| N853 | Dependencies | Nine runtime packages were declared but never imported (`@tanstack/react-query`, `@tiptap/suggestion`, `@use-gesture/react`, `crypto-js`, `react-loading-skeleton`, `react-markdown`, `react-modal`, `react-select`, `react-window`), inflating install size and the supply-chain surface. | Removed from `package.json`, `vite.config.js` `optimizeDeps`/`manualChunks`, and the lockfile; runtime dependency count 68 → 59. `firebaseCostBaseline.json`. |
+| N854 | Licensing | The repository had no licence file, so a buyer received no grant of rights, and bundled fonts were not attributed. | `LICENSE` (MIT, code only) and `NOTICE` (Inter OFL, Clash Display ITF, Lucide ISC, brand assets excluded). |
+| N855 | Documentation | `README.md` and `docs/ENGINEERING_READINESS.md` advertised "E2EE messaging (ECDH + AES-GCM)". No code provisions a recipient key and the encryption helpers have no caller, so the claim was false. | Claims replaced with the plaintext reality and the real server-side controls. `README.md`; `docs/ENGINEERING_READINESS.md`; `AGENTS.md` §"No fabricated security claims". |
+| N856 | Messaging block gate | `_getBlockedPairs` returned only a `Set`, so a partial read looked complete and the thread gate could not distinguish "no block" from "could not check". | Returns `{ ids, complete, failure }`; the gate fails open only on an explicit failure. `src/services/messagesService.js`; `messagingThreadBlockGate.test.js`. |
+| N857 | Navigation | `CoinsScreen` linked to `/creator-dashboard`, which is not a route. | Points at `/creator/dashboard`; `routeIntegrity.test.js` covers it. |
 
-- `npm test -- --watchAll=false`: **331/331 suites, 3358 passed, 5 skipped**.
-- `npm run lint`: 0 errors (eslint over `src/` + `functions/`).
-- `npm run build`: production build succeeded (entry shell 0 module-preload links; heavy route chunks split).
-- `npm audit --omit=dev`: **0 vulnerabilities**; full tree retains dev-only moderate findings.
-- Cloud Functions dependencies installed (`functions/npm install`) so `deployIntegrity.test.js` loads the real `functions/index.js` export surface.
+| N858 | Dev-only advisory | `npm audit` reports 1 high + 34 moderate advisories, all in the development tree (`firebase-tools` → `tar@7.5.23`, `re2`, `node-gyp`). None ships in the app bundle. | Accepted, not silently ignored: `npm audit --omit=dev` is **0 vulnerabilities**. Forcing `tar@8` through an override risks breaking `firebase deploy` packaging, so the bump waits for `firebase-tools` to move. Re-check on every firebase-tools upgrade. |
+
+
+## Final verification (2026-12-15)
+
+- `npm ci --no-audit --no-fund`: clean install from the committed lockfile succeeds.
+- `npm test -- --watchAll=false`: **347/347 suites, 3500 passed, 5 skipped**.
+- `npm run lint`: 0 errors, 0 warnings (eslint over `src/` + `functions/`).
+- `npm run build`: production build succeeded (`✓ built in 6.11s`).
+- Firestore/Storage emulator suites (`firebase emulators:exec --only firestore,storage`,
+  Temurin JDK 21): **9 suites, 136 tests passed** —
+  `twoAccountJourneys` (three authenticated contexts against the real rules),
+  `platformSystemsJourneys`, `firestoreRulesCompile` (adversarial checks),
+  `storageRulesPathAlignment`, `counterShardForgeryGuard`, `messageDedupeGuard`,
+  `socialGraphEdgeReadRules`, `readScopePrivacyRules`.
+- `npm audit --omit=dev`: **0 vulnerabilities**; the dev tree keeps its moderate
+  advisories (no production exposure).
+- Runtime dependencies: 59 (was 68); `firebaseCostBaseline.json` matches the measurement.
+
+Not verified here, and not claimed: Stripe/Algolia/OpenAI/FCM live traffic, real
+WebRTC media between two browsers, and anything that needs the production project's
+secrets. Those require the deployed environment.

@@ -858,7 +858,19 @@ service cloud.firestore {
         request.resource.data.get('hasLiked', null) == null &&
         request.resource.data.get('isSaved', null) == null &&
         request.resource.data.get('savedBy', null) == null &&
-        request.resource.data.get('userReaction', null) == null;
+        request.resource.data.get('userReaction', null) == null &&
+        // Engagement starts at zero. The live numbers are the sharded counters
+        // (`counter_shards`), and every reader falls back to these seeded values
+        // when no shard exists yet — so a client that seeded `stats` would show
+        // fabricated likes/comments/views until the first real interaction.
+        request.resource.data.get('stats', {}).get('likes', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('comments', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('shares', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('saves', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('views', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('gifts', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('giftValue', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('reactions', {}).keys().size() == 0;
       allow update: if isAdmin() || (isSignedIn() && (
         (
           (request.auth.uid == resource.data.authorId &&
@@ -2381,7 +2393,17 @@ service cloud.firestore {
             (resource.data.isDeleted == false &&
               resource.data.status == 'live' &&
               resource.data.visibility == 'public')));
-      allow create: if isSignedIn() && authoredBy('userId');
+      allow create: if isSignedIn() && authoredBy('userId') &&
+        request.resource.data.get('isDeleted', false) == false &&
+        request.resource.data.get('status', 'live') == 'live' &&
+        // Viewer/engagement aggregates are maintained by the server
+        // (`functions/live.js#onLiveViewerCreate`, monetization). A create that
+        // seeds them reports fabricated reach and earnings.
+        request.resource.data.get('viewerCount', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('totalViewers', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('totalTips', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('totalGifts', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('coinsEarned', 0) == 0;
       // The host edits presentation/settings and ends the stream; aggregate
       // fields (`stats`, `viewerCount`, `peakViewers`) are server/counter-owned
       // and must not be writable, or a host can mint earnings/analytics.
@@ -2431,6 +2453,50 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         resource.data.senderId == uid() || resource.data.recipientId == uid() || isAdmin());
       allow write: if false; // server-verified
+    }
+
+    // ==================== LIVE ROOM SIGNALING ====================
+    // Presence + WebRTC signaling for Live video and Spaces. This is a transport,
+    // not a data surface: it exists so a Firebase-only deployment can negotiate
+    // peer connections without a WebSocket server.
+    match /live_rooms/{roomId} {
+      allow read: if isSignedIn();
+
+      function liveRoomJoinable() {
+        let stream = get(/databases/$(database)/documents/live_streams/$(roomId)).data;
+        return isSignedIn() &&
+          stream.isDeleted != true &&
+          (stream.visibility == 'public' ||
+            stream.userId == uid() ||
+            exists(/databases/$(database)/documents/follows/$(uid() + '_' + stream.userId)));
+      }
+
+      match /participants/{peerId} {
+        allow read: if isSignedIn();
+        allow create: if liveRoomJoinable() &&
+          request.resource.data.uid == uid() &&
+          request.resource.data.peerId == peerId;
+        // A peer may only refresh or remove its own presence row.
+        allow update, delete: if isSignedIn() && resource.data.uid == uid();
+      }
+
+      match /signals/{signalId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() &&
+          request.resource.data.fromUid == uid() &&
+          request.resource.data.toPeerId is string;
+        // The sender cleans up its own signal; the recipient deletes it after
+        // consuming it, which is proved by the recipient's presence row.
+        allow delete: if isSignedIn() && (
+          resource.data.fromUid == uid() ||
+          get(/databases/$(database)/documents/live_rooms/$(roomId)/participants/$(resource.data.toPeerId)).data.uid == uid());
+      }
+
+      match /room_events/{eventId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && request.resource.data.fromUid == uid();
+        allow delete: if isSignedIn() && resource.data.fromUid == uid();
+      }
     }
 
     // ==================== COMMUNITIES ====================
@@ -2953,21 +3019,18 @@ service cloud.firestore {
       // a private/processing/deleted video's metadata by id.
       allow get: if videoReadableByViewer();
       allow list: if videoListableByViewer();
-      allow create: if isSignedIn() && (request.resource.data.userId == uid() || request.resource.data.authorId == uid());
+      // Legacy collection: Sparks are written as `posts`. No client path creates
+      // or edits a `videos` document, so a client create could only forge one —
+      // self-approved moderation, minted `stats`, a ranking score, or a public
+      // `visibility` on a private account's upload. Server/admin only.
+      allow create: if isAdmin();
       // The owner may edit their own video, but the moderation verdict and the
       // server-computed ranking/processing fields belong to the server
       // (moderateVideo / processVideoEvent). Without the exclusion the owner
       // could clear `moderationStatus` / `isDeleted` / `status` on their own
       // rejected video, or inflate `viralScore`/`rankingScore`.
-      allow update: if isAdmin() || (isSignedIn() &&
-        (resource.data.userId == uid() || resource.data.authorId == uid()) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'moderationStatus', 'moderationNotes', 'moderatedAt', 'moderatedBy',
-          'moderationScore', 'reports', 'reportCount', 'status', 'isDeleted',
-          'rankingScore', 'viralScore', 'audioFingerprint', 'muxAssetId',
-          'muxPlaybackId', 'stats', 'userId'
-        ]));
-      allow delete: if isAdmin() || (isSignedIn() && (resource.data.userId == uid() || resource.data.authorId == uid()));
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
       // The parent video's owner, resolved for the subcollection rules below so a
       // private/processing video's shards cannot be read by a stranger through a
       // subcollection path (the subcollection rules do not inherit the parent

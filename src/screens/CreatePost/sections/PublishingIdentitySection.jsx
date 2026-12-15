@@ -103,7 +103,7 @@ export default function PublishingIdentitySection() {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
             02
           </span>
           <div>
@@ -125,7 +125,7 @@ export default function PublishingIdentitySection() {
             className="w-10 h-10 rounded-full object-cover shrink-0"
           />
         ) : (
-          <div className="w-10 h-10 rounded-full bg-[#4431F7]/12 dark:bg-[#818CF8]/16 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-sm shrink-0">
+          <div className="w-10 h-10 rounded-full bg-arvdoul-indigo/12 dark:bg-[#818CF8]/16 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-sm shrink-0">
             {authorName[0]?.toUpperCase() || 'U'}
           </div>
         )}
@@ -263,14 +263,14 @@ export default function PublishingIdentitySection() {
             {collaborators.map((c) => (
               <div
                 key={c.uid}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#4431F7]/10 dark:bg-[#818CF8]/16 text-[#4431F7] dark:text-[#A5B4FC] text-xs font-semibold"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-arvdoul-indigo/10 dark:bg-[#818CF8]/16 text-arvdoul-indigo dark:text-[#A5B4FC] text-xs font-semibold"
               >
                 <span>{c.displayName || `@${c.username}`}</span>
                 <button
                   type="button"
                   onClick={() => removeCollaborator(c.uid)}
                   aria-label={`Remove collaborator ${c.displayName}`}
-                  className="p-0.5 rounded hover:bg-[#4431F7]/15 dark:hover:bg-[#818CF8]/20"
+                  className="p-0.5 rounded hover:bg-arvdoul-indigo/15 dark:hover:bg-[#818CF8]/20"
                 >
                   <X className="w-3 h-3" />
                 </button>

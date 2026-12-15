@@ -169,7 +169,7 @@ describe('SubscriptionScreen PaymentModal Checkout', () => {
     fireEvent.click(modal.querySelector('button'));
 
     await waitFor(() => {
-      expect(mockCreateSubscription).toHaveBeenCalledWith('pro', 'pm_test_123');
+      expect(mockCreateSubscription).toHaveBeenCalledWith('pro', 'pm_test_123', expect.any(Object));
     });
   });
 });

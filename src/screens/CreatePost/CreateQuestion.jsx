@@ -66,7 +66,7 @@ const QuestionPreview = React.memo(({ htmlContent }) => {
 
   return (
     <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-2`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4431F7] dark:text-[#A5B4FC]">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[#A5B4FC]">
         Question Preview
       </p>
       {clean ? (
@@ -109,13 +109,13 @@ export default function CreateQuestion() {
       LinkExtension.configure({
         openOnClick: true,
         HTMLAttributes: {
-          class: 'text-[#4431F7] dark:text-[#A5B4FC] underline hover:opacity-80',
+          class: 'text-arvdoul-indigo dark:text-[#A5B4FC] underline hover:opacity-80',
           rel: 'noopener noreferrer',
           target: '_blank',
         },
       }),
       UserMention.configure({
-        HTMLAttributes: { class: 'text-[#4431F7] dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
         suggestion: mentionSuggestion,
         renderLabel({ node }) {
           return `@${node.attrs.label ?? node.attrs.id}`;
@@ -126,7 +126,7 @@ export default function CreateQuestion() {
       }),
       HashtagMention.configure({
         char: '#',
-        HTMLAttributes: { class: 'text-[#4431F7] dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
         suggestion: hashtagSuggestion,
         renderLabel({ node }) {
           return `#${node.attrs.label ?? node.attrs.id}`;

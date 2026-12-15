@@ -3558,7 +3558,6 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
     }
     await enforceDailyLimit(uid, 1, 'ad', MAX_ADS_PER_USER_PER_DAY);
 
-    let alreadyProcessed = false;
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
@@ -3566,7 +3565,6 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
-        alreadyProcessed = true;
         return ledgerSnap.data().result;
       }
 

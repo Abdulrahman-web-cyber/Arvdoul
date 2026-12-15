@@ -44,7 +44,7 @@ export default function SchedulingLifecycleSection() {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
             10
           </span>
           <div>
@@ -93,7 +93,7 @@ export default function SchedulingLifecycleSection() {
               type="checkbox"
               checked={lifecycle.notifyFollowers !== false}
               onChange={(e) => updateLifecycle({ notifyFollowers: e.target.checked })}
-              className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
+              className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
             />
           </label>
         </div>

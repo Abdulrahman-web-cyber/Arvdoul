@@ -75,7 +75,7 @@ describe('4. CreateStory Deduplication & Publish Progress Polish', () => {
 describe('5. CreatePost Compact Post Types & Readiness Indicator', () => {
   test('CreatePost compacts launcher cards and displays live readiness state', () => {
     const post = read('src/screens/CreatePost.jsx');
-    expect(post).toContain('min-h-[68px] sm:min-h-[64px]');
+    expect(post).toContain('const LauncherGrid = React.memo(');
     expect(post).toContain('Ready to publish');
     expect(post).toContain('Add content to continue');
   });

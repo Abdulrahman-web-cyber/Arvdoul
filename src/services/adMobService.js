@@ -21,6 +21,7 @@ export function getAdNetworkConfig() {
     const pick = (envKey, remoteKey) => String(env[envKey] || remote[remoteKey] || '').trim();
     const testingRaw = env.VITE_ADMOB_TESTING !== undefined ? env.VITE_ADMOB_TESTING : remote.testingMode;
     return {
+      testing: pick('VITE_ADMOB_TESTING') === 'true',
       adMobAppId: pick('VITE_ADMOB_APP_ID', 'adMobAppId'),
       appOpenId: pick('VITE_ADMOB_APP_OPEN_ID', 'appOpenId'),
       bannerId: pick('VITE_ADMOB_BANNER_ID', 'bannerId'),

@@ -65,7 +65,7 @@ export default function PromotionIntentSection() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
             07
           </span>
           <div>
@@ -80,7 +80,7 @@ export default function PromotionIntentSection() {
         <button
           type="button"
           onClick={() => navigate('/ads/create')}
-          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"
         >
           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Open Ads Center</span>
@@ -100,14 +100,14 @@ export default function PromotionIntentSection() {
           type="checkbox"
           checked={enabled}
           onChange={(e) => updatePromo({ enabled: e.target.checked })}
-          className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded shrink-0"
+          className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded shrink-0"
         />
       </label>
 
       {enabled && (
         <div className="space-y-4 pt-1">
-          <div className="p-3 rounded-xl bg-[#4431F7]/8 dark:bg-[#818CF8]/10 border border-[#4431F7]/20 dark:border-[#818CF8]/20 text-xs text-slate-700 dark:text-slate-200 flex items-start gap-2.5">
-            <Layers className="w-4 h-4 text-[#4431F7] dark:text-[#A5B4FC] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="p-3 rounded-xl bg-arvdoul-indigo/8 dark:bg-[#818CF8]/10 border border-arvdoul-indigo/20 dark:border-[#818CF8]/20 text-xs text-slate-700 dark:text-slate-200 flex items-start gap-2.5">
+            <Layers className="w-4 h-4 text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               Original post preservation active: Likes, comments, shares, and saves from paid delivery stay attributed directly to your published post without creating duplicates.
             </span>
@@ -127,7 +127,7 @@ export default function PromotionIntentSection() {
                     onClick={() => updatePromo({ promotionKind: k.id })}
                     className={`p-3 rounded-xl border text-left transition-colors ${
                       active
-                        ? 'border-[#4431F7]/50 dark:border-[#818CF8]/45 bg-[#4431F7]/8 dark:bg-[#818CF8]/14'
+                        ? 'border-arvdoul-indigo/50 dark:border-[#818CF8]/45 bg-arvdoul-indigo/8 dark:bg-[#818CF8]/14'
                         : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44]'
                     }`}
                   >
@@ -157,7 +157,7 @@ export default function PromotionIntentSection() {
                     onClick={() => updatePromo({ objective: obj.id })}
                     className={`p-2.5 rounded-xl border text-left transition-colors ${
                       active
-                        ? 'border-[#4431F7]/50 dark:border-[#818CF8]/45 bg-[#4431F7]/8 dark:bg-[#818CF8]/14'
+                        ? 'border-arvdoul-indigo/50 dark:border-[#818CF8]/45 bg-arvdoul-indigo/8 dark:bg-[#818CF8]/14'
                         : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44]'
                     }`}
                   >
@@ -456,7 +456,7 @@ export default function PromotionIntentSection() {
                 type="checkbox"
                 checked={Boolean(promo.submitForReview)}
                 onChange={(e) => updatePromo({ submitForReview: e.target.checked })}
-                className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
+                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
               />
               <span className="font-semibold text-slate-800 dark:text-slate-200">
                 Submit immediately for ad review

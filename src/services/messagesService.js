@@ -1096,10 +1096,11 @@ class UltimateMessagingService {
    *  blocked them, or they blocked the viewer). Bounded, rules-provable edge
    *  lists; fails open (empty set) so a graph hiccup cannot blank the inbox. */
   async _getBlockedPairs(userId) {
-    if (!userId) return new Set();
+    if (!userId) return { ids: new Set(), complete: true, failure: null };
     const blockedIds = new Set();
     let blockedOk = false;
     let blockedByOk = false;
+    let failure = null;
     try {
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const graph = getSocialGraphService();
@@ -1111,6 +1112,7 @@ class UltimateMessagingService {
         blockedOk = true;
         (blockedRes.value?.ids || []).forEach((id) => blockedIds.add(id));
       } else {
+        failure = blockedRes.reason || new Error('messaging/block-filter-unavailable');
         logger.warn('[messagesService] blocked-out list unavailable for inbox filter', {
           error: blockedRes.reason?.message,
         });
@@ -1119,11 +1121,13 @@ class UltimateMessagingService {
         blockedByOk = true;
         (blockedByRes.value?.ids || []).forEach((id) => blockedIds.add(id));
       } else {
+        failure = failure || blockedByRes.reason || new Error('messaging/block-filter-unavailable');
         logger.warn('[messagesService] blocked-by list unavailable for inbox filter', {
           error: blockedByRes.reason?.message,
         });
       }
     } catch (err) {
+      failure = err;
       logger.warn('[messagesService] blocked-pair graph lookup unavailable; using warm fallback', {
         error: err?.message,
       });
@@ -1134,15 +1138,17 @@ class UltimateMessagingService {
         const warm = readWarmSafetyGraph(userId);
         if (!blockedOk && Array.isArray(warm?.blockedIds)) {
           warm.blockedIds.forEach((id) => blockedIds.add(id));
+          blockedOk = true;
         }
         if (!blockedByOk && Array.isArray(warm?.blockedByIds)) {
           warm.blockedByIds.forEach((id) => blockedIds.add(id));
+          blockedByOk = true;
         }
-      } catch {
-        // Warm cache fallback is best-effort only.
+      } catch (warmErr) {
+        logIgnored('src/services/messagesService.js:warm-safety-graph')(warmErr);
       }
     }
-    return blockedIds;
+    return { ids: blockedIds, complete: blockedOk && blockedByOk, failure };
   }
 
   /** True when a 1:1 conversation is between a blocked pair (either direction).
@@ -1411,9 +1417,17 @@ class UltimateMessagingService {
       }
       this._trackRead('getUserConversations', 1);
       const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
-      const blockedPairs = (!options.includeHidden && hasDirect)
-        ? await this._getBlockedPairs(userId)
-        : new Set();
+      // Fail closed: if the block set cannot be resolved the inbox is withheld
+      // rather than rendered unfiltered — a blocked party must never reappear
+      // because a graph read blipped.
+      let blockedPairs = new Set();
+      if (!options.includeHidden && hasDirect) {
+        const blocked = await this._getBlockedPairs(userId);
+        if (!blocked.complete) {
+          throw blocked.failure || new Error('messaging/block-filter-unavailable');
+        }
+        blockedPairs = blocked.ids;
+      }
       let conversations = [];
       snap.forEach(doc => {
         const conv = { id: doc.id, ...doc.data() };
@@ -2722,9 +2736,15 @@ class UltimateMessagingService {
         const gen = ++enrichGeneration;
         try {
           const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
-          const blockedPairs = (!options.includeHidden && hasDirect)
-            ? await this._getBlockedPairs(userId).catch(() => new Set())
-            : new Set();
+          let blockedPairs = new Set();
+          if (!options.includeHidden && hasDirect) {
+            const blocked = await this._getBlockedPairs(userId);
+            if (!blocked.complete) {
+              logger.warn('[messagesService] live inbox withheld: block filter unavailable');
+              return;
+            }
+            blockedPairs = blocked.ids;
+          }
           if (tornDown || gen !== enrichGeneration) return;
 
           const rawConvs = [];
@@ -4347,7 +4367,11 @@ class UltimateMessagingService {
     // A pending request from a user the recipient has since blocked (or who
     // blocked them) must not render — otherwise the block leaves an actionable
     // "accept" affordance for the very person it should hide.
-    const blockedPairs = await this._getBlockedPairs(userId);
+    const blocked = await this._getBlockedPairs(userId);
+    if (!blocked.complete) {
+      throw blocked.failure || new Error('messaging/block-filter-unavailable');
+    }
+    const blockedPairs = blocked.ids;
     const items = [];
     snap.forEach((d) => {
       const data = d.data();

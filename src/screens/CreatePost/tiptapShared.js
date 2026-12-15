@@ -57,10 +57,10 @@ function updateActiveOption(component, activeIndex, prefix) {
   options.forEach((opt, i) => {
     if (i === clamped) {
       opt.setAttribute('aria-selected', 'true');
-      opt.classList.add('bg-[#4431F7]/15', 'dark:bg-[#818CF8]/18', 'text-[#4431F7]', 'dark:text-[#A5B4FC]');
+      opt.classList.add('bg-arvdoul-indigo/15', 'dark:bg-[#818CF8]/18', 'text-arvdoul-indigo', 'dark:text-[#A5B4FC]');
     } else {
       opt.removeAttribute('aria-selected');
-      opt.classList.remove('bg-[#4431F7]/15', 'dark:bg-[#818CF8]/18', 'text-[#4431F7]', 'dark:text-[#A5B4FC]');
+      opt.classList.remove('bg-arvdoul-indigo/15', 'dark:bg-[#818CF8]/18', 'text-arvdoul-indigo', 'dark:text-[#A5B4FC]');
     }
   });
   component.setAttribute('aria-activedescendant', `${prefix}-${clamped}`);
@@ -169,7 +169,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
               } else {
                 const fallback = document.createElement('div');
                 fallback.className =
-                  'w-6 h-6 rounded-full bg-[#4431F7]/15 dark:bg-[#818CF8]/18 flex items-center justify-center text-xs font-bold text-[#4431F7] dark:text-[#A5B4FC] shrink-0';
+                  'w-6 h-6 rounded-full bg-arvdoul-indigo/15 dark:bg-[#818CF8]/18 flex items-center justify-center text-xs font-bold text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0';
                 fallback.textContent = (safeLabel[0] || 'U').toUpperCase();
                 row.appendChild(fallback);
               }

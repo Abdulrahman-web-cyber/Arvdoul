@@ -87,7 +87,7 @@ const SortableThumbnail = React.memo(
         style={style}
         className={`relative flex-shrink-0 w-24 h-20 rounded-2xl overflow-hidden transition-all group border ${
           isSelected
-            ? 'border-[#4431F7] dark:border-[#818CF8] ring-2 ring-arvdoul-purple'
+            ? 'border-arvdoul-indigo dark:border-[#818CF8] ring-2 ring-arvdoul-purple'
             : isDark
             ? 'border-white/[0.1] hover:border-white/25'
             : 'border-slate-200 hover:border-slate-300'
@@ -165,7 +165,7 @@ const SortableThumbnail = React.memo(
           <button
             type="button"
             onClick={() => onEdit(media)}
-            className="w-7 h-7 bg-black/70 hover:bg-[#4431F7] rounded-full text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="w-7 h-7 bg-black/70 hover:bg-arvdoul-indigo rounded-full text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Edit video"
           >
             <Edit3 className="w-3.5 h-3.5" />
@@ -232,11 +232,11 @@ const Filmstrip = React.memo(({ items, selectedId, onSelect, onRemove, onEdit, o
               className={`flex-shrink-0 w-24 h-20 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 isDark
                   ? 'border-white/[0.15] hover:border-[#818CF8] bg-[#0F1B44]/45 text-slate-300'
-                  : 'border-slate-300 hover:border-[#4431F7] bg-slate-50 text-slate-600'
+                  : 'border-slate-300 hover:border-arvdoul-indigo bg-slate-50 text-slate-600'
               }`}
               aria-label="Add video"
             >
-              <Plus className="w-5 h-5 text-[#4431F7] dark:text-[#A5B4FC]" />
+              <Plus className="w-5 h-5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
               <span className="text-[11px] font-medium">Add</span>
             </button>
           )}
@@ -253,7 +253,7 @@ const EmptyState = React.memo(({ onUpload }) => (
       className="w-20 h-20 rounded-3xl flex items-center justify-center border border-slate-200/80 dark:border-white/[0.1]"
       style={{ background: brandRgba(0.12) }}
     >
-      <Video className="w-9 h-9 text-[#4431F7] dark:text-[#A5B4FC]" />
+      <Video className="w-9 h-9 text-arvdoul-indigo dark:text-[#A5B4FC]" />
     </div>
     <div className="space-y-1">
       <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Add your video</h3>
@@ -294,7 +294,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
       LinkExtension.configure({
         openOnClick: true,
         HTMLAttributes: {
-          class: 'text-[#4431F7] dark:text-[#A5B4FC] underline hover:opacity-80',
+          class: 'text-arvdoul-indigo dark:text-[#A5B4FC] underline hover:opacity-80',
           rel: 'noopener noreferrer',
           target: '_blank',
         },
@@ -302,7 +302,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
       ...(mentionSuggestion
         ? [
             UserMention.configure({
-              HTMLAttributes: { class: 'text-[#4431F7] dark:text-[#A5B4FC] font-semibold' },
+              HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
               suggestion: mentionSuggestion,
               renderLabel({ node }) {
                 return `@${node.attrs.label ?? node.attrs.id}`;
@@ -315,7 +315,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
         : []),
       HashtagMention.configure({
         char: '#',
-        HTMLAttributes: { class: 'text-[#4431F7] dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
         suggestion: hashtagSuggestion,
         renderLabel({ node }) {
           return `#${node.attrs.label ?? node.attrs.id}`;
@@ -793,7 +793,7 @@ export default function CreateVideo() {
                 onClick={() => handleEdit(activeMedia)}
                 className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                <Scissors className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
+                <Scissors className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
                 <span>Open in Studio Editor</span>
               </button>
               <button
@@ -801,7 +801,7 @@ export default function CreateVideo() {
                 onClick={() => handleOpenThumbnailDesigner(activeMedia)}
                 className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                <Palette className="w-3.5 h-3.5 text-[#055BFB] dark:text-[#60A5FA]" />
+                <Palette className="w-3.5 h-3.5 text-arvdoul-blue dark:text-[#60A5FA]" />
                 <span>Design Thumbnail</span>
               </button>
             </div>
@@ -886,7 +886,7 @@ export default function CreateVideo() {
                             payload: { video: { [opt.key]: e.target.checked } },
                           })
                         }
-                        className="rounded border-slate-300 dark:border-white/20 accent-[#4431F7] dark:accent-[#818CF8] focus:ring-arvdoul-purple"
+                        className="rounded border-slate-300 dark:border-white/20 accent-arvdoul-indigo dark:accent-[#818CF8] focus:ring-arvdoul-purple"
                       />
                       <span>{opt.label}</span>
                     </label>

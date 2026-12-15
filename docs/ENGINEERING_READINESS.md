@@ -928,13 +928,14 @@ docker compose -f ops/docker-compose.observability.yml up -d  # observability
 
 **ARCHITECTURE ASSESSMENT (spec §1)**
 
-CURRENT STATE — 3090-line `messagesService` (E2EE AES-GCM + per-recipient key wrap, deterministic
-direct-conv ids, monthly sharding for 1000+ supergroups, idempotency via message_dedupe, IndexedDB
-offline queue, RTDB presence/typing, conversation-level lastRead, reactions/replies/forward/edit/
-delete/polls/pins/invites/roles/scheduled/calls), 562-line `functions/messaging.js` (search, scheduled
-dispatcher, call signaling), 6 messaging components, 5 messaging screens.
+CURRENT STATE — `messagesService` (deterministic direct-conv ids, idempotency via message_dedupe,
+IndexedDB offline queue, RTDB presence/typing, conversation-level lastRead, reactions/replies/forward/
+edit/delete/polls/pins/invites/roles/scheduled/calls), `functions/messaging.js` (search, scheduled
+dispatcher, call signaling), 6 messaging components, 5 messaging screens. Messages are stored and
+transported in plaintext: the AES-GCM helpers have no caller and nothing provisions a recipient key,
+so the product makes no encryption claim.
 
-WHAT IS GOOD — real E2EE; deterministic dedup; sharded counters design; participant-scoped reads;
+WHAT IS GOOD — deterministic dedup; sharded counters design; participant-scoped reads;
 per-message status icons; skeletons/empty/error states; listener cleanup in ChatScreen.
 
 WHAT IS WEAK/CRITICAL —

@@ -4150,7 +4150,7 @@ class UltimateStoryService {
       const now = Date.now();
       if (!this._lastAutoQueueDrainAt || now - this._lastAutoQueueDrainAt > 5000) {
         this._lastAutoQueueDrainAt = now;
-        Promise.resolve().then(() => this._onlineHandler()).catch(() => {});
+        Promise.resolve().then(() => this._onlineHandler()).catch(logIgnored('src/services/storyService.js:auto-queue-drain'));
       }
     }
     return { pending, failed };

@@ -1332,8 +1332,8 @@ class UltimateSearchService {
           if (selfSnap?.exists?.()) {
             addDocs([selfSnap]);
           }
-        } catch (_selfErr) {
-          // Safe no-op in tests where firestore mock omits doc/getDoc
+        } catch (selfErr) {
+          logger.debug('[Search] self-profile lookup skipped', { error: selfErr?.message });
         }
       }
 

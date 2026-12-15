@@ -98,7 +98,7 @@ export default function CommercialPartnershipsSection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
           05
         </span>
         <div>
@@ -121,7 +121,7 @@ export default function CommercialPartnershipsSection() {
               onClick={() => updateCommercial({ disclosureType: type.id })}
               className={`p-3 rounded-xl border text-left transition-all ${
                 active
-                  ? 'border-[#4431F7]/50 dark:border-[#818CF8]/45 bg-[#4431F7]/8 dark:bg-[#818CF8]/14'
+                  ? 'border-arvdoul-indigo/50 dark:border-[#818CF8]/45 bg-arvdoul-indigo/8 dark:bg-[#818CF8]/14'
                   : 'border-slate-200 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]'
               }`}
             >

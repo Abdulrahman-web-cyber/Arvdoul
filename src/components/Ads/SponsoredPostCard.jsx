@@ -349,7 +349,7 @@ export default function SponsoredPostCard({
       >
         <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
           <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Ad</span>
+            <span className="font-semibold text-arvdoul-indigo dark:text-[#A5B4FC]">Ad</span>
             <span>·</span>
             <span>Google AdSense</span>
           </div>
@@ -402,7 +402,7 @@ export default function SponsoredPostCard({
           <LazyImage
             src={ad.brandAvatar}
             alt={ad.brandName}
-            className="w-10 h-10 rounded-full object-cover border border-[#4431F7]/25 dark:border-[#818CF8]/30"
+            className="w-10 h-10 rounded-full object-cover border border-arvdoul-indigo/25 dark:border-[#818CF8]/30"
           />
           <div>
             <div className="flex items-center gap-1.5">
@@ -410,7 +410,7 @@ export default function SponsoredPostCard({
               <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">
+              <span className="font-semibold text-arvdoul-indigo dark:text-[#A5B4FC]">
                 {ad.isHouseAd ? 'Arvdoul' : ad.adCategory === 'sponsored' || ad.isSponsored ? 'Sponsored' : 'Ad'}
               </span>
               <span>•</span>
@@ -527,7 +527,7 @@ export default function SponsoredPostCard({
       {/* Bottom CTA Bar */}
       <div className="p-3 flex items-center justify-between border-t border-inherit">
         <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
+          <ShieldCheck className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
           <span>
             {ad.isHouseAd
               ? 'Arvdoul Discovery'

@@ -1401,11 +1401,14 @@ job) pins all of the above.
 precedes the call site (position, not first match), follow `q = query(q, …)`
 reassignments, treat any `*limit(`/`*Query(` alias as the same call, and continue across
 a multi-line ternary. When it under-reported, 78 phantom rows sat in
-`firebaseCostBaseline.json` and a real regression was invisible among them; the baseline
-is now empty and `firebaseCostGuard` requires it to *equal* the measurement (it may only
-shrink). `analyzeSource(text)` exists so the guard keeps a negative control — an empty
-baseline is only trustworthy while the analyzer can still flag an unbounded read.
-`auditBatchN591N620.test.js` pins all of it.
+`firebaseCostBaseline.json` and a real regression was invisible among them. The analyzer
+now resolves declarations and query reassignments correctly, so the baseline is the real
+measurement; `firebaseCostGuard` requires it to *equal* the measurement. It may only
+shrink, except in a change that adds a listener/read it can justify in the same diff (the
+`live_rooms` signaling transport added three `onSnapshot` calls and raised the
+`realtimeRoomClient` entry). `analyzeSource(text)` exists so the guard keeps a negative
+control — the measurement is only trustworthy while the analyzer can still flag an
+unbounded read. `auditBatchN591N620.test.js` pins all of it.
 
 **A per-item `get` inside a loop is the recurring server-side cost bug.** `admin.listUsers`
 (200 sequential reads for one page), the community announcement fan-out, mutual-friend
@@ -1730,3 +1733,34 @@ controls and make the composer look like it has competing entry points.
   form, and passes the exact `amountCents` from the canonical package/tier table. A failed
   purchase must reject the wallet event (`event.complete('fail')`), not resolve as success.
 - `globalDiscoveryAndConnectionsGuard.test.js` pins these shapes.
+
+## Live and Spaces signaling runs on Firestore (N850)
+`src/services/realtimeRoomClient.js` keeps one WebRTC protocol and two transports.
+The default is Firestore: presence in `live_rooms/{roomId}/participants/{peerId}`,
+SDP/ICE in `signals`, broadcasts in `room_events`. The old client opened
+`ws://<host>/ws`, which Firebase Hosting answers with `index.html`, so the upgrade
+never completed and Live video / Spaces could not negotiate a single peer in the
+deployed app. A self-hosted signaling server is opt-in through
+`VITE_REALTIME_WS_URL` — there is no host-derived fallback, because that is exactly
+how the dead path was hidden. Presence is a 25 s heartbeat and a peer older than
+90 s is dropped from the roster, so a crashed tab cannot leave a ghost tile.
+`firestore.rules` gates a join on `liveRoomJoinable()` (the stream must be visible
+to the caller), pins `participants.uid`/`signals.fromUid`/`room_events.fromUid` to
+`uid()`, and lets the recipient delete a signal it consumed.
+`realtimeRoomTransport.test.js` pins the wire shape and the rules.
+
+## AI generation is a callable, never a relative URL (N851)
+`aiStudioService._callOpenAI` calls the `generateAIContent` callable (auth, rate
+limit, transactional budget, server-side key). The previous relative
+`/api/ai/generate` fallback only worked under the Express dev server; on Firebase
+Hosting it received `index.html`, so the feature failed in the deployed app while
+the UI claimed it was available. `VITE_AI_GATEWAY_URL` remains an explicit opt-in
+for a self-hosted gateway, and a missing provider key surfaces the callable's
+`failed-precondition` instead of a fabricated response.
+
+## The legacy `videos` collection is server-write-only (N852)
+Nothing in `src` creates or updates a `videos/{id}` document; Sparks live in
+`posts`. The owner carve-out only allowed a client to set `moderationStatus`,
+`stats`, `rankingScore` or `viralScore` on a document no screen writes, so every
+client write is denied and the admin path (`isAdmin()`) remains. Do not re-add a
+signed-in write there without the writer that needs it.

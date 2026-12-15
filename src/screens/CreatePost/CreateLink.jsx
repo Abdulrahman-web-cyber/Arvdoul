@@ -21,7 +21,7 @@ const LinkPreviewCard = React.memo(({ metadata }) => {
   const { title, description, image, siteName } = metadata;
   return (
     <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-2.5`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4431F7] dark:text-[#A5B4FC]">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[#A5B4FC]">
         Link Card Preview
       </p>
       {image && (
@@ -44,7 +44,7 @@ const LinkPreviewCard = React.memo(({ metadata }) => {
           {description}
         </p>
       )}
-      {siteName && <p className="text-xs font-medium text-[#4431F7] dark:text-[#A5B4FC]">{siteName}</p>}
+      {siteName && <p className="text-xs font-medium text-arvdoul-indigo dark:text-[#A5B4FC]">{siteName}</p>}
     </div>
   );
 });
@@ -290,7 +290,7 @@ export default function CreateLink() {
             </p>
           )}
           {scraping && (
-            <div className="flex items-center gap-2 mt-2 text-xs text-[#4431F7] dark:text-[#A5B4FC]">
+            <div className="flex items-center gap-2 mt-2 text-xs text-arvdoul-indigo dark:text-[#A5B4FC]">
               <LoadingSpinner size="xs" />
               <span>Fetching link metadata...</span>
             </div>

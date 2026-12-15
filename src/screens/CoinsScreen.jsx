@@ -928,7 +928,7 @@ export default function CoinsScreen() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/creator-dashboard')}
+                onClick={() => navigate('/creator/dashboard')}
                 className={cn(
                   "w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
                   colors.border,
@@ -968,7 +968,7 @@ export default function CoinsScreen() {
         {coinsWebAdConfigured && !coinsAdHidden && coinsAdNetCfg?.adSenseClientId && coinsWebSlot && (
           <div className={cn("rounded-2xl border overflow-hidden", colors.card, colors.border)}>
             <div className="px-4 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
-              <span className="font-semibold text-[#4431F7] dark:text-[#A5B4FC]">Ad</span>
+              <span className="font-semibold text-arvdoul-indigo dark:text-[#A5B4FC]">Ad</span>
               <span>Google AdSense</span>
             </div>
             <div className="px-4 pb-3">
