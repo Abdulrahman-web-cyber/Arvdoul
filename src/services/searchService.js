@@ -335,7 +335,7 @@ const SEARCH_RAW_FIELDS = new Set([
   'handle', 'photoURL', 'title', 'text', 'content', 'caption', 'description', 'bio', 'tagline',
   'website', 'profession', 'creatorCategory', 'isPrivate',
   'mediaURL', 'mediaUrl', 'thumbnailUrl', 'image', 'images', 'videoUrl', 'audioUrl',
-  'createdAt', 'updatedAt', 'startDate', 'endDate', 'location', 'event', 'hashtags',
+  'createdAt', 'updatedAt', 'startDate', 'endDate', 'location', 'country', 'state', 'city', 'event', 'hashtags',
   'tags', 'category', 'communityId', 'memberCount', 'membersCount', 'followerCount',
   'followers', 'followingCount', 'likeCount', 'commentCount', 'shareCount', 'viewCount',
   'likes', 'comments', 'shares', 'views',
@@ -1066,7 +1066,7 @@ class UltimateSearchService {
 
     // Server-side global user directory search reaches every user on Arvdoul
     // regardless of distance, scan cap, or legacy missing searchTokens.
-    const callableTask = viewerId && (tokens.length > 0 || sortBy === 'followers_desc' || isStringScanCursor)
+    const callableTask = viewerId
       ? import('./callableService.js')
           .then(({ callFunction, FUNCTIONS }) =>
             callFunction(FUNCTIONS.SEARCH_GLOBAL_USERS, {
@@ -1185,12 +1185,24 @@ class UltimateSearchService {
       }
       if (tokens.length > 0) {
         const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
+        const secondToken = tokens.length > 1 ? (tokens[1].replace(/[^a-z0-9]/g, '') || tokens[1]) : '';
         const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
         if (searchToken.length >= 2) {
           userQueries.push({
             label: 'token',
             run: () => {
               const constraints = [where('searchTokens', 'array-contains', searchToken)];
+              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              constraints.push(firestoreLimit(limitCount));
+              return getDocs(firestoreQuery(usersRef, ...constraints));
+            },
+          });
+        }
+        if (secondToken.length >= 2 && secondToken !== searchToken) {
+          userQueries.push({
+            label: 'secondary token',
+            run: () => {
+              const constraints = [where('searchTokens', 'array-contains', secondToken)];
               if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
@@ -1259,13 +1271,13 @@ class UltimateSearchService {
         }
       }
 
-      // Start the legacy-directory sweep alongside the indexed queries. It is
-      // the slowest leg, and running it serially added a second round trip to
-      // every cold search.
-      const [callableRes, settled, scan] = await Promise.all([
+      // Indexed queries + global callable run first; the directory sweep only
+      // runs if they did not already fill the requested page, avoiding 50
+      // unnecessary document reads on every keystroke while keeping legacy and
+      // un-tokenized accounts globally discoverable.
+      const [callableRes, settled] = await Promise.all([
         callableTask,
         Promise.allSettled(userQueries.map((queryDef) => queryDef.run())),
-        scanDirectoryPage(globalNextCursor || null),
       ]);
       applyCallableResult(callableRes);
 
@@ -1282,12 +1294,29 @@ class UltimateSearchService {
         if (!lastSnapshot) lastSnapshot = snap.docs[snap.docs.length - 1];
       });
 
-      // Sweep one directory page only when the indexed queries did not fill the
-      // page. Indexed queries only find accounts whose denormalised fields
-      // exist; a legacy account with no `searchTokens`/`displayNameLower` (and
-      // every account on Spark where the global callable is not deployed) is
-      // only reachable through this cursor-paged sweep. The scan also supplies
-      // the pagination cursor, so deeper pages keep working without Functions.
+      // Empty-query fallback for newer/legacy users missing `followerCount`
+      if (tokens.length === 0 && docMap.size + callableHitMap.size < limitCount) {
+        try {
+          const recentConstraints = [orderBy('createdAt', 'desc')];
+          if (firestoreDocCursor) recentConstraints.push(startAfter(firestoreDocCursor));
+          recentConstraints.push(firestoreLimit(limitCount));
+          const recentSnap = await getDocs(firestoreQuery(usersRef, ...recentConstraints));
+          if (!recentSnap.empty) {
+            addDocs(recentSnap.docs);
+            if (!lastSnapshot) lastSnapshot = recentSnap.docs[recentSnap.docs.length - 1];
+          }
+        } catch (recentErr) {
+          logger.debug('[Search] empty-query createdAt fallback skipped', { error: recentErr?.message });
+        }
+      }
+
+      let scan = null;
+      if (docMap.size + callableHitMap.size < limitCount) {
+        scan = await scanDirectoryPage(globalNextCursor || null);
+      }
+
+      // Sweep deeper directory pages when indexed queries found nothing yet so
+      // legacy accounts without `searchTokens` remain discoverable globally.
       let effectiveScan = scan;
       if (tokens.length > 0 && docMap.size === 0 && scan?.size === scanPageSize) {
         const more = await scanDirectoryPages(
@@ -1301,12 +1330,10 @@ class UltimateSearchService {
           scanned: (scan.scanned || scan.size || 0) + (more.scanned || 0),
         };
       }
-      if (docMap.size < limitCount) {
+      if (docMap.size + callableHitMap.size < limitCount && effectiveScan) {
         applyScanResult(effectiveScan);
       } else {
         globalHasMore = true;
-        // Keep the directory cursor so the next page can still reach legacy
-        // accounts the indexed queries cannot see.
         if (scan?.size > 0) {
           globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
         }
@@ -1317,15 +1344,25 @@ class UltimateSearchService {
     const mergedHitMap = new Map(callableHitMap);
     for (const doc of docs) {
       const data = doc.data();
+      // Check `profileInfo` visibility before letting descriptive card text
+      // participate in matching or output (N640).
+      const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
+      const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+
       let score = 0;
       const uName = String(data.username || '').toLowerCase();
       const dName = String(data.displayName || data.name || '').toLowerCase();
-      const first = String(data.firstName || '').toLowerCase();
-      const last = String(data.lastName || '').toLowerCase();
-      const bio = String(data.bio || '').toLowerCase();
-      const prof = String(data.profession || '').toLowerCase();
-      const loc = String(data.location || '').toLowerCase();
-      const text = `${uName} ${dName} ${first} ${last} ${bio} ${prof} ${loc}`;
+      const category = String(data.creatorCategory || '').toLowerCase();
+      const first = infoPublic ? String(data.firstName || '').toLowerCase() : '';
+      const last = infoPublic ? String(data.lastName || '').toLowerCase() : '';
+      const bio = infoPublic ? String(data.bio || '').toLowerCase() : '';
+      const prof = infoPublic ? String(data.profession || '').toLowerCase() : '';
+      const loc = infoPublic ? String(data.location || '').toLowerCase() : '';
+      const country = infoPublic ? String(data.country || '').toLowerCase() : '';
+      const state = infoPublic ? String(data.state || '').toLowerCase() : '';
+      const city = infoPublic ? String(data.city || '').toLowerCase() : '';
+      const text = `${uName} ${dName} ${category} ${first} ${last} ${bio} ${prof} ${loc} ${country} ${state} ${city}`;
+      const indexedTokens = Array.isArray(data.searchTokens) ? data.searchTokens : [];
 
       if (cleanQ) {
         if (uName === cleanQ) score += 30;
@@ -1335,21 +1372,37 @@ class UltimateSearchService {
         else if (dName.startsWith(cleanQ)) score += 16;
         else if (dName.includes(cleanQ)) score += 8;
       }
+      let matchedTokenCount = 0;
       for (const token of tokens) {
-        if (text.includes(token)) score += 4;
+        const cleanTok = token.replace(/[^a-z0-9]/g, '') || token;
+        if (text.includes(token)) {
+          matchedTokenCount += 1;
+          score += 4;
+        } else if (cleanTok && indexedTokens.includes(cleanTok)) {
+          matchedTokenCount += 1;
+          score += 3.5;
+        } else if (
+          cleanTok.length >= 2 &&
+          indexedTokens.some((st) => typeof st === 'string' && (st === cleanTok || st.startsWith(cleanTok)))
+        ) {
+          matchedTokenCount += 1;
+          score += 2;
+        }
+      }
+      if (tokens.length > 1 && matchedTokenCount === tokens.length) {
+        score += 6;
       }
       if (tokens.length === 0) score = 1 + Math.log10((data.followerCount || 0) + 1);
 
-      // The fallback reads the raw users doc, which may still carry legacy
-      // bio/location even when `profileInfo` is scoped to followers/only-me.
-      const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
-      const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
       const localHit = {
         objectID: doc.id,
         id: doc.id,
         ...data,
         bio: infoPublic ? (data.bio || '') : '',
         location: infoPublic ? (data.location || '') : '',
+        country: infoPublic ? (data.country || '') : '',
+        state: infoPublic ? (data.state || '') : '',
+        city: infoPublic ? (data.city || '') : '',
         website: infoPublic ? (data.website || '') : '',
         tagline: infoPublic ? (data.tagline || '') : '',
         links: infoPublic ? (data.links || []) : [],

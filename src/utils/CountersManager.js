@@ -21,7 +21,7 @@ import { Logger, logger as fallbackLogger } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 
 const COUNTER_SHARDS_COLLECTION = 'counter_shards';
-const SUM_CACHE_TTL_MS = 45 * 1000; // 45s cache for summed counters
+const SUM_CACHE_TTL_MS = 120 * 1000; // 120s cache for summed counters (optimistic pending delta TTL protects live writes)
 const PENDING_DELTA_TTL_MS = 12 * 1000; // Protect just-committed writes from read lag
 const L2_STORAGE_KEY = 'arvdoul_counter_swr_v1';
 const L2_TTL_MS = 10 * 60 * 1000;
@@ -515,16 +515,12 @@ class CountersManager {
                 this._sumCache.set(docKey, entry);
                 cacheManager.set('counters', docKey, eff, SUM_CACHE_TTL_MS);
                 cachedHits.set(`${localIdx}\u0000${field}`, entry);
-                // Revalidate stale-while-revalidate entries quietly without blocking frame
-                if (now - (l2.ts || 0) >= SUM_CACHE_TTL_MS && !this._inflightApply.has(docKey)) {
-                  const bgKey = docKey;
-                  const bgPath = `${collection}/${id}`;
-                  const bgFallback = eff;
-                  Promise.resolve().then(() => {
-                    this._sumCache.delete(bgKey);
-                    cacheManager.delete('counters', bgKey);
-                    return this.get({ docPath: bgPath, field, fallback: bgFallback });
-                  }).catch(logIgnored('src/utils/CountersManager.js:498'));
+                // Revalidate stale-while-revalidate entries quietly via existing deduped helper
+                if (
+                  now - (l2.ts || 0) >= SUM_CACHE_TTL_MS &&
+                  !this._inflightApply.has(docKey)
+                ) {
+                  this._refreshInBackground({ docPath: `${collection}/${id}`, field, fallback: eff });
                 }
                 return;
               }

@@ -7,6 +7,7 @@
 
 import advertisingService from './advertisingService.js';
 import { getMonetizationService } from './monetizationService.js';
+import { adMobService } from './adMobService.js';
 import { logIgnored } from '../utils/logIgnored.js';
 
 export const VALID_AD_PLACEMENTS = Object.freeze([
@@ -161,8 +162,26 @@ export function normalizeCampaignAd(raw = {}, placement = 'home') {
   };
 }
 
+export function getHouseAdForPlacement(placement = 'home', userId = null) {
+  const safePlacement = normalizeAdPlacement(placement);
+  if (safePlacement === 'messages') return null;
+  const hiddenIds = readHiddenAdIds(userId);
+  const template = HOUSE_ADS[safePlacement] || HOUSE_ADS.home;
+  if (!template || hiddenIds.has(template.id)) return null;
+  return normalizeCampaignAd({
+    ...template,
+    isHouseAd: true,
+    isCampaignAd: false,
+    brandName: 'Arvdoul',
+    advertiserName: 'Arvdoul',
+    brandAvatar: '/assets/ad-fallback.png',
+    mediaUrl: '/assets/sponsored-default.png',
+  }, safePlacement);
+}
+
 function isRenderableAd(ad) {
   if (!ad) return false;
+  if (ad.isGoogleAd) return true;
   return Boolean(ad.mediaUrl || ad.headline || ad.description || ad.title);
 }
 
@@ -200,7 +219,7 @@ function rankSearchCandidates(campaigns, query) {
 
 /**
  * Selects the highest-priority eligible ad for a placement while respecting
- * per-user hidden ads, session frequency caps, and fallback inventory.
+ * per-user hidden ads, session frequency caps, Google Ads mediation, and house fallback.
  */
 export async function selectAdForPlacement({
   placement = 'home',
@@ -210,25 +229,44 @@ export async function selectAdForPlacement({
   limit = 5,
   allowLegacyFallback = true,
   requireMediaForLegacy = true,
+  allowGoogleAds = true,
   allowHouseFallback = true,
 } = {}) {
   const safePlacement = normalizeAdPlacement(placement);
   const hiddenIds = readHiddenAdIds(userId);
 
-  const houseAd = () => {
-    if (!allowHouseFallback || safePlacement === 'messages') return null;
-    const template = HOUSE_ADS[safePlacement] || HOUSE_ADS.home;
-    if (!template || hiddenIds.has(template.id)) return null;
+  const googleAd = () => {
+    if (!allowGoogleAds || safePlacement === 'messages') return null;
+    if (!adMobService.isGoogleAdsConfigured(safePlacement)) return null;
+    const descriptor = adMobService.getGoogleAdDescriptor(safePlacement);
+    if (!descriptor?.configured) return null;
+    const googleId = `google_${safePlacement}_${descriptor.adSlotId || descriptor.adUnitId || 'unit'}`;
+    if (hiddenIds.has(googleId)) return null;
     return normalizeCampaignAd({
-      ...template,
-      isHouseAd: true,
+      id: googleId,
+      isGoogleAd: true,
+      isHouseAd: false,
       isCampaignAd: false,
-      brandName: 'Arvdoul',
-      advertiserName: 'Arvdoul',
-      brandAvatar: '/assets/ad-fallback.png',
-      mediaUrl: '/assets/sponsored-default.png',
+      network: descriptor.network,
+      adClientId: descriptor.adClientId,
+      adSlotId: descriptor.adSlotId,
+      adUnitId: descriptor.adUnitId,
+      brandName: 'Google Ads',
+      advertiserName: 'Google Ads',
+      headline: 'Sponsored Partner Ad',
+      description: '',
+      ctaText: '',
+      clickUrl: null,
+      tag: descriptor.network === 'admob' ? 'Google AdMob' : 'Google AdSense',
     }, safePlacement);
   };
+
+  const houseAd = () => {
+    if (!allowHouseFallback || safePlacement === 'messages') return null;
+    return getHouseAdForPlacement(safePlacement, userId);
+  };
+
+  const resolvePartnerOrHouse = () => googleAd() || houseAd();
 
   // 1. Prefer real Advertising Center campaigns
   try {
@@ -261,8 +299,8 @@ export async function selectAdForPlacement({
     logIgnored('src/services/adDecisionEngine.js:selectAdForPlacement:campaign')(err);
   }
 
-  // 2. Legacy rewarded/platform `ads` fallback
-  if (!allowLegacyFallback || !userId) return houseAd();
+  // 2. Legacy platform `ads` inventory (no coin or XP payouts)
+  if (!allowLegacyFallback || !userId) return resolvePartnerOrHouse();
   try {
     const monetization = getMonetizationService();
     const legacyPlacement = safePlacement === 'messages' ? 'conversation_list' : placement;
@@ -271,23 +309,26 @@ export async function selectAdForPlacement({
         ? await monetization.getSponsoredSearchResult(userId, query)
         : await monetization.getAd(legacyPlacement, userId, { position });
 
-    if (!legacy) return houseAd();
+    if (!legacy) return resolvePartnerOrHouse();
     const rawPayload = legacy.data ? { ...legacy.data, id: legacy.id, type: legacy.type } : legacy;
     const normalizedLegacy = normalizeCampaignAd(rawPayload, safePlacement);
-    if (!normalizedLegacy) return houseAd();
-    if (hiddenIds.has(normalizedLegacy.id)) return houseAd();
-    if (requireMediaForLegacy && !normalizedLegacy.mediaUrl && safePlacement !== 'search') return houseAd();
+    if (!normalizedLegacy) return resolvePartnerOrHouse();
+    if (hiddenIds.has(normalizedLegacy.id)) return resolvePartnerOrHouse();
+    if (requireMediaForLegacy && !normalizedLegacy.mediaUrl && safePlacement !== 'search') {
+      return resolvePartnerOrHouse();
+    }
     return normalizedLegacy;
   } catch (err) {
     logIgnored('src/services/adDecisionEngine.js:selectAdForPlacement:legacy')(err);
-    return houseAd();
+    return resolvePartnerOrHouse();
   }
 }
 
 export async function recordAdImpressionOnce(ad, placement = 'home', slotKey = '') {
   if (!ad) return false;
-  // House inventory is not a paid impression and has no campaign document.
+  // House inventory and Google Ads do not bill Arvdoul's internal campaign ledger.
   if (ad.isHouseAd) return false;
+  if (ad.isGoogleAd) return false;
   const safePlacement = normalizeAdPlacement(placement);
   const campaignId = ad.campaignId || ad.adCampaignId || null;
   const adKey = String(campaignId || ad.id || '');
@@ -326,6 +367,7 @@ export async function recordAdImpressionOnce(ad, placement = 'home', slotKey = '
 
 export async function recordAdClick(ad, placement = 'home') {
   if (!ad || ad.isHouseAd) return;
+  if (ad.isGoogleAd) return;
   const safePlacement = normalizeAdPlacement(placement);
   const campaignId = ad.campaignId || ad.adCampaignId || null;
   if (campaignId) {
@@ -359,6 +401,7 @@ export default {
   MAX_SESSION_IMPRESSIONS_PER_CAMPAIGN,
   normalizeAdPlacement,
   normalizeCampaignAd,
+  getHouseAdForPlacement,
   readHiddenAdIds,
   hideAdForViewer,
   getSessionImpressionCount,

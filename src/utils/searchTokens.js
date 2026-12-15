@@ -60,6 +60,31 @@ export function buildSearchTokens(values = [], { maxTokens = DEFAULT_MAX_TOKENS 
   return Array.from(tokens).slice(0, maxTokens);
 }
 
+const USER_MAX_TOKENS = 100;
+
+function extractLocationTokens(profile = {}) {
+  const privacyMode = String(profile?.locationPrivacy || 'public').toLowerCase();
+  if (privacyMode === 'hidden') return [];
+
+  const rawLocation = typeof profile.location === 'string' ? profile.location.trim() : '';
+  const commaParts = rawLocation
+    ? rawLocation.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  if (privacyMode === 'country_only') {
+    const country = profile.country || (commaParts.length > 0 ? commaParts[commaParts.length - 1] : '');
+    return country ? [country] : [];
+  }
+
+  return [
+    profile.country,
+    profile.state,
+    profile.city,
+    ...commaParts,
+    rawLocation,
+  ].filter(Boolean);
+}
+
 export function buildUserSearchTokens(profile = {}, { includeIdentity = true, includeCreatorInfo = true } = {}) {
   if (!profile || typeof profile !== 'object') return [];
   const values = [
@@ -71,15 +96,16 @@ export function buildUserSearchTokens(profile = {}, { includeIdentity = true, in
   // subdocument. Their tokens must not be copied onto the public users doc
   // when `profile.privacy.profileInfo` is narrower than EVERYONE (N640).
   if (includeIdentity) {
+    const locationValues = extractLocationTokens(profile);
     values.push(
       profile.firstName,
       profile.lastName,
+      ...locationValues,
       profile.profession,
-      profile.location,
       profile.bio,
     );
   }
-  return buildSearchTokens(values);
+  return buildSearchTokens(values, { maxTokens: USER_MAX_TOKENS });
 }
 
 export function buildPostSearchTokens(post = {}) {

@@ -427,6 +427,17 @@ export function validateProfileUpdate(rawUpdates = {}) {
         break;
       }
 
+      case 'country':
+      case 'state':
+      case 'city': {
+        if (typeof val === 'string') {
+          sanitized[key] = val.trim().slice(0, 80);
+        } else if (val === null) {
+          sanitized[key] = '';
+        }
+        break;
+      }
+
       case 'profession': {
         if (typeof val === 'string') {
           sanitized.profession = val.trim().slice(0, PROFILE_CONSTRAINTS.PROFESSION.MAX_LENGTH);

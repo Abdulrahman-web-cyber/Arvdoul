@@ -2667,11 +2667,17 @@ class UltimateFeedService {
           const snapshot = picked.sourcePostSnapshot || {};
           return {
             id: picked.sourcePostId || picked.id || `ad_${userId}_${adIndex}`,
-            // House inventory has no paid campaign document; stamping its own
-            // id as campaignId made the card treat it as a billed campaign.
-            campaignId: picked.isHouseAd ? null : (picked.campaignId || picked.id),
-            adCampaignId: picked.isHouseAd ? null : (picked.campaignId || picked.id),
+            // House inventory and Google Ads have no paid campaign document;
+            // stamping their id as campaignId made the card treat them as billed campaigns.
+            campaignId: picked.isHouseAd || picked.isGoogleAd ? null : (picked.campaignId || picked.id),
+            adCampaignId: picked.isHouseAd || picked.isGoogleAd ? null : (picked.campaignId || picked.id),
             isHouseAd: Boolean(picked.isHouseAd),
+            isGoogleAd: Boolean(picked.isGoogleAd),
+            network: picked.network || null,
+            adClientId: picked.adClientId || null,
+            adSlotId: picked.adSlotId || null,
+            adUnitId: picked.adUnitId || null,
+            tag: picked.tag || null,
             type: 'ad',
             adType: picked.promotionKind || 'post',
             title: picked.headline || picked.title || 'Sponsored',
@@ -2684,7 +2690,7 @@ class UltimateFeedService {
             cta: picked.ctaLabel || picked.ctaText || 'Learn More',
             isAd: true,
             isSponsored: true,
-            _source: 'advertising_center',
+            _source: picked.isGoogleAd ? 'google_ads' : 'advertising_center',
           };
         }
       } catch (advErr) {

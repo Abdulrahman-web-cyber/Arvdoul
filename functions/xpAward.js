@@ -1,11 +1,11 @@
 // functions/xpAward.js — the single server-side XP award routine.
 //
 // `awardExperience` (the client-facing callable) and every server action that
-// grants XP (watching a rewarded ad, casting a civic vote, recording a streak
-// milestone, watching a live minute) all funnel through `awardXp`. Before this
-// helper existed, only the callable could award XP, so the other XP rules in
-// levelConfig.cjs (ad_reward_claimed, civic_vote_cast, streak_milestone,
-// live_minute) were dead configuration: nothing ever credited them.
+// grants XP (casting a civic vote, recording a streak milestone, watching a
+// live minute) all funnel through `awardXp`. Before this helper existed, only
+// the callable could award XP, so the other XP rules in levelConfig.cjs
+// (civic_vote_cast, streak_milestone, live_minute) were dead configuration:
+// nothing ever credited them.
 //
 // XP, level and coin rewards are server-authoritative. This module is the only
 // place that mutates `experience`/`level`, so a client cannot forge an award.

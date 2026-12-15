@@ -518,12 +518,18 @@ const UserResult = memo(({
             {result.bio}
           </p>
         )}
-        <p className={cn(
-          'text-xs mt-1 tabular-nums',
+        <div className={cn(
+          'flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-xs mt-1 tabular-nums',
           isDark ? 'text-slate-400' : 'text-slate-500'
         )}>
-          {formatCount(result.followers ?? result.followerCount)} followers
-        </p>
+          <span>{formatCount(result.followers ?? result.followerCount)} followers</span>
+          {result.location && (
+            <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
+              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{result.location}</span>
+            </span>
+          )}
+        </div>
       </div>
       {canFollow && (
         <button

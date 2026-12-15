@@ -21,6 +21,7 @@ const MAX_BATCH_IDS = 60;
 export function useFeedCardHydration(posts, viewerUid) {
   const [viewerStatesByPostId, setViewerStatesByPostId] = useState({});
   const [followStateByAuthorId, setFollowStateByAuthorId] = useState({});
+  const [isFollowerByAuthorId, setIsFollowerByAuthorId] = useState({});
   const [vibeRingByAuthorId, setVibeRingByAuthorId] = useState({});
   const [hydrating, setHydrating] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -84,6 +85,7 @@ export function useFeedCardHydration(posts, viewerUid) {
     if (!viewerUid) {
       setViewerStatesByPostId({});
       setFollowStateByAuthorId({});
+      setIsFollowerByAuthorId({});
       setVibeRingByAuthorId({});
       setHydrating(false);
       return undefined;
@@ -181,6 +183,15 @@ export function useFeedCardHydration(posts, viewerUid) {
           }
           return next;
         });
+        setIsFollowerByAuthorId((prev) => {
+          const next = { ...prev };
+          for (const authorId of authorIds) {
+            const edge = edgeMap.get(authorId);
+            if (!edge) continue;
+            next[authorId] = Boolean(edge.isFollower);
+          }
+          return next;
+        });
       }
 
       if (ringAuthorIds.length > 0 && ringsRes.status === 'fulfilled' && ringsRes.value instanceof Map) {
@@ -211,12 +222,19 @@ export function useFeedCardHydration(posts, viewerUid) {
   }, [viewerUid, postBatchKey, authorBatchKey, ringAuthorBatchKey, retryNonce, vibesNonce]);
 
   // Cross-device truth: a like/follow made on another device (or in another
-  // tab) must not stay invisible for the lifetime of the mounted card. One
-  // batched rehydration on focus is cheaper than one lookup per card.
+  // tab) must not stay invisible for the lifetime of the mounted card. Cooldown
+  // prevents focus + visibilitychange pairs from double-firing read batches.
+  const lastRehydrateAtRef = useRef(0);
+  const lastVibeRefreshAtRef = useRef(0);
   useEffect(() => {
     if (!viewerUid) return undefined;
+    const REHYDRATE_COOLDOWN_MS = 60 * 1000;
+    const VIBES_EVENT_COOLDOWN_MS = 1500;
     const rehydrate = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastRehydrateAtRef.current < REHYDRATE_COOLDOWN_MS) return;
+      lastRehydrateAtRef.current = now;
       resolvedPostIdsRef.current = new Set();
       resolvedAuthorIdsRef.current = new Set();
       resolvedRingAuthorIdsRef.current = new Set();
@@ -224,6 +242,9 @@ export function useFeedCardHydration(posts, viewerUid) {
       setRetryNonce((n) => n + 1);
     };
     const refreshVibeRings = () => {
+      const now = Date.now();
+      if (now - lastVibeRefreshAtRef.current < VIBES_EVENT_COOLDOWN_MS) return;
+      lastVibeRefreshAtRef.current = now;
       resolvedRingAuthorIdsRef.current = new Set();
       setVibesNonce((n) => n + 1);
     };
@@ -251,6 +272,12 @@ export function useFeedCardHydration(posts, viewerUid) {
         ...prev,
         [detail.targetUserId]: detail.followState,
       }));
+      if (typeof detail.isFollower === 'boolean' || detail.followState === 'follow_back') {
+        setIsFollowerByAuthorId((prev) => ({
+          ...prev,
+          [detail.targetUserId]: detail.followState === 'follow_back' ? true : detail.isFollower,
+        }));
+      }
     };
     const onPostMutated = (evt) => {
       const detail = evt?.detail;
@@ -306,6 +333,7 @@ export function useFeedCardHydration(posts, viewerUid) {
   return {
     viewerStatesByPostId,
     followStateByAuthorId,
+    isFollowerByAuthorId,
     vibeRingByAuthorId,
     hydrating,
   };

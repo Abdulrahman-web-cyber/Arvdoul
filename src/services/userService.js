@@ -1056,6 +1056,12 @@ class ProfessionalUserService {
       bio: sanitise(profileData.bio || ''),
       website: sanitise(profileData.website || ''),
       location: sanitise(profileData.location || ''),
+      ...(profileData.country ? { country: sanitise(profileData.country) } : {}),
+      ...(profileData.state ? { state: sanitise(profileData.state) } : {}),
+      ...(profileData.city ? { city: sanitise(profileData.city) } : {}),
+      locationPrivacy: ['public', 'country_only', 'hidden'].includes(profileData.locationPrivacy)
+        ? profileData.locationPrivacy
+        : 'public',
       ...(profileData.gender ? { gender: sanitise(profileData.gender) } : {}),
       ...(profileData.dob && typeof profileData.dob === 'object' ? { dob: profileData.dob } : {}),
       publicKey: profileData.publicKey || null,
@@ -1422,7 +1428,11 @@ class ProfessionalUserService {
       }
     }
 
-    const SEARCHABLE_USER_KEYS = ['username', 'displayName', 'firstName', 'lastName', 'bio', 'location', 'profession', 'creatorCategory', 'privacy', 'inquiriesEmail', 'tipMessage'];
+    const SEARCHABLE_USER_KEYS = [
+      'username', 'displayName', 'firstName', 'lastName', 'bio',
+      'location', 'country', 'state', 'city', 'locationPrivacy',
+      'profession', 'creatorCategory', 'privacy', 'inquiriesEmail', 'tipMessage',
+    ];
     const touchesSearchable = Boolean(resolvedRenamedUsername) || SEARCHABLE_USER_KEYS.some((k) => sanitizedUpdates[k] !== undefined);
     let searchTokensUpdate = null;
     if (touchesSearchable) {

@@ -8,6 +8,9 @@
  */
 
 import { jest } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   initialState,
   reducer,
@@ -414,3 +417,27 @@ describe('CreatePost publish pipeline helpers', () => {
     );
   });
 });
+
+describe('CreatePost Step 1 LauncherGrid & CreatorInsightsDrawer invariants', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const readFile = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+
+  test('LauncherGrid uses compact tiles, #03071B/#F6F8FC backdrop, and defers analytics panel until opened', () => {
+    const src = readFile('src/screens/CreatePost.jsx');
+    expect(src).toContain('bg-[#F6F8FC] dark:bg-[#03071B]');
+    expect(src).toContain('BRAND_GRADIENT, brandRgba');
+    expect(src).toContain('min-h-[54px] sm:min-h-[52px]');
+    expect(src).toContain('w-6 h-6 sm:w-7 sm:h-7');
+    expect(src).toContain('useState(null); // \'analytics\' | \'schedule\' | null');
+    expect(src).not.toContain('<Sparkles');
+  });
+
+  test('CreatorInsightsDrawer guards analytics fetch lifecycle and exposes schedule refresh', () => {
+    const drawer = readFile('src/screens/CreatePost/CreatorInsightsDrawer.jsx');
+    expect(drawer).toContain('analyticsFetched');
+    expect(drawer).toContain('analyticsError');
+    expect(drawer).toContain('aria-label="Refresh scheduled posts"');
+    expect(drawer).toContain('brandRgba(0.12)');
+  });
+});
+

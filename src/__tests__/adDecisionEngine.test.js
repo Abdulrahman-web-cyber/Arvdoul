@@ -156,6 +156,52 @@ describe('Unified Ad Decision Engine & Cross-Placement Delivery', () => {
     expect(chosen.id).toBe('c2');
   });
 
+  test('prioritizes Google Ads ahead of house fallback when configured and skips internal billing', async () => {
+    const { adMobService } = await import('../services/adMobService.js');
+    const cfgSpy = jest.spyOn(adMobService, 'isGoogleAdsConfigured').mockReturnValue(true);
+    const descSpy = jest.spyOn(adMobService, 'getGoogleAdDescriptor').mockReturnValue({
+      configured: true,
+      network: 'adsense',
+      placement: 'explore',
+      adUnitId: 'slot_explore_123',
+      adClientId: 'ca-pub-test123',
+      adSlotId: 'slot_explore_123',
+    });
+
+    mockGetEligibleFeedAds.mockResolvedValue({ success: true, ads: [] });
+
+    const picked = await adEngine.selectAdForPlacement({
+      placement: 'explore',
+      userId: 'viewer_1',
+      allowLegacyFallback: false,
+    });
+
+    expect(picked).toMatchObject({
+      id: 'google_explore_slot_explore_123',
+      isGoogleAd: true,
+      isHouseAd: false,
+      network: 'adsense',
+      adClientId: 'ca-pub-test123',
+      adSlotId: 'slot_explore_123',
+    });
+
+    expect(await adEngine.recordAdImpressionOnce(picked, 'explore', 'slot_0')).toBe(false);
+    await adEngine.recordAdClick(picked, 'explore');
+    expect(mockRecordAdDeliveryEvent).not.toHaveBeenCalled();
+    expect(mockRecordAdImpression).not.toHaveBeenCalled();
+
+    adEngine.hideAdForViewer(picked.id, 'viewer_1');
+    const afterHide = await adEngine.selectAdForPlacement({
+      placement: 'explore',
+      userId: 'viewer_1',
+      allowLegacyFallback: false,
+    });
+    expect(afterHide?.isHouseAd).toBe(true);
+
+    cfgSpy.mockRestore();
+    descSpy.mockRestore();
+  });
+
   test('Cloud Functions advertising module and messaging service support messages placement cleanly', () => {
     const fnAdv = readFileSync(resolve(process.cwd(), 'functions/advertising.js'), 'utf8');
     expect(fnAdv).toContain("'messages'");

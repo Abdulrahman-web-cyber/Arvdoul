@@ -241,7 +241,7 @@ export default function PostDetails() {
               onOpenComments={() => setShowComments(true)}
               onOpenOptions={() => setShowOptions(true)}
               isVisible
-              authorStanding={authorStanding[post.authorId]}
+              authorStanding={authorStanding[post.authorId || post.userId]}
               vibeRing={vibeRing}
             />
           </ErrorBoundary>

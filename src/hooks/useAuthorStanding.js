@@ -43,7 +43,7 @@ export function useAuthorStanding(posts) {
   const authorIds = [];
   const seen = new Set();
   for (const post of posts || []) {
-    const id = post?.authorId;
+    const id = post?.authorId || post?.userId;
     if (!id || seen.has(id) || resolvedRef.current.has(id)) continue;
     seen.add(id);
     authorIds.push(id);

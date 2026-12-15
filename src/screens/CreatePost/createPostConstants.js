@@ -44,8 +44,8 @@ export const INPUT_CLASS =
 
 export const SURFACE_GLASS_CLASS =
   'rounded-2xl border backdrop-blur-xl transition-colors ' +
-  'bg-white/90 dark:bg-[#080F2E]/75 border-slate-200/80 dark:border-white/10 ' +
-  'shadow-[0_12px_36px_-12px_rgba(3,7,27,0.12)] dark:shadow-[0_18px_44px_-12px_rgba(0,0,0,0.55)]';
+  'bg-white/88 dark:bg-[#0B1435]/78 border-slate-200/80 dark:border-white/[0.09] ' +
+  'shadow-[0_8px_28px_-12px_rgba(3,7,27,0.10)] dark:shadow-[0_14px_36px_-12px_rgba(2,4,18,0.52)]';
 
 export const POST_TYPES = [
   { id: 'text', label: 'Text', icon: TextIcon, subtitle: 'Write your thoughts' },

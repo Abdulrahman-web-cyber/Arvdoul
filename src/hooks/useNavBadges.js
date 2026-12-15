@@ -502,7 +502,7 @@ export function useNavBadges() {
     };
     badgeListeners.add(listener);
     syncGlobalBadgeEvents(uid);
-    refresh(true);
+    refresh(false);
 
     return () => {
       badgeListeners.delete(listener);

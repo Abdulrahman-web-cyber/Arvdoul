@@ -50,6 +50,13 @@ jest.unstable_mockModule('../services/socialGraphService.js', () => {
   return { getSocialGraphService: () => service, socialGraphService: service, default: service };
 });
 
+jest.unstable_mockModule('../services/storyService.js', () => {
+  const service = {
+    getUserVibeRingStates: async () => new Map(),
+  };
+  return { __esModule: true, getStoryService: () => service, default: service };
+});
+
 describe('1. CommentsDrawer and commentService contracts', () => {
   test('CommentsDrawer supports optimistic prepend before initial load and preserves Virtuoso non-zero flex height', () => {
     const src = read('src/screens/CommentsDrawer.jsx');
@@ -264,7 +271,7 @@ describe('5. HomeScreen batched hydration and feedService real-time/ad safeguard
     const src = read('src/screens/HomeScreen.jsx');
     expect(src).toContain('useFeedCardHydration');
     expect(src).toContain('viewerState={viewerStatesByPostId[post.id]}');
-    expect(src).toContain('initialFollowState={followStateByAuthorId[post.authorId]}');
+    expect(src).toContain('initialFollowState={followStateByAuthorId[post.authorId || post.userId]}');
     expect(src).not.toMatch(/<FeedLoadingBanner\s*\/>/);
   });
 

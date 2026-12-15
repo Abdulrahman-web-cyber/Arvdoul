@@ -1,8 +1,8 @@
 /**
  * XP award wiring.
  *
- * Every entry in XP_RULES must be reachable by a real action. Four rules
- * (ad_reward_claimed, civic_vote_cast, streak_milestone, live_minute) were dead
+ * Every entry in XP_RULES must be reachable by a real action. Three rules
+ * (civic_vote_cast, streak_milestone, live_minute) were dead
  * configuration: defined in the shared config and shown in the UI, but nothing
  * ever credited them.
  *
@@ -31,8 +31,11 @@ describe('XP award wiring', () => {
     expect(read('functions/levelSystem.js')).toContain("require('./xpAward')");
   });
 
+  test('ad watching does not award XP', () => {
+    expect(XP_RULES.ad_reward_claimed).toBeUndefined();
+  });
+
   const triggers = {
-    ad_reward_claimed: ['functions/monetization.js'],
     civic_vote_cast: ['functions/polls.js'],
     daily_login: ['functions/levelSystem.js'],
     streak_milestone: ['functions/levelSystem.js'],

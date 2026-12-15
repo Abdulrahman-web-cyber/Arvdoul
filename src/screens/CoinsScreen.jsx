@@ -14,9 +14,9 @@ import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { formatMoneyMinor } from '../lib/displayValue.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { MIN_CREATOR_PAYOUT_MINOR, MAX_ADS_PER_USER_PER_DAY, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL } from '../shared/levelConfig.cjs';
+import { MIN_CREATOR_PAYOUT_MINOR, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL } from '../shared/levelConfig.cjs';
 
-import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles, Send, Search, X, Check, Megaphone, AlertTriangle, Receipt } from "lucide-react";
+import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, History, Banknote, Loader2, Sparkles, Send, Search, X, Check, Megaphone, AlertTriangle, Receipt } from "lucide-react";
 import PaymentModal from '../components/Shared/PaymentModal';
 import CoinStackIcon from '../components/Shared/CoinStackIcon';
 import { LazyImage } from '../components/Shared/LazyImage';
@@ -47,8 +47,6 @@ const COIN_PACKAGES = COIN_PACKAGES_CANONICAL.map((pkg) => ({
   price: `$${(pkg.priceUsdCents / 100).toFixed(2)}`,
 }));
 
-// Ad reward comes from the shared config (server AD_REWARD_PER_30S).
-
 export default function CoinsScreen() {
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -77,15 +75,6 @@ export default function CoinsScreen() {
 
   const [selectedPackage, setSelectedPackage] = useState('coins_500');
   const [purchasing, setPurchasing] = useState(null); // package id in flight
-
-  const [ad, setAd] = useState(null);
-  const [adLoading, setAdLoading] = useState(false);
-  const [adWatching, setAdWatching] = useState(false);
-  const [adTimer, setAdTimer] = useState(0);
-  const adIntervalRef = useRef(null);
-  const adCompleteTimeoutRef = useRef(null);
-  const adEligibleRef = useRef(Date.now());
-  const adWatchKeyRef = useRef(null);
   const coinsAdSensePushedRef = useRef(false);
 
   const [paymentPkg, setPaymentPkg] = useState(null); // coin package being bought
@@ -243,19 +232,11 @@ export default function CoinsScreen() {
     return () => window.removeEventListener('arvdoul:balance_updated', onBalanceUpdated);
   }, [user?.uid, loadBalance, loadTransactions]);
 
-  // Cleanup ad timer and track mount state on unmount
+  // Track mount state on unmount
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (adIntervalRef.current) {
-        clearInterval(adIntervalRef.current);
-        adIntervalRef.current = null;
-      }
-      if (adCompleteTimeoutRef.current) {
-        clearTimeout(adCompleteTimeoutRef.current);
-        adCompleteTimeoutRef.current = null;
-      }
     };
   }, []);
 
@@ -419,86 +400,6 @@ export default function CoinsScreen() {
     return () => { active = false; };
   }, [coinsWebAdConfigured]);
 
-  const fetchAd = async () => {
-    if (!user?.uid) return;
-    setAdLoading(true);
-    try {
-      const svc = await getMonSvc();
-      const result = await svc.getAd('feed', user.uid, {});
-      if (!mountedRef.current) return;
-      setAd(result || null);
-      adWatchKeyRef.current = result?.id
-        ? `adwatch_${user.uid}_${result.id}_${Date.now()}`
-        : null;
-      if (!result) toast.info('No active rewarded sponsor clips right now — check back soon.');
-    } catch (err) {
-      logger.warn('CoinsScreen: failed to fetch sponsored ad', { error: err?.message });
-      if (mountedRef.current) setAd(null);
-    } finally {
-      if (mountedRef.current) setAdLoading(false);
-    }
-  };
-
-  const startWatchingAd = async () => {
-    if (!ad || adWatching) return;
-    setAdWatching(true);
-    if (!adWatchKeyRef.current) {
-      adWatchKeyRef.current = `adwatch_${user?.uid || 'anon'}_${ad.id}_${Date.now()}`;
-    }
-    if (adMobService.isNativeAdMobConfigured()) {
-      const nativeRes = await adMobService.showNativeRewardedAd();
-      if (!mountedRef.current) return;
-      if (nativeRes.shown && nativeRes.rewarded) {
-        await completeAd();
-        return;
-      }
-      if (nativeRes.shown && !nativeRes.rewarded) {
-        setAdWatching(false);
-        toast.info('Watch the full ad to claim your coin reward.');
-        return;
-      }
-    }
-    if (adIntervalRef.current) clearInterval(adIntervalRef.current);
-    if (adCompleteTimeoutRef.current) clearTimeout(adCompleteTimeoutRef.current);
-    setAdTimer(30);
-    adIntervalRef.current = setInterval(() => {
-      setAdTimer((t) => {
-        if (t <= 1) {
-          clearInterval(adIntervalRef.current);
-          adIntervalRef.current = null;
-          adCompleteTimeoutRef.current = setTimeout(() => {
-            adCompleteTimeoutRef.current = null;
-            if (mountedRef.current) completeAd();
-          }, 0);
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-  };
-
-  const completeAd = async () => {
-    if (!mountedRef.current || !user?.uid || !ad) return;
-    try {
-      const svc = await getMonSvc();
-      const res = await svc.watchAd('feed', ad.id, 30, {}, adWatchKeyRef.current);
-      if (res?.success) {
-        toast.success(`+${res.xpAwarded ?? 5} XP earned! Rewarded ads are non-cash.`);
-        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
-        await Promise.all([loadBalance(), loadTransactions()]);
-      }
-    } catch (err) {
-      toast.error(err?.message || 'Ad reward could not be granted.');
-    } finally {
-      if (mountedRef.current) {
-        setAdWatching(false);
-        setAd(null);
-      }
-      adWatchKeyRef.current = null;
-      adEligibleRef.current = Date.now();
-    }
-  };
-
   // Recipient lookup for Share / Send Coins modal
   useEffect(() => {
     if (!shareModalOpen) return undefined;
@@ -628,8 +529,8 @@ export default function CoinsScreen() {
             <div className="flex flex-col gap-3 w-full md:w-auto">
               <div className="grid grid-cols-2 gap-3 w-full md:w-auto">
                 <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                  <div className="text-xl sm:text-2xl font-extrabold text-emerald-500 tabular-nums">XP / 30s</div>
-                  <div className={cn("text-xs mt-0.5", colors.secondary)}>XP per rewarded ad</div>
+                  <div className="text-xl sm:text-2xl font-extrabold text-emerald-500 tabular-nums">Stripe</div>
+                  <div className={cn("text-xs mt-0.5", colors.secondary)}>Verified treasury ledger</div>
                 </div>
                 <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
                   <div className="text-xl sm:text-2xl font-extrabold text-purple-500 dark:text-purple-400 tabular-nums">${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}+</div>
@@ -905,45 +806,35 @@ export default function CoinsScreen() {
           </div>
         </section>
 
-        {/* Earn via Ads & Withdraw Grid */}
+        {/* Advertise & Withdraw Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Earn via Ads (real getAd/watchAd path) */}
+          {/* Advertising Center & Creator Commercials */}
           <div className={cn("rounded-2xl p-6 border flex flex-col justify-between gap-4", colors.card, colors.border)}>
             <div>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <h2 className={cn("text-lg font-bold flex items-center gap-2", colors.text)}>
-                  <Play className="w-5 h-5 text-emerald-500 shrink-0" />
-                  <span>Watch Ads for XP</span>
+                  <Megaphone className="w-5 h-5 text-emerald-500 shrink-0" />
+                  <span>Advertise &amp; Promote</span>
                 </h2>
-                <span className={cn("text-xs font-semibold tabular-nums", colors.secondary)}>+5 XP per 30s</span>
+                <span className={cn("text-xs font-semibold", colors.secondary)}>Ad Manager</span>
               </div>
-              {ad && !adWatching ? (
-                <div className={cn("mt-3 p-3 rounded-xl text-xs border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                  <p className={cn("font-semibold", colors.text)}>{ad.title || 'Sponsored'}</p>
-                  <p className={colors.secondary}>{ad.cta || 'Tap to watch a 30s ad and earn XP.'}</p>
-                </div>
-              ) : (
-                <p className={cn("text-xs leading-relaxed", colors.secondary)}>
-                  Watch a verified 30-second sponsor clip to earn XP. Rewarded ads are non-cash and never credit coins (up to {MAX_ADS_PER_USER_PER_DAY} per UTC day).
-                </p>
-              )}
+              <p className={cn("text-xs leading-relaxed", colors.secondary)}>
+                Launch targeted brand campaigns across Home, Sparks, Search, and Explore, or review live creator monetization performance.
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={ad ? startWatchingAd : fetchAd}
-                disabled={adLoading || adWatching || (adTimer > 0)}
-                className={cn(
-                  "w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-white transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0",
-                  adWatching ? "bg-amber-600" : "bg-emerald-600 hover:bg-emerald-500"
-                )}
+                onClick={() => navigate('/ads')}
+                className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5"
               >
-                {adLoading ? 'Loading…' : adWatching ? `Watching… ${adTimer}s` : ad ? 'Watch Now' : 'Find an Ad'}
+                <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                <span>Open Ad Center</span>
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/ads')}
+                onClick={() => navigate('/creator-dashboard')}
                 className={cn(
                   "w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
                   colors.border,
@@ -951,8 +842,8 @@ export default function CoinsScreen() {
                   isDark ? "hover:bg-white/[0.06] hover:text-white" : "hover:bg-slate-100 hover:text-slate-900"
                 )}
               >
-                <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                <span>Advertise</span>
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                <span>Creator Hub</span>
               </button>
             </div>
           </div>

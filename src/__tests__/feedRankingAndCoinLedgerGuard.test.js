@@ -71,9 +71,10 @@ describe('purchased-coin ledger integrity', () => {
     expect(fn).not.toMatch(/if \(preAuthorUid && senderUid === preAuthorUid && GIFT_SELF_SEND_FLAG\) \{/);
   });
 
-  test('rewarded ads grant XP only and never mint coins', () => {
+  test('watching ads grants neither XP nor coins', () => {
     const body = fn.slice(fn.indexOf('exports.watchAd'));
-    expect(body).toContain("rewardType: 'xp'");
+    expect(body).toContain("rewardType: 'none'");
+    expect(body).toContain('xpAwarded: 0');
     expect(body).toContain('coinsAdded: 0');
     expect(body).toContain('rewardCoins: 0');
     expect(body).not.toContain('AD_REWARD_PER_30S');

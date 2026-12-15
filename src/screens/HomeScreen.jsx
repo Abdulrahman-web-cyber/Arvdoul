@@ -17,12 +17,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { RefreshCw, Compass, AlertCircle, ChevronDown, ChevronUp, Coins, Gift, Check, Trophy, Radio, Wand2, Film, Headphones, Image as ImageIcon, ArrowRight } from "lucide-react";
+import { RefreshCw, Compass, AlertCircle, ChevronDown, ChevronUp, Coins, Check, Trophy, Radio, Wand2, Film, Headphones, Image as ImageIcon, ArrowRight } from "lucide-react";
 import { Virtuoso } from 'react-virtuoso';
 import feedService from '../services/feedService';
 import userService from '../services/userService';
-import { getBalance, watchAd, getAd } from '../services/monetizationService.js';
-import { XP_RULES } from '../shared/levelConfig.cjs';
+import { getBalance } from '../services/monetizationService.js';
 import { trackAnalyticsEvent } from '../services/analyticsService';
 import PostCard from './PostCard';
 import { ErrorBoundary } from '../components/ErrorBoundary';
@@ -58,9 +57,6 @@ const WARM_FEED_LIMIT = 500;
 const MAX_PENDING_NEW_POSTS = 50;
 const PENDING_POSTS_TTL_MS = 30000;
 const PRELOAD_REMAINING_THRESHOLD = 5;
-// Reward-ad watch duration. Must be >= 5 (server minimum) and a whole number of
-// 30s blocks so the server's AD_REWARD_PER_30S formula credits exactly one block.
-const AD_WATCH_SECONDS = 30;
 const DB_VERSION = 4;
 const CACHE_VERSION = 6;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -768,6 +764,7 @@ const PostWithTracking = React.memo(({
   authorStanding,
   viewerState,
   initialFollowState,
+  initialIsFollower,
   vibeRing,
   deferViewerHydration,
 }) => {
@@ -824,6 +821,7 @@ const PostWithTracking = React.memo(({
           authorStanding={authorStanding}
           viewerState={viewerState}
           initialFollowState={initialFollowState}
+          initialIsFollower={initialIsFollower}
           vibeRing={vibeRing}
           deferViewerHydration={deferViewerHydration}
         />
@@ -848,7 +846,6 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
     setIsFilterShelfOpen,
     userCoins,
     navigate,
-    handleOpenRewardAd,
     FEED_CATEGORIES,
     activeFeedTab,
     setActiveFeedTab,
@@ -883,7 +880,7 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
             </motion.span>
           </button>
 
-          {/* Monetization Quick Stats: Coins & Rewards */}
+          {/* Monetization Quick Stats: Coins */}
           <div className="flex items-center gap-1.5">
             {/* Coins Balance */}
             <button
@@ -897,20 +894,6 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
             >
               <Coins className="w-3.5 h-3.5 text-amber-500" />
               <span>{userCoins === null ? '—' : userCoins.toLocaleString()}</span>
-            </button>
-
-            {/* Watch Ad / Claim Reward Button */}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                handleOpenRewardAd();
-              }}
-              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
-              title="Watch Sponsored Ad for XP"
-            >
-              <Gift className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">+{XP_RULES.ad_reward_claimed.xp} XP</span>
             </button>
           </div>
         </div>
@@ -1113,7 +1096,7 @@ export default function HomeScreen() {
   // bounded batch so PostCard can render real badges instead of the dead
   // `post.authorLevel`/`post.isVerified` reads.
   const authorStanding = useAuthorStanding(feed);
-  const { viewerStatesByPostId, followStateByAuthorId, vibeRingByAuthorId, hydrating: feedHydrationPending } = useFeedCardHydration(feed, user?.uid || null);
+  const { viewerStatesByPostId, followStateByAuthorId, isFollowerByAuthorId, vibeRingByAuthorId, hydrating: feedHydrationPending } = useFeedCardHydration(feed, user?.uid || null);
   const feedRef = useRef([]);
   useEffect(() => { feedRef.current = feed; }, [feed]);
   useEffect(() => { feedRuntimeRef.current.feed = feed; }, [feed]);
@@ -1190,14 +1173,6 @@ export default function HomeScreen() {
       return null;
     }
   });
-  const [isRewardAdOpen, setIsRewardAdOpen] = useState(false);
-  const [adWatchSeconds, setAdWatchSeconds] = useState(0);
-  const [isClaimingCoins, setIsClaimingCoins] = useState(false);
-  const [rewardAd, setRewardAd] = useState(null);
-  const [rewardAdLoading, setRewardAdLoading] = useState(false);
-  const rewardTimerRef = useRef(null);
-  const rewardAdSessionRef = useRef(0);
-
   const FEED_CATEGORIES = useMemo(() => [
     { id: 'foryou', label: 'For You', desc: 'Recommended posts tailored to you' },
     { id: 'following', label: 'Following', desc: 'Posts exclusively from creators you follow' },
@@ -1210,26 +1185,6 @@ export default function HomeScreen() {
   const activeCategoryObj = useMemo(() => {
     return FEED_CATEGORIES.find(c => c.id === activeFeedTab) || FEED_CATEGORIES[0];
   }, [FEED_CATEGORIES, activeFeedTab]);
-
-  // Clear reward countdown timer on modal close or unmount
-  useEffect(() => {
-    if (!isRewardAdOpen) {
-      rewardAdSessionRef.current += 1;
-      if (rewardTimerRef.current) {
-        clearInterval(rewardTimerRef.current);
-        rewardTimerRef.current = null;
-      }
-    }
-  }, [isRewardAdOpen]);
-
-  useEffect(() => {
-    return () => {
-      if (rewardTimerRef.current) {
-        clearInterval(rewardTimerRef.current);
-        rewardTimerRef.current = null;
-      }
-    };
-  }, []);
 
   // Coins balance sync with 5-minute client cache + live arvdoul:balance_updated listener
   useEffect(() => {
@@ -1281,87 +1236,6 @@ export default function HomeScreen() {
       window.removeEventListener('arvdoul:balance_updated', onBalanceUpdated);
     };
   }, [user?.uid]);
-
-  const handleOpenRewardAd = useCallback(async () => {
-    if (!user?.uid) return;
-    const session = ++rewardAdSessionRef.current;
-    if (rewardTimerRef.current) {
-      clearInterval(rewardTimerRef.current);
-      rewardTimerRef.current = null;
-    }
-    setIsRewardAdOpen(true);
-    setRewardAdLoading(true);
-    setAdWatchSeconds(AD_WATCH_SECONDS);
-    // Resolve a real campaign before counting down; a rewarded ad that the
-    // server cannot match must not be watchable, since the claim would fail.
-    let resolvedAd = null;
-    try {
-      const ad = await getAd('home', user.uid, {});
-      if (!mountedRef.current || rewardAdSessionRef.current !== session) return;
-      resolvedAd = ad || null;
-      setRewardAd(resolvedAd);
-      if (!resolvedAd) {
-        setAdWatchSeconds(0);
-        toast.info('No sponsored ads available right now.');
-      }
-    } catch (err) {
-      if (!mountedRef.current || rewardAdSessionRef.current !== session) return;
-      __log.warn('HomeScreen: failed to fetch rewarded ad', err);
-      setRewardAd(null);
-      setAdWatchSeconds(0);
-    } finally {
-      if (mountedRef.current && rewardAdSessionRef.current === session) {
-        setRewardAdLoading(false);
-      }
-    }
-    if (!resolvedAd || !mountedRef.current || rewardAdSessionRef.current !== session) return;
-    rewardTimerRef.current = setInterval(() => {
-      setAdWatchSeconds((prev) => {
-        if (prev <= 1) {
-          if (rewardTimerRef.current) {
-            clearInterval(rewardTimerRef.current);
-            rewardTimerRef.current = null;
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  }, [user?.uid]);
-
-  const handleClaimReward = useCallback(async () => {
-    if (isClaimingCoins || adWatchSeconds > 0) return;
-    setIsClaimingCoins(true);
-    try {
-      if (!user?.uid) {
-        throw new Error('Sign in to claim ad rewards');
-      }
-      if (!rewardAd?.id) {
-        throw new Error('No ad available to credit');
-      }
-      // Server-verified reward: the client never credits coins locally.
-      const result = await watchAd('home', rewardAd.id, AD_WATCH_SECONDS, {});
-      if (result?.offlineQueued) {
-        // Queued, not earned — the server has not verified the ad yet.
-        toast.info('Ad reward queued — it will be credited when you are back online.');
-        setIsRewardAdOpen(false);
-        setRewardAd(null);
-        return;
-      }
-      triggerHaptic('success');
-      const xpAwarded = Number(result?.xpAwarded) || 0;
-      toast.success(xpAwarded > 0
-        ? `Claimed +${xpAwarded} XP from Sponsored Ad!`
-        : 'Ad reward claimed.');
-      setIsRewardAdOpen(false);
-      setRewardAd(null);
-    } catch (err) {
-      toast.error('Could not credit the reward. Please try again.');
-      __log.warn('[HomeScreen] ad reward failed:', err?.message);
-    } finally {
-      setIsClaimingCoins(false);
-    }
-  }, [user?.uid, isClaimingCoins, adWatchSeconds, rewardAd?.id]);
 
   const virtuosoRef = useRef(null);
   const scrollerRef = useRef(null);
@@ -2481,7 +2355,6 @@ export default function HomeScreen() {
                   setIsFilterShelfOpen,
                   userCoins,
                   navigate,
-                  handleOpenRewardAd,
                   FEED_CATEGORIES,
                   activeFeedTab,
                   setActiveFeedTab,
@@ -2500,19 +2373,24 @@ export default function HomeScreen() {
                     {index > 0 && index % 5 === 3 && (
                       <SponsoredPostCard placement="feed" />
                     )}
-                    <PostWithTracking
-                      post={post}
-                      currentUser={user}
-                      onOpenComments={openComments}
-                      onOpenOptions={openOptions}
-                      onRetry={handleRetry}
-                      navigate={navigate}
-                      authorStanding={authorStanding[post.authorId]}
-                      viewerState={viewerStatesByPostId[post.id]}
-                      initialFollowState={followStateByAuthorId[post.authorId]}
-                      vibeRing={vibeRingByAuthorId[post.authorId]}
-                      deferViewerHydration={feedHydrationPending}
-                    />
+                    {post?.isGoogleAd ? (
+                      <SponsoredPostCard placement="feed" adData={post} />
+                    ) : (
+                      <PostWithTracking
+                        post={post}
+                        currentUser={user}
+                        onOpenComments={openComments}
+                        onOpenOptions={openOptions}
+                        onRetry={handleRetry}
+                        navigate={navigate}
+                        authorStanding={authorStanding[post.authorId || post.userId]}
+                        viewerState={viewerStatesByPostId[post.id]}
+                        initialFollowState={followStateByAuthorId[post.authorId || post.userId]}
+                        initialIsFollower={isFollowerByAuthorId[post.authorId || post.userId]}
+                        vibeRing={vibeRingByAuthorId[post.authorId || post.userId]}
+                        deferViewerHydration={feedHydrationPending}
+                      />
+                    )}
                   </div>
                 )}
                 components={HOME_VIRTUOSO_COMPONENTS}
@@ -2623,78 +2501,6 @@ export default function HomeScreen() {
           </Suspense>
         )}
 
-        {/* Sponsored Reward Ad Modal for In-Feed Monetization */}
-        <AnimatePresence>
-          {isRewardAdOpen && (
-            <motion.div
-              key="reward-ad-backdrop"
-              initial={tuning.enableComplexMotion ? { opacity: 0 } : false}
-              animate={{ opacity: 1 }}
-              exit={tuning.enableComplexMotion ? { opacity: 0 } : { opacity: 1 }}
-              className={cn(
-                "fixed inset-0 z-50 flex items-center justify-center p-4",
-                tuning.enableBackdropBlur ? "bg-black/60 backdrop-blur-md" : "bg-black/80"
-              )}
-            >
-              <motion.div
-                initial={tuning.enableComplexMotion ? { scale: 0.92, y: 20 } : false}
-                animate={{ scale: 1, y: 0 }}
-                exit={tuning.enableComplexMotion ? { scale: 0.92, y: 20 } : { scale: 1 }}
-                className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1435] border border-purple-500/30 p-6 shadow-2xl space-y-4 text-center"
-              >
-                <div className="w-14 h-14 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white mx-auto shadow-lg shadow-arvdoul-purple/25">
-                  <Coins className="w-7 h-7" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900 dark:text-white">{rewardAd?.title || 'Sponsored Partner Ad'}</h3>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    {rewardAdLoading
-                      ? 'Loading sponsor…'
-                      : rewardAd
-                        ? <>Watch this sponsor to earn <span className="font-bold text-amber-500">+{XP_RULES.ad_reward_claimed.xp} XP</span> for your progression!</>
-                        : 'No sponsored ads are available right now. Please check back soon.'}
-                  </p>
-                </div>
-                {rewardAd && (
-                  <div className="p-4 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/40 text-left space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-purple-700 dark:text-purple-300">{rewardAd.advertiserId || rewardAd.title || 'Arvdoul Sponsor'}</span>
-                      <span className="text-[10px] font-bold tracking-wide text-purple-700 dark:text-purple-300 uppercase">Sponsored</span>
-                    </div>
-                    {rewardAd.description && (
-                      <p className="text-xs text-gray-600 dark:text-gray-300">{rewardAd.description}</p>
-                    )}
-                  </div>
-                )}
-                <div className="pt-2 flex items-center justify-center gap-3">
-                  {adWatchSeconds > 0 ? (
-                    <div className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-bold text-xs flex items-center justify-center gap-2 tabular-nums">
-                      <RefreshCw className={cn("w-3.5 h-3.5 text-purple-500", tuning.enableComplexMotion && "animate-spin")} />
-                      Reward unlocks in {adWatchSeconds}s...
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleClaimReward}
-                      disabled={isClaimingCoins || !rewardAd}
-                      className="w-full min-h-[44px] py-2.5 rounded-2xl bg-arvdoul-gradient text-white font-bold text-xs shadow-lg shadow-arvdoul-purple/25 hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <Gift className="w-4 h-4" />
-                      {isClaimingCoins ? 'Crediting XP...' : 'Claim XP Reward'}
-                    </button>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsRewardAdOpen(false)}
-                  className="min-h-[44px] px-5 py-2 rounded-xl text-xs text-gray-500 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 font-semibold transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
         </div>
 
         {/* Desktop Discovery Rail */}

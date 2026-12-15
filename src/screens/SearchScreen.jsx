@@ -721,7 +721,7 @@ const SearchScreen = memo(() => {
               <Search className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 ref={searchInputRef}
-                aria-label="Search people, tags, videos, and posts..."
+                aria-label="Search people globally, cities, countries, tags, videos..."
                 aria-keyshortcuts="/"
                 autoComplete="off"
                 type="text"
@@ -740,7 +740,7 @@ const SearchScreen = memo(() => {
                 }}
                 onFocus={handleFocus}
                 onBlur={handleBlur}
-                placeholder="Search people, tags, videos, and posts..."
+                placeholder="Search people globally, cities, countries, tags..."
                 className={cn(
                   'w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-2xl text-sm font-medium transition-all outline-none',
                   isDark

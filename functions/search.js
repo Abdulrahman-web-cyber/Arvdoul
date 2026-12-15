@@ -362,6 +362,19 @@ function projectPublicUserHit(userId, data = {}, viewerId = null, score = 0) {
   };
 }
 
+function formatPublicLocationFromData(data = {}) {
+  const locPrivacy = String(data.locationPrivacy || 'public').toLowerCase();
+  if (locPrivacy === 'hidden') return '';
+  const raw = typeof data.location === 'string' ? data.location.trim() : '';
+  if (locPrivacy === 'country_only') {
+    if (data.country) return String(data.country).trim();
+    const parts = raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    return parts.length > 0 ? parts[parts.length - 1] : '';
+  }
+  if (raw) return raw;
+  return [data.city, data.state, data.country].filter(Boolean).join(', ');
+}
+
 function scoreUserMatch(data = {}, cleanQ = '', tokens = [], viewerId = null, userId = null) {
   const infoScope = data?.privacy?.profileInfo || data?.profile?.privacy?.profileInfo || 'EVERYONE';
   const infoPublic = userId === viewerId || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
@@ -369,9 +382,10 @@ function scoreUserMatch(data = {}, cleanQ = '', tokens = [], viewerId = null, us
   const dName = String(data.displayName || data.name || '').toLowerCase();
   const category = String(data.creatorCategory || '').toLowerCase();
   const extra = infoPublic
-    ? `${data.bio || ''} ${data.profession || ''} ${data.location || ''} ${data.firstName || ''} ${data.lastName || ''}`.toLowerCase()
+    ? `${data.bio || ''} ${data.profession || ''} ${data.location || ''} ${data.country || ''} ${data.state || ''} ${data.city || ''} ${data.firstName || ''} ${data.lastName || ''}`.toLowerCase()
     : '';
   const combined = `${uName} ${dName} ${category} ${extra}`;
+  const indexedTokens = Array.isArray(data.searchTokens) ? data.searchTokens : [];
 
   if (!cleanQ && tokens.length === 0) {
     return 1 + Math.log10((Number(data.followerCount) || 0) + 1) + (data.isVerified ? 1.5 : 0) + (data.isCreator ? 1 : 0);
@@ -390,9 +404,19 @@ function scoreUserMatch(data = {}, cleanQ = '', tokens = [], viewerId = null, us
 
   let matchedTokenCount = 0;
   for (const tok of tokens) {
+    const cleanTok = tok.replace(/[^a-z0-9]/g, '') || tok;
     if (combined.includes(tok)) {
       matchedTokenCount += 1;
       score += 4;
+    } else if (cleanTok && indexedTokens.includes(cleanTok)) {
+      matchedTokenCount += 1;
+      score += 3.5;
+    } else if (
+      cleanTok.length >= 2 &&
+      indexedTokens.some((st) => typeof st === 'string' && (st === cleanTok || st.startsWith(cleanTok)))
+    ) {
+      matchedTokenCount += 1;
+      score += 2;
     }
   }
   if (tokens.length > 1 && matchedTokenCount === tokens.length) {
@@ -426,6 +450,7 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
   const db = admin.firestore();
   const usersRef = db.collection('users');
   const candidateMap = new Map();
+  const rawDocMap = new Map();
   const fetchCap = Math.min(limitCount * 2, 60);
 
   const addCandidate = (id, docData, explicitScore = null) => {
@@ -441,6 +466,7 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
       : scoreUserMatch(docData, cleanQ, tokens, uid, id);
     if (tokens.length > 0 && computedScore <= 0) return;
 
+    rawDocMap.set(id, docData);
     const existing = candidateMap.get(id);
     if (!existing || computedScore > existing._score) {
       candidateMap.set(id, projectPublicUserHit(id, docData, uid, computedScore));
@@ -469,8 +495,12 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
     if (tokens.length > 0) {
       const firstToken = tokens[0];
       const searchToken = firstToken.replace(/[^a-z0-9]/g, '') || firstToken;
+      const secondToken = tokens.length > 1 ? (tokens[1].replace(/[^a-z0-9]/g, '') || tokens[1]) : '';
       if (searchToken.length >= 2) {
         queryTasks.push(usersRef.where('searchTokens', 'array-contains', searchToken).limit(fetchCap).get());
+      }
+      if (secondToken.length >= 2 && secondToken !== searchToken) {
+        queryTasks.push(usersRef.where('searchTokens', 'array-contains', secondToken).limit(fetchCap).get());
       }
       queryTasks.push(
         usersRef.where('usernameLower', '>=', firstToken).where('usernameLower', '<=', `${firstToken}\uf8ff`).orderBy('usernameLower').limit(fetchCap).get(),
@@ -488,7 +518,10 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
     } else if (sortBy === 'newest') {
       queryTasks.push(usersRef.orderBy('createdAt', 'desc').limit(fetchCap).get());
     } else {
-      queryTasks.push(usersRef.orderBy('followerCount', 'desc').limit(fetchCap).get());
+      queryTasks.push(
+        usersRef.orderBy('followerCount', 'desc').limit(fetchCap).get(),
+        usersRef.orderBy('createdAt', 'desc').limit(fetchCap).get(),
+      );
     }
 
     const settled = await Promise.allSettled(queryTasks);
@@ -500,7 +533,7 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
 
   // 3. Global bounded directory sweep for distant/legacy profiles without searchTokens
   let nextScanCursor = null;
-  if (tokens.length > 0 && (scanCursor || candidateMap.size < limitCount)) {
+  if ((tokens.length > 0 && (scanCursor || candidateMap.size < limitCount)) || (tokens.length === 0 && candidateMap.size < limitCount)) {
     const SCAN_PAGE_SIZE = 200;
     const MAX_SCAN_PAGES = 3;
     let cursorId = scanCursor || null;
@@ -532,6 +565,36 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
   }
 
   const sliced = users.slice(0, limitCount);
+  // Batch-read public profile_info/details for displayed hits missing inline bio/location
+  const infoRefs = [];
+  const infoTargetIdx = [];
+  sliced.forEach((hit, idx) => {
+    const rawDoc = rawDocMap.get(hit.id) || {};
+    const scope = rawDoc?.privacy?.profileInfo || 'EVERYONE';
+    const isPublic = hit.id === uid || scope === 'EVERYONE' || scope === 'everyone' || scope === 'public';
+    if (isPublic && !hit.bio && !hit.location) {
+      infoRefs.push(usersRef.doc(hit.id).collection('profile_info').doc('details'));
+      infoTargetIdx.push(idx);
+    }
+  });
+  if (infoRefs.length > 0) {
+    try {
+      const infoSnaps = await db.getAll(...infoRefs);
+      infoSnaps.forEach((snap, i) => {
+        if (!snap.exists) return;
+        const details = snap.data() || {};
+        const hit = sliced[infoTargetIdx[i]];
+        const rawDoc = rawDocMap.get(hit.id) || {};
+        if (!hit.bio && details.bio) hit.bio = details.bio;
+        if (!hit.profession && details.profession) hit.profession = details.profession;
+        const publicLoc = formatPublicLocationFromData({ ...details, locationPrivacy: rawDoc.locationPrivacy });
+        if (!hit.location && publicLoc) hit.location = publicLoc;
+      });
+    } catch (infoErr) {
+      logger.debug('searchGlobalUsers profile_info hydration skipped', { error: infoErr?.message });
+    }
+  }
+
   const hasMore = Boolean(nextScanCursor) || users.length > limitCount;
   return {
     success: true,

@@ -1868,36 +1868,56 @@ class SocialGraphService {
     }
 
     // Sparse-graph discovery fallback so Discover never renders empty for new
-    // accounts. Order by follower count, not the first 40 document ids, so a
-    // new viewer sees creators from anywhere rather than the same id prefix.
+    // accounts. Order by follower count first, then createdAt / bounded scan
+    // if fewer than `limit` eligible users were found (handles uncounted docs).
     await this._ensureInitialized();
     const { collection, query, orderBy, limit: firestoreLimit, getDocs } = await import('firebase/firestore');
-    let snap = null;
+    const fetchCap = Math.min(Math.max(limit * 2, 20), 40);
+    const collectDocs = [];
+    const seenFallbackIds = new Set();
+    const pushEligible = (docs = []) => {
+      for (const d of docs) {
+        if (!d?.id || seenFallbackIds.has(d.id) || isExcluded(d.id)) continue;
+        const status = String(d.data()?.accountStatus || 'active').toLowerCase();
+        if (status === 'banned' || status === 'deleted' || status === 'suspended') continue;
+        seenFallbackIds.add(d.id);
+        collectDocs.push(d.id);
+        if (collectDocs.length >= limit) break;
+      }
+    };
+
     try {
-      snap = await getDocs(
-        query(
-          collection(this.firestore, 'users'),
-          orderBy('followerCount', 'desc'),
-          firestoreLimit(Math.min(Math.max(limit * 2, 20), 40))
-        )
+      const snap = await getDocs(
+        query(collection(this.firestore, 'users'), orderBy('followerCount', 'desc'), firestoreLimit(fetchCap))
       );
+      pushEligible(snap.docs);
     } catch (err) {
-      logger.debug('[SocialGraph] follower-ranked discovery unavailable; using bounded directory scan', {
+      logger.debug('[SocialGraph] follower-ranked discovery unavailable; falling back to recent users', {
         error: err?.message,
       });
-      snap = await getDocs(
-        query(collection(this.firestore, 'users'), firestoreLimit(Math.min(Math.max(limit * 2, 20), 40)))
-      );
     }
-    const fallbackIds = snap.docs
-      .filter((d) => {
-        if (isExcluded(d.id)) return false;
-        const status = String(d.data()?.accountStatus || 'active').toLowerCase();
-        return status !== 'banned' && status !== 'deleted' && status !== 'suspended';
-      })
-      .map((d) => d.id)
-      .slice(0, limit);
-    return fallbackIds.length ? this.hydrateProfiles(fallbackIds, { viewerId: userId }) : [];
+
+    if (collectDocs.length < limit) {
+      try {
+        const recentSnap = await getDocs(
+          query(collection(this.firestore, 'users'), orderBy('createdAt', 'desc'), firestoreLimit(fetchCap))
+        );
+        pushEligible(recentSnap.docs);
+      } catch (err) {
+        logger.debug('[SocialGraph] createdAt discovery fallback unavailable; using directory scan', {
+          error: err?.message,
+        });
+      }
+    }
+
+    if (collectDocs.length < limit) {
+      const scanSnap = await getDocs(
+        query(collection(this.firestore, 'users'), firestoreLimit(fetchCap))
+      ).catch(() => ({ docs: [] }));
+      pushEligible(scanSnap.docs);
+    }
+
+    return collectDocs.length ? this.hydrateProfiles(collectDocs, { viewerId: userId }) : [];
   }
 
   /**

@@ -132,13 +132,13 @@ class LRU {
 }
 
 // Invokes a callback that may be sync or async; never throws, never leaves a
-// rejected promise unhandled. Resolves to true on success.
+// rejected promise unhandled. Returns { ok, message } so callers know whether it succeeded.
 async function invoke(fn, ...args) {
   try {
     await fn(...args);
-    return true;
-  } catch {
-    return false;
+    return { ok: true, message: '' };
+  } catch (err) {
+    return { ok: false, message: typeof err?.message === 'string' ? err.message : '' };
   }
 }
 
@@ -1107,14 +1107,20 @@ const ImageCard = React.memo(function ImageCard({
   const runAction = useCallback(async (key, fn, event, payload, failMsg) => {
     if (busy.current[key]) return;
     busy.current[key] = true;
-    const ok = await invoke(fn);
+    const res = await invoke(fn);
     busy.current[key] = false;
-    if (ok) { push(event, payload); haptic(key === 'like' ? 10 : 5); } else toast.error(failMsg);
+    if (res.ok) { push(event, payload); haptic(key === 'like' ? 10 : 5); }
+    else toast.error(res.message || failMsg);
   }, [push]);
 
   const handleLike = useCallback((idx) => {
     if (!canLike) return;
-    const run = isFn(cb.current.onLike) ? () => cb.current.onLike(idx) : () => cb.current.onDoubleTap();
+    const run = isFn(cb.current.onLike) ? () => cb.current.onLike(idx) : () => cb.current.onDoubleTap(idx);
+    runAction('like', run, 'like', { postId, imageIndex: idx }, "Couldn't register your like");
+  }, [canLike, runAction, postId]);
+  const handleDoubleTap = useCallback((idx) => {
+    if (!canLike) return;
+    const run = isFn(cb.current.onDoubleTap) ? () => cb.current.onDoubleTap(idx) : () => cb.current.onLike(idx);
     runAction('like', run, 'like', { postId, imageIndex: idx }, "Couldn't register your like");
   }, [canLike, runAction, postId]);
   const handleSave = useCallback((url) => {
@@ -1138,8 +1144,9 @@ const ImageCard = React.memo(function ImageCard({
     busy.current.share = true;
     try {
       if (isFn(cb.current.onShare)) {
-        if (await invoke(cb.current.onShare, url)) push('share', { postId, imageUrl: url });
-        else toast.error("Couldn't share this photo");
+        const res = await invoke(cb.current.onShare, url);
+        if (res.ok) push('share', { postId, imageUrl: url });
+        else toast.error(res.message || "Couldn't share this photo");
       } else {
         await navigator.share({ url });
         push('share', { postId, imageUrl: url });
@@ -1154,8 +1161,9 @@ const ImageCard = React.memo(function ImageCard({
     if (disableDownload || !slide) return;
     const url = slide.url;
     if (isFn(cb.current.onDownload)) {
-      if (await invoke(cb.current.onDownload, url)) { push('download', { postId, imageUrl: url }); haptic(5); }
-      else toast.error("Couldn't start the download");
+      const res = await invoke(cb.current.onDownload, url);
+      if (res.ok) { push('download', { postId, imageUrl: url }); haptic(5); }
+      else toast.error(res.message || "Couldn't start the download");
       return;
     }
     const d = dl.current;
@@ -1292,7 +1300,7 @@ const ImageCard = React.memo(function ImageCard({
       if (likesOn && now - lt.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 40) {
         clearTimeout(g.open);
         g.lastTap = { t: 0, x: 0, y: 0 };
-        handleLike(indexRef.current); // double tap likes; it never opens the viewer
+        handleDoubleTap(indexRef.current); // double tap likes idempotently; it never opens the viewer
       } else {
         g.lastTap = { t: now, x: e.clientX, y: e.clientY };
         clearTimeout(g.open);

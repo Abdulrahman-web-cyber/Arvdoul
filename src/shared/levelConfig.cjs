@@ -86,7 +86,6 @@ const XP_RULES = Object.freeze({
   vibe_shared: { xp: 3, dailyCap: 15 },
   vibe_milestone_reached: { xp: 25, dailyCap: 50 },
   civic_vote_cast: { xp: 15, dailyCap: 30 },
-  ad_reward_claimed: { xp: 5, dailyCap: 50 },
   streak_milestone: { xp: 50, dailyCap: 50 },
   live_minute: { xp: 1, dailyCap: 60 },
   video_watched: { xp: 1, dailyCap: 50 },

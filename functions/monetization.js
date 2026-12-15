@@ -3597,9 +3597,9 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
         adId,
         placement,
         watchDurationSeconds: Math.min(seconds, 120),
-        // Rewarded advertising is non-cash. It never mints coins or creates a
-        // creator cash liability; the reward is the XP award below.
+        // Ad impressions never mint coins or award XP.
         rewardCoins: 0,
+        xpAwarded: 0,
         createdAt: serverTS(),
         expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
       });
@@ -3623,7 +3623,7 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
         currency: 'usd',
         createdAt: serverTS(),
       });
-      const resultData = { success: true, coinsAdded: 0, xpAwarded: 0, rewardType: 'xp' };
+      const resultData = { success: true, coinsAdded: 0, rewardCoins: 0, xpAwarded: 0, rewardType: 'none' };
       t.set(ledgerRef, {
         function: 'watchAd',
         userId: uid,
@@ -3634,12 +3634,6 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
       return resultData;
     });
 
-    if (!alreadyProcessed) {
-      const xpResult = await awardXpSafe(uid, 'ad_reward_claimed', { source: `ad_${adId}` });
-      result.xpAwarded = Number(xpResult?.xpAwarded) || 0;
-      // Persist the real award so a retry reports what was credited instead of 0.
-      await ledgerRef.set({ result }, { merge: true });
-    }
     return result;
   } catch (err) { throw handleError(err); }
 });

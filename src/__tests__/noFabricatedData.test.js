@@ -1735,7 +1735,7 @@ describe('Profile level - no fabricated Level 1 / Citizen standing', () => {
 describe('Analytics view dedupe is transactional and server-authoritative (N019/N010)', () => {
   test('client trackProfileView delegates to the callable, never writes Firestore', () => {
     const src = fs.readFileSync(path.join(root, 'src/services/analyticsService.js'), 'utf8');
-    const body = src.slice(src.indexOf('async trackProfileView'), src.indexOf('async getCreatorRanking'));
+    const body = src.slice(src.indexOf('async trackProfileView'), src.indexOf('async getProfileViewers'));
     expect(body).toContain('FUNCTIONS.TRACK_PROFILE_VIEW');
     // The client must not touch the analytics collections directly.
     expect(body).not.toContain("'profile_views'");
@@ -2324,21 +2324,22 @@ describe('Rewarded ads - real inventory only, no invented sponsor or reward', ()
     expect(s).toContain("where('placements', 'array-contains', placement)");
   });
 
-  test('watchAd records XP only for a real, active campaign', () => {
+  test('watchAd logs impressions without granting XP or coins', () => {
     const s = read('functions/monetization.js');
     expect(s).toContain("collection('ads').doc(adId).get()");
     expect(s).toContain("ad.active !== true");
     expect(s).toContain('watchDurationSeconds must be >= 5');
     expect(s).toContain('Math.min(seconds, 120)');
-    expect(s).toContain("rewardType: 'xp'");
-    expect(s).toContain("awardXpSafe(uid, 'ad_reward_claimed'");
+    expect(s).toContain("rewardType: 'none'");
+    expect(s).toContain('xpAwarded: 0');
+    expect(s).not.toContain("awardXpSafe(uid, 'ad_reward_claimed'");
   });
 
-  test('HomeScreen resolves a real ad and never claims a hardcoded ad id', () => {
+  test('HomeScreen does not offer rewarded ad XP buttons or flows', () => {
     const s = read('src/screens/HomeScreen.jsx');
     expect(s).not.toContain("watchAd('feed_reward', 'rewarded_ad'");
-    expect(s).toContain("watchAd('home', rewardAd.id");
-    expect(s).toContain('XP_RULES.ad_reward_claimed.xp');
+    expect(s).not.toContain('ad_reward_claimed');
+    expect(s).not.toContain('Watch Sponsored Ad for XP');
     expect(s).not.toContain('+15 Free Coins');
     expect(s).not.toContain('Arvdoul Creator Rewards');
   });

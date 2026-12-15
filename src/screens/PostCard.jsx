@@ -1043,6 +1043,7 @@ function PostCardContent({
   authorStanding = null,
   viewerState = null,
   initialFollowState = null,
+  initialIsFollower = null,
   vibeRing = null,
   deferViewerHydration = false,
 }) {
@@ -1234,11 +1235,19 @@ function PostCardContent({
   const eventBusyRef = useRef(false);
   const giftBusyRef = useRef(false);
 
-  const isFollowerRef = useRef(initialFollowState === 'follow_back');
+  const isFollowerRef = useRef(
+    typeof initialIsFollower === 'boolean' ? initialIsFollower : initialFollowState === 'follow_back'
+  );
   // Follow state: parent-batched value wins; otherwise one lookup per card; the event bus keeps cards in sync.
   useEffect(() => {
     if (initialFollowState) {
-      if (initialFollowState === 'follow_back') isFollowerRef.current = true;
+      if (typeof initialIsFollower === 'boolean') {
+        isFollowerRef.current = initialIsFollower;
+      } else if (initialFollowState === 'follow_back') {
+        isFollowerRef.current = true;
+      } else if (initialFollowState === 'none') {
+        isFollowerRef.current = false;
+      }
       dispatch({ type: 'SET_FOLLOW_STATE', payload: initialFollowState });
       return undefined;
     }
@@ -1256,13 +1265,18 @@ function PostCardContent({
       })
       .catch(() => { /* a failed lookup leaves the card at its initial state */ });
     return () => { cancelled = true; };
-  }, [initialFollowState, deferViewerHydration, uid, targetAuthorId]);
+  }, [initialFollowState, initialIsFollower, deferViewerHydration, uid, targetAuthorId]);
 
   useEffect(() => {
     if (!targetAuthorId) return undefined;
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail || detail.targetUserId !== targetAuthorId || !detail.followState) return;
+      if (typeof detail.isFollower === 'boolean') {
+        isFollowerRef.current = detail.isFollower;
+      } else if (detail.followState === 'follow_back') {
+        isFollowerRef.current = true;
+      }
       dispatch({ type: 'SET_FOLLOW_STATE', payload: detail.followState });
     };
     window.addEventListener('arvdoul:follow-changed', onFollowChanged);
@@ -1539,16 +1553,26 @@ function PostCardContent({
   // Event RSVP
   const [eventUserStatus, setEventUserStatus] = useState(null);
   const [eventStatsOverride, setEventStatsOverride] = useState(null);
+  const [linkedEventExists, setLinkedEventExists] = useState(() => (post.event?.id ? null : false));
   const eventUserStatusRef = useRef(eventUserStatus);
   useEffect(() => { eventUserStatusRef.current = eventUserStatus; }, [eventUserStatus]);
   useEffect(() => {
     const linkedId = post.event?.id;
-    if (post.type !== 'event' || !linkedId || !isVisible) return undefined;
+    if (post.type !== 'event' || !linkedId) {
+      setLinkedEventExists(false);
+      return undefined;
+    }
+    if (!isVisible) return undefined;
     let cancelled = false;
     import('../services/eventService.js')
-      .then(({ getEventService }) => getEventService().getEvent(linkedId))
+      .then(({ getEventService }) => getEventService().getEvent(linkedId, { viewerId: uid }))
       .then((ev) => {
-        if (cancelled || !ev) return;
+        if (cancelled) return;
+        if (!ev) {
+          setLinkedEventExists(false);
+          return;
+        }
+        setLinkedEventExists(true);
         const regStatus = uid ? ev.attendees?.[uid]?.status : null;
         if (regStatus === 'registered' || regStatus === 'checked_in') setEventUserStatus('going');
         else if (regStatus === 'waitlist' || regStatus === 'waitlisted') setEventUserStatus('waitlisted');
@@ -1766,21 +1790,31 @@ function PostCardContent({
   }, [uid, postId, post.question, refreshQuestionFromServer]);
 
   // Reports go through the canonical rate-limited, de-duplicated server path.
-  const handleReportPost = useCallback(async (reason = 'Inappropriate content', details = '') => {
-    if (!uid) { toast.error('Sign in to report'); return; }
+  const handleReportPost = useCallback(async (reason = 'Inappropriate content', details = '', options = {}) => {
+    const throwOnError = options?.throwOnError === true;
+    if (!uid) {
+      if (throwOnError) throw new Error('Sign in to report');
+      toast.error('Sign in to report');
+      return;
+    }
     try {
       const { callFunction, FUNCTIONS } = await import('../services/callableService.js');
       await callFunction(FUNCTIONS.REPORT_POST, { targetId: postId, reason, details });
       toast.success('Report submitted');
     } catch (err) {
-      toast.error(userMessage(err, 'Report failed'));
+      const msg = userMessage(err, 'Report failed');
+      if (throwOnError) throw new Error(msg);
+      toast.error(msg);
     }
   }, [uid, postId]);
   const handleReportAnswer = useCallback(
     (answerId) => handleReportPost('Inappropriate answer', answerId ? `Reported answer ${answerId} from a Q&A post` : 'Reported from a Q&A answer'),
     [handleReportPost]
   );
-  const handleReportImage = useCallback(() => handleReportPost('Inappropriate image', 'Reported from a post image'), [handleReportPost]);
+  const handleReportImage = useCallback(
+    () => handleReportPost('Inappropriate image', 'Reported from a post image', { throwOnError: true }),
+    [handleReportPost]
+  );
 
   // Unmount: stop timers and flush pending writes with the identity they were created for.
   useEffect(() => {
@@ -2040,9 +2074,17 @@ function PostCardContent({
     }
   }, [uid, livePoll, post.poll, toastIfMounted]);
 
-  const handleSave = useCallback(async () => {
-    if (!canSave) return;
-    if (!uid) { toast.error('Sign in to save posts'); return; }
+  const handleSave = useCallback(async (options = {}) => {
+    const throwOnError = options?.throwOnError === true;
+    if (!canSave) {
+      if (throwOnError) throw new Error('Saving is disabled for this post');
+      return;
+    }
+    if (!uid) {
+      if (throwOnError) throw new Error('Sign in to save posts');
+      toast.error('Sign in to save posts');
+      return;
+    }
     if (saveBusyRef.current) return;
     saveBusyRef.current = true;
     const previous = engagementRef.current.saved;
@@ -2091,7 +2133,9 @@ function PostCardContent({
       if (mountedRef.current) {
         dispatch({ type: 'ROLLBACK_SAVE', payload: { saved: previous, saveCount: prevSaveCount } });
       }
-      toastIfMounted(toast.error, userMessage(err, 'Could not update saved posts'));
+      const msg = userMessage(err, 'Could not update saved posts');
+      if (throwOnError) throw new Error(msg);
+      toastIfMounted(toast.error, msg);
     } finally {
       saveBusyRef.current = false;
     }
@@ -2106,22 +2150,28 @@ function PostCardContent({
     const previous = engagementRef.current.followState;
     const isFollowing = previous === 'following';
     const isRequested = previous === 'requested';
-    const optimisticNext = (isFollowing || isRequested) ? 'none' : 'following';
+    const optimisticNext = (isFollowing || isRequested)
+      ? (isFollowerRef.current ? 'follow_back' : 'none')
+      : 'following';
     dispatch({ type: 'SET_FOLLOW_STATE', payload: optimisticNext });
     triggerHaptic('medium');
     try {
       let finalState = optimisticNext;
-      const noneOrFollowBack = isFollowerRef.current ? 'follow_back' : 'none';
-      if (isFollowing) {
-        await callService(userService.unfollowUser, uid, targetAuthorId);
-        finalState = noneOrFollowBack;
+      if (isFollowing || isRequested) {
+        if (isFollowing) {
+          await callService(userService.unfollowUser, uid, targetAuthorId);
+        } else {
+          await callService(userService.cancelFollowRequest, uid, targetAuthorId);
+        }
+        if (typeof initialIsFollower !== 'boolean' && !isFollowerRef.current) {
+          try {
+            const rev = await userService.getFollowStatus(uid, targetAuthorId, { includeReverse: true });
+            if (typeof rev?.isFollower === 'boolean') isFollowerRef.current = rev.isFollower;
+          } catch { /* keep cached reverse state on transient error */ }
+        }
+        finalState = isFollowerRef.current ? 'follow_back' : 'none';
         if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
-        toastIfMounted(toast.info, 'Unfollowed');
-      } else if (isRequested) {
-        await callService(userService.cancelFollowRequest, uid, targetAuthorId);
-        finalState = noneOrFollowBack;
-        if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
-        toastIfMounted(toast.info, 'Follow request cancelled');
+        toastIfMounted(toast.info, isFollowing ? 'Unfollowed' : 'Follow request cancelled');
       } else {
         const res = await callService(userService.followUser, uid, targetAuthorId);
         // A private account turns a follow into a pending request, not an edge.
@@ -2134,7 +2184,9 @@ function PostCardContent({
           toastIfMounted(toast.success, 'Following');
         }
       }
-      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', { detail: { targetUserId: targetAuthorId, followState: finalState } }));
+      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+        detail: { targetUserId: targetAuthorId, followState: finalState, isFollower: isFollowerRef.current },
+      }));
     } catch (err) {
       if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: previous });
       toastIfMounted(toast.error, userMessage(err, 'Could not update follow'));
@@ -2142,7 +2194,7 @@ function PostCardContent({
       followBusyRef.current = false;
       if (mountedRef.current) setFollowBusy(false);
     }
-  }, [uid, targetAuthorId, toastIfMounted]);
+  }, [uid, targetAuthorId, initialIsFollower, toastIfMounted]);
 
   // Overlays are mutually exclusive.
   const openOverlay = useCallback((name) => {
@@ -2165,6 +2217,32 @@ function PostCardContent({
     if (!uid) { toast.error('Sign in to share'); return; }
     openOverlay('share');
   }, [canShare, uid, openOverlay]);
+
+  const isEffectivelyLiked = useCallback(
+    () => (dirtyLikeRef.current ? Boolean(desiredLikedRef.current) : Boolean(engagementRef.current.liked)),
+    []
+  );
+  const handleChildImageSave = useCallback(() => handleSave({ throwOnError: true }), [handleSave]);
+  const handleChildImageShare = useCallback(async () => {
+    if (!canShare) throw new Error('Sharing is disabled for this post');
+    if (!uid) throw new Error('Sign in to share');
+    openOverlay('share');
+  }, [canShare, uid, openOverlay]);
+  const handleChildImageLike = useCallback(async () => {
+    if (!canReact) throw new Error('Reactions are disabled for this post');
+    if (!uid) throw new Error('Please sign in to like posts');
+    handleLikeClick();
+  }, [canReact, uid, handleLikeClick]);
+  const handleEnsureLiked = useCallback(async () => {
+    if (!canReact) throw new Error('Reactions are disabled for this post');
+    if (!uid) throw new Error('Please sign in to like posts');
+    if (!isEffectivelyLiked()) handleLikeClick();
+  }, [canReact, uid, isEffectivelyLiked, handleLikeClick]);
+  const handleVideoDoubleTap = useCallback(() => {
+    if (!canReact) return;
+    if (!uid) { toast.error('Please sign in to like posts'); return; }
+    if (!isEffectivelyLiked()) handleLikeClick();
+  }, [canReact, uid, isEffectivelyLiked, handleLikeClick]);
 
   const handleOpenSparks = useCallback(() => {
     go(`/sparks/${encodeURIComponent(post.canonicalPostId || postId)}`);
@@ -2214,10 +2292,11 @@ function PostCardContent({
       setUi((prev) => ({ ...prev, tapPosition: { x: e.clientX - rect.left, y: e.clientY - rect.top }, showHeartBurst: true }));
       if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
       heartTimerRef.current = setTimeout(() => setUi((prev) => ({ ...prev, showHeartBurst: false })), 600);
-      handleLikeClick();
+      if (!uid) { toast.error('Please sign in to like posts'); }
+      else if (!isEffectivelyLiked()) { handleLikeClick(); }
     }
     lastTapRef.current = now;
-  }, [canReact, handleLikeClick]);
+  }, [canReact, uid, isEffectivelyLiked, handleLikeClick]);
 
   // Long press (pointer events cover mouse, touch and pen once). The click that ends a long press is swallowed.
   const openReactionsTray = useCallback(() => {
@@ -2587,7 +2666,7 @@ function PostCardContent({
       )}
 
       {/* CONTENT */}
-      {isTextOnly && <TextCard content={post.content} tokens={tokens} postId={postId} onAnalytics={handleAnalytics} onNavigate={navigate} />}
+      {isTextOnly && <TextCard content={post.content} tokens={tokens} isDark={theme === 'dark'} postId={postId} onAnalytics={handleAnalytics} onNavigate={navigate} />}
       {!isRepost && !isTextOnly && post.content && (
         <p className="pc-body"><RichText text={post.content} onNavigate={navigate} stopPropagation /></p>
       )}
@@ -2605,10 +2684,11 @@ function PostCardContent({
           {isImage && (
             <ImageCard
               images={post.media}
-              onLike={handleLikeClick}
-              onSave={handleSave}
+              onDoubleTap={canReact ? handleEnsureLiked : undefined}
+              onLike={canReact ? handleChildImageLike : undefined}
+              onSave={canSave ? handleChildImageSave : undefined}
               onReport={handleReportImage}
-              onShare={handleShare}
+              onShare={canShare ? handleChildImageShare : undefined}
               postId={postId}
               onAnalytics={handleAnalytics}
               disableReactions={!canReact}
@@ -2626,7 +2706,7 @@ function PostCardContent({
               canonicalPostId={post.canonicalPostId || postId}
               onOpenSparks={typeof navigate === 'function' ? handleOpenSparks : undefined}
               isVisible={isVisible && !sensitiveBlocked}
-              onDoubleTap={canReact ? handleLikeClick : undefined}
+              onDoubleTap={canReact ? handleVideoDoubleTap : undefined}
               postId={postId}
               currentUser={currentUser}
               onAnalytics={handleAnalytics}
@@ -2666,7 +2746,15 @@ function PostCardContent({
           )}
           {isPoll && (
             <div className="pc-subcard">
-              <PollCard poll={pollWithVote} postId={postId} currentUser={currentUser} tokens={tokens} onVote={handlePollVote} onAnalytics={handleAnalytics} />
+              <PollCard
+                poll={pollWithVote}
+                postId={postId}
+                currentUser={currentUser}
+                tokens={tokens}
+                isPollClosed={Boolean(pollWithVote?.isClosed || pollWithVote?.closed)}
+                onVote={handlePollVote}
+                onAnalytics={handleAnalytics}
+              />
             </div>
           )}
           {isQuestion && (
@@ -2695,11 +2783,11 @@ function PostCardContent({
                 currentUser={currentUser}
                 tokens={tokens}
                 userStatus={eventUserStatus}
-                onRSVP={post.event?.id && post.event?.rsvpEnabled !== false ? handleEventRSVP : undefined}
+                onRSVP={post.event?.id && post.event?.rsvpEnabled !== false && linkedEventExists !== false ? handleEventRSVP : undefined}
                 hostName={post.authorName}
                 hostUsername={post.authorUsername}
                 hostVerified={isVerified}
-                onOpenEvent={() => go(`/event/${encodeURIComponent(post.event?.id || postId)}`)}
+                onOpenEvent={post.event?.id && linkedEventExists !== false ? () => go(`/event/${encodeURIComponent(post.event.id)}`) : undefined}
               />
             </div>
           )}

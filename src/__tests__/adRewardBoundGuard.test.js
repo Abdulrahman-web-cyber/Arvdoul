@@ -45,11 +45,13 @@ describe('watchAd daily budget + reward unit', () => {
     expect(body).toMatch(/enforceDailyLimit\(uid,\s*1,\s*'ad',\s*MAX_ADS_PER_USER_PER_DAY\)/);
   });
 
-  test('rewarded ads grant XP only, never a client-scaled coin payout', () => {
+  test('watching ads grants neither XP nor coins', () => {
     const body = watchAdBody();
-    expect(body).toContain("rewardType: 'xp'");
+    expect(body).toContain("rewardType: 'none'");
+    expect(body).toContain('xpAwarded: 0');
     expect(body).toContain('coinsAdded: 0');
     expect(body).toContain('rewardCoins: 0');
+    expect(body).not.toContain('awardXpSafe');
     expect(body).not.toContain('AD_REWARD_PER_30S');
     expect(body).not.toContain('Math.max(1, Math.floor(watchedSeconds / 30)) * AD_REWARD_PER_30S');
     expect(body).toContain('!Number.isFinite(seconds)');

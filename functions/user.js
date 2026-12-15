@@ -659,6 +659,14 @@ exports.generateFriendRecommendations = functions.https.onCall(async (data, cont
       if (candidateScore.size < reqLimit) {
         addFallbackDocs(popularSnap.docs || [], 0.3);
       }
+      if (candidateScore.size < reqLimit) {
+        const recentSnap = await db.collection('users')
+          .orderBy('createdAt', 'desc')
+          .limit(30)
+          .get()
+          .catch(() => ({ docs: [] }));
+        addFallbackDocs(recentSnap.docs || [], 0.25);
+      }
     }
 
     const rankedIds = [...candidateScore.entries()]
@@ -696,26 +704,39 @@ exports.generateFriendRecommendations = functions.https.onCall(async (data, cont
       }
     }
 
+    // Diff against existing user_recommendations docs instead of deleting and
+    // rewriting every item when the recommendation set has not changed.
     const existingSnap = await recsRef.limit(500).get();
-    if (!existingSnap.empty) {
-      const delBatch = db.batch();
-      existingSnap.docs.forEach(d => delBatch.delete(d.ref));
-      await delBatch.commit();
-    }
+    const existingById = new Map(existingSnap.docs.map((d) => [d.id, d]));
+    const nextById = new Map(recommendations.map((r) => [r.id, r]));
 
-    if (recommendations.length > 0) {
-      const writeBatch = db.batch();
-      recommendations.forEach((rec) => {
-        writeBatch.set(recsRef.doc(rec.id), {
+    const docsToDelete = existingSnap.docs.filter((d) => !nextById.has(d.id));
+    const recsToUpsert = recommendations.filter((rec) => {
+      const prev = existingById.get(rec.id)?.data?.();
+      if (!prev) return true;
+      return Math.abs(Number(prev.score || 0) - rec.score) > 0.05;
+    });
+
+    if (docsToDelete.length > 0 || recsToUpsert.length > 0) {
+      const syncBatch = db.batch();
+      docsToDelete.forEach((d) => syncBatch.delete(d.ref));
+      recsToUpsert.forEach((rec) => {
+        syncBatch.set(recsRef.doc(rec.id), {
           userId: rec.id,
           score: rec.score,
           updatedAt: FieldValue.serverTimestamp(),
-        });
+        }, { merge: true });
       });
-      await writeBatch.commit();
+      await syncBatch.commit();
     }
 
-    log('INFO', 'Recommendations regenerated for user', { targetUserId, count: recommendations.length, isSelf });
+    log('INFO', 'Recommendations regenerated for user', {
+      targetUserId,
+      count: recommendations.length,
+      deleted: docsToDelete.length,
+      written: recsToUpsert.length,
+      isSelf,
+    });
     return { success: true, recommendations, count: recommendations.length };
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;

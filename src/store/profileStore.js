@@ -2157,6 +2157,15 @@ export const useProfileStore = create(
             isMutualFriend: false,
             requestStatus: 'pending',
           });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+              detail: {
+                targetUserId: followingId,
+                followState: 'requested',
+                isFollower: Boolean(get().followStatus?.isFollower),
+              },
+            }));
+          }
           toast.success('Follow request sent');
           return { success: true, requested: true, requestStatus: 'pending' };
         }
@@ -2224,6 +2233,15 @@ export const useProfileStore = create(
           ...(becameMutual ? { isMutualFriend: true } : {}),
         });
         
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: {
+              targetUserId: followingId,
+              followState: 'following',
+              isFollower: Boolean(get().followStatus?.isFollower),
+            },
+          }));
+        }
         toast.success('Following!');
         return { success: true, requested: false, requestStatus: null };
       } catch (error) {
@@ -2357,6 +2375,16 @@ export const useProfileStore = create(
           requestStatus: null,
         });
         
+        if (typeof window !== 'undefined') {
+          const isFollower = Boolean(get().followStatus?.isFollower);
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: {
+              targetUserId: followingId,
+              followState: isFollower ? 'follow_back' : 'none',
+              isFollower,
+            },
+          }));
+        }
         toast.success('Unfollowed');
         return { success: true };
       } catch (error) {
@@ -2451,6 +2479,16 @@ export const useProfileStore = create(
           isMutualFriend: false,
           requestStatus: null,
         });
+        if (typeof window !== 'undefined') {
+          const isFollower = Boolean(get().followStatus?.isFollower);
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: {
+              targetUserId: toUserId,
+              followState: isFollower ? 'follow_back' : 'none',
+              isFollower,
+            },
+          }));
+        }
         toast.success('Follow request withdrawn');
         return { success: true };
       } catch (error) {

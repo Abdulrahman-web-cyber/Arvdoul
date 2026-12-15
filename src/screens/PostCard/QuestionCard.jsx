@@ -370,7 +370,8 @@ const AnswerItem = React.memo(({
     prev.answer.createdAt === next.answer.createdAt &&
     prev.isAuthor === next.isAuthor &&
     prev.currentUserId === next.currentUserId &&
-    prev.isBest === next.isBest
+    prev.isBest === next.isBest &&
+    prev.tokens?.isDark === next.tokens?.isDark
   );
 });
 

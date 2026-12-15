@@ -631,9 +631,15 @@ export default function ExploreScreen() {
                               <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
                                 {handle ? `@${handle}` : raw.creatorCategory || "Citizen"}
                               </p>
-                              <p className={cn("text-[11px] mt-0.5 tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
-                                {formatCount(followers)} followers
-                              </p>
+                              <div className={cn("flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] mt-0.5 tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
+                                <span>{formatCount(followers)} followers</span>
+                                {raw.location && (
+                                  <span className="inline-flex items-center gap-0.5 truncate max-w-[140px]">
+                                    <MapPin className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">{raw.location}</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
 

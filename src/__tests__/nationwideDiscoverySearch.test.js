@@ -187,3 +187,69 @@ test('an empty Algolia index is backfilled from Firestore instead of returning n
   expect(res.success).toBe(true);
   expect(res.items.map((i) => i.id)).toContain('post_niger');
 });
+
+test('cross-country and cross-state user search matches tokenized location when location field lives in profile_info/details', async () => {
+  const { buildUserSearchTokens } = await import('../utils/searchTokens.js');
+  const tokens = buildUserSearchTokens({
+    username: 'kemi_dev',
+    displayName: 'Kemi Adebayo',
+    bio: 'Building resilient distributed software systems across West Africa and global remote engineering teams with deep craft',
+    location: 'Lagos, Lagos State, Nigeria',
+    locationPrivacy: 'public',
+  });
+  expect(tokens).toContain('nigeria');
+  expect(tokens).toContain('lagos');
+
+  collections.users.push(makeUser('u_ng_1', {
+    username: 'kemi_dev',
+    displayName: 'Kemi Adebayo',
+    displayNameLower: 'kemi adebayo',
+    searchTokens: tokens,
+    accountStatus: 'active',
+    isPrivate: false,
+    privacy: { profileInfo: 'EVERYONE' },
+  }));
+
+  const svc = getSearchService();
+  const resCountry = await svc._firestoreSearchUsers('Nigeria', 20, null);
+  expect(resCountry.hits.map((h) => h.id)).toContain('u_ng_1');
+
+  const resCityCountry = await svc._firestoreSearchUsers('Lagos Nigeria', 20, null);
+  expect(resCityCountry.hits.map((h) => h.id)).toContain('u_ng_1');
+});
+
+test('locationPrivacy restricts search tokens for hidden and country_only modes', async () => {
+  const { buildUserSearchTokens } = await import('../utils/searchTokens.js');
+  const hiddenTokens = buildUserSearchTokens({
+    username: 'hidden_loc',
+    displayName: 'Hidden User',
+    location: 'Abuja, Nigeria',
+    locationPrivacy: 'hidden',
+  });
+  expect(hiddenTokens).not.toContain('abuja');
+  expect(hiddenTokens).not.toContain('nigeria');
+
+  const countryOnlyTokens = buildUserSearchTokens({
+    username: 'country_loc',
+    displayName: 'Country User',
+    location: 'Abuja, Nigeria',
+    locationPrivacy: 'country_only',
+  });
+  expect(countryOnlyTokens).toContain('nigeria');
+  expect(countryOnlyTokens).not.toContain('abuja');
+});
+
+test('empty-query global browse falls back to createdAt for users without followerCount', async () => {
+  collections.users.push(makeUser('u_recent_global', {
+    username: 'kenya_creator',
+    displayName: 'Amina Wanjiku',
+    createdAt: 1705000000000,
+    accountStatus: 'active',
+    isPrivate: false,
+  }));
+
+  const svc = getSearchService();
+  const res = await svc._firestoreSearchUsers('', 20, null);
+  expect(res.hits.map((h) => h.id)).toContain('u_recent_global');
+});
+

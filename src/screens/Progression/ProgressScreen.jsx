@@ -440,7 +440,6 @@ export default function ProgressScreen() {
               ['Receiving Creator Patronage & Gifts', `+${XP_RULES.gift_received.xp} XP (Cap: ${XP_RULES.gift_received.dailyCap}/day)`],
               ['Sharing Content Across the Network', `+${XP_RULES.post_shared.xp} XP (Cap: ${XP_RULES.post_shared.dailyCap}/day)`],
               ['Civic Poll & Governance Voting', `+${XP_RULES.civic_vote_cast.xp} XP`],
-              ['Watching Sponsored Video Ads', `+${XP_RULES.ad_reward_claimed.xp} XP (Cap: ${XP_RULES.ad_reward_claimed.dailyCap}/day)`],
             ].map(([label, value]) => (
               <div key={label} className="py-3 flex items-center justify-between gap-3 text-xs">
                 <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{label}</span>
