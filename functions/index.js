@@ -128,6 +128,7 @@ merge(require('./scheduledPosts.js'));
 // `readUserCounter` is a plain helper required in-process by the fan-out
 // threshold decisions.
 merge(require('./userCounters.js'));
+merge(require('./liveRooms.js'));
 
 // ==================== CONFIGURATION ====================
 const VIDEO_CONFIG = {

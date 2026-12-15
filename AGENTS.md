@@ -1764,3 +1764,55 @@ Nothing in `src` creates or updates a `videos/{id}` document; Sparks live in
 `stats`, `rankingScore` or `viralScore` on a document no screen writes, so every
 client write is denied and the admin path (`isAdmin()`) remains. Do not re-add a
 signed-in write there without the writer that needs it.
+
+## Messaging bounds are one shared config (N859-N860)
+
+`src/shared/messagingLimits.cjs` (synced to `functions/messagingLimits.cjs`) owns
+`DIRECT_MAX_PARTICIPANTS`, `GROUP_MAX_PARTICIPANTS` (250),
+`GROUP_INVITE_BATCH_MAX` (50, a per-request batch), `MAX_PENDING_JOIN_REQUESTS`
+(200) and `UNREAD_INCREMENT_MAX_PARTICIPANTS` (= the group cap). Before this the
+limit existed three times with three values and was enforced zero times, so a
+group could grow past all of them and push `participants` + the `lastRead` map
+toward the 1 MiB document limit.
+
+- Every membership path refuses a full group: `createGroupConversation`,
+  `manageGroupMember`, `requestGroupJoin`, `joinGroupViaInvite`,
+  `respondGroupJoinRequest` (`resource-exhausted`). Add the check to any new path.
+- `firestore.rules` caps `request.resource.data.participants.size() <= 250` on
+  update, because a conversation admin can write `participants` directly.
+- `joinRequests` is a map on the document; an unattended queue is capped, never
+  unbounded.
+- Do not add a second cap constant in a screen or service, and do not raise one
+  number without raising the others — `messagingLimitsGuard.test.js` pins the
+  shared source, the rules literal and the five enforcement points.
+
+## The live-room transport is swept (N861)
+
+`functions/liveRooms.js#sweepLiveRoomTransport` (pubsub, every 5 min, bounded to
+200 docs per collection per run) deletes `live_rooms/*/signals` older than 2 min,
+`participants` older than 10 min and `room_events` older than 1 h. Clients delete
+what they consume, but a crashed tab, an unread signal and every broadcast event
+used to survive forever. Presence is swept on the server-written `updatedAt`, not
+the client's `lastSeenMs` — a skewed clock must not keep a dead row alive or sweep
+a live one. `liveRoomTransportLifecycle.test.js` pins the shape.
+
+## Capacity model
+
+`docs/SCALE_CEILINGS.md` is the honest capacity model: measured baseline, the
+Firestore limits that bind, per-subsystem ceilings with the mitigation in place,
+and the residual risks (client-writable counter shards first). Update it when a
+ceiling moves; do not describe a limit as "solved" there unless a guard enforces it.
+
+## CI checks must be able to fail (N862-N865)
+
+- The `security` job's secret scan is `src/__tests__/secretScanGuard.test.js` — an
+  offline, deterministic scan for live provider keys, PEM and service-account
+  private keys, plus a tracked-`.env` check. The previous step installed
+  `trufflehog` and never ran it. Do not replace it with a step that cannot fail.
+- `npm audit --omit=dev --audit-level=high` is a hard gate (0 vulnerabilities).
+  The full-tree audit stays advisory for the dev-only `firebase-tools` tree (N858).
+- The coverage floor is 32/28/28/33% against a measured 33.8/30.6/30.3/35.5%.
+  Raise it with the measurement, never lower it to make a change pass.
+- Documentation must state measured scope: the i18n catalog is 164 keys consumed
+  by 2 screens, and `i18nScopeHonesty.test.js` fails if a doc claims the product
+  is localized or the stated key count drifts.

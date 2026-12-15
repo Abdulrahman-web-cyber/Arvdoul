@@ -1765,7 +1765,13 @@ service cloud.firestore {
             resource.data.participants.removeAll([uid()]) == request.resource.data.participants
           )
         )
-      );
+      ) &&
+      // Group membership is capped. `participants` and the `lastRead` map both
+      // live on this document, so an uncapped group grows it toward the 1 MiB
+      // limit and multiplies the per-message unread fan-out. The cap mirrors
+      // GROUP_MAX_PARTICIPANTS in src/shared/messagingLimits.cjs (guarded by
+      // messagingLimitsGuard.test.js).
+      request.resource.data.get('participants', []).size() <= 250;
       allow delete: if isSignedIn() && (uid() in resource.data.participants && isConvAdmin());
       // A 1:1 conversation may only be opened if the *other* participant's
       // allowDMs preference admits the caller. Groups/channels (>2) are

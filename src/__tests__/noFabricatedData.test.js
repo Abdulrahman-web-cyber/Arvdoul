@@ -1226,7 +1226,11 @@ describe('Messaging master-spec: backend behavior', () => {
     const src = fs.readFileSync(path.join(root, 'functions/messaging.js'), 'utf8');
     expect(src).toContain('exports.onMessageCreated');
     expect(src).toContain('exports.onShardedMessageCreated');
-    expect(src).toContain('UNREAD_INCREMENT_MAX_PARTICIPANTS = 200');
+    // The fan-out bound comes from the shared limits module and equals the
+    // group cap, so every legal group gets a badge (it used to be a bare 200
+    // while the group cap claimed 250 and the invite cap was 50).
+    expect(src).toContain("require('./messagingLimits.cjs')");
+    expect(src).not.toMatch(/UNREAD_INCREMENT_MAX_PARTICIPANTS\s*=\s*\d+/);
   });
 });
 

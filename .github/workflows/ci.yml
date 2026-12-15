@@ -506,12 +506,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run npm audit
+      # Runtime dependencies are a hard gate: anything high/critical that ships
+      # in the app bundle must be fixed or explicitly downgraded in the baseline.
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      # Dev-only advisories (firebase-tools transitive tree) stay advisory on
+      # purpose; see the N858 row in docs/audits/REPOSITORY_RECONSTRUCTION_V1.md.
+      - name: Audit full tree (advisory)
         run: npm audit --audit-level=high
         continue-on-error: true
 
-      - name: Check for secrets
-        run: |
-          npm install -g trufflehog || true
-          # truffleHog --json . > secrets.json || true
-        continue-on-error: true
+      # The previous "Check for secrets" step installed trufflehog and never ran
+      # it (`# truffleHog ... || true`), so it could not fail. This runs a real,
+      # offline, deterministic scan that fails on a committed credential.
+      - name: Check for committed secrets
+        run: npm run test -- --watchAll=false --silent src/__tests__/secretScanGuard.test.js

@@ -30,7 +30,7 @@ Cloud Functions live in [`functions/`](functions/) (deploy separately).
 | **Security** | Server-enforced controls — `firestore.rules`, callable auth (`functions/auth.js`), `functions/rateLimit.js`, App Check and the `index.html` CSP. Messaging is **not** end-to-end encrypted: no key provisioning exists, so no lock badge or E2EE claim is rendered. Browser-side WAF/CSRF/DDoS "services" were removed as theatre (§11). |
 | **Observability** | Prometheus-format metrics + RUM web vitals (`metricsService`, `rumService`), `ops/` stack (Prometheus + Grafana + alerts) — see [OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | **Feature flags** | `src/services/featureFlagService.js` — Firebase Remote Config with static fallback and admin kill-switches |
-| **i18n** | 7 locales (en, es, fr, de, pt, hi, ar) with RTL support — `src/i18n/` |
+| **i18n** | Scaffolding, not a localized product: a 164-key catalog (en, es, fr, de, pt, hi, ar — key-parity tested, Arabic sets `dir="rtl"`) wired into 2 screens. The rest of the UI copy is hardcoded English. `src/i18n/` |
 | **CI/CD** | `.github/workflows/` — lint, test (coverage-gated), build, `npm audit`, Firebase rules syntax check, staging/production deploys |
 | **Infra** | `firestore.rules`, `firestore.indexes.json`, `storage.rules`, Firebase configs |
 

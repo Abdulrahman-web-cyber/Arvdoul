@@ -14,6 +14,11 @@ import { extractMentions, resolveHandleToUser } from '../utils/entityParser.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import {
+  GROUP_MAX_PARTICIPANTS,
+  DIRECT_MAX_PARTICIPANTS,
+  GROUP_INVITE_BATCH_MAX,
+} from '../shared/messagingLimits.cjs';
+import {
   collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc,
   query, where, orderBy, limit, startAfter, startAt, serverTimestamp, increment, documentId,
   arrayUnion, arrayRemove, writeBatch, runTransaction, onSnapshot, getCountFromServer,
@@ -43,7 +48,7 @@ const MESSAGING_CONFIG = {
     VOICE_MAX_DURATION: 300,
     IMAGE_DIMENSIONS: { maxWidth: 1920, maxHeight: 1080 },
     VIDEO_QUALITY: '1080p',
-    GROUP_MAX_PARTICIPANTS: 250,
+    GROUP_MAX_PARTICIPANTS,
     MESSAGE_HISTORY_FOREVER: true,
   },
   MONETIZATION: {
@@ -117,7 +122,6 @@ const MESSAGING_CONFIG = {
   UNREAD_COUNTERS: {
     SHARD_COUNT: 10,
     TOTAL_SHARD_COUNT: 10,
-    CLIENT_SIDE_MAX_PARTICIPANTS: 200,
   },
   ENCRYPTION: {
     ENABLED: true,
@@ -1199,7 +1203,10 @@ class UltimateMessagingService {
 
     const cleanParticipants = [...new Set(participants)].filter(id => id && id !== 'system');
     if (!cleanParticipants.includes(currentUser.uid)) cleanParticipants.push(currentUser.uid);
-    if (cleanParticipants.length < 2 && options.type !== 'channel') throw new Error('Need at least 2 participants');
+    if (cleanParticipants.length < DIRECT_MAX_PARTICIPANTS && options.type !== 'channel') throw new Error('Need at least 2 participants');
+    if (options.type !== 'direct' && cleanParticipants.length > GROUP_MAX_PARTICIPANTS) {
+      throw new Error(`A conversation can hold at most ${GROUP_MAX_PARTICIPANTS} participants.`);
+    }
 
     const isGroup = cleanParticipants.length > 2 || options.type === 'group';
     const isChannel = options.type === 'channel';
@@ -3664,6 +3671,10 @@ class UltimateMessagingService {
 
   async createGroupConversation(payload) {
     await this.ensureInitialized();
+    const memberIds = Array.isArray(payload?.memberIds) ? payload.memberIds : [];
+    if (memberIds.length > GROUP_INVITE_BATCH_MAX) {
+      throw new Error(`You can invite at most ${GROUP_INVITE_BATCH_MAX} people at a time.`);
+    }
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
     const res = await callFunction(FUNCTIONS.CREATE_GROUP_CONVERSATION, payload || {});
     if (res?.conversationId) {

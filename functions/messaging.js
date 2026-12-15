@@ -38,6 +38,12 @@ if (USE_ALGOLIA) {
 
 const { enqueuePush } = require('./pushQueue');
 const { checkRateLimit } = require('./rateLimit');
+const {
+  GROUP_MAX_PARTICIPANTS,
+  GROUP_INVITE_BATCH_MAX,
+  MAX_PENDING_JOIN_REQUESTS,
+  UNREAD_INCREMENT_MAX_PARTICIPANTS,
+} = require('./messagingLimits.cjs');
 
 // ----------------------------------------------------------------------
 //  LOGGING
@@ -641,7 +647,6 @@ exports.cleanupOldCalls = functions.pubsub
 //  bounded to conversations ≤ 200 participants (same bound as the client
 //  inbox); larger groups rely on the lastRead position instead.
 // ======================================================================
-const UNREAD_INCREMENT_MAX_PARTICIPANTS = 200;
 const UNREAD_SHARD_COUNT = 10;
 const UNREAD_TOTAL_SHARD_COUNT = 10;
 
@@ -858,6 +863,9 @@ exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
     const conv = convSnap.data();
     const participants = Array.isArray(conv.participants) ? conv.participants : [];
     const alreadyMember = participants.includes(uid);
+    if (!alreadyMember && participants.length >= GROUP_MAX_PARTICIPANTS) {
+      throw new functions.https.HttpsError('resource-exhausted', 'This group is full.');
+    }
 
     const ownerUid = conv.ownerId || conv.createdBy;
     if (ownerUid && ownerUid !== uid) {
@@ -885,6 +893,9 @@ exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
     }
 
     if (conv.settings?.approvalRequired === true) {
+      if (Object.keys(conv.joinRequests || {}).length >= MAX_PENDING_JOIN_REQUESTS) {
+        throw new functions.https.HttpsError('resource-exhausted', 'The join-request queue for this group is full.');
+      }
       transaction.update(convRef, {
         [`joinRequests.${uid}`]: {
           userId: uid,
@@ -995,7 +1006,7 @@ exports.createGroupConversation = functions.https.onCall(async (data, context) =
   const candidateIds = [...new Set(
     (Array.isArray(memberIds) ? memberIds : [])
       .filter((id) => typeof id === 'string' && id.trim() && id !== uid)
-      .slice(0, 50)
+      .slice(0, GROUP_INVITE_BATCH_MAX)
   )];
 
   const allowedMembers = [uid];
@@ -1117,6 +1128,9 @@ exports.manageGroupMember = functions.https.onCall(async (data, context) => {
     let systemEvent = null;
 
     if (action === 'add') {
+      if ((conv.participants || []).length >= GROUP_MAX_PARTICIPANTS) {
+        throw new functions.https.HttpsError('resource-exhausted', 'This group is full.');
+      }
       const invitePolicy = normalizeGroupPolicy(conv.settings?.whoCanInvite, ['everyone', 'moderators', 'admins'], 'moderators');
       const minRank = invitePolicy === 'everyone' ? 1 : invitePolicy === 'admins' ? 3 : 2;
       if (actorRank < minRank) {
@@ -1438,6 +1452,9 @@ exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
       outcome = { alreadyMember: true, pendingApproval: false, alreadyRequested: false };
       return;
     }
+    if (participants.length >= GROUP_MAX_PARTICIPANTS) {
+      throw new functions.https.HttpsError('resource-exhausted', 'This group is full.');
+    }
     if (conv.joinRequests?.[uid]?.status === 'pending') {
       outcome = { alreadyMember: false, pendingApproval: true, alreadyRequested: true };
       return;
@@ -1456,6 +1473,9 @@ exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
 
     const now = FieldValue.serverTimestamp();
     if (conv.settings?.approvalRequired === true) {
+      if (Object.keys(conv.joinRequests || {}).length >= MAX_PENDING_JOIN_REQUESTS) {
+        throw new functions.https.HttpsError('resource-exhausted', 'The join-request queue for this group is full.');
+      }
       tx.update(convRef, {
         [`joinRequests.${uid}`]: { userId: uid, status: 'pending', requestedAt: now },
         updatedAt: now,
@@ -1524,6 +1544,9 @@ exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) =
     };
 
     if (decision === 'approve' && !(conv.participants || []).includes(requesterId)) {
+      if ((conv.participants || []).length >= GROUP_MAX_PARTICIPANTS) {
+        throw new functions.https.HttpsError('resource-exhausted', 'This group is full.');
+      }
       patch.participants = FieldValue.arrayUnion(requesterId);
       patch[`roles.${requesterId}`] = 'member';
       patch.participantCount = FieldValue.increment(1);

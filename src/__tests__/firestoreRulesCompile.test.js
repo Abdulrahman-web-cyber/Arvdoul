@@ -389,6 +389,40 @@ describe('firestore.rules adversarial checks (emulator)', () => {
   let reachable = false;
   beforeAll(async () => { reachable = await emulatorReachable(); });
 
+  test('a conversation cannot grow past the shared participant cap (N859)', async () => {
+    // The cap is enforced in rules because a conversation admin writes
+    // `participants` directly. Without it, a group grows the document (and its
+    // per-uid `lastRead` map) toward the 1 MiB limit.
+    if (!reachable) {
+      console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live cap check`);
+      return;
+    }
+    const { initializeTestEnvironment, assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+    const { doc, setDoc, updateDoc, Timestamp } = await import('firebase/firestore');
+    const env = await initializeTestEnvironment({ projectId: 'demo-arvdoul', firestore: { rules } });
+    const admin = env.authenticatedContext('capadmin');
+    const members = Array.from({ length: 250 }, (_, i) => `member_${i}`);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'conversations/g_cap'), {
+        type: 'group',
+        admins: ['capadmin'],
+        participants: ['capadmin', ...members.slice(0, 249)],
+        participantCount: 250,
+        lastActivity: Timestamp.now(),
+      });
+    });
+    const full = ['capadmin', ...members.slice(0, 249)];
+    await assertSucceeds(updateDoc(doc(admin.firestore(), 'conversations/g_cap'), {
+      participants: full,
+      participantCount: full.length,
+    }));
+    await assertFails(updateDoc(doc(admin.firestore(), 'conversations/g_cap'), {
+      participants: [...full, 'one_too_many'],
+      participantCount: full.length + 1,
+    }));
+    await env.cleanup();
+  });
+
   test('an unverified email/password session cannot write content', async () => {
     expect(rules).toContain('function isVerifiedSession()');
     if (!reachable) {

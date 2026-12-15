@@ -211,7 +211,7 @@ export function createRealtimeRoomClient() {
    * presence and signaling live in subcollections so the rules can prove that a
    * write belongs to the caller.
    *
-   *   live_rooms/{roomId}/participants/{peerId}  { uid, peerId, role, lastSeenMs }
+   *   live_rooms/{roomId}/participants/{peerId}  { uid, peerId, role, lastSeenMs, updatedAt }
    *   live_rooms/{roomId}/signals/{signalId}     { type, fromPeerId, fromUid, toPeerId, sdp|candidate }
    *   live_rooms/{roomId}/room_events/{eventId}  { type, payload, fromPeerId, fromUid }
    *
@@ -258,7 +258,11 @@ export function createRealtimeRoomClient() {
         displayName,
         role,
         joinedAt: serverTimestamp(),
+        // `lastSeenMs` drives the local roster; `updatedAt` is the server clock
+        // the cleanup sweep uses, so a client with a skewed clock cannot keep a
+        // dead presence row alive (or get swept while still connected).
         lastSeenMs: Date.now(),
+        updatedAt: serverTimestamp(),
       });
 
       unsubs.push(onSnapshot(partsCol, (snap) => {
@@ -322,7 +326,7 @@ export function createRealtimeRoomClient() {
 
       heartbeat = setInterval(() => {
         if (closed) return;
-        updateDoc(meRef, { lastSeenMs: Date.now() }).catch(logIgnored('src/services/realtimeRoomClient.js:presence-heartbeat'));
+        updateDoc(meRef, { lastSeenMs: Date.now(), updatedAt: serverTimestamp() }).catch(logIgnored('src/services/realtimeRoomClient.js:presence-heartbeat'));
       }, 25000);
 
       if (typeof window !== 'undefined') {
@@ -339,7 +343,7 @@ export function createRealtimeRoomClient() {
       if (!type) return false;
 
       if (type === 'ping') {
-        updateDoc(meRef, { lastSeenMs: Date.now() }).catch(logIgnored('src/services/realtimeRoomClient.js:presence-ping'));
+        updateDoc(meRef, { lastSeenMs: Date.now(), updatedAt: serverTimestamp() }).catch(logIgnored('src/services/realtimeRoomClient.js:presence-ping'));
         return true;
       }
       if (type === 'leave') {
