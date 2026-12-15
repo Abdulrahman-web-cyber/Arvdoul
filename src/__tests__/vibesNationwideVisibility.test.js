@@ -13,6 +13,7 @@ import { jest } from '@jest/globals';
 
 const listEdges = jest.fn();
 const getEdgeSet = jest.fn();
+const callFunction = jest.fn();
 
 // The real AuditLogger singleton arms a module-scope flush interval that keeps
 // the node test process alive.
@@ -32,6 +33,11 @@ jest.unstable_mockModule('../services/socialGraphService.js', () => ({
     getEdgeSet,
     getHiddenAuthorIds: async () => new Set(),
   },
+}));
+
+jest.unstable_mockModule('../services/callableService.js', () => ({
+  callFunction,
+  FUNCTIONS: { GET_PERSONALIZED_VIBES: 'GET_PERSONALIZED_VIBES' },
 }));
 
 const { getStoryService } = await import('../services/storyService.js');
@@ -138,4 +144,44 @@ test('public Vibes still load when the service auth object has not caught up', a
     delete global.window;
     svc.destroy();
   }
+});
+
+test('public discovery is merged even when the callable returns a following page', async () => {
+  callFunction.mockResolvedValue({
+    feed: [{ id: 'vibe-following', userId: 'followed', visibility: 'public', isDeleted: false, createdAt: 3 }],
+  });
+  listEdges.mockImplementation(async (_uid, kind) => ({ ids: kind === 'following' ? ['friend0'] : ['friend0'] }));
+  getEdgeSet.mockResolvedValue(new Map());
+
+  const stories = [
+    { id: 'vibe-friend0', data: () => ({ userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 2 }) },
+    { id: 'vibe-stranger', data: () => ({ userId: 'stranger', visibility: 'public', isDeleted: false, createdAt: 1 }) },
+  ];
+  const fs = makeFs(stories);
+  const queries = [];
+  const baseGetDocs = fs.getDocs;
+  fs.getDocs = (q) => {
+    queries.push(q);
+    return baseGetDocs(q);
+  };
+
+  const svc = getStoryService();
+  svc.initialized = true;
+  svc.firestore = {};
+  svc.auth = { currentUser: { uid: 'viewer' } };
+  svc.fs = fs;
+  svc._getHiddenAuthors = async () => new Set();
+  svc.feedCache.clear();
+
+  const result = await svc._fetchPersonalizedVibes('viewer', 24);
+  expect(result.map((s) => s.id)).toEqual(expect.arrayContaining([
+    'vibe-following', 'vibe-friend0', 'vibe-stranger',
+  ]));
+
+  const publicQuery = queries.find((q) => q.ref?.name === 'stories'
+    && q.constraints?.some((c) => c.field === 'visibility' && c.value === 'public')
+    && !q.constraints?.some((c) => c.field === 'userId'));
+  expect(publicQuery).toBeTruthy();
+  expect(publicQuery.constraints.some((c) => c.field === 'expiresAt')).toBe(false);
+  svc.destroy();
 });
