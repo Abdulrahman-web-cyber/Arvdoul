@@ -37,6 +37,18 @@ body {
   --arv-safe-right: env(safe-area-inset-right, 0px);
 }
 
+/* Safe-area utilities. A fixed bottom sheet that does not reserve the home
+ * indicator draws its last row under it on iPhone. Use `pb-safe` on any
+ * `fixed bottom-0` container; `pt-safe` on a fixed top bar. */
+@layer utilities {
+  .pb-safe { padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+  .pt-safe { padding-top: max(0px, env(safe-area-inset-top, 0px)); }
+  .px-safe {
+    padding-left: max(0px, env(safe-area-inset-left, 0px));
+    padding-right: max(0px, env(safe-area-inset-right, 0px));
+  }
+}
+
 /* CRITICAL MOBILE FIXES */
 html, body, #root {
   /* A percentage width, not the viewport unit: the viewport unit includes the

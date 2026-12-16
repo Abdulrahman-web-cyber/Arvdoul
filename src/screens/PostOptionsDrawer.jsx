@@ -23,6 +23,7 @@ import { enqueueAction } from '../offline/syncEngine.js';
 import { copyToClipboard, getPostUrl, shareUrl } from '../utils/shareUtils.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { patchWarmFeedPost } from '../utils/localContentCache.js';
+import { acquireBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -322,13 +323,10 @@ export default function PostOptionsDrawer({
     }
   }, [modal, currentUser]);
 
-  // Scroll lock & focus trap
+  // Scroll lock (ref-counted) & focus trap
   useEffect(() => {
-    if (!isOpen) {
-      document.body.style.overflow = '';
-      return;
-    }
-    document.body.style.overflow = 'hidden';
+    if (!isOpen) return undefined;
+    const releaseScrollLock = acquireBodyScrollLock();
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') { onClose(); return; }
       if (e.key === 'Tab') {
@@ -345,7 +343,7 @@ export default function PostOptionsDrawer({
     setTimeout(() => drawerRef.current?.querySelector('button')?.focus(), 100);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
+      releaseScrollLock();
     };
   }, [isOpen, onClose]);
 
@@ -986,6 +984,7 @@ export default function PostOptionsDrawer({
               isDesktop
                 ? 'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[92vw] max-w-5xl rounded-3xl'
                 : 'fixed bottom-0 left-0 right-0 rounded-t-3xl',
+              'pb-safe',
               'z-[91] overflow-visible', // overflow-visible to avoid clipping shadows
               isDark ? 'bg-[#080F2E]/95' : 'bg-[#F6F8FC]/95',
               'backdrop-blur-2xl border border-slate-200/80 dark:border-white/10'

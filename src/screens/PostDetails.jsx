@@ -257,7 +257,7 @@ export default function PostDetails() {
                 className="fixed inset-0 bg-black/60 backdrop-blur-xl z-[90]"
               />
               <div
-                className={`fixed bottom-0 left-0 right-0 z-[91] h-[85vh] rounded-t-3xl shadow-2xl flex flex-col border-t ${
+                className={`fixed bottom-0 left-0 right-0 z-[91] h-[85vh] rounded-t-3xl shadow-2xl flex flex-col border-t pb-safe ${
                   isDark
                     ? 'bg-[#080F2E]/95 text-white border-white/10'
                     : 'bg-[#F6F8FC]/95 text-slate-900 border-slate-200/70'

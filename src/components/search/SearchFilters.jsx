@@ -7,6 +7,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { cn } from '../../lib/utils';
 import { brandRgba } from '../../design-system/tokens.js';
+import { acquireBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 
 const DEFAULT_FILTER_STATE = {
   contentType: 'all',
@@ -46,15 +47,11 @@ const SearchFilters = memo(({
     return undefined;
   }, [visible, onClose]);
 
+  // Ref-counted: this sheet closes over the page without releasing a lock a
+  // parent sheet still holds.
   useEffect(() => {
-    if (visible) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
+    if (!visible) return undefined;
+    return acquireBodyScrollLock();
   }, [visible]);
 
   const handleApply = useCallback(() => {
@@ -92,6 +89,7 @@ const SearchFilters = memo(({
             transition={motionEnabled ? spring.bottomSheet : { duration: 0 }}
             className={cn(
               'fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-50',
+              'pb-safe',
               'rounded-t-[32px] overflow-hidden border',
               blurEnabled && 'backdrop-blur-2xl',
               isDark
