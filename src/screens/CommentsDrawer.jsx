@@ -2892,7 +2892,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
             data-material-tier={materialTier}
-            className={`fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-[91] rounded-t-3xl shadow-2xl flex flex-col ${
+            className={`fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-[91] rounded-t-3xl shadow-2xl flex flex-col pb-safe ${
               blurEnabled
                 ? (isDark ? 'bg-[#03071B]/95 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 text-slate-900 backdrop-blur-2xl')
                 : (isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')

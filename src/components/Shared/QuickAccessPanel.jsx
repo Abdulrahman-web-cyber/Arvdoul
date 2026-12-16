@@ -1846,6 +1846,7 @@ const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading 
             onDragEnd={handlePanelDragEnd}
             className={cn(
               "fixed bottom-0 left-0 right-0 z-50 rounded-t-3xl overflow-hidden",
+              'pb-safe',
               themeColors.panelBg,
               "border-t shadow-4xl",
               theme === "dark"
