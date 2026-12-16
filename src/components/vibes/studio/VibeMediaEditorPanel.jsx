@@ -190,7 +190,7 @@ export default function VibeMediaEditorPanel({
   const trimEnd = Math.max(trimStart + 1, Math.min(Number(edits.trimEnd ?? maxClipEnd), maxClipEnd));
 
   return (
-    <div className="p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3.5 max-h-[60vh] overflow-y-auto">
+    <div className="p-4 rounded-2xl bg-[#03071B]/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3.5 max-h-[60vh] overflow-y-auto">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Scissors className="w-4 h-4 text-white/80" aria-hidden="true" />
@@ -203,7 +203,7 @@ export default function VibeMediaEditorPanel({
             type="button"
             onClick={onResetEdits}
             aria-label="Reset edits"
-            className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Reset</span>
@@ -212,7 +212,7 @@ export default function VibeMediaEditorPanel({
             type="button"
             onClick={onClose}
             aria-label="Close media editor"
-            className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           >
             <X className="w-4 h-4" />
           </button>
@@ -225,9 +225,10 @@ export default function VibeMediaEditorPanel({
         <div className="flex gap-1.5">
           <button
             type="button"
+            aria-pressed={fitMode === 'contain'}
             onClick={() => onChangeEdits({ fitMode: 'contain' })}
             className={cn(
-              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
+              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
               fitMode === 'contain' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
             )}
           >
@@ -236,9 +237,10 @@ export default function VibeMediaEditorPanel({
           </button>
           <button
             type="button"
+            aria-pressed={fitMode === 'cover'}
             onClick={() => onChangeEdits({ fitMode: 'cover' })}
             className={cn(
-              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
+              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
               fitMode === 'cover' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
             )}
           >
@@ -258,9 +260,10 @@ export default function VibeMediaEditorPanel({
                 <button
                   type="button"
                   key={opt.id}
+                  aria-pressed={aspectRatio === opt.id}
                   onClick={() => onChangeEdits({ aspectRatio: opt.id })}
                   className={cn(
-                    'min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer',
+                    'min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                     aspectRatio === opt.id
                       ? 'text-white border-white/50'
                       : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'
@@ -275,11 +278,11 @@ export default function VibeMediaEditorPanel({
 
           {/* Rotate 90 */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-white/80">Orientation ({rotation}°)</span>
+            <span className="text-xs font-semibold text-white/80 tabular-nums">Orientation ({rotation}°)</span>
             <button
               type="button"
               onClick={() => onChangeEdits({ rotation: (rotation + 90) % 360 })}
-              className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
             >
               <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Rotate 90°</span>
@@ -290,7 +293,7 @@ export default function VibeMediaEditorPanel({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white/80">Brightness</span>
-              <span className="font-mono text-white/70">{brightness}%</span>
+              <span className="font-mono tabular-nums text-white/70">{brightness}%</span>
             </div>
             <input
               type="range"
@@ -298,7 +301,7 @@ export default function VibeMediaEditorPanel({
               max="150"
               value={brightness}
               onChange={(e) => onChangeEdits({ brightness: Number(e.target.value) })}
-              className="w-full accent-indigo-500 cursor-pointer"
+              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
             />
           </label>
 
@@ -306,7 +309,7 @@ export default function VibeMediaEditorPanel({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white/80">Contrast</span>
-              <span className="font-mono text-white/70">{contrast}%</span>
+              <span className="font-mono tabular-nums text-white/70">{contrast}%</span>
             </div>
             <input
               type="range"
@@ -314,7 +317,7 @@ export default function VibeMediaEditorPanel({
               max="150"
               value={contrast}
               onChange={(e) => onChangeEdits({ contrast: Number(e.target.value) })}
-              className="w-full accent-indigo-500 cursor-pointer"
+              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
             />
           </label>
         </>
@@ -326,9 +329,10 @@ export default function VibeMediaEditorPanel({
             <span className="text-xs font-semibold text-white/80">Video Audio</span>
             <button
               type="button"
+              aria-pressed={Boolean(edits.muted)}
               onClick={() => onChangeEdits({ muted: !edits.muted })}
               className={cn(
-                'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
+                'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                 edits.muted ? 'bg-rose-600/30 border-rose-400/50 text-rose-200' : 'bg-white/10 border-white/15 text-white'
               )}
             >
@@ -340,7 +344,7 @@ export default function VibeMediaEditorPanel({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white/80">Trim Start</span>
-              <span className="font-mono text-white/70">{trimStart.toFixed(1)}s</span>
+              <span className="font-mono tabular-nums text-white/70">{trimStart.toFixed(1)}s</span>
             </div>
             <input
               type="range"
@@ -353,14 +357,14 @@ export default function VibeMediaEditorPanel({
                 const cappedEnd = Math.min(trimEnd, nextStart + VIBE_LIMITS.VIDEO_MAX_DURATION_SEC);
                 onChangeEdits({ trimStart: nextStart, trimEnd: Math.max(nextStart + 1, cappedEnd) });
               }}
-              className="w-full accent-indigo-500 cursor-pointer"
+              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
             />
           </label>
 
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white/80">Trim End (max {VIBE_LIMITS.VIDEO_MAX_DURATION_SEC}s)</span>
-              <span className="font-mono text-white/70">{trimEnd.toFixed(1)}s</span>
+              <span className="font-mono tabular-nums text-white/70">{trimEnd.toFixed(1)}s</span>
             </div>
             <input
               type="range"
@@ -369,19 +373,19 @@ export default function VibeMediaEditorPanel({
               step="0.5"
               value={trimEnd}
               onChange={(e) => onChangeEdits({ trimEnd: Number(e.target.value) })}
-              className="w-full accent-indigo-500 cursor-pointer"
+              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
             />
           </label>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-[11px] text-white/70">
+            <span className="text-[11px] tabular-nums text-white/70">
               Clip duration: {(trimEnd - trimStart).toFixed(1)}s
             </span>
             {onCaptureVideoCover && (
               <button
                 type="button"
                 onClick={() => onCaptureVideoCover(trimStart)}
-                className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer"
+                className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
               >
                 Use Current Frame as Cover
               </button>

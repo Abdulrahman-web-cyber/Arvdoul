@@ -1727,9 +1727,15 @@ class EnterpriseFirestoreService {
           } catch (e) {
             logger.warn('Share XP award failed', { postId, error: e?.message });
           }
-          // Best-effort share notification to post author
-          getDoc(doc(this.firestore, 'posts', postId)).then((postSnap) => {
-            const authorId = postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null;
+          // Best-effort share notification to post author (reuse cached post doc when available)
+          const cachedPost = this.cache?.get?.(postId) || null;
+          const cachedAuthorId = cachedPost?.authorId || cachedPost?.userId || null;
+          const resolveAuthorId = cachedAuthorId
+            ? Promise.resolve(cachedAuthorId)
+            : getDoc(doc(this.firestore, 'posts', postId)).then((postSnap) =>
+                postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null
+              );
+          resolveAuthorId.then((authorId) => {
             if (!authorId || authorId === userId) return;
             return import('./notificationsService.js').then(({ getNotificationsService }) =>
               getNotificationsService().sendNotification({

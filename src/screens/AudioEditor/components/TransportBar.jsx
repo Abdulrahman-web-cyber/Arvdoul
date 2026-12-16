@@ -4,7 +4,7 @@
 // engine's analyser and the spectrum bars read real frequency bins.
 
 import { useState, useEffect, useRef } from "react";
-import { Play, Pause, Square, SkipBack, Repeat, Clock } from 'lucide-react';
+import { Play, Pause, Square, SkipBack, Repeat, Clock, Minus, Plus } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { audioStudioEngine } from '../audioEngine';
 import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
@@ -66,16 +66,20 @@ export default function TransportBar({
   const peakLabel = Number.isFinite(meter.peakDb) ? `${meter.peakDb.toFixed(1)}` : '—';
   const lufsLabel = meter.momentaryLufs === null ? '—' : meter.momentaryLufs.toFixed(1);
 
+  const nudgeTempo = (delta) => {
+    setTempo?.(Math.max(30, Math.min(300, Number(tempo || 120) + delta)));
+  };
+
   return (
     <div className={cn(
-      "rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-4 transition-colors",
+      "rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3 sm:gap-4 transition-colors",
       isDark ? "bg-[#060B24] border-white/10" : "bg-white border-gray-200 shadow-sm"
     )}>
       <div className={cn(
-        "px-4 py-2 rounded-xl border flex items-center gap-2 font-mono select-none",
+        "px-3.5 py-2 min-h-[44px] rounded-xl border flex items-center gap-2 font-mono tabular-nums select-none",
         isDark ? "bg-[#03071B] border-white/10" : "bg-slate-950 border-gray-300 text-white"
       )}>
-        <span className="text-emerald-400 text-lg font-black tracking-widest">
+        <span className="text-emerald-400 text-base sm:text-lg font-black tracking-wider">
           {formatLEDTime(currentTime)}
         </span>
         <span className="text-gray-500 text-xs">/</span>
@@ -84,13 +88,14 @@ export default function TransportBar({
         </span>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         <button
+          type="button"
           onClick={() => onSeek?.(0)}
           aria-label="Return to Zero"
           className={cn(
-            "p-2 rounded-xl transition cursor-pointer",
-            isDark ? "text-gray-400 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Return to Zero"
         >
@@ -98,22 +103,24 @@ export default function TransportBar({
         </button>
 
         <button
+          type="button"
           onClick={onPlayPause}
           disabled={!canPlay}
           aria-label={isPlaying ? 'Pause' : 'Play'}
-          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:scale-100"
+          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           style={{ background: BRAND_GRADIENT }}
-          title={!canPlay ? 'Load audio to enable playback' : isPlaying ? 'Pause' : 'Play'}
+          title={!canPlay ? 'Load audio to enable playback' : isPlaying ? 'Pause (Space)' : 'Play (Space)'}
         >
           {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
         </button>
 
         <button
+          type="button"
           onClick={onStop}
           aria-label="Stop"
           className={cn(
-            "p-2 rounded-xl transition cursor-pointer",
-            isDark ? "text-gray-400 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Stop"
         >
@@ -121,17 +128,19 @@ export default function TransportBar({
         </button>
 
         <button
+          type="button"
           onClick={() => setIsLooping?.(!isLooping)}
           aria-label="Toggle Loop"
+          aria-pressed={isLooping}
           className={cn(
-            "p-2 rounded-xl transition cursor-pointer",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
             isLooping
               ? isDark
-                ? "bg-purple-500/20 text-purple-400 border border-purple-500/30"
-                : "bg-purple-100 text-purple-700 border border-purple-300"
+                ? "bg-arvdoul-purple-500/20 text-arvdoul-purple-400 border-arvdoul-purple-500/40"
+                : "bg-arvdoul-purple-500/10 text-arvdoul-purple-700 border-arvdoul-purple-500/30"
               : isDark
-              ? "text-gray-400 hover:text-white hover:bg-white/5"
-              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              ? "border-transparent text-gray-300 hover:text-white hover:bg-white/5"
+              : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Toggle Loop"
         >
@@ -139,17 +148,19 @@ export default function TransportBar({
         </button>
 
         <button
+          type="button"
           onClick={() => setIsMetronome?.(!isMetronome)}
           aria-label="Toggle Metronome"
+          aria-pressed={isMetronome}
           className={cn(
-            "p-2 rounded-xl transition cursor-pointer",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
             isMetronome
               ? isDark
-                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                : "bg-emerald-100 text-emerald-700 border border-emerald-300"
+                ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
+                : "bg-emerald-100 text-emerald-700 border-emerald-300"
               : isDark
-              ? "text-gray-400 hover:text-white hover:bg-white/5"
-              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              ? "border-transparent text-gray-300 hover:text-white hover:bg-white/5"
+              : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Toggle Metronome"
         >
@@ -157,49 +168,68 @@ export default function TransportBar({
         </button>
       </div>
 
-      <div className="flex items-center gap-3 sm:gap-4 select-none">
-        <div className="flex items-center gap-2 text-xs font-mono">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 select-none">
+        <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
           <div className={cn(
-            "px-2.5 py-1.5 rounded-lg border flex items-center gap-1",
+            "min-h-[44px] px-1.5 rounded-xl border flex items-center gap-1",
             isDark ? "bg-white/5 border-white/10" : "bg-gray-100 border-gray-200"
           )}>
-            <span className={cn("font-sans font-medium", isDark ? "text-gray-400" : "text-slate-600")}>BPM:</span>
+            <button
+              type="button"
+              onClick={() => nudgeTempo(-1)}
+              aria-label="Decrease tempo"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <span className={cn("font-sans text-[11px] font-medium", isDark ? "text-gray-400" : "text-slate-600")}>BPM</span>
             <input
               type="number"
               min={30}
               max={300}
               value={tempo}
               onChange={(e) => setTempo?.(Math.max(30, Math.min(300, Number(e.target.value) || 120)))}
-              className={cn("w-14 bg-transparent font-bold outline-none", isDark ? "text-purple-400" : "text-purple-700")}
+              className={cn(
+                "w-11 text-center bg-transparent font-bold outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded",
+                isDark ? "text-arvdoul-purple-400" : "text-arvdoul-purple-700"
+              )}
               aria-label="Tempo in beats per minute"
             />
+            <button
+              type="button"
+              onClick={() => nudgeTempo(1)}
+              aria-label="Increase tempo"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <div className={cn(
-            "px-2.5 py-1.5 rounded-lg border",
+            "min-h-[44px] px-3 rounded-xl border flex items-center",
             isDark ? "bg-white/5 border-white/10 text-gray-300" : "bg-gray-100 border-gray-200 text-gray-700"
           )}>
-            <span className="font-bold">4/4 TIME</span>
+            <span className="font-bold">4/4</span>
           </div>
         </div>
 
-        <div className="flex items-end gap-0.5 h-6 px-2 py-1 rounded bg-black/40 border border-white/10">
+        <div className="flex items-end gap-0.5 h-11 px-2.5 py-2 rounded-xl bg-black/40 border border-white/10" aria-hidden="true">
           {(spectrum.length ? spectrum : new Array(8).fill(0)).map((value, i) => (
             <div
               key={i}
               className="w-1 rounded-full bg-gradient-to-t from-arvdoul-blue to-arvdoul-glow-magenta transition-all duration-75"
-              style={{ height: `${Math.max(2, (value / 255) * 18)}px` }}
+              style={{ height: `${Math.max(3, (value / 255) * 24)}px` }}
             />
           ))}
         </div>
 
         <div className={cn(
-          "px-2.5 py-1.5 rounded-lg border text-xs font-mono font-bold flex items-center gap-1.5",
+          "min-h-[44px] px-3 rounded-xl border text-xs font-mono tabular-nums font-bold flex items-center gap-1.5",
           isDark ? "bg-white/5 border-white/10 text-emerald-400" : "bg-gray-100 border-gray-200 text-emerald-600"
         )}>
-          <span className="text-[10px] text-gray-400 font-sans">LUFS:</span>
+          <span className={cn("text-[10px] font-sans", isDark ? "text-gray-400" : "text-slate-500")}>LUFS</span>
           <span>{lufsLabel}</span>
-          <span className="text-[10px] text-gray-400 font-sans">Peak:</span>
+          <span className={cn("text-[10px] font-sans ml-1", isDark ? "text-gray-400" : "text-slate-500")}>Peak</span>
           <span>{peakLabel}</span>
         </div>
       </div>

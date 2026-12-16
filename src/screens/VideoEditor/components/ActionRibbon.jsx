@@ -31,7 +31,7 @@ export default function ActionRibbon({
   const { isDark } = useTheme();
 
   return (
-    <div className="w-full overflow-x-auto py-1 scrollbar-none">
+    <div className="w-full overflow-x-auto py-0.5 scrollbar-none" role="toolbar" aria-label="Editing tools">
       <div className="flex items-center gap-1.5 sm:gap-2 min-w-max px-1">
         {ACTION_TOOLS.map((tool) => {
           const Icon = tool.icon;
@@ -43,12 +43,12 @@ export default function ActionRibbon({
               type="button"
               onClick={() => onSelectTool?.(tool.id)}
               aria-pressed={isActive}
-              className={`group flex flex-col items-center justify-center min-w-[62px] sm:min-w-[70px] py-2 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 select-none border ${
+              className={`group flex flex-col items-center justify-center min-w-[64px] min-h-[48px] sm:min-w-[72px] py-1.5 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 select-none border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 ${
                 isActive
                   ? 'bg-arvdoul-gradient text-white font-bold shadow-sm border-white/25 ring-1 ring-white/20'
                   : isDark
                     ? 'bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border-white/5'
-                    : 'bg-gray-100 hover:bg-gray-200 text-gray-700 hover:text-gray-900 border-gray-200/80'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-slate-200/80'
               }`}
             >
               <Icon
@@ -57,7 +57,7 @@ export default function ActionRibbon({
                     ? 'text-white'
                     : isDark
                       ? 'text-gray-300 group-hover:text-white'
-                      : 'text-gray-600 group-hover:text-gray-900'
+                      : 'text-slate-600 group-hover:text-slate-900'
                 }`}
               />
               <span className="text-[11px] sm:text-xs tracking-tight">{tool.label}</span>

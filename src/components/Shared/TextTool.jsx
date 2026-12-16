@@ -5,7 +5,7 @@
  * @requires React, framer-motion, lucide-react, prop-types
  */
 
-import { useState, useCallback, useMemo, memo } from "react";
+import { useState, useCallback, useMemo, useRef, useEffect, memo } from "react";
 import { useTheme } from '../../context/ThemeContext';
 import { tokens } from '../../design-system/tokens.js';
 import PropTypes from "prop-types";
@@ -72,9 +72,9 @@ const IconButton = memo(({
 }) => {
   const { isDark } = useTheme();
   const sizeClasses = {
-    sm: 'w-7 h-7',
-    md: 'w-8 h-8',
-    lg: 'w-10 h-10',
+    sm: 'w-9 h-9 relative after:content-[\'\'] after:absolute after:-inset-1',
+    md: 'w-10 h-10 relative after:content-[\'\'] after:absolute after:-inset-1',
+    lg: 'w-11 h-11',
   };
 
   return (
@@ -85,7 +85,7 @@ const IconButton = memo(({
       onClick={onClick}
       disabled={disabled}
       className={`
-        ${sizeClasses[size]} rounded-lg flex items-center justify-center transition-all duration-200
+        ${sizeClasses[size]} rounded-lg flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
         ${isActive
           ? 'bg-arvdoul-gradient text-white shadow-lg'
           : isDark
@@ -130,14 +130,14 @@ const Section = memo(({
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full flex items-center justify-between p-3 transition-colors ${isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'}`}
+        className={`min-h-[44px] w-full flex items-center justify-between p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple ${isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'}`}
         aria-expanded={expanded}
       >
         <div className="flex items-center gap-2">
           {Icon && <Icon className={`w-4 h-4 ${isDark ? 'text-white/60' : 'text-slate-500'}`} />}
           <span className={`text-sm font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>{title}</span>
           {badge && (
-            <span className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-full ${isDark ? 'bg-purple-500/30 text-purple-300' : 'bg-purple-100 text-arvdoul-purple'}`}>
+            <span className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-full tabular-nums ${isDark ? 'bg-arvdoul-purple/25 text-purple-200' : 'bg-arvdoul-purple/10 text-arvdoul-purple'}`}>
               {badge}
             </span>
           )}
@@ -188,6 +188,30 @@ const FontSelector = memo(({
   const { isDark } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   const filteredFonts = useMemo(() => {
     let fonts = POPULAR_FONTS;
@@ -200,17 +224,20 @@ const FontSelector = memo(({
   }, [searchQuery]);
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       {/* Selected font display */}
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between p-3 rounded-xl ${isDark ? 'bg-white/10 border-white/10 hover:bg-white/15' : 'bg-slate-100 border-slate-200 hover:bg-slate-200/70'} border transition-colors`}
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
+        aria-label={`Font family: ${fontFamily}`}
+        className={`min-h-[44px] w-full flex items-center justify-between p-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 border-white/10 hover:bg-white/15' : 'bg-slate-100 border-slate-200 hover:bg-slate-200/70'} border transition-colors`}
       >
         <span className={`text-sm truncate ${isDark ? 'text-white' : 'text-slate-900'}`} style={{ fontFamily }}>
           {fontFamily}
         </span>
-        <ChevronDown className={`w-4 h-4 ${isDark ? 'text-white/60' : 'text-slate-500'}`} />
+        <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''} ${isDark ? 'text-white/60' : 'text-slate-500'}`} />
       </button>
 
       {/* Font dropdown */}
@@ -220,37 +247,40 @@ const FontSelector = memo(({
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className={`absolute top-full left-0 right-0 mt-2 z-50 rounded-2xl border shadow-2xl overflow-hidden ${isDark ? 'bg-gray-900 border-white/20' : 'bg-white border-slate-200'}`}
+            className={`absolute top-full left-0 right-0 mt-2 z-50 rounded-2xl border shadow-2xl overflow-hidden ${isDark ? 'bg-[#0B1435] border-white/20' : 'bg-white border-slate-200'}`}
           >
             {/* Search */}
             <div className={`p-2 border-b ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
               <div className="relative">
                 <Search className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${isDark ? 'text-white/40' : 'text-slate-400'}`} />
-                <input aria-label="Search fonts..."
+                <input
+                  aria-label="Search fonts..."
                   type="text"
                   placeholder="Search fonts..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className={`w-full pl-9 pr-3 py-2 rounded-lg text-sm outline-none ${isDark ? 'bg-white/10 text-white placeholder-white/40' : 'bg-slate-100 text-slate-900 placeholder-slate-400'}`}
+                  className={`min-h-[44px] w-full pl-9 pr-3 py-2 rounded-lg text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white placeholder-white/40' : 'bg-slate-100 text-slate-900 placeholder-slate-400'}`}
                 />
               </div>
             </div>
 
             {/* Font list */}
-            <div className="max-h-64 overflow-y-auto">
+            <div role="listbox" aria-label="Font options" className="max-h-64 overflow-y-auto">
               {filteredFonts.map((font) => (
                 <button
                   type="button"
                   key={font}
+                  role="option"
+                  aria-selected={fontFamily === font}
                   onClick={() => {
                     onChange(font);
                     setIsOpen(false);
                     setSearchQuery('');
                   }}
                   className={`
-                    w-full px-4 py-2.5 text-left transition-colors
+                    min-h-[44px] w-full px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple
                     ${fontFamily === font
-                      ? isDark ? 'bg-purple-500/20 text-purple-300' : 'bg-purple-50 text-arvdoul-purple font-semibold'
+                      ? isDark ? 'bg-arvdoul-purple/20 text-purple-200 font-semibold' : 'bg-arvdoul-purple/10 text-arvdoul-purple font-semibold'
                       : isDark ? 'text-white hover:bg-white/10' : 'text-slate-800 hover:bg-slate-100'
                     }
                   `}
@@ -367,7 +397,7 @@ const TextTool = memo(({
             onKeyDown={(e) => {
               if (e.key === "Enter") onQuickAdd();
             }}
-            className={`flex-1 px-4 py-2.5 rounded-xl border focus:border-purple-500 outline-none text-sm transition-colors ${isDark ? 'bg-white/10 text-white placeholder-white/40 border-white/10' : 'bg-slate-100 text-slate-900 placeholder-slate-400 border-slate-200'}`}
+            className={`min-h-[44px] flex-1 px-4 py-2.5 rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple text-sm transition-colors ${isDark ? 'bg-white/10 text-white placeholder-white/40 border-white/10' : 'bg-slate-100 text-slate-900 placeholder-slate-400 border-slate-200'}`}
             aria-label="Quick text input"
           />
           <motion.button
@@ -376,7 +406,7 @@ const TextTool = memo(({
             whileTap={{ scale: 0.95 }}
             onClick={onQuickAdd}
             disabled={!quickText.trim()}
-            className="px-4 py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Plus className="w-4 h-4" />
             Add
@@ -399,7 +429,7 @@ const TextTool = memo(({
               type="text"
               value={selectedText.text || ''}
               onChange={(e) => handleUpdate({ text: e.target.value })}
-              className={`w-full px-4 py-3 rounded-xl border focus:border-purple-500 outline-none text-lg ${isDark ? 'bg-white/10 text-white border-white/10' : 'bg-slate-100 text-slate-900 border-slate-200'}`}
+              className={`min-h-[44px] w-full px-4 py-3 rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple text-lg ${isDark ? 'bg-white/10 text-white border-white/10' : 'bg-slate-100 text-slate-900 border-slate-200'}`}
               aria-label="Edit text content"
               placeholder="Enter text..."
             />
@@ -434,7 +464,7 @@ const TextTool = memo(({
                   max={300}
                   value={selectedText.fontSize || 48}
                   onChange={(e) => handleUpdate({ fontSize: Number(e.target.value) })}
-                  className="flex-1 accent-purple-500"
+                  className="flex-1 accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 />
               </div>
             </div>
@@ -516,8 +546,9 @@ const TextTool = memo(({
                     type="button"
                     key={color}
                     onClick={() => handleUpdate({ color }, true)}
+                    aria-pressed={selectedText.color === color}
                     className={`
-                      w-7 h-7 rounded-lg transition-transform hover:scale-110 border border-black/15 dark:border-white/15
+                      relative w-8 h-8 rounded-lg transition-transform hover:scale-110 border border-black/15 dark:border-white/15 after:content-[''] after:absolute after:-inset-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                       ${selectedText.color === color ? `ring-2 ring-arvdoul-purple ring-offset-2 ${isDark ? 'ring-offset-gray-900' : 'ring-offset-white'}` : ''}
                     `}
                     style={{ backgroundColor: color }}
@@ -539,7 +570,7 @@ const TextTool = memo(({
                 max={100}
                 value={selectedText.opacity ?? 100}
                 onChange={(e) => handleUpdate({ opacity: Number(e.target.value) })}
-                className="w-full accent-purple-500"
+                className="w-full accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               />
             </div>
 
@@ -555,7 +586,7 @@ const TextTool = memo(({
                 max={20}
                 value={selectedText.letterSpacing ?? 0}
                 onChange={(e) => handleUpdate({ letterSpacing: Number(e.target.value) })}
-                className="w-full accent-purple-500"
+                className="w-full accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               />
             </div>
 
@@ -572,7 +603,7 @@ const TextTool = memo(({
                 step={0.1}
                 value={selectedText.lineHeight ?? 1.2}
                 onChange={(e) => handleUpdate({ lineHeight: Number(e.target.value) })}
-                className="w-full accent-purple-500"
+                className="w-full accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               />
             </div>
 
@@ -594,7 +625,7 @@ const TextTool = memo(({
                   onChange={(e) =>
                     handleUpdate({ rotation: (Number(e.target.value) * Math.PI) / 180 })
                   }
-                  className="flex-1 accent-purple-500"
+                  className="flex-1 accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 />
               </div>
             </div>
@@ -615,10 +646,11 @@ const TextTool = memo(({
                 <button
                   type="button"
                   onClick={() => handleUpdate({ shadowEnabled: !selectedText.shadowEnabled }, true)}
+                  aria-pressed={!!selectedText.shadowEnabled}
                   className={`
-                    px-3 py-1 rounded-lg text-xs font-medium transition-colors
+                    min-h-[44px] min-w-[56px] px-3 py-1 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                     ${selectedText.shadowEnabled
-                      ? isDark ? 'bg-purple-500/30 text-purple-300' : 'bg-purple-100 text-arvdoul-purple'
+                      ? isDark ? 'bg-arvdoul-purple/25 text-purple-200 border border-arvdoul-purple/40' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
                       : isDark ? 'bg-white/10 text-white/60' : 'bg-slate-200 text-slate-600'
                     }
                   `}
@@ -635,7 +667,7 @@ const TextTool = memo(({
                         type="number"
                         value={selectedText.shadowX ?? 2}
                         onChange={(e) => handleUpdate({ shadowX: Number(e.target.value) })}
-                        className={`w-full px-2 py-1 rounded text-xs ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[36px] w-full px-2 py-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
                       />
                     </div>
                     <div>
@@ -644,7 +676,7 @@ const TextTool = memo(({
                         type="number"
                         value={selectedText.shadowY ?? 2}
                         onChange={(e) => handleUpdate({ shadowY: Number(e.target.value) })}
-                        className={`w-full px-2 py-1 rounded text-xs ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[36px] w-full px-2 py-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
                       />
                     </div>
                     <div>
@@ -653,7 +685,7 @@ const TextTool = memo(({
                         type="number"
                         value={selectedText.shadowBlur ?? 4}
                         onChange={(e) => handleUpdate({ shadowBlur: Number(e.target.value) })}
-                        className={`w-full px-2 py-1 rounded text-xs ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[36px] w-full px-2 py-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
                       />
                     </div>
                   </div>
@@ -663,7 +695,7 @@ const TextTool = memo(({
                       type="color"
                       value={selectedText.shadowColor?.replace(/rgba?\([^)]+\)/, '#000000') || '#000000'}
                       onChange={(e) => handleUpdate({ shadowColor: e.target.value }, true)}
-                      className="w-full h-8 rounded cursor-pointer"
+                      className="w-full h-9 rounded cursor-pointer"
                     />
                   </div>
                 </>
@@ -679,10 +711,11 @@ const TextTool = memo(({
                   onClick={() => handleUpdate({ 
                     strokeWidth: selectedText.strokeWidth > 0 ? 0 : 2 
                   }, true)}
+                  aria-pressed={selectedText.strokeWidth > 0}
                   className={`
-                    px-3 py-1 rounded-lg text-xs font-medium transition-colors
+                    min-h-[44px] min-w-[56px] px-3 py-1 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                     ${selectedText.strokeWidth > 0
-                      ? isDark ? 'bg-purple-500/30 text-purple-300' : 'bg-purple-100 text-arvdoul-purple'
+                      ? isDark ? 'bg-arvdoul-purple/25 text-purple-200 border border-arvdoul-purple/40' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
                       : isDark ? 'bg-white/10 text-white/60' : 'bg-slate-200 text-slate-600'
                     }
                   `}
@@ -723,7 +756,7 @@ const TextTool = memo(({
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={() => handleDeleteText?.(selectedText.id)}
-            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-colors font-medium"
+            className="min-h-[44px] w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-colors font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Trash2 className="w-4 h-4" />
             Delete Text

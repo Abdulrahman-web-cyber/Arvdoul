@@ -22,28 +22,31 @@ export default function TimelineToolbar({
   onZoomChange,
 }) {
   const { isDark } = useTheme();
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
   const neutralBtn = isDark
     ? 'text-gray-300 hover:text-white hover:bg-white/10'
-    : 'text-gray-700 hover:text-gray-900 hover:bg-gray-100';
+    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100';
   const disabledBtn = isDark
     ? 'text-gray-600 cursor-not-allowed opacity-50'
-    : 'text-gray-400 cursor-not-allowed opacity-50';
+    : 'text-slate-400 cursor-not-allowed opacity-50';
 
   return (
     <div
-      className={`flex items-center justify-between px-3 py-2 rounded-2xl border backdrop-blur-md ${
-        isDark ? 'bg-gray-950/80 border-white/10' : 'bg-white/90 border-gray-200'
+      role="toolbar"
+      aria-label="Timeline actions"
+      className={`flex items-center justify-between px-2.5 sm:px-3 py-1.5 rounded-2xl border backdrop-blur-md overflow-x-auto scrollbar-none gap-2 ${
+        isDark ? 'bg-[#080F2E]/85 border-white/10' : 'bg-white/95 border-slate-200'
       }`}
     >
       {/* Left Editing Tools */}
-      <div className="flex items-center gap-1 sm:gap-2">
+      <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
           aria-label="Undo edit"
           title="Undo (Ctrl+Z)"
-          className={`p-1.5 rounded-lg transition-colors ${canUndo ? neutralBtn : disabledBtn}`}
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${canUndo ? neutralBtn : disabledBtn}`}
         >
           <Undo2 className="w-4 h-4" />
         </button>
@@ -54,12 +57,12 @@ export default function TimelineToolbar({
           disabled={!canRedo}
           aria-label="Redo edit"
           title="Redo (Ctrl+Shift+Z)"
-          className={`p-1.5 rounded-lg transition-colors ${canRedo ? neutralBtn : disabledBtn}`}
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${canRedo ? neutralBtn : disabledBtn}`}
         >
           <Redo2 className="w-4 h-4" />
         </button>
 
-        <div className={`w-[1px] h-4 mx-1 ${isDark ? 'bg-white/15' : 'bg-gray-200'}`} />
+        <div className={`w-[1px] h-5 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-slate-200'}`} />
 
         {/* Delete Selection */}
         <button
@@ -68,7 +71,7 @@ export default function TimelineToolbar({
           disabled={!hasSelection}
           aria-label="Delete selected clip"
           title="Delete selected clip (Delete/Backspace)"
-          className={`p-1.5 rounded-lg transition-colors ${
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${
             hasSelection
               ? 'text-rose-500 hover:bg-rose-500/20'
               : disabledBtn
@@ -85,7 +88,7 @@ export default function TimelineToolbar({
           disabled={!hasSelection}
           aria-label="Split clip at playhead"
           title="Split clip at playhead (S)"
-          className={`p-1.5 rounded-lg transition-colors active:scale-95 ${
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors active:scale-95 ${focusRing} ${
             hasSelection
               ? isDark
                 ? 'text-indigo-300 hover:text-white hover:bg-indigo-600/30'
@@ -103,7 +106,7 @@ export default function TimelineToolbar({
           disabled={!hasSelection}
           aria-label="Duplicate selected clip"
           title="Duplicate selected clip"
-          className={`p-1.5 rounded-lg transition-colors ${
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${
             hasSelection
               ? isDark
                 ? 'text-cyan-300 hover:bg-cyan-500/20'
@@ -116,16 +119,17 @@ export default function TimelineToolbar({
       </div>
 
       {/* Right Tools: Magnet, Zoom Controls */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         {/* Magnet / Snap */}
         <button
           type="button"
           onClick={onToggleMagnet}
+          aria-pressed={isMagnetOn}
           aria-label={isMagnetOn ? 'Disable snapping' : 'Enable snapping'}
           title={isMagnetOn ? 'Snapping Enabled (M)' : 'Snapping Disabled'}
-          className={`p-1.5 rounded-lg transition-colors ${
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${
             isMagnetOn
-              ? 'text-purple-500 bg-purple-500/20 ring-1 ring-purple-500/30'
+              ? 'text-arvdoul-purple-400 bg-arvdoul-purple-500/20 ring-1 ring-arvdoul-purple-500/30'
               : neutralBtn
           }`}
         >
@@ -138,7 +142,7 @@ export default function TimelineToolbar({
           onClick={() => onZoomChange?.(Math.max(0.5, Number((zoomLevel - 0.25).toFixed(2))))}
           aria-label="Zoom out timeline"
           title="Zoom Out Timeline"
-          className={`p-1 rounded-lg transition-colors ${neutralBtn}`}
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${neutralBtn}`}
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
@@ -152,8 +156,8 @@ export default function TimelineToolbar({
           step="0.1"
           value={zoomLevel}
           onChange={(e) => onZoomChange?.(parseFloat(e.target.value))}
-          className={`w-16 sm:w-28 h-1.5 rounded-lg appearance-none cursor-pointer accent-purple-500 ${
-            isDark ? 'bg-white/20' : 'bg-gray-200'
+          className={`w-16 sm:w-28 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${
+            isDark ? 'bg-white/20' : 'bg-slate-200'
           }`}
         />
 
@@ -163,10 +167,19 @@ export default function TimelineToolbar({
           onClick={() => onZoomChange?.(Math.min(3, Number((zoomLevel + 0.25).toFixed(2))))}
           aria-label="Zoom in timeline"
           title="Zoom In Timeline"
-          className={`p-1 rounded-lg transition-colors ${neutralBtn}`}
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${neutralBtn}`}
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
+
+        <span
+          aria-label="Timeline zoom percentage"
+          className={`hidden sm:inline-block min-w-[3.25rem] text-right text-[11px] font-mono tabular-nums font-semibold ${
+            isDark ? 'text-gray-400' : 'text-slate-600'
+          }`}
+        >
+          {Math.round(zoomLevel * 100)}%
+        </span>
       </div>
     </div>
   );

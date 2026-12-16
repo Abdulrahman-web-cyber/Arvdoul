@@ -1046,6 +1046,7 @@ function PostCardContent({
   initialIsFollower = null,
   vibeRing = null,
   deferViewerHydration = false,
+  enableRealtimeStats = false,
 }) {
   const { theme } = useTheme();
   const { userProfile: authUserProfile } = useAuth();
@@ -1396,10 +1397,10 @@ function PostCardContent({
     return () => { cancelled = true; };
   }, [ui.showGiftPicker, uid]);
 
-  // Live stats only while the card is on screen.
+  // Live stats listener only when explicitly enabled (e.g. PostDetails) while visible.
   const lastSyncedStatsRef = useRef({});
   useEffect(() => {
-    if (!postId || !isVisible || typeof firestoreService.subscribeToPostStats !== 'function') return undefined;
+    if (!postId || !isVisible || !enableRealtimeStats || typeof firestoreService.subscribeToPostStats !== 'function') return undefined;
     let active = true;
     const unsub = firestoreService.subscribeToPostStats(postId, (stats) => {
       if (!active) return;
@@ -1426,7 +1427,7 @@ function PostCardContent({
       active = false;
       if (typeof unsub === 'function') unsub();
     };
-  }, [postId, isVisible, dispatchGuardedStats]);
+  }, [postId, isVisible, enableRealtimeStats, dispatchGuardedStats]);
 
   // Cross-surface mutations (a comment added from the drawer, an edit, a poll
   // vote) arrive as window events. The card previously ignored them, so its

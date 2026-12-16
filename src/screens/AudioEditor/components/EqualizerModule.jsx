@@ -6,7 +6,7 @@
 // reads the engine's measured output — it is never animated with random values.
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Power, ChevronDown } from 'lucide-react';
+import { Power, ChevronDown, RotateCcw } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { audioStudioEngine } from '../audioEngine';
 import { EQ_PRESET_NAMES, getPresetBands, EQ_RANGES } from '../audioPresets';
@@ -28,8 +28,27 @@ export default function EqualizerModule({
   const [meter, setMeter] = useState({ peakDb: -Infinity, momentaryLufs: null });
 
   const canvasRef = useRef(null);
+  const presetsMenuRef = useRef(null);
   const isDraggingRef = useRef(false);
   const dragBandIndexRef = useRef(null);
+
+  useEffect(() => {
+    if (!showPresets) return undefined;
+    const handlePointerDown = (e) => {
+      if (presetsMenuRef.current && !presetsMenuRef.current.contains(e.target)) {
+        setShowPresets(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowPresets(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showPresets]);
 
   useEffect(() => {
     if (!isPlaying) {
@@ -68,6 +87,7 @@ export default function EqualizerModule({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     const width = canvas.width;
     const height = canvas.height;
 
@@ -77,7 +97,7 @@ export default function EqualizerModule({
     ctx.lineWidth = 1;
 
     const freqMarkers = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
-    ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.3)' : 'rgba(0, 0, 0, 0.4)';
+    ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.45)';
     ctx.font = '9px monospace';
 
     freqMarkers.forEach((f) => {
@@ -191,7 +211,7 @@ export default function EqualizerModule({
         if (i !== dragBandIndexRef.current) return b;
         return {
           ...b,
-          freq: b.type === 'HPF' ? Math.min(300, newFreq) : b.type === 'LPF' ? Math.max(8000, newFreq) : newFreq,
+          freq: b.type === 'HPF' ? Math.min(300, Math.max(minFreq, newFreq)) : b.type === 'LPF' ? Math.max(8000, Math.min(maxFreq, newFreq)) : newFreq,
           gain: b.type === 'HPF' || b.type === 'LPF' ? 0 : Math.max(-12, Math.min(12, newGain)),
         };
       })
@@ -215,6 +235,21 @@ export default function EqualizerModule({
     setShowPresets(false);
   };
 
+  const updateActiveBand = (patch) => {
+    setBands((prev) => prev.map((b, idx) => (idx === activeBandIndex ? { ...b, ...patch } : b)));
+  };
+
+  const resetActiveBand = () => {
+    const flat = getPresetBands('Flat');
+    const target = flat[activeBandIndex];
+    if (!target) return;
+    updateActiveBand({ freq: target.freq, gain: target.gain, q: target.q });
+  };
+
+  const activeBand = bands[activeBandIndex] || bands[0];
+  const activeMinFreq = activeBand?.type === 'LPF' ? 8000 : minFreq;
+  const activeMaxFreq = activeBand?.type === 'HPF' ? 300 : maxFreq;
+
   const lufsLabel = meter.momentaryLufs === null ? '—' : meter.momentaryLufs.toFixed(1);
   const peakLabel = Number.isFinite(meter.peakDb) ? meter.peakDb.toFixed(1) : '—';
   const meterPercent = meter.momentaryLufs === null
@@ -226,33 +261,45 @@ export default function EqualizerModule({
       "rounded-2xl border p-4 transition-colors",
       isDark ? "bg-[#03071B]/90 border-white/10" : "bg-white border-gray-200 shadow-sm"
     )}>
-      <div className="flex items-center justify-between gap-2 border-b pb-3 mb-4 overflow-x-auto scrollbar-hide border-inherit">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 mb-4 border-inherit">
         <div className="text-xs font-bold uppercase tracking-wider text-gray-400">
-          Parametric EQ · {bands.length} bands
+          Parametric EQ · <span className="tabular-nums">{bands.length} bands</span>
         </div>
 
-        <div className="flex items-center gap-2 relative">
+        <div className="flex items-center gap-2 relative" ref={presetsMenuRef}>
           <button
+            type="button"
             onClick={() => setShowPresets((s) => !s)}
+            aria-expanded={showPresets}
+            aria-haspopup="menu"
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-medium cursor-pointer",
-              isDark ? "bg-white/5 border-white/10 text-gray-300" : "bg-gray-50 border-gray-200 text-gray-700"
+              "min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              isDark ? "bg-white/5 border-white/10 text-gray-200 hover:bg-white/10" : "bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100"
             )}
           >
             <span>Preset: {presetName}</span>
-            <ChevronDown className="w-3.5 h-3.5 opacity-60" />
+            <ChevronDown className={cn("w-3.5 h-3.5 opacity-60 transition-transform", showPresets && "rotate-180")} aria-hidden="true" />
           </button>
 
           {showPresets && (
-            <div className={cn(
-              "absolute right-0 top-full mt-1 w-44 rounded-xl border p-1.5 shadow-2xl z-40",
-              isDark ? "bg-[#060B24]/95 border-white/10 text-white" : "bg-white border-gray-200 text-gray-900"
-            )}>
+            <div
+              role="menu"
+              aria-label="EQ presets"
+              className={cn(
+                "absolute right-12 top-full mt-1.5 w-48 rounded-xl border p-1.5 shadow-2xl z-40",
+                isDark ? "bg-[#080F2E] border-white/15 text-white" : "bg-white border-gray-200 text-gray-900"
+              )}
+            >
               {EQ_PRESET_NAMES.map((name) => (
                 <button
+                  type="button"
+                  role="menuitem"
                   key={name}
                   onClick={() => applyPreset(name)}
-                  className="w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-purple-600/20 cursor-pointer"
+                  className={cn(
+                    "w-full min-h-[44px] text-left px-3 rounded-lg text-xs font-semibold hover:bg-arvdoul-purple-500/15 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                    presetName === name && "text-arvdoul-purple-400"
+                  )}
                 >
                   {name}
                 </button>
@@ -261,16 +308,19 @@ export default function EqualizerModule({
           )}
 
           <button
+            type="button"
             onClick={() => setEqEnabled(!eqEnabled)}
+            aria-label="Toggle EQ Power"
+            aria-pressed={eqEnabled}
             className={cn(
-              "w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer",
+              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
               eqEnabled
                 ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
                 : "bg-gray-700/20 text-gray-500 border border-gray-600/30"
             )}
             title="Toggle EQ Power"
           >
-            <Power className="w-3.5 h-3.5" />
+            <Power className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -293,41 +343,126 @@ export default function EqualizerModule({
             />
           </div>
 
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {bands.map((b, idx) => {
               const isSel = idx === activeBandIndex;
               return (
-                <div
+                <button
+                  type="button"
                   key={b.id}
+                  aria-pressed={isSel}
                   onClick={() => setActiveBandIndex(idx)}
                   className={cn(
-                    "p-2.5 rounded-xl border text-center cursor-pointer transition-all",
+                    "min-h-[44px] p-2.5 rounded-xl border text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
                     isSel
                       ? "ring-1 ring-arvdoul-purple border-arvdoul-purple bg-arvdoul-purple/10"
                       : isDark
-                      ? "bg-white/5 border-white/5 hover:border-white/20"
+                      ? "bg-white/5 border-white/10 hover:border-white/25"
                       : "bg-gray-50 border-gray-200 hover:border-gray-300"
                   )}
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded text-white" style={{ backgroundColor: b.color }}>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded text-white tabular-nums" style={{ backgroundColor: b.color }}>
                       {b.id}
                     </span>
                     <span className="text-[10px] font-semibold text-gray-400">{b.type}</span>
                   </div>
-                  <div className="text-xs font-bold truncate">
+                  <div className="text-xs font-bold truncate tabular-nums">
                     {b.freq >= 1000 ? `${(b.freq / 1000).toFixed(1)} kHz` : `${b.freq} Hz`}
                   </div>
                   <div className={cn(
-                    "text-[11px] font-medium mt-0.5",
+                    "text-[11px] font-medium mt-0.5 tabular-nums",
                     b.gain > 0 ? "text-emerald-400" : b.gain < 0 ? "text-amber-400" : "text-gray-400"
                   )}>
                     {b.gain > 0 ? `+${b.gain}` : b.gain} dB
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
+
+          {activeBand && (
+            <div className={cn(
+              "rounded-xl border p-3 flex flex-wrap items-center gap-4",
+              isDark ? "bg-white/[0.03] border-white/10" : "bg-slate-50 border-slate-200"
+            )}>
+              <div className="flex-1 min-w-[140px]">
+                <div className="flex items-center justify-between text-[11px] mb-1">
+                  <span className="text-gray-400 font-medium">Band {activeBand.id} Frequency</span>
+                  <span className="font-mono tabular-nums font-bold">
+                    {activeBand.freq >= 1000 ? `${(activeBand.freq / 1000).toFixed(2)} kHz` : `${activeBand.freq} Hz`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label={`Band ${activeBand.id} Frequency`}
+                  min={activeMinFreq}
+                  max={activeMaxFreq}
+                  step={activeBand.freq >= 1000 ? 50 : 5}
+                  value={activeBand.freq}
+                  disabled={!eqEnabled}
+                  onChange={(e) => updateActiveBand({ freq: Number(e.target.value) })}
+                  className="w-full h-1.5 accent-arvdoul-purple cursor-pointer disabled:opacity-40"
+                />
+              </div>
+
+              {activeBand.type === 'Bell' && (
+                <>
+                  <div className="flex-1 min-w-[130px]">
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="text-gray-400 font-medium">Gain</span>
+                      <span className="font-mono tabular-nums font-bold">
+                        {activeBand.gain > 0 ? `+${activeBand.gain}` : activeBand.gain} dB
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={`Band ${activeBand.id} Gain`}
+                      min={minGain}
+                      max={maxGain}
+                      step={0.5}
+                      value={activeBand.gain}
+                      disabled={!eqEnabled}
+                      onChange={(e) => updateActiveBand({ gain: Number(e.target.value) })}
+                      className="w-full h-1.5 accent-arvdoul-purple cursor-pointer disabled:opacity-40"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-[110px]">
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="text-gray-400 font-medium">Q Width</span>
+                      <span className="font-mono tabular-nums font-bold">{Number(activeBand.q ?? 1).toFixed(1)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={`Band ${activeBand.id} Q Width`}
+                      min={0.3}
+                      max={6}
+                      step={0.1}
+                      value={activeBand.q ?? 1}
+                      disabled={!eqEnabled}
+                      onChange={(e) => updateActiveBand({ q: Number(e.target.value) })}
+                      className="w-full h-1.5 accent-arvdoul-indigo cursor-pointer disabled:opacity-40"
+                    />
+                  </div>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={resetActiveBand}
+                disabled={!eqEnabled}
+                aria-label={`Reset Band ${activeBand.id}`}
+                className={cn(
+                  "min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                  isDark ? "border-white/10 hover:bg-white/10 text-gray-300" : "border-slate-200 hover:bg-slate-200 text-slate-700"
+                )}
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div className={cn(
@@ -336,7 +471,7 @@ export default function EqualizerModule({
         )}>
           <div>
             <div className="text-xs font-bold tracking-wider uppercase mb-1 text-gray-500">Master Loudness</div>
-            <div className={cn("flex items-center justify-between text-xs mb-3", isDark ? "text-gray-400" : "text-slate-600")}>
+            <div className={cn("flex items-center justify-between text-xs mb-3 tabular-nums", isDark ? "text-gray-400" : "text-slate-600")}>
               <span>True Peak: <strong className={isDark ? "text-white" : "text-slate-900"}>{peakLabel} dB</strong></span>
             </div>
 
@@ -351,13 +486,13 @@ export default function EqualizerModule({
                   />
                 </div>
                 <span className={cn("text-[10px] font-mono", isDark ? "text-gray-400" : "text-slate-600")}>Master</span>
-                <span className={cn("text-[10px] font-mono font-bold", isDark ? "text-white" : "text-slate-900")}>{lufsLabel}</span>
+                <span className={cn("text-[10px] font-mono tabular-nums font-bold", isDark ? "text-white" : "text-slate-900")}>{lufsLabel}</span>
               </div>
             </div>
           </div>
 
           <div className={cn("pt-2 border-t text-center", isDark ? "border-white/10" : "border-slate-200")}>
-            <span className={cn("text-[11px] font-semibold", isDark ? "text-purple-400" : "text-purple-700")}>Target: -14 LUFS (Online)</span>
+            <span className={cn("text-[11px] font-semibold tabular-nums", isDark ? "text-arvdoul-purple-400" : "text-arvdoul-purple-700")}>Target: -14 LUFS</span>
           </div>
         </div>
       </div>

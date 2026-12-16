@@ -1,6 +1,6 @@
 // src/screens/VideoEditor/components/LayersPanel.jsx
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import PropTypes from 'prop-types';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -27,6 +27,26 @@ export default function LayersPanel({
 }) {
   const [activeMenuId, setActiveMenuId] = useState(null);
   const { isDark } = useTheme();
+  const panelRef = useRef(null);
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+
+  useEffect(() => {
+    if (!activeMenuId) return;
+    const onPointerDown = (e) => {
+      if (panelRef.current && !panelRef.current.contains(e.target)) {
+        setActiveMenuId(null);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setActiveMenuId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeMenuId]);
 
   const getLayerIcon = (type) => {
     switch (type) {
@@ -35,7 +55,7 @@ export default function LayersPanel({
       case 'text':
         return <Type className="w-3.5 h-3.5 text-emerald-400" />;
       case 'overlay':
-        return <ImageIcon className="w-3.5 h-3.5 text-purple-400" />;
+        return <ImageIcon className="w-3.5 h-3.5 text-arvdoul-purple-400" />;
       case 'sticker':
         return <Star className="w-3.5 h-3.5 text-amber-400" />;
       case 'adjustment':
@@ -49,18 +69,19 @@ export default function LayersPanel({
 
   return (
     <div
+      ref={panelRef}
       className={`relative flex flex-col justify-between w-full h-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl overflow-hidden ${
-        isDark ? 'bg-gray-950/80 border-white/10' : 'bg-white/90 border-gray-200'
+        isDark ? 'bg-[#080F2E]/90 border-white/10' : 'bg-white/95 border-slate-200'
       }`}
     >
       {/* Panel Header */}
-      <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
+      <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
         <div className="flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-purple-400" />
-          <span className={`text-xs sm:text-sm font-bold tracking-wide ${isDark ? 'text-white' : 'text-gray-900'}`}>
+          <Sliders className="w-4 h-4 text-arvdoul-purple-400" />
+          <span className={`text-xs sm:text-sm font-bold tracking-wide ${isDark ? 'text-white' : 'text-slate-900'}`}>
             Layers
           </span>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${isDark ? 'bg-white/10 text-gray-300' : 'bg-gray-100 text-gray-700'}`}>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${isDark ? 'bg-white/10 text-gray-300' : 'bg-slate-100 text-slate-700'}`}>
             {layers.length}
           </span>
         </div>
@@ -70,8 +91,8 @@ export default function LayersPanel({
           onClick={onAddLayer}
           aria-label="Add new track"
           title="Add New Track"
-          className={`w-7 h-7 rounded-full flex items-center justify-center transition-all active:scale-95 shadow-sm ${
-            isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-800'
+          className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all active:scale-95 shadow-sm ${focusRing} ${
+            isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
           }`}
         >
           <Plus className="w-4 h-4" />
@@ -101,11 +122,11 @@ export default function LayersPanel({
                 className={`group relative flex items-center justify-between p-2 rounded-xl transition-all duration-150 cursor-pointer border ${
                   isSelected
                     ? isDark
-                      ? 'bg-gradient-to-r from-purple-900/60 to-indigo-900/40 border-purple-500/80 shadow-sm ring-1 ring-purple-400/40'
-                      : 'bg-purple-50 border-purple-400 shadow-sm ring-1 ring-purple-300'
+                      ? 'bg-gradient-to-r from-arvdoul-purple-900/50 to-indigo-900/40 border-arvdoul-purple-500/80 shadow-sm ring-1 ring-arvdoul-purple-400/40'
+                      : 'bg-arvdoul-purple-500/10 border-arvdoul-purple-400 shadow-sm ring-1 ring-arvdoul-purple-400/30'
                     : isDark
                       ? 'bg-white/5 hover:bg-white/10 border-white/5 text-gray-300'
-                      : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700'
+                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                 }`}
               >
                 {/* Left: Drag Handle & Thumbnail / Type Icon */}
@@ -115,7 +136,7 @@ export default function LayersPanel({
                   </div>
 
                   {/* Thumbnail or Icon Box */}
-                  <div className={`w-8 h-8 rounded-lg overflow-hidden border flex items-center justify-center shrink-0 ${isDark ? 'bg-black/50 border-white/10' : 'bg-gray-200/70 border-gray-200'}`}>
+                  <div className={`w-8 h-8 rounded-lg overflow-hidden border flex items-center justify-center shrink-0 ${isDark ? 'bg-black/50 border-white/10' : 'bg-slate-200/70 border-slate-200'}`}>
                     {layer.thumbnail ? (
                       <LazyImage
                         src={layer.thumbnail}
@@ -129,32 +150,33 @@ export default function LayersPanel({
 
                   {/* Name & Duration */}
                   <div className="min-w-0">
-                    <div className={`text-xs font-semibold truncate flex items-center gap-1 ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                    <div className={`text-xs font-semibold truncate flex items-center gap-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
                       <span className="truncate">{layer.title || layer.text || layer.emoji || `Layer ${index + 1}`}</span>
                       {layer.locked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                     </div>
-                    <div className="text-[10px] text-gray-400 font-mono">
+                    <div className="text-[10px] text-gray-400 font-mono tabular-nums">
                       {layer.durationText || formatMinutesSeconds(layer.duration || 0)}
                     </div>
                   </div>
                 </div>
 
                 {/* Right: Visibility & Options Menu */}
-                <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                   {/* Visibility Toggle */}
                   <button
                     type="button"
                     onClick={() => onToggleVisibility?.(layer.id)}
+                    aria-pressed={layer.visible !== false}
                     aria-label={layer.visible !== false ? 'Hide Layer' : 'Show Layer'}
                     title={layer.visible !== false ? 'Hide Layer' : 'Show Layer'}
-                    className={`p-1 rounded-md transition-colors ${
+                    className={`min-w-[36px] min-h-[44px] flex items-center justify-center rounded-lg transition-colors ${focusRing} ${
                       layer.visible !== false
                         ? isDark
                           ? 'text-gray-400 hover:text-white'
-                          : 'text-gray-500 hover:text-gray-900'
+                          : 'text-slate-500 hover:text-slate-900'
                         : isDark
                           ? 'text-gray-600 bg-white/5'
-                          : 'text-gray-400 bg-gray-200/60'
+                          : 'text-slate-400 bg-slate-200/60'
                     }`}
                   >
                     {layer.visible !== false ? (
@@ -169,85 +191,95 @@ export default function LayersPanel({
                     <button
                       type="button"
                       onClick={() => setActiveMenuId(isMenuOpen ? null : layer.id)}
+                      aria-expanded={isMenuOpen}
+                      aria-haspopup="menu"
                       aria-label="Layer options"
-                      className={`p-1 rounded-md transition-colors ${isDark ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'}`}
+                      className={`min-w-[36px] min-h-[44px] flex items-center justify-center rounded-lg transition-colors ${focusRing} ${
+                        isDark ? 'text-gray-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                      }`}
                     >
                       <MoreHorizontal className="w-3.5 h-3.5" />
                     </button>
 
                     {isMenuOpen && (
                       <div
-                        className={`absolute right-0 top-full mt-1 w-36 rounded-xl backdrop-blur-xl border shadow-2xl p-1 z-50 ${
-                          isDark ? 'bg-gray-900/95 border-white/15' : 'bg-white/95 border-gray-200'
+                        role="menu"
+                        className={`absolute right-0 top-full mt-1 w-40 rounded-xl backdrop-blur-xl border shadow-2xl p-1 z-50 ${
+                          isDark ? 'bg-[#080F2E] border-white/15' : 'bg-white border-slate-200'
                         }`}
                       >
                         {index > 0 && (
                           <button
                             type="button"
+                            role="menuitem"
                             onClick={() => {
                               onMoveLayer?.(layer.id, -1);
                               setActiveMenuId(null);
                             }}
-                            className={`w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-lg text-left ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-gray-700 hover:bg-gray-100'}`}
+                            className={`w-full min-h-[44px] flex items-center gap-2 px-2.5 py-2 text-xs rounded-lg text-left ${focusRing} ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'}`}
                           >
-                            <ArrowUp className="w-3 h-3 text-indigo-400" />
+                            <ArrowUp className="w-3.5 h-3.5 text-indigo-400" />
                             <span>Bring Forward</span>
                           </button>
                         )}
                         {index < layers.length - 1 && (
                           <button
                             type="button"
+                            role="menuitem"
                             onClick={() => {
                               onMoveLayer?.(layer.id, 1);
                               setActiveMenuId(null);
                             }}
-                            className={`w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-lg text-left ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-gray-700 hover:bg-gray-100'}`}
+                            className={`w-full min-h-[44px] flex items-center gap-2 px-2.5 py-2 text-xs rounded-lg text-left ${focusRing} ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'}`}
                           >
-                            <ArrowDown className="w-3 h-3 text-indigo-400" />
+                            <ArrowDown className="w-3.5 h-3.5 text-indigo-400" />
                             <span>Send Backward</span>
                           </button>
                         )}
                         <button
                           type="button"
+                          role="menuitem"
                           onClick={() => {
                             onDuplicateLayer?.(layer.id);
                             setActiveMenuId(null);
                           }}
-                          className={`w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-lg text-left ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-gray-700 hover:bg-gray-100'}`}
+                          className={`w-full min-h-[44px] flex items-center gap-2 px-2.5 py-2 text-xs rounded-lg text-left ${focusRing} ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'}`}
                         >
-                          <Copy className="w-3 h-3 text-cyan-400" />
+                          <Copy className="w-3.5 h-3.5 text-cyan-400" />
                           <span>Duplicate</span>
                         </button>
                         <button
                           type="button"
+                          role="menuitem"
                           onClick={() => {
                             onToggleLock?.(layer.id);
                             setActiveMenuId(null);
                           }}
-                          className={`w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-lg text-left ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-gray-700 hover:bg-gray-100'}`}
+                          className={`w-full min-h-[44px] flex items-center gap-2 px-2.5 py-2 text-xs rounded-lg text-left ${focusRing} ${isDark ? 'text-gray-300 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'}`}
                         >
                           {layer.locked ? (
                             <>
-                              <Unlock className="w-3 h-3 text-amber-400" />
+                              <Unlock className="w-3.5 h-3.5 text-amber-400" />
                               <span>Unlock</span>
                             </>
                           ) : (
                             <>
-                              <Lock className="w-3 h-3 text-amber-400" />
+                              <Lock className="w-3.5 h-3.5 text-amber-400" />
                               <span>Lock</span>
                             </>
                           )}
                         </button>
-                        <div className={`border-t my-1 ${isDark ? 'border-white/10' : 'border-gray-200'}`} />
+                        <div className={`border-t my-1 ${isDark ? 'border-white/10' : 'border-slate-200'}`} />
                         <button
                           type="button"
+                          role="menuitem"
                           onClick={() => {
                             onDeleteLayer?.(layer.id);
                             setActiveMenuId(null);
                           }}
-                          className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-rose-400 hover:bg-rose-500/20 rounded-lg text-left"
+                          className={`w-full min-h-[44px] flex items-center gap-2 px-2.5 py-2 text-xs text-rose-400 hover:bg-rose-500/20 rounded-lg text-left ${focusRing}`}
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-3.5 h-3.5" />
                           <span>Delete</span>
                         </button>
                       </div>
@@ -261,10 +293,10 @@ export default function LayersPanel({
       </div>
 
       {/* Bottom Opacity Slider */}
-      <div className={`pt-3 border-t ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
-        <div className={`flex items-center justify-between text-xs mb-1 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+      <div className={`pt-3 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+        <div className={`flex items-center justify-between text-xs mb-1 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
           <span className="font-semibold">Opacity</span>
-          <span className="font-mono text-purple-400 font-bold">{Math.round(opacity)}%</span>
+          <span className="font-mono tabular-nums text-arvdoul-purple-400 font-bold">{Math.round(opacity)}%</span>
         </div>
         <input
           aria-label="Opacity"
@@ -273,7 +305,7 @@ export default function LayersPanel({
           max="100"
           value={opacity}
           onChange={(e) => onOpacityChange?.(parseInt(e.target.value, 10))}
-          className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-purple-500 ${isDark ? 'bg-white/20' : 'bg-gray-200'}`}
+          className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-200'}`}
         />
       </div>
     </div>

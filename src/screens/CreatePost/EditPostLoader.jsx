@@ -178,6 +178,7 @@ export default function EditPostLoader() {
     }
 
     if (audioFile || audioDataUrl || audioBlob) {
+      if (draftId) return;
       let active = true;
       (async () => {
         let resolvedFile = audioFile || null;
@@ -235,7 +236,7 @@ export default function EditPostLoader() {
             : [],
         });
         dispatch({ type: 'SET_CONTENT_READY', payload: Boolean(resolvedFile || localUrl) });
-        if (title) dispatch({ type: 'SET_CONTENT', payload: `${title} ` });
+        if (title && !stateRef.current?.content) dispatch({ type: 'SET_CONTENT', payload: `${title} ` });
         dispatch({ type: 'SET_POST_TYPE', payload: 'audio' });
         dispatch({ type: 'SET_STEP', payload: 2 });
       })();

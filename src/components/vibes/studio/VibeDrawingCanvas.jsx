@@ -118,7 +118,7 @@ export function VibeDrawingToolbar({
   onDone,
 }) {
   return (
-    <div className="p-3.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3">
+    <div className="p-3.5 rounded-2xl bg-[#03071B]/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5">
           <button
@@ -127,7 +127,7 @@ export function VibeDrawingToolbar({
             aria-label="Freehand brush"
             aria-pressed={brushMode === 'draw'}
             className={cn(
-              'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer',
+              'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
               brushMode === 'draw' ? 'text-white' : 'bg-white/10 text-white/75 hover:bg-white/15'
             )}
             style={brushMode === 'draw' ? { background: BRAND_GRADIENT } : undefined}
@@ -142,7 +142,7 @@ export function VibeDrawingToolbar({
             aria-label="Eraser brush"
             aria-pressed={brushMode === 'eraser'}
             className={cn(
-              'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer',
+              'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
               brushMode === 'eraser' ? 'text-white' : 'bg-white/10 text-white/75 hover:bg-white/15'
             )}
             style={brushMode === 'eraser' ? { background: BRAND_GRADIENT } : undefined}
@@ -158,7 +158,7 @@ export function VibeDrawingToolbar({
             onClick={onUndo}
             disabled={!canUndo}
             aria-label="Undo stroke"
-            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           >
             <Undo2 className="w-4 h-4" />
           </button>
@@ -167,7 +167,7 @@ export function VibeDrawingToolbar({
             onClick={onRedo}
             disabled={!canRedo}
             aria-label="Redo stroke"
-            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           >
             <Redo2 className="w-4 h-4" />
           </button>
@@ -176,7 +176,7 @@ export function VibeDrawingToolbar({
             onClick={onClear}
             disabled={!hasPaths}
             aria-label="Clear drawing"
-            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-35 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           >
             <Trash2 className="w-4 h-4" />
           </button>
@@ -184,7 +184,7 @@ export function VibeDrawingToolbar({
             type="button"
             onClick={onDone}
             aria-label="Finish drawing"
-            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Done</span>
@@ -200,9 +200,10 @@ export function VibeDrawingToolbar({
             <button
               type="button"
               key={b.id}
+              aria-pressed={brushSize === b.size}
               onClick={() => onBrushSizeChange(b.size)}
               className={cn(
-                'min-h-[44px] px-3 py-1 rounded-xl text-[11px] font-bold border cursor-pointer',
+                'min-h-[44px] px-3 py-1 rounded-xl text-[11px] font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                 brushSize === b.size
                   ? 'border-white bg-white/20 text-white'
                   : 'border-white/15 bg-white/5 text-white/70 hover:bg-white/10'
@@ -222,9 +223,10 @@ export function VibeDrawingToolbar({
               type="button"
               key={hex}
               aria-label={`Select color ${hex}`}
+              aria-pressed={brushColor === hex}
               onClick={() => onBrushColorChange(hex)}
               className={cn(
-                'min-w-[44px] min-h-[44px] p-2 rounded-full flex items-center justify-center shrink-0 cursor-pointer'
+                'min-w-[44px] min-h-[44px] p-2 rounded-full flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500'
               )}
             >
               <span

@@ -63,14 +63,26 @@ export default function SponsoredPostCard({
   const [showMenu, setShowMenu] = useState(false);
   const [hasRecordedImpression, setHasRecordedImpression] = useState(false);
   const [isReporting, setIsReporting] = useState(false);
+  const [adConfigVersion, setAdConfigVersion] = useState(0);
 
   const cardRef = useRef(null);
   const adSenseInsRef = useRef(null);
   const adSensePushedRef = useRef(false);
 
+  useEffect(() => {
+    const unsub = adMobService.subscribeConfigChange?.(() => {
+      setAdConfigVersion((v) => v + 1);
+    });
+    adMobService.syncFirebaseAdConfig?.().catch(() => null);
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [user?.uid]);
+
   const webAdConfigured = adMobService.isWebAdSenseConfigured?.(campaignPlacement) ?? false;
   const adNetCfg = webAdConfigured ? getAdNetworkConfig() : null;
   const webAdSlot = webAdConfigured ? (adMobService.getWebSlotId?.(campaignPlacement) || '') : '';
+  void adConfigVersion;
 
   const fallbackFromGoogleAd = useCallback(() => {
     const house = campaignPlacement !== 'messages' ? getHouseAdForPlacement(campaignPlacement, user?.uid) : null;
@@ -95,11 +107,6 @@ export default function SponsoredPostCard({
       setAdState('ready');
       return undefined;
     }
-    if (!user?.uid) {
-      setAd(null);
-      setAdState('empty');
-      return undefined;
-    }
     let isMounted = true;
     adSensePushedRef.current = false;
     setAdState('loading');
@@ -108,9 +115,9 @@ export default function SponsoredPostCard({
       try {
         const picked = await selectAdForPlacement({
           placement: campaignPlacement,
-          userId: user?.uid,
+          userId: user?.uid || null,
           limit: 5,
-          allowLegacyFallback: true,
+          allowLegacyFallback: Boolean(user?.uid),
           requireMediaForLegacy: true,
           allowGoogleAds: true,
           allowHouseFallback: true,
@@ -130,7 +137,7 @@ export default function SponsoredPostCard({
       }
     })();
     return () => { isMounted = false; };
-  }, [adData, adSlotEnabled, placement, campaignPlacement, user?.uid]);
+  }, [adData, adSlotEnabled, placement, campaignPlacement, user?.uid, adConfigVersion]);
 
   // Trigger Google AdSense slot fill and observe unfilled/blocked states with watchdog fallback
   const shouldRenderAdSense = Boolean(
@@ -206,7 +213,7 @@ export default function SponsoredPostCard({
         if (adStatus !== 'filled') {
           fallbackFromGoogleAd();
         }
-      }, 4500);
+      }, 6500);
     }
 
     return () => {
@@ -323,6 +330,10 @@ export default function SponsoredPostCard({
 
   const handleReportAd = async () => {
     setShowMenu(false);
+    if (!user?.uid) {
+      toast.info('Sign in to report this ad.');
+      return;
+    }
     if (!ad?.id || ad?.isHouseAd || ad?.isGoogleAd || isReporting) return;
     setIsReporting(true);
     try {
@@ -357,7 +368,7 @@ export default function SponsoredPostCard({
             <button
               type="button"
               onClick={handleHideAd}
-              className="text-[11px] hover:underline cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-end text-[11px] hover:underline cursor-pointer"
             >
               Hide
             </button>

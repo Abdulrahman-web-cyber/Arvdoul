@@ -51,6 +51,7 @@ const CreateEventScreen = () => {
   // Form state
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [errors, setErrors] = useState({});
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -69,8 +70,13 @@ const CreateEventScreen = () => {
     }
   });
 
-  // Cover input ref
+  // Field refs for focus management
   const coverInputRef = useRef(null);
+  const titleInputRef = useRef(null);
+  const locationInputRef = useRef(null);
+  const startDateRef = useRef(null);
+  const startTimeRef = useRef(null);
+  const endDateRef = useRef(null);
 
   // Handle input change
   const handleChange = useCallback((field, value) => {
@@ -78,6 +84,7 @@ const CreateEventScreen = () => {
       ...prev,
       [field]: value
     }));
+    setErrors(prev => (prev[field] ? { ...prev, [field]: '' } : prev));
   }, []);
 
   // Handle nested field change
@@ -110,6 +117,9 @@ const CreateEventScreen = () => {
     reader.onload = (e) => {
       handleChange('coverPreview', e.target.result);
       handleChange('coverImage', normalized);
+    };
+    reader.onerror = () => {
+      toast.error('Could not read cover image');
     };
     reader.readAsDataURL(normalized);
   }, [handleChange]);
@@ -151,72 +161,111 @@ const CreateEventScreen = () => {
   // Validation
   const validateStep = useCallback((stepNum) => {
     switch (stepNum) {
-      case 1:
+      case 1: {
         if (!formData.title.trim()) {
-          toast.error('Event title is required');
+          const msg = 'Event title is required';
+          setErrors(prev => ({ ...prev, title: msg }));
+          toast.error(msg);
+          titleInputRef.current?.focus();
           return false;
         }
         if (formData.title.trim().length < 3) {
-          toast.error('Event title must be at least 3 characters');
+          const msg = 'Event title must be at least 3 characters';
+          setErrors(prev => ({ ...prev, title: msg }));
+          toast.error(msg);
+          titleInputRef.current?.focus();
           return false;
         }
         if ((formData.type === 'physical' || formData.type === 'hybrid') && !formData.location.trim()) {
-          toast.error('Venue location is required for in-person or hybrid events');
+          const msg = 'Venue location is required for in-person or hybrid events';
+          setErrors(prev => ({ ...prev, title: '', location: msg }));
+          toast.error(msg);
+          locationInputRef.current?.focus();
           return false;
         }
+        setErrors(prev => ({ ...prev, title: '', location: '' }));
         return true;
+      }
       case 2: {
         if (!formData.startDate) {
-          toast.error('Start date is required');
+          const msg = 'Start date is required';
+          setErrors(prev => ({ ...prev, startDate: msg }));
+          toast.error(msg);
+          startDateRef.current?.focus();
           return false;
         }
         if (!formData.startTime) {
-          toast.error('Start time is required');
+          const msg = 'Start time is required';
+          setErrors(prev => ({ ...prev, startDate: '', startTime: msg }));
+          toast.error(msg);
+          startTimeRef.current?.focus();
           return false;
         }
         const startDateTime = new Date(`${formData.startDate}T${formData.startTime}`);
         if (Number.isNaN(startDateTime.getTime())) {
-          toast.error('Enter a valid start date and time');
+          const msg = 'Enter a valid start date and time';
+          setErrors(prev => ({ ...prev, startDate: msg }));
+          toast.error(msg);
+          startDateRef.current?.focus();
           return false;
         }
         if (!isEdit && startDateTime.getTime() <= Date.now()) {
-          toast.error('Start date and time must be in the future');
+          const msg = 'Start date and time must be in the future';
+          setErrors(prev => ({ ...prev, startDate: msg }));
+          toast.error(msg);
+          startDateRef.current?.focus();
           return false;
         }
         if ((formData.endDate && !formData.endTime) || (!formData.endDate && formData.endTime)) {
-          toast.error('Provide both end date and end time, or leave both empty');
+          const msg = 'Provide both end date and end time, or leave both empty';
+          setErrors(prev => ({ ...prev, startDate: '', startTime: '', endDate: msg }));
+          toast.error(msg);
+          endDateRef.current?.focus();
           return false;
         }
         if (formData.endDate && formData.endTime) {
           const endDateTime = new Date(`${formData.endDate}T${formData.endTime}`);
           if (Number.isNaN(endDateTime.getTime()) || endDateTime.getTime() <= startDateTime.getTime()) {
-            toast.error('End date and time must be after start date and time');
+            const msg = 'End date and time must be after start date and time';
+            setErrors(prev => ({ ...prev, startDate: '', startTime: '', endDate: msg }));
+            toast.error(msg);
+            endDateRef.current?.focus();
             return false;
           }
         }
+        setErrors(prev => ({ ...prev, startDate: '', startTime: '', endDate: '' }));
         return true;
       }
       case 3: {
         const tiers = Array.isArray(formData.tickets?.tiers) ? formData.tickets.tiers : [];
         if (tiers.length === 0) {
-          toast.error('At least one ticket tier is required');
+          const msg = 'At least one ticket tier is required';
+          setErrors(prev => ({ ...prev, tickets: msg }));
+          toast.error(msg);
           return false;
         }
         for (let i = 0; i < tiers.length; i += 1) {
           const t = tiers[i];
           if (!String(t?.name || '').trim()) {
-            toast.error(`Ticket tier ${i + 1} needs a name`);
+            const msg = `Ticket tier ${i + 1} needs a name`;
+            setErrors(prev => ({ ...prev, tickets: msg }));
+            toast.error(msg);
             return false;
           }
           if (!formData.tickets.isFree && !(Number(t?.price) > 0)) {
-            toast.error(`Paid tier "${t.name.trim()}" must have a price greater than 0`);
+            const msg = `Paid tier "${t.name.trim()}" must have a price greater than 0`;
+            setErrors(prev => ({ ...prev, tickets: msg }));
+            toast.error(msg);
             return false;
           }
           if (!(Number(t?.quantity) >= 1)) {
-            toast.error(`Ticket tier "${t.name.trim()}" must have at least 1 ticket`);
+            const msg = `Ticket tier "${t.name.trim()}" must have at least 1 ticket`;
+            setErrors(prev => ({ ...prev, tickets: msg }));
+            toast.error(msg);
             return false;
           }
         }
+        setErrors(prev => ({ ...prev, tickets: '' }));
         return true;
       }
       default:
@@ -275,7 +324,16 @@ const CreateEventScreen = () => {
       toast.error('Please sign in to create an event');
       return;
     }
-    if (!validateStep(1) || !validateStep(2) || !validateStep(3)) {
+    if (!validateStep(1)) {
+      setStep(1);
+      return;
+    }
+    if (!validateStep(2)) {
+      setStep(2);
+      return;
+    }
+    if (!validateStep(3)) {
+      setStep(3);
       return;
     }
 
@@ -365,10 +423,16 @@ const CreateEventScreen = () => {
       label: 'Hybrid',
       description: 'Both in-person and online',
       icon: Globe,
-      color: 'text-purple-500',
-      borderColor: 'border-purple-500',
-      bgColor: 'bg-purple-50 dark:bg-purple-900/20'
+      color: 'text-arvdoul-purple',
+      borderColor: 'border-arvdoul-purple',
+      bgColor: 'bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20'
     }
+  ];
+
+  const wizardSteps = [
+    { num: 1, label: 'Details' },
+    { num: 2, label: 'Schedule' },
+    { num: 3, label: 'Tickets' },
   ];
 
   return (
@@ -376,26 +440,50 @@ const CreateEventScreen = () => {
       {/* Progress Steps (TopAppBar handles back navigation and screen title) */}
       <div className="border-b border-slate-200/80 dark:border-white/[0.08] pb-3 mb-4">
         <div className="max-w-2xl mx-auto px-4">
-          <div className="flex items-center justify-center gap-2 pt-3">
-            {[1, 2, 3].map((num) => (
-              <div key={num} className="flex items-center">
-                <div
-                  style={step >= num ? { background: BRAND_GRADIENT } : undefined}
-                  className={`
-                    w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors tabular-nums
-                    ${step >= num
-                      ? 'text-white shadow-sm'
-                      : 'bg-slate-200 dark:bg-white/10 text-slate-500 dark:text-slate-400'}
-                  `}
-                >
-                  {step > num ? <Check className="w-4 h-4" /> : num}
+          <nav aria-label="Event creation steps" className="flex items-center justify-center gap-1 pt-3">
+            {wizardSteps.map((item) => {
+              const isVisited = item.num < step;
+              const isCurrent = item.num === step;
+              return (
+                <div key={item.num} className="flex items-center">
+                  <button
+                    type="button"
+                    disabled={!isVisited}
+                    onClick={() => isVisited && setStep(item.num)}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    aria-label={`Step ${item.num}: ${item.label}`}
+                    className={`min-h-[44px] px-2 flex items-center gap-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                      isVisited ? 'cursor-pointer hover:bg-slate-200/60 dark:hover:bg-white/10' : 'cursor-default'
+                    }`}
+                  >
+                    <span
+                      style={step >= item.num ? { background: BRAND_GRADIENT } : undefined}
+                      className={`
+                        w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors tabular-nums
+                        ${step >= item.num
+                          ? 'text-white shadow-sm'
+                          : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-400'}
+                      `}
+                    >
+                      {isVisited ? <Check className="w-4 h-4" /> : item.num}
+                    </span>
+                    <span className={`hidden sm:inline text-xs font-semibold ${
+                      isCurrent
+                        ? 'text-slate-900 dark:text-white'
+                        : isVisited
+                          ? 'text-arvdoul-purple dark:text-purple-200'
+                          : 'text-slate-500 dark:text-slate-400'
+                    }`}>
+                      {item.label}
+                    </span>
+                  </button>
+                  {item.num < wizardSteps.length && (
+                    <div className={`w-8 sm:w-12 h-0.5 mx-1 ${isVisited ? 'bg-arvdoul-purple' : 'bg-slate-200 dark:bg-white/10'}`} />
+                  )}
                 </div>
-                {num < 3 && (
-                  <div className={`w-12 h-0.5 mx-1 ${step > num ? 'bg-arvdoul-purple' : 'bg-slate-200 dark:bg-white/10'}`} />
-                )}
-              </div>
-            ))}
-          </div>
+              );
+            })}
+          </nav>
         </div>
       </div>
 
@@ -419,72 +507,91 @@ const CreateEventScreen = () => {
                   Cover Image
                 </label>
                 <div
-                  onClick={() => coverInputRef.current?.click()}
                   className={`
-                    relative h-48 rounded-xl border-2 border-dashed cursor-pointer overflow-hidden transition-colors
+                    relative h-48 rounded-xl border-2 border-dashed overflow-hidden transition-colors
                     ${formData.coverPreview
                       ? 'border-arvdoul-purple/50'
                       : 'border-slate-300 dark:border-white/15 hover:border-arvdoul-purple/60'}
                   `}
                 >
-                  {formData.coverPreview ? (
-                    <>
+                  <button
+                    type="button"
+                    aria-label="Upload event cover image"
+                    onClick={() => coverInputRef.current?.click()}
+                    className="w-full h-full block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple"
+                  >
+                    {formData.coverPreview ? (
                       <LazyImage
                         src={formData.coverPreview}
                         alt="Cover preview"
                         className="w-full h-full object-cover"
                       />
-                      <button
-                        type="button"
-                        aria-label="Remove cover image"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleChange('coverPreview', '');
-                          handleChange('coverImage', null);
-                        }}
-                        className="absolute top-2 right-2 min-w-[44px] min-h-[44px] flex items-center justify-center bg-black/60 hover:bg-black/80 rounded-full transition-colors"
-                      >
-                        <X className="w-4 h-4 text-white" />
-                      </button>
-                    </>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400">
-                      <ImageIcon className="w-10 h-10 mb-2" />
-                      <span>Click to upload cover image</span>
-                      <span className="text-xs mt-1">Recommended: 1920x1080px</span>
-                    </div>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400">
+                        <ImageIcon className="w-10 h-10 mb-2" />
+                        <span>Tap to upload cover image</span>
+                        <span className="text-xs mt-1">Recommended: 1920x1080px</span>
+                      </div>
+                    )}
+                  </button>
+                  {formData.coverPreview && (
+                    <button
+                      type="button"
+                      aria-label="Remove cover image"
+                      onClick={() => {
+                        handleChange('coverPreview', '');
+                        handleChange('coverImage', null);
+                      }}
+                      className="absolute top-2 right-2 min-w-[44px] min-h-[44px] flex items-center justify-center bg-black/65 hover:bg-black/85 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    >
+                      <X className="w-4 h-4 text-white" />
+                    </button>
                   )}
                 </div>
                 <input
                   ref={coverInputRef}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) => handleImageSelect(e.target.files?.[0])}
+                  onChange={(e) => {
+                    handleImageSelect(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                   className="hidden"
                 />
               </div>
 
               {/* Title */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label htmlFor="event-title-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                   Event Title <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="event-title-input"
+                  ref={titleInputRef}
                   aria-label="Event title"
+                  aria-invalid={!!errors.title}
                   type="text"
                   value={formData.title}
                   onChange={(e) => handleChange('title', e.target.value)}
                   placeholder="Give your event a name"
-                  className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                  className={`w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                    errors.title ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                  }`}
                 />
+                {errors.title && (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {errors.title}
+                  </p>
+                )}
               </div>
 
               {/* Description */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label htmlFor="event-description-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                   Description
                 </label>
                 <textarea
+                  id="event-description-input"
                   aria-label="Event description"
                   value={formData.description}
                   onChange={(e) => handleChange('description', e.target.value)}
@@ -504,7 +611,7 @@ const CreateEventScreen = () => {
                     <label
                       key={option.value}
                       className={`
-                        flex flex-col items-center p-4 rounded-xl border-2 cursor-pointer transition-all text-center
+                        min-h-[44px] flex flex-col items-center p-4 rounded-xl border-2 cursor-pointer transition-all text-center focus-within:ring-2 focus-within:ring-arvdoul-purple
                         ${formData.type === option.value
                           ? `${option.bgColor} ${option.borderColor}`
                           : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'}
@@ -528,35 +635,47 @@ const CreateEventScreen = () => {
 
               {/* Location */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Location
+                <label htmlFor="event-location-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Location {(formData.type === 'physical' || formData.type === 'hybrid') && <span className="text-rose-500">*</span>}
                 </label>
                 <div className="relative">
-                  <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                  <input aria-label="Location"
+                  <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                  <input
+                    id="event-location-input"
+                    ref={locationInputRef}
+                    aria-label="Location"
+                    aria-invalid={!!errors.location}
                     type="text"
                     value={formData.location}
                     onChange={(e) => handleChange('location', e.target.value)}
                     placeholder={formData.type === 'digital' ? 'Meeting link or URL' : 'Venue address'}
-                    className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-arvdoul-purple"
+                    className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                      errors.location ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                    }`}
                   />
                 </div>
+                {errors.location && (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {errors.location}
+                  </p>
+                )}
               </div>
 
               {/* Capacity */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                   Capacity
                 </label>
                 <div className="relative">
-                  <Users className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                  <input aria-label="0 = unlimited"
+                  <Users className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                  <input
+                    aria-label="0 = unlimited"
                     type="number"
                     value={formData.capacity || ''}
                     onChange={(e) => handleChange('capacity', parseInt(e.target.value, 10) || 0)}
                     placeholder="0 = unlimited"
                     min={0}
-                    className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-arvdoul-purple"
+                    className="w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums"
                   />
                 </div>
               </div>
@@ -585,24 +704,37 @@ const CreateEventScreen = () => {
                   <div className="relative">
                     <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                     <input
+                      ref={startDateRef}
                       aria-label="Start date"
+                      aria-invalid={!!errors.startDate}
                       type="date"
                       value={formData.startDate}
                       onChange={(e) => handleChange('startDate', e.target.value)}
                       min={format(new Date(), 'yyyy-MM-dd')}
-                      className="w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                      className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
+                        errors.startDate ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                      }`}
                     />
                   </div>
                   <div className="relative">
                     <input
+                      ref={startTimeRef}
                       aria-label="Start time"
+                      aria-invalid={!!errors.startTime}
                       type="time"
                       value={formData.startTime}
                       onChange={(e) => handleChange('startTime', e.target.value)}
-                      className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                      className={`w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
+                        errors.startTime ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                      }`}
                     />
                   </div>
                 </div>
+                {(errors.startDate || errors.startTime) && (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {errors.startDate || errors.startTime}
+                  </p>
+                )}
               </div>
 
               {/* End Date & Time */}
@@ -614,12 +746,16 @@ const CreateEventScreen = () => {
                   <div className="relative">
                     <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                     <input
+                      ref={endDateRef}
                       aria-label="End date (optional)"
+                      aria-invalid={!!errors.endDate}
                       type="date"
                       value={formData.endDate}
                       onChange={(e) => handleChange('endDate', e.target.value)}
                       min={formData.startDate || format(new Date(), 'yyyy-MM-dd')}
-                      className="w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                      className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
+                        errors.endDate ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                      }`}
                     />
                   </div>
                   <div className="relative">
@@ -628,10 +764,15 @@ const CreateEventScreen = () => {
                       type="time"
                       value={formData.endTime}
                       onChange={(e) => handleChange('endTime', e.target.value)}
-                      className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                      className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums"
                     />
                   </div>
                 </div>
+                {errors.endDate && (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {errors.endDate}
+                  </p>
+                )}
               </div>
 
               {/* Timezone notice */}
@@ -660,12 +801,13 @@ const CreateEventScreen = () => {
               <div className="flex gap-4 mb-6">
                 <button
                   type="button"
+                  aria-pressed={formData.tickets.isFree}
                   onClick={() => {
                     handleNestedChange('tickets', 'isFree', true);
                     handleNestedChange('tickets', 'tiers', formData.tickets.tiers.map(t => ({ ...t, price: 0 })));
                   }}
                   style={formData.tickets.isFree ? { background: BRAND_GRADIENT } : undefined}
-                  className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all ${
+                  className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     formData.tickets.isFree
                       ? 'text-white shadow-sm'
                       : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300'
@@ -675,9 +817,10 @@ const CreateEventScreen = () => {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={!formData.tickets.isFree}
                   onClick={() => handleNestedChange('tickets', 'isFree', false)}
                   style={!formData.tickets.isFree ? { background: BRAND_GRADIENT } : undefined}
-                  className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all ${
+                  className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     !formData.tickets.isFree
                       ? 'text-white shadow-sm'
                       : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300'
@@ -687,71 +830,92 @@ const CreateEventScreen = () => {
                 </button>
               </div>
 
+              {errors.tickets && (
+                <p role="alert" className="mb-4 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  {errors.tickets}
+                </p>
+              )}
+
               {/* Ticket Tiers */}
               <div className="space-y-4 mb-6">
-                {formData.tickets.tiers.map((tier, index) => (
-                  <div key={index} className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/70 dark:border-white/[0.06]">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="font-medium text-slate-900 dark:text-white">
-                        Ticket Tier {index + 1}
-                      </span>
-                      {formData.tickets.tiers.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeTicketTier(index)}
-                          className="min-h-[44px] px-3 text-rose-500 hover:text-rose-600 text-sm font-medium rounded-xl hover:bg-rose-500/10"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-3 gap-3">
-                      <div className="col-span-2">
-                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Name</label>
-                        <input
-                          aria-label={`Tier ${index + 1} name`}
-                          type="text"
-                          value={tier.name}
-                          onChange={(e) => updateTicketTier(index, 'name', e.target.value)}
-                          placeholder="General Admission"
-                          className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm"
-                        />
+                {formData.tickets.tiers.map((tier, index) => {
+                  const coinCost = !formData.tickets.isFree && Number(tier.price) > 0
+                    ? Math.round(Number(tier.price) * COINS_PER_DOLLAR)
+                    : 0;
+                  const netCreatorCoins = coinCost > 0 ? Math.round(coinCost * CREATOR_SHARE_RATE) : 0;
+
+                  return (
+                    <div key={index} className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/70 dark:border-white/[0.06]">
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="font-medium text-slate-900 dark:text-white tabular-nums">
+                          Ticket Tier {index + 1}
+                        </span>
+                        {formData.tickets.tiers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeTicketTier(index)}
+                            className="min-h-[44px] px-3 text-rose-500 hover:text-rose-600 text-sm font-medium rounded-xl hover:bg-rose-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
+                            Remove
+                          </button>
+                        )}
                       </div>
-                      <div>
-                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Price</label>
-                        <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Name</label>
                           <input
-                            aria-label={`Tier ${index + 1} price`}
-                            type="number"
-                            value={tier.price}
-                            onChange={(e) => updateTicketTier(index, 'price', parseFloat(e.target.value) || 0)}
-                            disabled={formData.tickets.isFree}
-                            min={0}
-                            step={0.01}
-                            className="w-full min-h-[44px] pl-7 pr-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm disabled:opacity-50"
+                            aria-label={`Tier ${index + 1} name`}
+                            type="text"
+                            value={tier.name}
+                            onChange={(e) => updateTicketTier(index, 'name', e.target.value)}
+                            placeholder="General Admission"
+                            className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                           />
                         </div>
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Price</label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
+                            <input
+                              aria-label={`Tier ${index + 1} price`}
+                              type="number"
+                              value={tier.price}
+                              onChange={(e) => updateTicketTier(index, 'price', parseFloat(e.target.value) || 0)}
+                              disabled={formData.tickets.isFree}
+                              min={0}
+                              step={0.01}
+                              className="w-full min-h-[44px] pl-7 pr-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm tabular-nums disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                        <div className="flex-1">
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Quantity Available</label>
+                          <input
+                            aria-label={`Tier ${index + 1} quantity available`}
+                            type="number"
+                            value={tier.quantity}
+                            onChange={(e) => updateTicketTier(index, 'quantity', parseInt(e.target.value, 10) || 0)}
+                            min={1}
+                            className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                          />
+                        </div>
+                        {!formData.tickets.isFree && (
+                          <div className="px-3 py-2 rounded-lg bg-arvdoul-purple/10 dark:bg-arvdoul-purple/15 border border-arvdoul-purple/20 text-xs text-slate-700 dark:text-purple-200 tabular-nums">
+                            <div><strong>{coinCost.toLocaleString()}</strong> coins / ticket</div>
+                            <div className="opacity-80">Creator share: <strong>{netCreatorCoins.toLocaleString()}</strong> coins</div>
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div className="mt-3">
-                      <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Quantity Available</label>
-                      <input
-                        aria-label={`Tier ${index + 1} quantity available`}
-                        type="number"
-                        value={tier.quantity}
-                        onChange={(e) => updateTicketTier(index, 'quantity', parseInt(e.target.value, 10) || 0)}
-                        min={1}
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm"
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 <button
                   type="button"
                   onClick={addTicketTier}
-                  className="w-full min-h-[44px] py-3 border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl text-slate-600 dark:text-slate-300 hover:border-arvdoul-purple hover:text-arvdoul-purple dark:hover:text-purple-300 transition-colors flex items-center justify-center gap-2 font-medium"
+                  className="w-full min-h-[44px] py-3 border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl text-slate-600 dark:text-slate-300 hover:border-arvdoul-purple hover:text-arvdoul-purple dark:hover:text-purple-300 transition-colors flex items-center justify-center gap-2 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Plus className="w-5 h-5" />
                   Add Ticket Tier
@@ -759,11 +923,11 @@ const CreateEventScreen = () => {
               </div>
 
               {/* Summary */}
-              <div className="p-4 bg-purple-50 dark:bg-purple-500/15 rounded-xl border border-purple-200/70 dark:border-purple-500/30">
-                <h4 className="font-semibold text-purple-900 dark:text-purple-200 mb-2">
+              <div className="p-4 bg-arvdoul-purple/10 dark:bg-arvdoul-purple/15 rounded-xl border border-arvdoul-purple/25">
+                <h4 className="font-semibold text-arvdoul-purple dark:text-purple-200 mb-2">
                   Summary
                 </h4>
-                <div className="space-y-1 text-sm text-purple-800 dark:text-purple-300 tabular-nums">
+                <div className="space-y-1 text-sm text-slate-800 dark:text-purple-200 tabular-nums">
                   <p><strong>Title:</strong> {formData.title}</p>
                   <p><strong>Type:</strong> {formData.type}</p>
                   <p><strong>Date:</strong> {formData.startDate} at {formData.startTime}</p>
@@ -785,7 +949,7 @@ const CreateEventScreen = () => {
             <button
               type="button"
               onClick={handleBack}
-              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Back
             </button>
@@ -793,7 +957,7 @@ const CreateEventScreen = () => {
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Cancel
             </button>
@@ -805,7 +969,7 @@ const CreateEventScreen = () => {
                 type="button"
                 onClick={() => handleSubmit(false)}
                 disabled={loading}
-                className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors disabled:opacity-50"
+                className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Save as Draft
               </button>
@@ -815,7 +979,7 @@ const CreateEventScreen = () => {
               onClick={() => step === 3 ? handleSubmit(true) : handleNext()}
               disabled={loading}
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[44px] px-6 py-3 text-white rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all disabled:opacity-50"
+              className="min-h-[44px] px-6 py-3 text-white rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               {loading ? (isEdit ? 'Saving...' : 'Creating...') : step === 3 ? (isEdit ? 'Save Changes' : 'Create & Publish') : 'Continue'}
             </button>

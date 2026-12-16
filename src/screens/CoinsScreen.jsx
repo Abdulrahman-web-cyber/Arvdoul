@@ -382,12 +382,26 @@ export default function CoinsScreen() {
     loadSubscriptionStatus();
   }, [loadSubscriptionStatus]);
 
+  const [coinsAdHidden, setCoinsAdHidden] = useState(false);
+  const [adConfigVersion, setAdConfigVersion] = useState(0);
+  useEffect(() => {
+    const unsub = adMobService.subscribeConfigChange?.(() => {
+      coinsAdSensePushedRef.current = false;
+      setAdConfigVersion((v) => v + 1);
+      setCoinsAdHidden(false);
+    });
+    adMobService.syncFirebaseAdConfig?.().catch(() => null);
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [user?.uid]);
+
   const coinsWebAdConfigured = adMobService.isWebAdSenseConfigured?.('coins') ?? false;
   const coinsNativeAdConfigured = adMobService.isNativeAdMobConfigured?.() ?? false;
   const coinsAdNetCfg = coinsWebAdConfigured ? getAdNetworkConfig() : null;
   const coinsWebSlot = coinsWebAdConfigured ? (adMobService.getWebSlotId?.('coins') || '') : '';
+  void adConfigVersion;
   const coinsAdInsRef = useRef(null);
-  const [coinsAdHidden, setCoinsAdHidden] = useState(false);
 
   useEffect(() => {
     if (!coinsWebAdConfigured || coinsAdHidden) return undefined;
@@ -450,7 +464,7 @@ export default function CoinsScreen() {
         if (insEl.getAttribute('data-ad-status') !== 'filled') {
           setCoinsAdHidden(true);
         }
-      }, 4500);
+      }, 6500);
     }
 
     return () => {
@@ -458,7 +472,7 @@ export default function CoinsScreen() {
       statusObserver?.disconnect();
       if (watchdog) clearTimeout(watchdog);
     };
-  }, [coinsWebAdConfigured, coinsAdHidden]);
+  }, [coinsWebAdConfigured, coinsAdHidden, coinsWebSlot, adConfigVersion]);
 
   useEffect(() => {
     if (!coinsNativeAdConfigured) return undefined;

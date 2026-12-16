@@ -54,7 +54,7 @@ export default function EditorHeader({
     setTempTitle(projectName || 'Video Studio');
   }, [projectName]);
 
-  // Click outside to close menus
+  // Click outside & Escape key to close menus
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
@@ -64,8 +64,19 @@ export default function EditorHeader({
         setShowAspectMenu(false);
       }
     };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowProjectsMenu(false);
+        setShowAspectMenu(false);
+        setIsEditingTitle(false);
+      }
+    };
     document.addEventListener('pointerdown', handleClickOutside);
-    return () => document.removeEventListener('pointerdown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const handleTitleSubmit = () => {
@@ -75,28 +86,29 @@ export default function EditorHeader({
     }
   };
 
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
   const iconBtnClass = isDark
     ? 'bg-white/10 hover:bg-white/20 text-gray-200'
-    : 'bg-gray-100 hover:bg-gray-200 text-gray-800';
+    : 'bg-slate-100 hover:bg-slate-200 text-slate-800';
   const menuPanelClass = isDark
-    ? 'bg-gray-900/95 border-white/15 text-gray-200'
-    : 'bg-white/95 border-gray-200 text-gray-800';
-  const menuItemHover = isDark ? 'hover:bg-white/10 text-gray-200' : 'hover:bg-gray-100 text-gray-800';
+    ? 'bg-[#080F2E]/95 border-white/15 text-gray-200'
+    : 'bg-white/95 border-slate-200 text-slate-800';
+  const menuItemHover = isDark ? 'hover:bg-white/10 text-gray-200' : 'hover:bg-slate-100 text-slate-800';
 
   return (
     <header
-      className={`relative z-30 flex items-center justify-between px-3 md:px-6 py-2.5 backdrop-blur-xl border-b ${
-        isDark ? 'bg-gray-950/90 border-white/10' : 'bg-white/90 border-gray-200'
+      className={`relative z-30 flex items-center justify-between px-3 md:px-6 py-2 backdrop-blur-xl border-b ${
+        isDark ? 'bg-[#03071B]/95 border-white/10' : 'bg-[#F6F8FC]/95 border-slate-200'
       }`}
     >
       {/* Left: Close Button */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           id="editor-close-btn"
           type="button"
           onClick={onClose}
           aria-label="Close Video Studio"
-          className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 shadow-sm ${iconBtnClass}`}
+          className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 shadow-sm ${focusRing} ${iconBtnClass}`}
         >
           <X className="w-5 h-5" />
         </button>
@@ -105,9 +117,9 @@ export default function EditorHeader({
         <button
           type="button"
           onClick={toggleTheme}
-          aria-label="Toggle dark/light theme"
-          className={`hidden sm:flex w-8 h-8 rounded-full items-center justify-center transition-all text-xs ${
-            isDark ? 'bg-white/5 hover:bg-white/15 text-gray-300' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+          aria-label={isDark ? 'Switch to Light Studio' : 'Switch to Dark Studio'}
+          className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all text-xs ${focusRing} ${
+            isDark ? 'bg-white/5 hover:bg-white/15 text-gray-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
           }`}
           title={isDark ? 'Switch to Light Studio' : 'Switch to Dark Studio'}
         >
@@ -116,18 +128,19 @@ export default function EditorHeader({
       </div>
 
       {/* Center: Brand & Project Dropdown */}
-      <div className="relative flex flex-col items-center justify-center" ref={menuRef}>
+      <div className="relative flex flex-col items-center justify-center min-w-0 px-2" ref={menuRef}>
         <button
           type="button"
           aria-label="Project menu"
           aria-expanded={showProjectsMenu}
-          className="flex items-center gap-1.5 cursor-pointer select-none group"
-          onClick={() => setShowProjectsMenu(!showProjectsMenu)}
+          aria-haspopup="menu"
+          className={`flex items-center gap-1.5 cursor-pointer select-none group rounded-lg px-2 py-0.5 ${focusRing}`}
+          onClick={() => setShowProjectsMenu((prev) => !prev)}
         >
           <span className="text-sm sm:text-base font-black tracking-widest bg-arvdoul-gradient bg-clip-text text-transparent">
             ARVDOUL
           </span>
-          <Sparkles className="w-3.5 h-3.5 text-purple-400 animate-pulse" aria-hidden="true" />
+          <Sparkles className="w-3.5 h-3.5 text-arvdoul-purple-400" aria-hidden="true" />
         </button>
 
         <div className="flex items-center gap-1">
@@ -139,21 +152,24 @@ export default function EditorHeader({
               autoFocus
               onChange={(e) => setTempTitle(e.target.value)}
               onBlur={handleTitleSubmit}
-              onKeyDown={(e) => e.key === 'Enter' && handleTitleSubmit()}
-              className={`text-xs font-semibold px-2 py-0.5 rounded outline-none border border-purple-500 text-center max-w-[140px] ${
-                isDark ? 'bg-white/10 text-white' : 'bg-gray-100 text-gray-900'
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleTitleSubmit();
+                if (e.key === 'Escape') setIsEditingTitle(false);
+              }}
+              className={`text-xs font-semibold px-2.5 py-1 rounded-lg border border-arvdoul-purple-500 text-center max-w-[160px] ${focusRing} ${
+                isDark ? 'bg-white/10 text-white' : 'bg-white text-slate-900'
               }`}
             />
           ) : (
             <button
               type="button"
-              onClick={() => setShowProjectsMenu(!showProjectsMenu)}
-              className={`flex items-center gap-1 text-xs transition-colors font-medium ${
-                isDark ? 'text-gray-300 hover:text-white' : 'text-gray-600 hover:text-gray-900'
+              onClick={() => setShowProjectsMenu((prev) => !prev)}
+              className={`flex items-center gap-1 min-h-[28px] px-2 rounded-md text-xs transition-colors font-medium truncate max-w-[160px] sm:max-w-[220px] ${focusRing} ${
+                isDark ? 'text-gray-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>{projectName || 'Video Studio'}</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showProjectsMenu ? 'rotate-180 text-purple-400' : ''}`} />
+              <span className="truncate">{projectName || 'Video Studio'}</span>
+              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${showProjectsMenu ? 'rotate-180 text-arvdoul-purple-400' : ''}`} />
             </button>
           )}
         </div>
@@ -162,6 +178,8 @@ export default function EditorHeader({
         <AnimatePresence>
           {showProjectsMenu && (
             <motion.div
+              role="menu"
+              aria-label="Studio project options"
               initial={{ opacity: 0, y: 8, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
@@ -172,23 +190,25 @@ export default function EditorHeader({
               </div>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setIsEditingTitle(true);
                   setShowProjectsMenu(false);
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors text-left ${menuItemHover}`}
+                className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors text-left ${focusRing} ${menuItemHover}`}
               >
                 <span>Rename Project</span>
-                <span className="text-[10px] text-gray-500">Edit</span>
+                <span className="text-[10px] text-gray-400">Edit</span>
               </button>
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onSaveProject?.();
                   setShowProjectsMenu(false);
                 }}
-                className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors ${menuItemHover}`}
+                className={`w-full min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors ${focusRing} ${menuItemHover}`}
               >
                 <Save className="w-3.5 h-3.5 text-indigo-400" />
                 <span>Save Project Snapshot</span>
@@ -196,11 +216,12 @@ export default function EditorHeader({
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onNewProject?.();
                   setShowProjectsMenu(false);
                 }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-purple-400 hover:bg-purple-500/10 transition-colors font-medium"
+                className={`w-full min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-arvdoul-purple-400 hover:bg-arvdoul-purple-500/10 transition-colors font-medium ${focusRing}`}
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>New Project</span>
@@ -208,26 +229,27 @@ export default function EditorHeader({
 
               {savedProjects && savedProjects.length > 0 && (
                 <>
-                  <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-gray-200'}`} />
+                  <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`} />
                   <div className="px-3 py-1 text-[10px] text-gray-400 uppercase font-semibold">Recent Projects</div>
-                  <div className="max-h-36 overflow-y-auto space-y-0.5">
+                  <div className="max-h-40 overflow-y-auto space-y-0.5">
                     {savedProjects.map((p) => (
                       <button
                         key={p.id}
                         type="button"
+                        role="menuitem"
                         onClick={() => {
                           onLoadProject?.(p);
                           setShowProjectsMenu(false);
                         }}
-                        className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs text-left ${
-                          isDark ? 'text-gray-300 hover:bg-white/10' : 'text-gray-700 hover:bg-gray-100'
+                        className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2 rounded-xl text-xs text-left ${focusRing} ${
+                          isDark ? 'text-gray-300 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'
                         }`}
                       >
                         <div className="flex items-center gap-2 truncate">
-                          <FolderOpen className="w-3 h-3 text-cyan-400 shrink-0" />
+                          <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                           <span className="truncate">{p.name || 'Untitled'}</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 shrink-0">{formatSavedAt(p.updatedAt)}</span>
+                        <span className="text-[10px] text-gray-400 shrink-0 tabular-nums">{formatSavedAt(p.updatedAt)}</span>
                       </button>
                     ))}
                   </div>
@@ -239,7 +261,7 @@ export default function EditorHeader({
       </div>
 
       {/* Right Actions: Undo, Redo, Aspect Ratio, Export */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         {/* Undo */}
         <button
           id="editor-undo-btn"
@@ -248,10 +270,10 @@ export default function EditorHeader({
           disabled={!canUndo}
           aria-label="Undo"
           title="Undo (Ctrl+Z)"
-          className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+          className={`hidden sm:flex min-w-[44px] min-h-[44px] rounded-full items-center justify-center transition-all ${focusRing} ${
             canUndo
               ? `${iconBtnClass} active:scale-95`
-              : `${isDark ? 'text-gray-600' : 'text-gray-400'} bg-transparent cursor-not-allowed opacity-50`
+              : `${isDark ? 'text-gray-600' : 'text-slate-400'} bg-transparent cursor-not-allowed opacity-50`
           }`}
         >
           <Undo2 className="w-4 h-4" />
@@ -265,10 +287,10 @@ export default function EditorHeader({
           disabled={!canRedo}
           aria-label="Redo"
           title="Redo (Ctrl+Shift+Z)"
-          className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+          className={`hidden sm:flex min-w-[44px] min-h-[44px] rounded-full items-center justify-center transition-all ${focusRing} ${
             canRedo
               ? `${iconBtnClass} active:scale-95`
-              : `${isDark ? 'text-gray-600' : 'text-gray-400'} bg-transparent cursor-not-allowed opacity-50`
+              : `${isDark ? 'text-gray-600' : 'text-slate-400'} bg-transparent cursor-not-allowed opacity-50`
           }`}
         >
           <Redo2 className="w-4 h-4" />
@@ -279,10 +301,12 @@ export default function EditorHeader({
           <button
             id="editor-aspect-btn"
             type="button"
-            onClick={() => setShowAspectMenu(!showAspectMenu)}
+            onClick={() => setShowAspectMenu((prev) => !prev)}
             aria-label="Canvas aspect ratio"
+            aria-expanded={showAspectMenu}
+            aria-haspopup="menu"
             title="Aspect Ratio & Framing"
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 ${iconBtnClass}`}
+            className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all active:scale-95 ${focusRing} ${iconBtnClass}`}
           >
             <Crop className="w-4 h-4" />
           </button>
@@ -290,6 +314,8 @@ export default function EditorHeader({
           <AnimatePresence>
             {showAspectMenu && (
               <motion.div
+                role="menu"
+                aria-label="Canvas aspect ratio presets"
                 initial={{ opacity: 0, y: 8, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.96 }}
@@ -303,23 +329,25 @@ export default function EditorHeader({
                       <button
                         key={preset.id}
                         type="button"
+                        role="menuitemradio"
+                        aria-checked={isSelected}
                         onClick={() => {
                           onSelectResolution?.(preset);
                           setShowAspectMenu(false);
                         }}
-                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors ${
+                        className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors ${focusRing} ${
                           isSelected
-                            ? 'bg-purple-600/30 text-purple-400 font-semibold border border-purple-500/40'
+                            ? 'bg-arvdoul-purple-500/20 text-arvdoul-purple-400 font-semibold border border-arvdoul-purple-500/40'
                             : menuItemHover
                         }`}
                       >
                         <span className="flex items-center gap-2">
-                          <span className={`text-[11px] px-1.5 py-0.5 rounded font-mono font-bold ${isDark ? 'bg-white/10' : 'bg-gray-200 text-gray-800'}`}>
+                          <span className={`text-[11px] px-1.5 py-0.5 rounded font-mono font-bold tabular-nums ${isDark ? 'bg-white/10' : 'bg-slate-200 text-slate-800'}`}>
                             {preset.aspect}
                           </span>
                           <span>{preset.name}</span>
                         </span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-purple-400" />}
+                        {isSelected && <Check className="w-3.5 h-3.5 text-arvdoul-purple-400" />}
                       </button>
                     );
                   })}
@@ -334,7 +362,7 @@ export default function EditorHeader({
           id="editor-export-btn"
           type="button"
           onClick={onExportClick}
-          className="relative group flex items-center gap-1.5 px-4 sm:px-5 py-1.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white font-semibold text-xs sm:text-sm shadow-sm transition-all duration-200 active:scale-95 border border-white/20"
+          className={`relative group flex items-center gap-1.5 min-h-[44px] px-4 sm:px-5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white font-semibold text-xs sm:text-sm shadow-sm transition-all duration-200 active:scale-95 border border-white/20 ${focusRing}`}
         >
           <Upload className="w-4 h-4 stroke-[2.5]" />
           <span>Export</span>

@@ -111,7 +111,8 @@ const AdjustTool = memo(({
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
               onClick={() => handlePresetClick(preset)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+              aria-pressed={activePreset === preset.name}
+              className={`min-h-[44px] px-3.5 py-2 text-xs font-medium rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 activePreset === preset.name
                   ? 'bg-arvdoul-gradient text-white shadow-md'
                   : isDark
@@ -231,7 +232,7 @@ const AdjustTool = memo(({
 
       {/* Reset Button */}
       <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
-        <span className={`text-xs ${isDark ? 'text-white/60' : 'text-slate-500'}`}>
+        <span className={`text-xs tabular-nums ${isDark ? 'text-white/60' : 'text-slate-500'}`}>
           {modifiedCount > 0 ? `${modifiedCount} adjustments modified` : 'No changes'}
         </span>
         <motion.button
@@ -242,7 +243,7 @@ const AdjustTool = memo(({
             resetAdjustments();
             setActivePreset(null);
           }}
-          className={`px-4 py-2 text-xs font-medium rounded-xl transition-colors flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+          className={`min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl transition-colors flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
             isDark
               ? 'bg-white/10 hover:bg-white/20 text-white/90'
               : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
@@ -307,7 +308,7 @@ const AdjustmentSlider = memo(({
                 onPointerUp?.();
               }}
               aria-label={`Reset ${label}`}
-              className={`p-0.5 rounded transition-colors ${isDark ? 'text-white/50 hover:text-white' : 'text-slate-400 hover:text-slate-700'}`}
+              className={`relative min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg transition-colors after:content-[''] after:absolute after:-inset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-white/60 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70'}`}
             >
               <RotateCcw className="w-3 h-3" />
             </button>
@@ -369,7 +370,7 @@ const Section = memo(({
         <div className="flex items-center gap-2">
           <Icon className={`w-4 h-4 ${isDark ? 'text-white/60' : 'text-slate-500'}`} />
           <span className={`text-sm font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>{title}</span>
-          <span className={`text-xs ${isDark ? 'text-white/50' : 'text-slate-500'}`}>({count})</span>
+          <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>({count})</span>
           {modified > 0 && (
             <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-arvdoul-purple/20 text-arvdoul-purple dark:text-purple-200 tabular-nums">
               {modified}

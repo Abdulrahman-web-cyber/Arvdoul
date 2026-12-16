@@ -165,7 +165,7 @@ const SortableThumbnail = React.memo(
           <button
             type="button"
             onClick={() => onEdit(media)}
-            className="w-7 h-7 bg-black/70 hover:bg-arvdoul-indigo rounded-full text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="relative w-7 h-7 bg-black/70 hover:bg-arvdoul-indigo rounded-full text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
             aria-label="Edit video"
           >
             <Edit3 className="w-3.5 h-3.5" />
@@ -173,7 +173,7 @@ const SortableThumbnail = React.memo(
           <button
             type="button"
             onClick={() => onRemove(media.id)}
-            className="w-7 h-7 bg-black/70 hover:bg-rose-600 rounded-full text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="relative w-7 h-7 bg-black/70 hover:bg-rose-600 rounded-full text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
             aria-label="Remove video"
           >
             <X className="w-3.5 h-3.5" />
@@ -185,7 +185,7 @@ const SortableThumbnail = React.memo(
           {...attributes}
           {...listeners}
           aria-label={`Reorder video ${index + 1}`}
-          className="absolute bottom-1 right-1 w-6 h-6 bg-black/55 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+          className="absolute bottom-1 right-1 w-6 h-6 bg-black/55 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
         >
           <GripVertical className="w-3.5 h-3.5" />
         </button>
@@ -845,13 +845,14 @@ export default function CreateVideo() {
                       <button
                         key={fmt.id}
                         type="button"
+                        aria-pressed={activeFmt}
                         onClick={() =>
                           dispatch({
                             type: 'SET_TYPE_DATA',
                             payload: { video: { subType: fmt.id } },
                           })
                         }
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                        className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                           activeFmt
                             ? 'text-white shadow-sm'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
@@ -875,7 +876,7 @@ export default function CreateVideo() {
                   return (
                     <label
                       key={opt.key}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0B1435] text-slate-700 dark:text-slate-200"
+                      className="inline-flex min-h-[44px] items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0B1435] text-slate-700 dark:text-slate-200 focus-within:ring-2 focus-within:ring-arvdoul-purple"
                     >
                       <input
                         type="checkbox"
@@ -886,7 +887,7 @@ export default function CreateVideo() {
                             payload: { video: { [opt.key]: e.target.checked } },
                           })
                         }
-                        className="rounded border-slate-300 dark:border-white/20 accent-arvdoul-indigo dark:accent-[#818CF8] focus:ring-arvdoul-purple"
+                        className="rounded border-slate-300 dark:border-white/20 accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       />
                       <span>{opt.label}</span>
                     </label>

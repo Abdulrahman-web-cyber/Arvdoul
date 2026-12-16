@@ -13,18 +13,21 @@ export default function BottomStudioNav({
   onOpenSettings,
 }) {
   return (
-    <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40">
-      <div className={cn(
-        "flex items-center gap-6 px-6 py-2.5 rounded-full border backdrop-blur-2xl shadow-2xl transition-colors",
-        isDark ? "bg-[#03071B]/90 border-white/10 text-gray-300" : "bg-white/90 border-gray-200 text-gray-700"
-      )}>
+    <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-1.5rem)]">
+      <nav
+        aria-label="Audio Studio dock"
+        className={cn(
+          "flex items-center gap-2 sm:gap-5 px-3 sm:px-6 py-2 rounded-full border backdrop-blur-2xl shadow-2xl transition-colors",
+          isDark ? "bg-[#03071B]/95 border-white/10 text-gray-200" : "bg-white/95 border-gray-200 text-gray-700"
+        )}
+      >
         {/* Media */}
         <button
           type="button"
           onClick={onOpenMedia}
-          className="flex flex-col items-center gap-1 text-[10px] font-semibold hover:text-arvdoul-purple transition cursor-pointer"
+          className="min-w-[44px] min-h-[44px] px-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold hover:text-arvdoul-purple transition cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
         >
-          <FolderOpen className="w-4 h-4" />
+          <FolderOpen className="w-4 h-4" aria-hidden="true" />
           <span>Media</span>
         </button>
 
@@ -32,9 +35,9 @@ export default function BottomStudioNav({
         <button
           type="button"
           onClick={onOpenPlugins}
-          className="flex flex-col items-center gap-1 text-[10px] font-semibold hover:text-arvdoul-purple transition cursor-pointer"
+          className="min-w-[44px] min-h-[44px] px-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold hover:text-arvdoul-purple transition cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
         >
-          <Grid className="w-4 h-4" />
+          <Grid className="w-4 h-4" aria-hidden="true" />
           <span>Plugins</span>
         </button>
 
@@ -42,7 +45,7 @@ export default function BottomStudioNav({
         <button
           type="button"
           onClick={onOpenMedia}
-          className="w-12 h-12 -mt-5 rounded-full flex items-center justify-center text-white shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
+          className="w-12 h-12 -mt-4 rounded-full flex items-center justify-center text-white shadow-lg hover:brightness-110 active:scale-95 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
           style={{ background: BRAND_GRADIENT }}
           aria-label="Import Audio Track"
           title="Import Audio Track"
@@ -54,12 +57,13 @@ export default function BottomStudioNav({
         <button
           type="button"
           onClick={onRecord}
+          aria-pressed={isRecording}
           className={cn(
-            "flex flex-col items-center gap-1 text-[10px] font-semibold transition cursor-pointer",
+            "min-w-[44px] min-h-[44px] px-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
             isRecording ? "text-rose-500" : "hover:text-rose-400"
           )}
         >
-          <Mic className="w-4 h-4" />
+          <Mic className="w-4 h-4" aria-hidden="true" />
           <span>{isRecording ? 'Stop' : 'Record'}</span>
         </button>
 
@@ -67,12 +71,12 @@ export default function BottomStudioNav({
         <button
           type="button"
           onClick={onOpenSettings}
-          className="flex flex-col items-center gap-1 text-[10px] font-semibold hover:text-arvdoul-purple transition cursor-pointer"
+          className="min-w-[44px] min-h-[44px] px-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold hover:text-arvdoul-purple transition cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
         >
-          <Settings className="w-4 h-4" />
+          <Settings className="w-4 h-4" aria-hidden="true" />
           <span>Settings</span>
         </button>
-      </div>
+      </nav>
     </div>
   );
 }

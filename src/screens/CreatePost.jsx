@@ -566,6 +566,7 @@ function CreatePostProvider({ children }) {
           : [...(stateRef.current.mediaItems || [])];
 
         let nextMedia = currentMedia;
+        let audioOverride = null;
         if (navState.videoFile || navState.videoUrl) {
           const preview =
             navState.videoUrl ||
@@ -618,9 +619,46 @@ function CreatePostProvider({ children }) {
               thumbnail: navState.thumbnailUrl || nextMedia[targetIdx].thumbnail || null,
             };
           }
+        } else if (navState.audioFile) {
+          const preview = URL.createObjectURL(navState.audioFile);
+          mediaPreviewUrlsRef.current.push(preview);
+          const prevAudio = baseData?.typeData?.audio || stateRef.current.typeData?.audio || {};
+          audioOverride = {
+            ...prevAudio,
+            file: navState.audioFile,
+            url: '',
+            previewUrl: preview,
+            title: navState.title || prevAudio.title || 'Audio Mix',
+          };
+          nextMedia = [
+            {
+              id: 'audio-main',
+              type: 'audio',
+              file: navState.audioFile,
+              preview,
+              url: '',
+              name: navState.title || navState.audioFile.name || 'audio_mix',
+              alt: navState.title || 'Audio Mix',
+            },
+          ];
+        } else if (!baseData && !navState.draftId) {
+          return;
         }
 
         preloadEditor(basePostType);
+        const mergedTypeData = {
+          ...(baseData?.typeData || stateRef.current.typeData),
+          ...(navState.subType
+            ? {
+                video: {
+                  ...(baseData?.typeData?.video || stateRef.current.typeData?.video),
+                  subType: navState.subType,
+                  ...(Number(navState.duration) > 0 ? { duration: Number(navState.duration) } : {}),
+                },
+              }
+            : {}),
+          ...(audioOverride ? { audio: audioOverride } : {}),
+        };
         dispatch({
           type: 'LOAD_DRAFT',
           payload: {
@@ -628,18 +666,7 @@ function CreatePostProvider({ children }) {
             postType: basePostType,
             draftId: baseDraftId,
             mediaItems: nextMedia,
-            ...(navState.subType
-              ? {
-                  typeData: {
-                    ...(baseData?.typeData || stateRef.current.typeData),
-                    video: {
-                      ...(baseData?.typeData?.video || stateRef.current.typeData?.video),
-                      subType: navState.subType,
-                      ...(Number(navState.duration) > 0 ? { duration: Number(navState.duration) } : {}),
-                    },
-                  },
-                }
-              : {}),
+            typeData: mergedTypeData,
             step: 2,
             isDirty: true,
           },
@@ -1453,7 +1480,7 @@ function CreatePostProvider({ children }) {
                 <button
                   type="button"
                   onClick={handleResumeDraft}
-                  className="min-h-[44px] flex-1 py-2.5 rounded-xl text-white font-semibold text-sm"
+                  className="min-h-[44px] flex-1 py-2.5 rounded-xl text-white font-semibold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   Resume Draft
@@ -1461,7 +1488,7 @@ function CreatePostProvider({ children }) {
                 <button
                   type="button"
                   onClick={handleStartFresh}
-                  className="min-h-[44px] flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 font-medium text-sm"
+                  className="min-h-[44px] flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 font-medium text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Start Fresh
                 </button>
@@ -1481,14 +1508,14 @@ function CreatePostProvider({ children }) {
                 <button
                   type="button"
                   onClick={confirmDiscard}
-                  className="min-h-[44px] flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm"
+                  className="min-h-[44px] flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Discard
                 </button>
                 <button
                   type="button"
                   onClick={cancelDiscard}
-                  className="min-h-[44px] flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 font-medium text-sm"
+                  className="min-h-[44px] flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 font-medium text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Keep Editing
                 </button>
@@ -1506,7 +1533,7 @@ function CreatePostProvider({ children }) {
                   type="button"
                   onClick={() => setShowTemplates(false)}
                   aria-label="Close templates"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1534,7 +1561,7 @@ function CreatePostProvider({ children }) {
                         loadTemplate(tpl.id);
                         setShowTemplates(false);
                       }}
-                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl"
+                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Use
@@ -1555,7 +1582,7 @@ function CreatePostProvider({ children }) {
                   type="button"
                   onClick={() => setShowVersions(false)}
                   aria-label="Close version history"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1572,7 +1599,7 @@ function CreatePostProvider({ children }) {
                     className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-100 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/10"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         {new Date(ver.timestamp).toLocaleString()}
                       </p>
                       <p className="text-sm truncate">{ver.data?.content?.slice(0, 50) || 'Untitled'}</p>
@@ -1580,7 +1607,7 @@ function CreatePostProvider({ children }) {
                     <button
                       type="button"
                       onClick={() => restoreVersion(ver)}
-                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl shrink-0"
+                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Restore
@@ -1628,7 +1655,8 @@ function StepIndicator() {
                   if (step.num <= state.step) dispatch({ type: 'SET_STEP', payload: step.num });
                 }}
                 disabled={step.num > state.step}
-                className="relative z-10 min-h-[44px] flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#F6F8FC] dark:bg-[#070E2A] disabled:opacity-60"
+                aria-current={isCurrent ? 'step' : undefined}
+                className="relative z-10 min-h-[44px] flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#F6F8FC] dark:bg-[#070E2A] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 aria-label={`Step ${step.num}: ${step.label}`}
               >
                 <span
@@ -1791,7 +1819,7 @@ const LauncherGrid = React.memo(() => {
           <button
             type="button"
             onClick={resumeLatestDraft}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold shrink-0 hover:opacity-95 transition-opacity whitespace-nowrap"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold shrink-0 hover:opacity-95 transition-opacity whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             Continue
@@ -1806,7 +1834,7 @@ const LauncherGrid = React.memo(() => {
             type="button"
             aria-expanded={draftsOpen}
             onClick={() => setDraftsOpen((v) => !v)}
-            className="w-full min-h-[44px] flex items-center justify-between text-left"
+            className="w-full min-h-[44px] flex items-center justify-between text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               Saved Drafts ({draftsList.length})
@@ -1854,14 +1882,14 @@ const LauncherGrid = React.memo(() => {
                             <button
                               type="button"
                               onClick={() => loadVersions(draft.id)}
-                              className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/[0.08] whitespace-nowrap"
+                              className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/[0.08] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                             >
                               History
                             </button>
                             <button
                               type="button"
                               onClick={() => loadDraft(draft.id)}
-                              className="min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-lg text-white whitespace-nowrap"
+                              className="min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-lg text-white whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                               style={{ background: BRAND_GRADIENT }}
                             >
                               Open
@@ -1885,7 +1913,7 @@ const LauncherGrid = React.memo(() => {
             type="button"
             aria-expanded={queueOpen}
             onClick={() => setQueueOpen((v) => !v)}
-            className="w-full min-h-[44px] flex items-center justify-between text-left"
+            className="w-full min-h-[44px] flex items-center justify-between text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <span className="text-sm font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
               Offline Queue ({offlineQueueItems.length})
@@ -1923,7 +1951,7 @@ const LauncherGrid = React.memo(() => {
                         <button
                           type="button"
                           onClick={() => retryOfflineItem(item.id)}
-                          className="min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-lg text-white whitespace-nowrap"
+                          className="min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-lg text-white whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           Retry
@@ -1931,7 +1959,7 @@ const LauncherGrid = React.memo(() => {
                         <button
                           type="button"
                           onClick={() => deleteOfflineItem(item.id)}
-                          className="min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 whitespace-nowrap"
+                          className="min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           Delete
                         </button>
@@ -1957,7 +1985,7 @@ const LauncherGrid = React.memo(() => {
               type="button"
               onClick={() => (typeof window !== 'undefined' && window.history.length > 1 ? navigate(-1) : navigate('/home', { replace: true }))}
               aria-label="Go back"
-              className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#0B1435] flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors shrink-0"
+              className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#0B1435] flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -2110,7 +2138,7 @@ function CreatorShell({ children }) {
               type="button"
               onClick={goBackToLauncher}
               aria-label="Back to post formats"
-              className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors"
+              className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -2145,7 +2173,9 @@ function CreatePostShell({ children }) {
         <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 relative flex justify-between items-center gap-2.5 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC] dark:bg-[#070E2A] border-t border-slate-200/85 dark:border-white/[0.08]">
           {state.loading && (
             <div
-              className="absolute top-0 inset-x-0 h-[2px] animate-pulse"
+              role="progressbar"
+              aria-label="Publishing post"
+              className="absolute top-0 inset-x-0 h-[2px]"
               style={{ background: BRAND_GRADIENT }}
             />
           )}
@@ -2155,7 +2185,7 @@ function CreatePostShell({ children }) {
               if (state.step <= 1) goBackToLauncher();
               else dispatch({ type: 'SET_STEP', payload: state.step - 1 });
             }}
-            className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-[#142254] transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-[#142254] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {state.step === 3 ? 'Back to Edit' : 'Back'}
           </button>
@@ -2167,7 +2197,7 @@ function CreatePostShell({ children }) {
                   type="button"
                   onClick={saveDraft}
                   aria-label="Save Draft"
-                  className="inline-flex min-h-[44px] px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#142254] transition-colors items-center gap-1.5 cursor-pointer"
+                  className="inline-flex min-h-[44px] px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#142254] transition-colors items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Save Draft</span>
@@ -2177,7 +2207,7 @@ function CreatePostShell({ children }) {
                 type="button"
                 onClick={() => publishPost()}
                 disabled={state.loading || !ready}
-                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 {state.loading ? (
                   <>
@@ -2192,7 +2222,7 @@ function CreatePostShell({ children }) {
                 type="button"
                 onClick={() => dispatch({ type: 'SET_STEP', payload: 3 })}
                 disabled={!ready}
-                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm transition-opacity flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm transition-opacity flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={ready ? { background: BRAND_GRADIENT } : { backgroundColor: '#64748b' }}
               >
                 <span>Options</span>
@@ -2205,7 +2235,7 @@ function CreatePostShell({ children }) {
                 <button
                   type="button"
                   onClick={saveDraft}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Save Draft</span>
@@ -2215,7 +2245,7 @@ function CreatePostShell({ children }) {
                 type="button"
                 onClick={() => publishPost()}
                 disabled={state.loading || !ready}
-                className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {state.loading ? (

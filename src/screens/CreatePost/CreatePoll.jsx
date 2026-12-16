@@ -31,7 +31,7 @@ const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) 
         Poll Preview
       </p>
       {closesAt && (
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+        <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
           Closes {new Date(closesAt).toLocaleString()}
         </span>
       )}
@@ -202,8 +202,9 @@ export default function CreatePoll() {
           <button
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
+            aria-pressed={previewOpen}
             aria-label={previewOpen ? 'Switch to poll editor' : 'Preview poll'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -214,7 +215,7 @@ export default function CreatePoll() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
             aria-label="Save draft"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -231,7 +232,7 @@ export default function CreatePoll() {
         <div>
           <label
             htmlFor="poll-question-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block"
+            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block tabular-nums"
           >
             Question ({state.content.length}/{MAX_QUESTION_LEN})
           </label>
@@ -253,7 +254,7 @@ export default function CreatePoll() {
         </div>
 
         <div>
-          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2 block">
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2 block tabular-nums">
             Options ({rawOptions.length}/{MAX_OPTIONS})
           </span>
           <div className="space-y-2.5">
@@ -280,7 +281,7 @@ export default function CreatePoll() {
                   type="button"
                   onClick={() => removeOption(opt.id)}
                   disabled={rawOptions.length <= MIN_OPTIONS}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   aria-label={`Remove option ${idx + 1}`}
                   title={rawOptions.length <= MIN_OPTIONS ? 'At least 2 options required' : 'Remove option'}
                 >
@@ -294,7 +295,7 @@ export default function CreatePoll() {
             type="button"
             onClick={addOption}
             disabled={rawOptions.length >= MAX_OPTIONS}
-            className="mt-3 min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl transition-opacity flex items-center gap-1.5 disabled:opacity-45 hover:opacity-95 whitespace-nowrap"
+            className="mt-3 min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl transition-opacity flex items-center gap-1.5 disabled:opacity-45 hover:opacity-95 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
             aria-label="Add poll option"
           >
@@ -313,7 +314,7 @@ export default function CreatePoll() {
                   dispatch({ type: 'SET_ALLOW_MULTIPLE', payload: e.target.checked })
                 }
                 aria-label="Allow multiple choices"
-                className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               />
               <span>Allow multiple choices</span>
             </label>
@@ -329,7 +330,9 @@ export default function CreatePoll() {
             </label>
             <Suspense
               fallback={
-                <div className="h-10 animate-pulse bg-slate-200 dark:bg-[#0F1B44] rounded-xl" />
+                <div className="min-h-[44px] px-3.5 flex items-center text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-[#0F1B44] rounded-xl border border-slate-200/70 dark:border-white/[0.08]">
+                  Loading date picker...
+                </div>
               }
             >
               <DateTimePicker
@@ -347,7 +350,7 @@ export default function CreatePoll() {
           </div>
         </div>
 
-        <div className="flex items-center justify-end text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
+        <div className="flex items-center justify-end text-xs text-slate-500 dark:text-slate-400 tabular-nums" aria-live="polite">
           {autoSaveStatus === 'saving' && (
             <span className="flex items-center gap-1.5">
               <LoadingSpinner size="xs" /> Saving draft...

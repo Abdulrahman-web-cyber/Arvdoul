@@ -663,7 +663,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
                 key={i.id}
                 type="button"
                 onClick={() => onSelect(i.id)}
-                className="min-w-[24px] min-h-[24px] flex items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="relative min-w-[28px] min-h-[28px] flex items-center justify-center rounded-full after:content-[''] after:absolute after:-inset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 aria-label={`Select image ${idx + 1} of ${total}`}
                 aria-pressed={isActive}
               >
@@ -1085,7 +1085,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
                   e.preventDefault();
                   applyMentionSuggestion(u);
                 }}
-                className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs hover:bg-slate-100 dark:hover:bg-[#132252] rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-2 text-xs hover:bg-slate-100 dark:hover:bg-[#132252] rounded-lg text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <span className="font-semibold truncate">{u.displayName || cleanHandle || 'Member'}</span>
                 {cleanHandle && <span className="text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0">@{cleanHandle}</span>}

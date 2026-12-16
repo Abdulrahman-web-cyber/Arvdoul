@@ -519,39 +519,60 @@ export default function ExportModal({
     });
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !isExporting) onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isExporting, onClose]);
+
   if (!isOpen) return null;
 
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="export-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isExporting) onClose?.();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl"
+    >
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.94, y: 15 }}
         className={`w-full max-w-xl rounded-3xl arv-glass-f p-6 relative overflow-hidden ${
-          isDark ? 'text-white' : 'text-gray-900'
+          isDark ? 'text-white' : 'text-slate-900'
         }`}
       >
         {/* Modal Header */}
-        <div className={`flex items-center justify-between pb-4 border-b relative z-10 ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white shadow-sm">
+        <div className={`flex items-center justify-between pb-4 border-b relative z-10 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white shadow-sm shrink-0">
               <Film className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className={`text-base sm:text-lg font-bold tracking-wide ${isDark ? 'text-white' : 'text-gray-900'}`}>
+            <div className="min-w-0">
+              <h2 id="export-modal-title" className={`text-base sm:text-lg font-bold tracking-wide truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 Export & Render Video
               </h2>
-              <p className={`text-xs ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
+              <p className={`text-xs tabular-nums truncate ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>
                 {projectName} • {Math.round(total)}s runtime • {videoClips.length} clip(s)
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
+            disabled={isExporting}
             aria-label="Close"
-            className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
-              isDark ? 'bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-900'
+            className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-colors shrink-0 disabled:opacity-40 ${focusRing} ${
+              isDark ? 'bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900'
             }`}
           >
             <X className="w-4 h-4" />
@@ -559,12 +580,12 @@ export default function ExportModal({
         </div>
 
         {/* Body Content */}
-        <div className="py-5 space-y-4 relative z-10">
+        <div className="py-5 space-y-4 relative z-10 max-h-[65vh] overflow-y-auto pr-0.5">
           {!isExporting && !exportComplete ? (
             <>
               {/* Resolution Options */}
               <div>
-                <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
                   Target Resolution & Aspect Ratio
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -572,25 +593,27 @@ export default function ExportModal({
                     const isSelected = selectedRes.id === res.id;
                     return (
                       <button
+                        type="button"
                         key={res.id}
+                        aria-pressed={isSelected}
                         onClick={() => setSelectedRes(res)}
-                        className={`p-2.5 rounded-2xl text-left transition-all border ${
+                        className={`min-h-[54px] p-2.5 rounded-2xl text-left transition-all border ${focusRing} ${
                           isSelected
                             ? isDark
-                              ? 'bg-purple-600/30 border-purple-500 text-white ring-1 ring-purple-400/50 shadow-sm'
-                              : 'bg-purple-50 border-purple-500 text-purple-950 ring-1 ring-purple-400/40 shadow-sm'
+                              ? 'bg-arvdoul-purple-500/25 border-arvdoul-purple-500 text-white ring-1 ring-arvdoul-purple-400/50 shadow-sm'
+                              : 'bg-arvdoul-purple-500/10 border-arvdoul-purple-500 text-slate-900 ring-1 ring-arvdoul-purple-400/40 shadow-sm'
                             : isDark
                               ? 'bg-white/5 hover:bg-white/10 border-white/10 text-gray-300'
-                              : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700'
+                              : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-1">
                           <span className="text-xs font-bold">{res.label}</span>
-                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${isDark ? 'bg-black/40 text-purple-300' : 'bg-purple-100 text-purple-700'}`}>
+                          <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${isDark ? 'bg-black/40 text-arvdoul-purple-300' : 'bg-arvdoul-purple-500/10 text-arvdoul-purple-700'}`}>
                             {res.aspect}
                           </span>
                         </div>
-                        <div className={`text-[10px] mt-1 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{res.width}x{res.height}</div>
+                        <div className={`text-[10px] mt-1 tabular-nums ${isDark ? 'text-gray-400' : 'text-slate-500'}`}>{res.width}x{res.height}</div>
                       </button>
                     );
                   })}
@@ -598,59 +621,63 @@ export default function ExportModal({
               </div>
 
               {/* Format & FPS */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                  <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
                     Format
                   </label>
-                  <div className={`flex items-center gap-1.5 p-1 rounded-xl border ${isDark ? 'bg-black/40 border-white/10' : 'bg-gray-100 border-gray-200'}`}>
+                  <div className={`flex items-center gap-1.5 p-1 rounded-xl border ${isDark ? 'bg-black/40 border-white/10' : 'bg-slate-100 border-slate-200'}`}>
                     {['webm', 'mp4', 'gif'].map((f) => (
                       <button
+                        type="button"
                         key={f}
+                        aria-pressed={format === f}
                         onClick={() => setFormat(f)}
                         disabled={f !== 'webm'}
-                        className={`flex-1 py-1.5 rounded-lg text-xs font-semibold uppercase transition-all ${
+                        className={`flex-1 min-h-[44px] py-1.5 rounded-lg text-xs font-semibold uppercase transition-all ${focusRing} ${
                           format === f
-                            ? 'bg-purple-600 text-white shadow'
-                            : isDark ? 'text-gray-400 hover:text-white' : 'text-gray-600 hover:text-gray-900'
+                            ? 'bg-arvdoul-gradient text-white shadow'
+                            : isDark ? 'text-gray-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
                         } ${f !== 'webm' ? 'opacity-40 cursor-not-allowed' : ''}`}
                       >
                         {f}
                       </button>
                     ))}
                   </div>
-                  <p className={`text-[10px] mt-1 ${isDark ? 'text-gray-500' : 'text-gray-600'}`}>
+                  <p className={`text-[10px] mt-1 ${isDark ? 'text-gray-500' : 'text-slate-600'}`}>
                     Client renderer outputs WebM. MP4/GIF need the server ffmpeg pipeline.
                   </p>
                 </div>
 
                 <div>
-                  <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                  <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
                     Frame Rate (FPS)
                   </label>
-                  <div className={`flex items-center gap-1.5 p-1 rounded-xl border ${isDark ? 'bg-black/40 border-white/10' : 'bg-gray-100 border-gray-200'}`}>
+                  <div className={`flex items-center gap-1.5 p-1 rounded-xl border ${isDark ? 'bg-black/40 border-white/10' : 'bg-slate-100 border-slate-200'}`}>
                     {[30, 24, 60].map((fps) => (
                       <button
+                        type="button"
                         key={fps}
+                        aria-pressed={frameRate === fps}
                         onClick={() => setFrameRate(fps)}
                         disabled={fps === 60}
-                        className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        className={`flex-1 min-h-[44px] py-1.5 rounded-lg text-xs font-semibold tabular-nums transition-all ${focusRing} ${
                           frameRate === fps
-                            ? 'bg-purple-600 text-white shadow'
-                            : isDark ? 'text-gray-400 hover:text-white' : 'text-gray-600 hover:text-gray-900'
+                            ? 'bg-arvdoul-gradient text-white shadow'
+                            : isDark ? 'text-gray-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
                         } ${fps === 60 ? 'opacity-40 cursor-not-allowed' : ''}`}
                       >
                         {fps} fps
                       </button>
                     ))}
                   </div>
-                  <p className={`text-[10px] mt-1 ${isDark ? 'text-gray-500' : 'text-gray-600'}`}>60 fps is unreliable in browsers — 30/24 recommended.</p>
+                  <p className={`text-[10px] mt-1 ${isDark ? 'text-gray-500' : 'text-slate-600'}`}>60 fps is unreliable in browsers — 30/24 recommended.</p>
                 </div>
               </div>
 
               {/* Quality Preset */}
               <div>
-                <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                <label className={`text-xs font-semibold uppercase tracking-wider block mb-2 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
                   Encoding Quality
                 </label>
                 <div className="flex items-center gap-2">
@@ -660,27 +687,29 @@ export default function ExportModal({
                     { id: 'medium', label: 'Balanced', bitrate: '12 Mbps' },
                   ].map((q) => (
                     <button
+                      type="button"
                       key={q.id}
+                      aria-pressed={quality === q.id}
                       onClick={() => setQuality(q.id)}
-                      className={`flex-1 p-2 rounded-xl text-left border text-xs transition-all ${
+                      className={`flex-1 min-h-[48px] p-2.5 rounded-xl text-left border text-xs transition-all ${focusRing} ${
                         quality === q.id
                           ? isDark
                             ? 'bg-indigo-600/30 border-indigo-500 text-white'
                             : 'bg-indigo-50 border-indigo-500 text-indigo-950'
                           : isDark
                             ? 'bg-white/5 border-white/5 text-gray-400 hover:text-white'
-                            : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
                       <div className="font-semibold">{q.label}</div>
-                      <div className={`text-[10px] ${isDark ? 'text-gray-500' : 'text-gray-500'}`}>{q.bitrate}</div>
+                      <div className="text-[10px] text-gray-400 tabular-nums">{q.bitrate}</div>
                     </button>
                   ))}
                 </div>
               </div>
 
               {exportError && (
-                <div className="flex items-start gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-500 text-xs">
+                <div role="alert" className="flex items-start gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-500 text-xs">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{exportError}</span>
                 </div>
@@ -690,29 +719,30 @@ export default function ExportModal({
             /* Progress Bar State — REAL frame-render progress */
             <div className="py-8 flex flex-col items-center justify-center space-y-4">
               <div className="relative w-24 h-24 flex items-center justify-center">
-                <div className={`w-24 h-24 rounded-full border-4 border-t-purple-500 animate-spin ${isDark ? 'border-white/10' : 'border-gray-200'}`} />
-                <span className={`absolute text-lg font-mono font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                <div className={`w-24 h-24 rounded-full border-4 border-t-arvdoul-purple-500 animate-spin ${isDark ? 'border-white/10' : 'border-slate-200'}`} />
+                <span className={`absolute text-lg font-mono tabular-nums font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                   {exportProgress}%
                 </span>
               </div>
               <div className="text-center">
-                <div className={`text-sm font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                <div className={`text-sm font-bold tabular-nums ${isDark ? 'text-white' : 'text-slate-900'}`}>
                   Rendering {totalFramesDisplay(total, frameRate)} frames…
                 </div>
-                <p className={`text-xs mt-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
+                <p className={`text-xs mt-1 ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>
                   Drawing every frame to canvas and recording with MediaRecorder — this takes roughly the runtime of the video.
                 </p>
               </div>
 
-              <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-gray-200'}`}>
+              <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
                 <div
-                  className="h-full bg-gradient-to-r from-purple-500 to-indigo-500 transition-all duration-200"
+                  className="h-full bg-arvdoul-gradient transition-all duration-200"
                   style={{ width: `${exportProgress}%` }}
                 />
               </div>
               <button
+                type="button"
                 onClick={() => { cancelRef.current = true; }}
-                className={`text-xs underline ${isDark ? 'text-gray-400 hover:text-white' : 'text-gray-600 hover:text-gray-900'}`}
+                className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold underline ${focusRing} ${isDark ? 'text-gray-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'}`}
               >
                 Cancel render
               </button>
@@ -724,17 +754,18 @@ export default function ExportModal({
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <div className="text-center">
-                <h3 className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Export Ready!</h3>
-                <p className={`text-xs mt-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
+                <h3 className={`text-lg font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>Export Ready!</h3>
+                <p className={`text-xs mt-1 tabular-nums ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>
                   {exportedBlob ? `${(exportedBlob.size / 1024 / 1024).toFixed(1)} MB WebM — rendered from your actual clips.` : 'Rendered from your actual clips.'}
                 </p>
               </div>
 
               <div className="w-full grid grid-cols-2 gap-3 pt-2">
                 <button
+                  type="button"
                   onClick={handleDownload}
-                  className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-semibold text-xs transition-colors ${
-                    isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-900'
+                  className={`min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-semibold text-xs transition-colors ${focusRing} ${
+                    isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
                   }`}
                 >
                   <Download className="w-4 h-4" />
@@ -742,8 +773,9 @@ export default function ExportModal({
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleShareToFeed}
-                  className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-arvdoul-gradient hover:opacity-95 text-white font-semibold text-xs shadow-sm transition-all"
+                  className={`min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-arvdoul-gradient hover:opacity-95 text-white font-semibold text-xs shadow-sm transition-all ${focusRing}`}
                 >
                   <Share2 className="w-4 h-4" />
                   <span>{returnTo ? 'Use in Post' : 'Post to Feed'}</span>
@@ -755,17 +787,19 @@ export default function ExportModal({
 
         {/* Footer Actions */}
         {!isExporting && !exportComplete && (
-          <div className={`pt-4 border-t flex items-center justify-between relative z-10 ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
+          <div className={`pt-4 border-t flex items-center justify-between relative z-10 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
             <button
+              type="button"
               onClick={onClose}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold ${isDark ? 'text-gray-400 hover:text-white' : 'text-gray-600 hover:text-gray-900'}`}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold ${focusRing} ${isDark ? 'text-gray-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'}`}
             >
               Cancel
             </button>
 
             <button
+              type="button"
               onClick={handleStartExport}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white text-xs font-bold shadow-sm active:scale-95 transition-all"
+              className={`min-h-[44px] flex items-center gap-2 px-6 py-2.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white text-xs font-bold shadow-sm active:scale-95 transition-all ${focusRing}`}
             >
               <HardDrive className="w-4 h-4" />
               <span>Start Render</span>

@@ -88,6 +88,14 @@ const SystemInitializer = ({ onReady = () => {} }) => {
               syncQueue({ ownerUid: uid }).catch((e) => {
                 __log.warn('Startup queue drain failed', e?.message);
               });
+              import('../services/adMobService.js')
+                .then(async ({ adMobService }) => {
+                  await adMobService.syncFirebaseAdConfig?.().catch(() => null);
+                  if (adMobService?.isGoogleAdsConfigured?.()) {
+                    await adMobService.initialize().catch(() => null);
+                  }
+                })
+                .catch(logIgnored('src/app/AppBootstrap.jsx:authAdSync'));
             };
             if (authInst?.currentUser?.uid) {
               await triggerDrain(authInst.currentUser.uid);

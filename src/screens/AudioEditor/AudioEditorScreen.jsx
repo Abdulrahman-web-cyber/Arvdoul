@@ -107,6 +107,10 @@ export default function AudioEditorScreen() {
 
   const [history, setHistory] = useState([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
+  const historyRef = useRef([]);
+  historyRef.current = history;
+  const historyIndexRef = useRef(-1);
+  historyIndexRef.current = historyIndex;
   const rafRef = useRef(null);
   const positionRef = useRef(0);
 
@@ -255,21 +259,21 @@ export default function AudioEditorScreen() {
   }, [isPlaying, playbackTopology, totalDuration, isLooping, tempo, isMetronome]);
 
   const handleTracksChange = useCallback((updater) => {
-    setTracks((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      const maxDur = next.reduce((acc, tr) => {
-        const trackEnd = (tr.clips || []).reduce((m, c) => Math.max(m, (c.start || 0) + (c.duration || 0)), 0);
-        return Math.max(acc, trackEnd);
-      }, 0);
-      setTotalDuration(maxDur);
-      setHistory((h) => {
-        const appended = [...h.slice(0, historyIndex + 1), next];
-        setHistoryIndex(appended.length - 1);
-        return appended;
-      });
-      return next;
-    });
-  }, [historyIndex]);
+    const prev = tracksRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    tracksRef.current = next;
+    const maxDur = next.reduce((acc, tr) => {
+      const trackEnd = (tr.clips || []).reduce((m, c) => Math.max(m, (c.start || 0) + (c.duration || 0)), 0);
+      return Math.max(acc, trackEnd);
+    }, 0);
+    const nextHistory = [...historyRef.current.slice(0, historyIndexRef.current + 1), next];
+    historyRef.current = nextHistory;
+    historyIndexRef.current = nextHistory.length - 1;
+    setTracks(next);
+    setTotalDuration(maxDur);
+    setHistory(nextHistory);
+    setHistoryIndex(nextHistory.length - 1);
+  }, []);
 
   const addDecodedBufferTrack = useCallback((decodedBuffer, label) => {
     const peaks = computeWaveformPeaks(decodedBuffer);
@@ -322,15 +326,19 @@ export default function AudioEditorScreen() {
   const handleImportAudioFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    let tempCtx = null;
     try {
       await audioStudioEngine.resume();
-      const ctx = audioStudioEngine.ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = audioStudioEngine.ctx || (tempCtx = new (window.AudioContext || window.webkitAudioContext)());
       const arrayBuf = await file.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
       addDecodedBufferTrack(decoded, file.name.replace(/\.[^.]+$/, ''));
     } catch (err) {
       toast.error(err?.message || 'Could not decode uploaded audio file.');
     } finally {
+      if (tempCtx && typeof tempCtx.close === 'function') {
+        tempCtx.close().catch(() => {});
+      }
       e.target.value = '';
     }
   };
@@ -368,13 +376,18 @@ export default function AudioEditorScreen() {
         if (micStreamRef.current === stream) micStreamRef.current = null;
         const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size === 0) return;
+        let tempCtx = null;
         try {
           await audioStudioEngine.resume();
-          const ctx = audioStudioEngine.ctx || new (window.AudioContext || window.webkitAudioContext)();
+          const ctx = audioStudioEngine.ctx || (tempCtx = new (window.AudioContext || window.webkitAudioContext)());
           const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
           addDecodedBufferTrack(decoded, `Mic Take ${tracksRef.current.length + 1}`);
         } catch {
           toast.error('Failed to decode microphone recording.');
+        } finally {
+          if (tempCtx && typeof tempCtx.close === 'function') {
+            tempCtx.close().catch(() => {});
+          }
         }
       };
       mediaRecorderRef.current = recorder;
@@ -389,15 +402,43 @@ export default function AudioEditorScreen() {
   const handleUndo = () => {
     if (historyIndex <= 0) return;
     const idx = historyIndex - 1;
+    const snapshot = history[idx];
+    const maxDur = (snapshot || []).reduce((acc, tr) => {
+      const trackEnd = (tr.clips || []).reduce((m, c) => Math.max(m, (c.start || 0) + (c.duration || 0)), 0);
+      return Math.max(acc, trackEnd);
+    }, 0);
     setHistoryIndex(idx);
-    setTracks(history[idx]);
+    setTracks(snapshot);
+    setTotalDuration(maxDur);
+    setSelectedClip((cur) => {
+      if (!cur) return null;
+      for (const tr of snapshot || []) {
+        const match = (tr.clips || []).find((c) => c.id === cur.id);
+        if (match) return match;
+      }
+      return null;
+    });
   };
 
   const handleRedo = () => {
     if (historyIndex >= history.length - 1) return;
     const idx = historyIndex + 1;
+    const snapshot = history[idx];
+    const maxDur = (snapshot || []).reduce((acc, tr) => {
+      const trackEnd = (tr.clips || []).reduce((m, c) => Math.max(m, (c.start || 0) + (c.duration || 0)), 0);
+      return Math.max(acc, trackEnd);
+    }, 0);
     setHistoryIndex(idx);
-    setTracks(history[idx]);
+    setTracks(snapshot);
+    setTotalDuration(maxDur);
+    setSelectedClip((cur) => {
+      if (!cur) return null;
+      for (const tr of snapshot || []) {
+        const match = (tr.clips || []).find((c) => c.id === cur.id);
+        if (match) return match;
+      }
+      return null;
+    });
   };
 
   const handleSeek = (time) => {
@@ -447,14 +488,16 @@ export default function AudioEditorScreen() {
 
       if (format === 'Post') {
         const audioFile = new File([wavBlob], `${projectName}.wav`, { type: 'audio/wav' });
-        navigate('/create-post', {
+        const targetRoute = location.state?.returnTo || '/create-post';
+        navigate(targetRoute, {
           state: {
             audioFile,
             title: projectName,
             prefillType: 'audio',
+            draftId: location.state?.draftId || null,
           },
         });
-        toast.success('Mix rendered — opening Create Post composer.');
+        toast.success('Mix rendered — returning to Create Post composer.');
         return;
       }
 
@@ -492,6 +535,75 @@ export default function AudioEditorScreen() {
     })));
     setSelectedClip((prev) => ({ ...prev, ...patch }));
   };
+
+  // Keep latest handlers accessible for global studio shortcuts
+  const shortcutsRef = useRef({});
+  shortcutsRef.current = {
+    isPlaying,
+    totalDuration,
+    showSettingsModal,
+    canUndo: historyIndex > 0,
+    canRedo: historyIndex < history.length - 1,
+    onPlayPause: () => {
+      if (totalDuration <= 0) return;
+      if (!isPlaying) positionRef.current = currentTime;
+      setIsPlaying((p) => !p);
+    },
+    onUndo: () => {
+      if (historyIndex <= 0) return;
+      const idx = historyIndex - 1;
+      const snapshot = history[idx];
+      const maxDur = (snapshot || []).reduce((acc, tr) => {
+        const trackEnd = (tr.clips || []).reduce((m, c) => Math.max(m, (c.start || 0) + (c.duration || 0)), 0);
+        return Math.max(acc, trackEnd);
+      }, 0);
+      setHistoryIndex(idx);
+      setTracks(snapshot);
+      setTotalDuration(maxDur);
+    },
+    onRedo: () => {
+      if (historyIndex >= history.length - 1) return;
+      const idx = historyIndex + 1;
+      const snapshot = history[idx];
+      const maxDur = (snapshot || []).reduce((acc, tr) => {
+        const trackEnd = (tr.clips || []).reduce((m, c) => Math.max(m, (c.start || 0) + (c.duration || 0)), 0);
+        return Math.max(acc, trackEnd);
+      }, 0);
+      setHistoryIndex(idx);
+      setTracks(snapshot);
+      setTotalDuration(maxDur);
+    },
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && shortcutsRef.current.showSettingsModal) {
+        e.preventDefault();
+        setShowSettingsModal(false);
+        return;
+      }
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      const cmd = e.ctrlKey || e.metaKey;
+      if (cmd && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) shortcutsRef.current.onRedo();
+        else shortcutsRef.current.onUndo();
+        return;
+      }
+      if (cmd && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        shortcutsRef.current.onRedo();
+        return;
+      }
+      if (e.code === 'Space' && !cmd && !shortcutsRef.current.showSettingsModal) {
+        e.preventDefault();
+        shortcutsRef.current.onPlayPause();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div
@@ -532,33 +644,36 @@ export default function AudioEditorScreen() {
           <div
             className={cn(
               'rounded-xl border px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3',
-              isDark ? 'border-white/10 bg-white/5 text-gray-300' : 'border-gray-200 bg-white text-gray-700'
+              isDark ? 'border-white/10 bg-[#080F2E] text-gray-200' : 'border-gray-200 bg-white text-gray-700 shadow-sm'
             )}
           >
             <span>
-              Session is ready. Import an audio file or record from your microphone to mix, EQ, and export a WAV master.
+              {isRecording
+                ? 'Microphone is live — tap Stop Recording when your take is ready.'
+                : 'Session is ready. Import an audio file or record from your microphone to mix, EQ, and export a WAV master.'}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => audioInputRef.current?.click()}
-                className="px-3.5 py-1.5 rounded-lg bg-arvdoul-gradient text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
               >
-                <Upload className="w-3.5 h-3.5" /> Import Audio
+                <Upload className="w-4 h-4" /> Import Audio
               </button>
               <button
                 type="button"
                 onClick={handleToggleRecord}
+                aria-pressed={isRecording}
                 className={cn(
-                  'px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border cursor-pointer',
+                  'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                   isRecording
                     ? 'bg-rose-600 border-rose-500 text-white'
                     : isDark
-                    ? 'border-white/15 bg-white/5 text-white'
-                    : 'border-slate-300 bg-slate-50 text-slate-900'
+                    ? 'border-white/15 bg-white/5 hover:bg-white/10 text-white'
+                    : 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-900'
                 )}
               >
-                {isRecording ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                {isRecording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                 {isRecording ? 'Stop Recording' : 'Record Mic'}
               </button>
             </div>
@@ -619,20 +734,27 @@ export default function AudioEditorScreen() {
 
       {/* Project Audio Settings Modal */}
       {showSettingsModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowSettingsModal(false)}
+        >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="audio-settings-title"
+            onClick={(e) => e.stopPropagation()}
             className={cn(
-              'w-full max-w-md rounded-2xl border p-5 space-y-4',
+              'w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl',
               isDark ? 'bg-[#080F2E] border-white/15 text-white' : 'bg-white border-slate-200 text-slate-900'
             )}
           >
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
-              <h3 className="font-semibold text-base">Audio Engine Preferences</h3>
+              <h3 id="audio-settings-title" className="font-semibold text-base">Audio Engine Preferences</h3>
               <button
                 type="button"
                 aria-label="Close settings"
                 onClick={() => setShowSettingsModal(false)}
-                className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -648,14 +770,15 @@ export default function AudioEditorScreen() {
                     <button
                       type="button"
                       key={rate}
+                      aria-pressed={sampleRate === rate}
                       onClick={() => setSampleRate(rate)}
                       className={cn(
-                        'py-2 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer',
+                        'min-h-[44px] py-2 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                         sampleRate === rate
                           ? 'bg-arvdoul-gradient border-transparent text-white'
                           : isDark
-                          ? 'border-white/15 bg-white/5 text-slate-300'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                          ? 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                       )}
                     >
                       {(rate / 1000).toFixed(1)} kHz
@@ -677,7 +800,7 @@ export default function AudioEditorScreen() {
                   step="0.05"
                   value={masterVolume}
                   onChange={(e) => setMasterVolume(Number(e.target.value))}
-                  className="w-full accent-arvdoul-purple cursor-pointer"
+                  className="w-full h-2 accent-arvdoul-purple cursor-pointer"
                 />
               </div>
             </div>
@@ -685,7 +808,7 @@ export default function AudioEditorScreen() {
             <button
               type="button"
               onClick={() => setShowSettingsModal(false)}
-              className="w-full py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-semibold cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
             >
               Done
             </button>

@@ -183,6 +183,34 @@ function probeVideoDuration(url) {
   });
 }
 
+function probeAudioDuration(url) {
+  return new Promise((resolve) => {
+    if (!url || typeof document === 'undefined') {
+      resolve(25);
+      return;
+    }
+    const audio = document.createElement('audio');
+    audio.preload = 'metadata';
+    let settled = false;
+    const finish = (secs) => {
+      if (settled) return;
+      settled = true;
+      resolve(secs > 0 && Number.isFinite(secs) ? Number(secs.toFixed(2)) : 25);
+      try { audio.removeAttribute('src'); audio.load(); } catch { /* noop */ }
+    };
+    const timer = setTimeout(() => finish(25), 4000);
+    audio.addEventListener('loadedmetadata', () => {
+      clearTimeout(timer);
+      finish(audio.duration);
+    }, { once: true });
+    audio.addEventListener('error', () => {
+      clearTimeout(timer);
+      finish(25);
+    }, { once: true });
+    audio.src = url;
+  });
+}
+
 /**
  * REAL audio waveform: decodes the audio with the Web Audio API and returns
  * 40 peak values (0-100). Returns [] when decoding fails — callers must show
@@ -230,6 +258,8 @@ export default function VideoEditorScreen() {
 
   // Tracks & Clips State
   const [tracks, setTracks] = useState(INITIAL_TRACKS);
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
   const [selectedClipId, setSelectedClipId] = useState(null);
   // History (Undo / Redo)
   const [history, setHistory] = useState([INITIAL_TRACKS]);
@@ -237,6 +267,7 @@ export default function VideoEditorScreen() {
 
   const pushHistory = (newTracks) => {
     const updated = history.slice(0, historyIndex + 1);
+    tracksRef.current = newTracks;
     setHistory([...updated, newTracks]);
     setHistoryIndex(updated.length);
     setTracks(newTracks);
@@ -334,6 +365,12 @@ export default function VideoEditorScreen() {
     .flatMap((t) => t.clips || [])
     .find((c) => c.id === selectedClipId) || null;
 
+  useEffect(() => {
+    if (!selectedClip) return;
+    setClipSpeed(Number(selectedClip.speed) > 0 ? Number(selectedClip.speed) : 1.0);
+    setIsReverse(Boolean(selectedClip.reversed));
+  }, [selectedClipId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Active video clip at current playhead time (respecting track & clip visibility).
   const visibleVideoClips = tracks
     .filter((t) => (t.type === 'video' || t.id === 'track-video') && t.visible !== false)
@@ -386,8 +423,9 @@ export default function VideoEditorScreen() {
   // Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // Don't trigger if user is typing in input
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+      // Don't trigger if user is typing in input or contentEditable
+      const active = document.activeElement;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName) || active?.isContentEditable) {
         return;
       }
 
@@ -411,6 +449,9 @@ export default function VideoEditorScreen() {
           e.preventDefault();
           handleDeleteClip();
         }
+      } else if (e.code === 'Escape' && isLayersPanelOpen) {
+        e.preventDefault();
+        setIsLayersPanelOpen(false);
       } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -423,7 +464,7 @@ export default function VideoEditorScreen() {
     // Handlers are intentionally excluded: every mutation that changes their
     // behaviour also changes selectedClipId/historyIndex, which rebinds this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, selectedClipId, historyIndex, totalDuration]);
+  }, [isPlaying, selectedClipId, historyIndex, totalDuration, isLayersPanelOpen]);
 
   // Track & Clip Actions
   const handleSelectClip = (clipId) => {
@@ -438,14 +479,29 @@ export default function VideoEditorScreen() {
       clipId = trackId;
       trackId = null;
     }
-    const newTracks = tracks.map((track) => {
-      if (trackId && track.id !== trackId) return track;
-      if (!(track.clips || []).some((c) => c.id === clipId)) return track;
-      return {
-        ...track,
-        clips: track.clips.map((clip) => (clip.id === clipId ? { ...clip, ...updates } : clip)),
-      };
-    });
+    const commitHistory = updates?._commitHistory !== false;
+    let cleanUpdates = updates;
+    if (updates && typeof updates === 'object' && '_commitHistory' in updates) {
+      const { _commitHistory: _omit, ...rest } = updates;
+      cleanUpdates = rest;
+    }
+    const baseTracks = tracksRef.current || tracks;
+    const hasPatch = cleanUpdates && Object.keys(cleanUpdates).length > 0;
+    const newTracks = hasPatch
+      ? baseTracks.map((track) => {
+          if (trackId && track.id !== trackId) return track;
+          if (!(track.clips || []).some((c) => c.id === clipId)) return track;
+          return {
+            ...track,
+            clips: track.clips.map((clip) => (clip.id === clipId ? { ...clip, ...cleanUpdates } : clip)),
+          };
+        })
+      : baseTracks;
+    if (!commitHistory) {
+      tracksRef.current = newTracks;
+      setTracks(newTracks);
+      return;
+    }
     pushHistory(newTracks);
   };
 
@@ -614,7 +670,8 @@ export default function VideoEditorScreen() {
       pushHistory(newTracks);
       setSelectedClipId(newClip.id);
     } else if (isAudio) {
-      handleAddAudioClip({ title: file.name, url: url, duration: 25 });
+      const duration = await probeAudioDuration(url);
+      handleAddAudioClip({ title: file.name, url: url, duration });
     }
   };
 
@@ -1065,8 +1122,9 @@ export default function VideoEditorScreen() {
           <button
             type="button"
             onClick={() => setIsLayersPanelOpen((v) => !v)}
+            aria-expanded={isLayersPanelOpen}
             title="Toggle layers panel"
-            className={`absolute top-4 right-4 z-40 flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold border transition-colors ${
+            className={`absolute top-4 right-4 z-40 flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 ${
               blurEnabled ? 'backdrop-blur-md' : ''
             } ${
               isLayersPanelOpen
@@ -1171,22 +1229,40 @@ export default function VideoEditorScreen() {
             startTime={selectedClip ? selectedClip.startTime : 0}
             endTime={selectedClip ? selectedClip.startTime + selectedClip.duration : 0}
             duration={selectedClip ? selectedClip.duration : 0}
-            onStartTimeChange={(newStart) => {
+            onStartTimeChange={(newStart, opts) => {
               if (selectedClip) {
                 const newDuration = Math.max(0.5, (selectedClip.startTime + selectedClip.duration) - newStart);
-                handleUpdateClip(selectedClip.id, { startTime: newStart, duration: newDuration });
+                handleUpdateClip(selectedClip.id, {
+                  startTime: newStart,
+                  duration: newDuration,
+                  ...(opts?.commitHistory === false ? { _commitHistory: false } : {}),
+                });
               }
             }}
-            onEndTimeChange={(newEnd) => {
+            onEndTimeChange={(newEnd, opts) => {
               if (selectedClip) {
                 const newDuration = Math.max(0.5, newEnd - selectedClip.startTime);
-                handleUpdateClip(selectedClip.id, { duration: newDuration });
+                handleUpdateClip(selectedClip.id, {
+                  duration: newDuration,
+                  ...(opts?.commitHistory === false ? { _commitHistory: false } : {}),
+                });
               }
             }}
             speed={clipSpeed}
-            onSpeedChange={setClipSpeed}
+            onSpeedChange={(spd) => {
+              setClipSpeed(spd);
+              if (selectedClipId) {
+                handleUpdateClip(selectedClipId, { speed: spd });
+              }
+            }}
             isReverse={isReverse}
-            onToggleReverse={() => setIsReverse(!isReverse)}
+            onToggleReverse={() => {
+              const nextRev = !isReverse;
+              setIsReverse(nextRev);
+              if (selectedClipId) {
+                handleUpdateClip(selectedClipId, { reversed: nextRev });
+              }
+            }}
             isFreezeFrame={isFreezeFrame}
             onToggleFreezeFrame={() => setIsFreezeFrame(!isFreezeFrame)}
             isRippleEdit={isRippleEdit}
@@ -1220,7 +1296,13 @@ export default function VideoEditorScreen() {
               }
             }}
             isReverse={isReverse}
-            onToggleReverse={() => setIsReverse(!isReverse)}
+            onToggleReverse={() => {
+              const nextRev = !isReverse;
+              setIsReverse(nextRev);
+              if (selectedClipId) {
+                handleUpdateClip(selectedClipId, { reversed: nextRev });
+              }
+            }}
             selectedResolution={selectedResolution}
             onSelectResolution={setSelectedResolution}
             stabilizeMode={stabilizeMode}

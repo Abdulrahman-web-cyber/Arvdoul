@@ -56,7 +56,7 @@ const AspectButton = memo(({
       whileTap={{ scale: 0.95 }}
       onClick={onClick}
       className={`
-        relative flex flex-col items-center justify-center p-3 rounded-xl transition-all duration-200
+        relative min-h-[44px] flex flex-col items-center justify-center p-3 rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
         ${isActive
           ? 'bg-arvdoul-gradient text-white shadow-lg'
           : isDark
@@ -136,7 +136,8 @@ const CropTool = memo(({
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
-            className={`text-xs font-medium transition-colors ${isDark ? 'text-purple-400 hover:text-purple-300' : 'text-arvdoul-purple hover:underline'}`}
+            aria-expanded={showAdvanced}
+            className={`min-h-[44px] px-2.5 flex items-center rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-arvdoul-purple-400 hover:text-purple-300' : 'text-arvdoul-purple hover:underline'}`}
           >
             {showAdvanced ? 'Simple' : 'Advanced'}
           </button>
@@ -163,7 +164,7 @@ const CropTool = memo(({
                 whileTap={{ scale: 0.95 }}
                 onClick={() => handleAspectChange(ratio.value)}
                 className={`
-                  px-4 py-2 text-xs font-medium rounded-xl transition-all duration-200
+                  min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                   ${aspect === ratio.value
                     ? 'bg-arvdoul-gradient text-white shadow-lg'
                     : isDark
@@ -204,13 +205,13 @@ const CropTool = memo(({
           <button
             type="button"
             onClick={() => handleZoomChange(Math.max(1, zoom - 0.1))}
-            className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'}`}
+            className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'}`}
             aria-label="Zoom out"
           >
             <ZoomOut className={`w-4 h-4 ${isDark ? 'text-white/70' : 'text-gray-600'}`} />
           </button>
           
-          <div className="relative flex-1 h-8 flex items-center">
+          <div className="relative flex-1 h-8 flex items-center rounded-full focus-within:ring-2 focus-within:ring-arvdoul-purple">
             <div className={`absolute inset-x-0 h-1.5 rounded-full ${isDark ? 'bg-white/10' : 'bg-black/5'} overflow-hidden`}>
               <motion.div
                 className="h-full rounded-full"
@@ -244,7 +245,7 @@ const CropTool = memo(({
           <button
             type="button"
             onClick={() => handleZoomChange(Math.min(3, zoom + 0.1))}
-            className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'}`}
+            className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'}`}
             aria-label="Zoom in"
           >
             <ZoomIn className={`w-4 h-4 ${isDark ? 'text-white/70' : 'text-gray-600'}`} />
@@ -266,11 +267,11 @@ const CropTool = memo(({
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.9 }}
                 onClick={onRotateLeft}
-                className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors ${isDark ? 'bg-white/10 hover:bg-white/20 text-white/75' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'}`}
+                className={`min-h-[44px] flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 hover:bg-white/20 text-white/75' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'}`}
                 aria-label="Rotate left 90 degrees"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span className="text-xs">-90°</span>
+                <span className="text-xs tabular-nums">-90°</span>
               </motion.button>
             )}
             
@@ -280,11 +281,11 @@ const CropTool = memo(({
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.9 }}
                 onClick={onRotateRight}
-                className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors ${isDark ? 'bg-white/10 hover:bg-white/20 text-white/75' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'}`}
+                className={`min-h-[44px] flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 hover:bg-white/20 text-white/75' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'}`}
                 aria-label="Rotate right 90 degrees"
               >
                 <RotateCw className="w-4 h-4" />
-                <span className="text-xs">+90°</span>
+                <span className="text-xs tabular-nums">+90°</span>
               </motion.button>
             )}
           </div>
@@ -296,10 +297,11 @@ const CropTool = memo(({
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.9 }}
                 onClick={onFlipH}
+                aria-pressed={flipH}
                 className={`
-                  flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors
+                  min-h-[44px] flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                   ${flipH
-                    ? isDark ? 'bg-purple-500/30 text-white border border-purple-400/40' : 'bg-purple-100 text-arvdoul-purple border border-purple-300'
+                    ? isDark ? 'bg-arvdoul-purple/25 text-white border border-arvdoul-purple/50' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
                     : isDark ? 'bg-white/10 hover:bg-white/20 text-white/75' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                   }
                 `}
@@ -316,10 +318,11 @@ const CropTool = memo(({
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.9 }}
                 onClick={onFlipV}
+                aria-pressed={flipV}
                 className={`
-                  flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors
+                  min-h-[44px] flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                   ${flipV
-                    ? isDark ? 'bg-purple-500/30 text-white border border-purple-400/40' : 'bg-purple-100 text-arvdoul-purple border border-purple-300'
+                    ? isDark ? 'bg-arvdoul-purple/25 text-white border border-arvdoul-purple/50' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
                     : isDark ? 'bg-white/10 hover:bg-white/20 text-white/75' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                   }
                 `}
@@ -339,7 +342,7 @@ const CropTool = memo(({
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
         onClick={handleReset}
-        className={`w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl transition-colors ${isDark ? 'bg-white/10 hover:bg-white/20 text-white/80' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'}`}
+        className={`min-h-[44px] w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 hover:bg-white/20 text-white/80' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'}`}
       >
         <RefreshCw className="w-4 h-4" />
         <span className="text-sm font-medium">Reset Crop</span>

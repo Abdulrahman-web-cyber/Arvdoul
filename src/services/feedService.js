@@ -334,7 +334,9 @@ class UltimateFeedService {
         this.configCache = { weights, timestamp: Date.now() };
         return weights;
       } catch (e) {
-        return { ...FEED_CONFIG.ALGORITHM.BASE_WEIGHTS };
+        const fallback = { ...FEED_CONFIG.ALGORITHM.BASE_WEIGHTS };
+        this.configCache = { weights: fallback, timestamp: Date.now() - Math.max(0, (FEED_CONFIG.PERFORMANCE.CONFIG_CACHE_TTL || 300000) - 60000) };
+        return fallback;
       }
     });
   }
@@ -2819,6 +2821,9 @@ class UltimateFeedService {
           this._setBoundedMap(this.userPreferences, cacheKey, { data: prefsSnap.data(), timestamp: Date.now() }, 20);
           return prefsSnap.data();
         }
+        // Cache confirmed absence so missing user_preferences/{uid} does not re-query every page
+        this._setBoundedMap(this.userPreferences, cacheKey, { data: {}, timestamp: Date.now() }, 20);
+        return {};
       } catch (e) {
         logger.warn('Feed user_preferences read failed', { userId, error: e?.message });
       }

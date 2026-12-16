@@ -1,12 +1,13 @@
 // src/screens/VideoEditor/components/MediaDrawer.jsx
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import PropTypes from 'prop-types';
 import { motion } from "framer-motion";
 import { X, Image as ImageIcon, Video, Music, Plus } from "lucide-react";
 import { STOCK_VIDEOS, STOCK_AUDIO } from '../constants';
 import { LazyImage } from '../../../components/Shared/LazyImage';
 import { useTheme } from '../../../context/ThemeContext';
+import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 
 export default function MediaDrawer({
   isOpen,
@@ -15,33 +16,53 @@ export default function MediaDrawer({
 }) {
   const [activeTab, setActiveTab] = useState('stock_videos');
   const { isDark } = useTheme();
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-xl">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="media-drawer-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-xl"
+    >
       <motion.div
         initial={{ opacity: 0, y: 50 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 50 }}
         className={`w-full max-w-2xl border-t sm:border rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 max-h-[85vh] flex flex-col ${
-          isDark ? 'bg-gray-950/95 border-white/15 text-white' : 'bg-white border-gray-200 text-gray-900'
+          isDark ? 'bg-[#03071B]/95 border-white/15 text-white' : 'bg-white border-slate-200 text-slate-900'
         }`}
       >
         {/* Header */}
-        <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-purple-600/20 text-purple-400 flex items-center justify-center">
+        <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl text-white flex items-center justify-center shadow-sm" style={{ background: BRAND_GRADIENT }}>
               <ImageIcon className="w-4 h-4" />
             </div>
-            <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Media Library & Stock Clips</h3>
+            <h3 id="media-drawer-title" className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+              Media Library & Stock Clips
+            </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-              isDark ? 'bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+            className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors ${focusRing} ${
+              isDark ? 'bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
             }`}
           >
             <X className="w-4 h-4" />
@@ -49,17 +70,20 @@ export default function MediaDrawer({
         </div>
 
         {/* Tab Buttons */}
-        <div className="flex items-center gap-2 pt-3">
+        <div className="flex items-center gap-2 pt-3" role="tablist" aria-label="Media library categories">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'stock_videos'}
             onClick={() => setActiveTab('stock_videos')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all tabular-nums ${focusRing} ${
               activeTab === 'stock_videos'
-                ? 'bg-purple-600 text-white'
+                ? 'text-white shadow-sm'
                 : isDark
                   ? 'bg-white/5 text-gray-400 hover:text-white'
-                  : 'bg-gray-100 text-gray-600 hover:text-gray-900'
+                  : 'bg-slate-100 text-slate-600 hover:text-slate-900'
             }`}
+            style={activeTab === 'stock_videos' ? { background: BRAND_GRADIENT } : undefined}
           >
             <Video className="w-3.5 h-3.5" />
             <span>Stock Videos ({STOCK_VIDEOS.length})</span>
@@ -67,14 +91,17 @@ export default function MediaDrawer({
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'stock_audio'}
             onClick={() => setActiveTab('stock_audio')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all tabular-nums ${focusRing} ${
               activeTab === 'stock_audio'
-                ? 'bg-purple-600 text-white'
+                ? 'text-white shadow-sm'
                 : isDark
                   ? 'bg-white/5 text-gray-400 hover:text-white'
-                  : 'bg-gray-100 text-gray-600 hover:text-gray-900'
+                  : 'bg-slate-100 text-slate-600 hover:text-slate-900'
             }`}
+            style={activeTab === 'stock_audio' ? { background: BRAND_GRADIENT } : undefined}
           >
             <Music className="w-3.5 h-3.5" />
             <span>Soundtracks ({STOCK_AUDIO.length})</span>
@@ -91,7 +118,9 @@ export default function MediaDrawer({
                     key={video.id}
                     type="button"
                     aria-label={`Add ${video.title} to timeline`}
-                    className="group relative text-left rounded-2xl overflow-hidden bg-black/40 border border-white/10 hover:border-purple-500 transition-all cursor-pointer shadow-md"
+                    className={`group relative text-left rounded-2xl overflow-hidden border hover:border-arvdoul-purple-500 transition-all cursor-pointer shadow-sm ${focusRing} ${
+                      isDark ? 'bg-[#080F2E] border-white/10' : 'bg-slate-50 border-slate-200'
+                    }`}
                     onClick={() => {
                       onAddMedia?.({
                         type: 'video',
@@ -111,17 +140,17 @@ export default function MediaDrawer({
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-purple-900/70 to-blue-900/70 flex items-center justify-center">
+                        <div className="w-full h-full bg-gradient-to-br from-arvdoul-purple-900/70 to-indigo-900/70 flex items-center justify-center">
                           <Video className="w-8 h-8 text-white/40" />
                         </div>
                       )}
-                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-white font-bold">
+                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono tabular-nums text-white font-bold">
                         {video.duration}s
                       </span>
                     </div>
-                    <div className="p-2 flex items-center justify-between">
-                      <div className="text-xs font-semibold text-white truncate">{video.title}</div>
-                      <span className="p-1 rounded-lg bg-purple-600/30 group-hover:bg-purple-600 text-purple-300 group-hover:text-white transition-colors" aria-hidden="true">
+                    <div className="p-2.5 flex items-center justify-between gap-2">
+                      <div className={`text-xs font-semibold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{video.title}</div>
+                      <span className="p-1.5 rounded-lg bg-arvdoul-purple-500/20 group-hover:bg-arvdoul-purple-600 text-arvdoul-purple-400 group-hover:text-white transition-colors shrink-0" aria-hidden="true">
                         <Plus className="w-3.5 h-3.5" />
                       </span>
                     </div>
@@ -129,10 +158,10 @@ export default function MediaDrawer({
                 ))}
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center text-center px-6">
-                <Video className="w-10 h-10 text-gray-500 mb-3" />
-                <p className="text-sm font-semibold text-white mb-1">No stock videos available</p>
-                <p className="text-xs text-gray-400">
+              <div className="h-full min-h-[160px] flex flex-col items-center justify-center text-center px-6">
+                <Video className={`w-10 h-10 mb-3 ${isDark ? 'text-gray-500' : 'text-slate-400'}`} />
+                <p className={`text-sm font-semibold mb-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>No stock videos available</p>
+                <p className={`text-xs ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>
                   The stock library will appear here once a licensed media source is connected. Add your own files with the + button.
                 </p>
               </div>
@@ -145,7 +174,9 @@ export default function MediaDrawer({
                     key={audio.id}
                     type="button"
                     aria-label={`Add ${audio.title} to timeline`}
-                    className="flex items-center justify-between text-left w-full p-3 rounded-2xl bg-black/40 border border-white/10 hover:border-purple-500 transition-all cursor-pointer"
+                    className={`flex items-center justify-between text-left w-full min-h-[56px] p-3 rounded-2xl border hover:border-arvdoul-purple-500 transition-all cursor-pointer ${focusRing} ${
+                      isDark ? 'bg-[#080F2E] border-white/10' : 'bg-slate-50 border-slate-200'
+                    }`}
                     onClick={() => {
                       onAddMedia?.({
                         type: 'audio',
@@ -156,27 +187,27 @@ export default function MediaDrawer({
                       onClose();
                     }}
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0">
                         <Music className="w-4 h-4" />
                       </div>
-                      <div>
-                        <div className="text-xs font-bold text-white">{audio.title}</div>
-                        <div className="text-[10px] text-gray-400">{audio.genre} • {audio.duration}</div>
+                      <div className="min-w-0">
+                        <div className={`text-xs font-bold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{audio.title}</div>
+                        <div className={`text-[10px] tabular-nums ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>{audio.genre} • {audio.duration}</div>
                       </div>
                     </div>
 
-                    <span className="p-1.5 rounded-lg bg-purple-600/30 group-hover:bg-purple-600 text-purple-300 group-hover:text-white" aria-hidden="true">
+                    <span className="p-1.5 rounded-lg bg-arvdoul-purple-500/20 group-hover:bg-arvdoul-purple-600 text-arvdoul-purple-400 group-hover:text-white shrink-0" aria-hidden="true">
                       <Plus className="w-3.5 h-3.5" />
                     </span>
                   </button>
                 ))}
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center text-center px-6">
-                <Music className="w-10 h-10 text-gray-500 mb-3" />
-                <p className="text-sm font-semibold text-white mb-1">No soundtracks available</p>
-                <p className="text-xs text-gray-400">
+              <div className="h-full min-h-[160px] flex flex-col items-center justify-center text-center px-6">
+                <Music className={`w-10 h-10 mb-3 ${isDark ? 'text-gray-500' : 'text-slate-400'}`} />
+                <p className={`text-sm font-semibold mb-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>No soundtracks available</p>
+                <p className={`text-xs ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>
                   The music library will appear here once a licensed audio source is connected. Add your own audio with the + button.
                 </p>
               </div>

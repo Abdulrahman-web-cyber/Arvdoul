@@ -33,6 +33,10 @@ const VideoEditor = memo(({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
+  const previewStageRef = useRef(null);
+  const draggingOverlayIdRef = useRef(null);
+  const didDragOverlayRef = useRef(false);
+  const [activeOverlayId, setActiveOverlayId] = useState(null);
   // Editing states
   const [activeTab, setActiveTab] = useState('trim');
   const [trimStart, setTrimStart] = useState(0);
@@ -217,11 +221,13 @@ const VideoEditor = memo(({
       fontFamily: 'Inter',
     };
     setTextOverlays((prev) => [...prev, newText]);
+    setActiveOverlayId(newText.id);
   };
 
   // Remove text overlay
   const removeTextOverlay = (id) => {
     setTextOverlays((prev) => prev.filter((t) => t.id !== id));
+    setActiveOverlayId((prev) => (prev === id ? null : prev));
   };
 
   const handleSelectAudioFile = (e) => {
@@ -241,6 +247,15 @@ const VideoEditor = memo(({
 
   // Handle save
   const handleSave = () => {
+    let validSchedule = scheduleDate;
+    if (scheduleDate) {
+      const parsed = new Date(scheduleDate);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() < Date.now() - 60000) {
+        toast.error('Please pick a future publish date and time, or clear the schedule.');
+        return;
+      }
+      validSchedule = parsed.toISOString();
+    }
     const editedVideo = {
       originalFile: videoFile,
       trimStart,
@@ -250,7 +265,7 @@ const VideoEditor = memo(({
       audioTrack: selectedTrack,
       playbackSpeed,
       coverFrame,
-      scheduleDate,
+      scheduleDate: validSchedule,
     };
     onSave?.(editedVideo);
     toast.success('Video edits saved!');
@@ -258,6 +273,57 @@ const VideoEditor = memo(({
 
   // Get current filter CSS
   const currentFilter = filters.find((f) => f.id === filter)?.css || '';
+  const effectiveDuration = Math.max(0.5, duration || maxDuration);
+  const minTrimGap = Math.max(0.2, Math.min(1, effectiveDuration * 0.2));
+  const nowLocalMin = (() => {
+    const d = new Date(Date.now() + 60000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  })();
+
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+
+  // Keyboard shortcuts for Quick VideoEditor
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel?.();
+        return;
+      }
+      if (!activeOverlayId) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        removeTextOverlay(activeOverlayId);
+        return;
+      }
+      const step = e.shiftKey ? 5 : 1;
+      const moveMap = {
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step],
+      };
+      const delta = moveMap[e.key];
+      if (!delta) return;
+      e.preventDefault();
+      setTextOverlays((prev) =>
+        prev.map((t) =>
+          t.id === activeOverlayId
+            ? {
+                ...t,
+                x: Number(Math.min(92, Math.max(8, t.x + delta[0])).toFixed(1)),
+                y: Number(Math.min(92, Math.max(8, t.y + delta[1])).toFixed(1)),
+              }
+            : t
+        )
+      );
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeOverlayId, onCancel]);
 
   return (
     <motion.div
@@ -273,7 +339,7 @@ const VideoEditor = memo(({
           whileTap={motionEnabled ? { scale: 0.9 } : undefined}
           onClick={onCancel}
           aria-label="Cancel editing"
-          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+          className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 ${focusRing}`}
         >
           <X className="w-6 h-6 text-white" />
         </motion.button>
@@ -284,7 +350,7 @@ const VideoEditor = memo(({
           type="button"
           whileTap={motionEnabled ? { scale: 0.9 } : undefined}
           onClick={handleSave}
-          className="min-h-[44px] px-4 py-2 rounded-full text-white font-semibold flex items-center gap-2"
+          className={`min-h-[44px] px-4 py-2 rounded-full text-white font-semibold flex items-center gap-2 ${focusRing}`}
           style={{ background: BRAND_GRADIENT }}
         >
           <Check className="w-4 h-4" />
@@ -294,17 +360,44 @@ const VideoEditor = memo(({
 
       {/* Video Preview */}
       <div
+        ref={previewStageRef}
         role="button"
         tabIndex={0}
         aria-label={isPlaying ? 'Pause video' : 'Play video'}
-        onClick={togglePlay}
+        onClick={() => {
+          if (didDragOverlayRef.current) {
+            didDragOverlayRef.current = false;
+            return;
+          }
+          togglePlay();
+        }}
+        onPointerMove={(e) => {
+          if (!draggingOverlayIdRef.current || !previewStageRef.current) return;
+          const rect = previewStageRef.current.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          didDragOverlayRef.current = true;
+          const nextX = Math.min(92, Math.max(8, ((e.clientX - rect.left) / rect.width) * 100));
+          const nextY = Math.min(92, Math.max(8, ((e.clientY - rect.top) / rect.height) * 100));
+          const dragId = draggingOverlayIdRef.current;
+          setTextOverlays((prev) =>
+            prev.map((t) =>
+              t.id === dragId ? { ...t, x: Number(nextX.toFixed(1)), y: Number(nextY.toFixed(1)) } : t
+            )
+          );
+        }}
+        onPointerUp={() => {
+          draggingOverlayIdRef.current = null;
+        }}
+        onPointerCancel={() => {
+          draggingOverlayIdRef.current = null;
+        }}
         onKeyDown={(e) => {
           if (e.key === ' ' || e.key === 'Enter') {
             e.preventDefault();
             togglePlay();
           }
         }}
-        className="flex-1 relative flex items-center justify-center bg-[#03071B] cursor-pointer"
+        className={`flex-1 relative flex items-center justify-center bg-[#03071B] cursor-pointer overflow-hidden ${focusRing}`}
       >
         {videoUrl ? (
           <video
@@ -336,11 +429,35 @@ const VideoEditor = memo(({
           </div>
         </div>
 
-        {/* Text Overlays Preview */}
+        {/* Text Overlays Preview (pointer & keyboard draggable) */}
         {textOverlays.map((overlay) => (
           <div
             key={overlay.id}
-            className="absolute pointer-events-none font-bold drop-shadow"
+            role="button"
+            tabIndex={0}
+            aria-label={`Text overlay: ${overlay.text}. Use arrow keys to position.`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveOverlayId(overlay.id);
+              setActiveTab('text');
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              draggingOverlayIdRef.current = overlay.id;
+              didDragOverlayRef.current = false;
+              setActiveOverlayId(overlay.id);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                setActiveOverlayId(overlay.id);
+                setActiveTab('text');
+              }
+            }}
+            className={`absolute font-bold drop-shadow select-none touch-none cursor-move px-2 py-1 rounded-lg ${focusRing} ${
+              activeOverlayId === overlay.id ? 'ring-2 ring-arvdoul-purple-400/80 bg-black/25' : ''
+            }`}
             style={{
               left: `${overlay.x}%`,
               top: `${overlay.y}%`,
@@ -356,55 +473,70 @@ const VideoEditor = memo(({
       </div>
 
       {/* Time Display */}
-      <div className="px-4 py-2 flex items-center justify-between text-white/80 text-sm">
+      <div className="px-4 py-2 flex items-center justify-between text-white/80 text-sm font-mono tabular-nums">
         <span>{formatDuration(currentTime)}</span>
-        <span>/</span>
+        <span className="text-white/40">/</span>
         <span>{formatDuration(duration || maxDuration)}</span>
       </div>
 
       {/* Trim Slider */}
       {activeTab === 'trim' && (
-        <div className="px-4 pb-4">
+        <div className="px-4 pb-4 space-y-2.5">
           <div className="relative h-12 bg-white/10 rounded-full overflow-hidden">
             <div className="absolute inset-0 flex items-center">
               <div
-                className="absolute h-full bg-purple-500/30"
-                style={{ left: `${(trimStart / (duration || maxDuration)) * 100}%`, width: `${((trimEnd - trimStart) / (duration || maxDuration)) * 100}%` }}
+                className="absolute h-full bg-arvdoul-purple-500/35 pointer-events-none"
+                style={{
+                  left: `${(trimStart / effectiveDuration) * 100}%`,
+                  width: `${Math.max(0, ((trimEnd - trimStart) / effectiveDuration) * 100)}%`,
+                }}
               />
               <input
                 aria-label="Trim start"
                 type="range"
                 min={0}
-                max={duration || maxDuration}
+                max={effectiveDuration}
                 step={0.1}
                 value={trimStart}
-                onChange={(e) => setTrimStart(Math.min(parseFloat(e.target.value), trimEnd - 1))}
-                className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                onChange={(e) => setTrimStart(Math.min(parseFloat(e.target.value), Math.max(0, trimEnd - minTrimGap)))}
+                className="absolute inset-0 w-full h-full appearance-none bg-transparent pointer-events-none z-20 [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-6 [&::-webkit-slider-thumb]:h-12 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-lg [&::-webkit-slider-thumb]:cursor-ew-resize [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:w-6 [&::-moz-range-thumb]:h-12 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:cursor-ew-resize"
               />
               <input
                 aria-label="Trim end"
                 type="range"
                 min={0}
-                max={duration || maxDuration}
+                max={effectiveDuration}
                 step={0.1}
                 value={trimEnd}
-                onChange={(e) => setTrimEnd(Math.max(parseFloat(e.target.value), trimStart + 1))}
-                className="absolute inset-0 w-full opacity-0 cursor-pointer"
-              />
-              <div
-                className="absolute top-0 bottom-0 w-1 bg-white cursor-ew-resize"
-                style={{ left: `${(trimStart / (duration || maxDuration)) * 100}%` }}
-              />
-              <div
-                className="absolute top-0 bottom-0 w-1 bg-white cursor-ew-resize"
-                style={{ left: `${(trimEnd / (duration || maxDuration)) * 100}%` }}
+                onChange={(e) => setTrimEnd(Math.max(parseFloat(e.target.value), Math.min(effectiveDuration, trimStart + minTrimGap)))}
+                className="absolute inset-0 w-full h-full appearance-none bg-transparent pointer-events-none z-20 [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-6 [&::-webkit-slider-thumb]:h-12 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-arvdoul-purple-400 [&::-webkit-slider-thumb]:shadow-lg [&::-webkit-slider-thumb]:cursor-ew-resize [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:w-6 [&::-moz-range-thumb]:h-12 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-arvdoul-purple-400 [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:cursor-ew-resize"
               />
             </div>
           </div>
-          <div className="flex justify-between mt-2 text-white/60 text-xs">
-            <span>Start: {formatDuration(trimStart)}</span>
-            <span>Duration: {formatDuration(trimEnd - trimStart)}</span>
-            <span>End: {formatDuration(trimEnd)}</span>
+          <div className="flex items-center justify-between text-white/75 text-xs gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Nudge trim start back"
+                onClick={() => setTrimStart((s) => Math.max(0, Number((s - 0.5).toFixed(1))))}
+                className={`min-h-[44px] min-w-[44px] px-2 rounded-lg bg-white/10 hover:bg-white/20 font-mono tabular-nums ${focusRing}`}
+              >
+                -0.5s
+              </button>
+              <span className="tabular-nums">Start: {formatDuration(trimStart)}</span>
+            </div>
+            <span className="tabular-nums font-medium text-arvdoul-purple-300">Clip: {formatDuration(Math.max(0, trimEnd - trimStart))}</span>
+            <div className="flex items-center gap-1">
+              <span className="tabular-nums">End: {formatDuration(trimEnd)}</span>
+              <button
+                type="button"
+                aria-label="Nudge trim end forward"
+                onClick={() => setTrimEnd((end) => Math.min(effectiveDuration, Number((end + 0.5).toFixed(1))))}
+                className={`min-h-[44px] min-w-[44px] px-2 rounded-lg bg-white/10 hover:bg-white/20 font-mono tabular-nums ${focusRing}`}
+              >
+                +0.5s
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -414,12 +546,14 @@ const VideoEditor = memo(({
         <div className="px-4 pb-4 grid grid-cols-3 gap-3">
           {filters.map((f) => (
             <motion.button
+              type="button"
               key={f.id}
+              aria-pressed={filter === f.id}
               whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={() => setFilter(f.id)}
-              className={`p-3 rounded-xl border-2 transition-colors ${
+              className={`min-h-[44px] p-3 rounded-xl border-2 transition-colors ${focusRing} ${
                 filter === f.id
-                  ? 'border-purple-500 bg-purple-500/20'
+                  ? 'border-arvdoul-purple-500 bg-arvdoul-purple-500/20'
                   : 'border-white/10 bg-white/5'
               }`}
             >
@@ -431,40 +565,65 @@ const VideoEditor = memo(({
       )}
 
       {activeTab === 'text' && (
-        <div className="px-4 pb-4 space-y-4">
+        <div className="px-4 pb-4 space-y-4 max-h-64 overflow-y-auto">
           <motion.button
+            type="button"
             whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={addTextOverlay}
-            className="w-full p-4 rounded-xl border-2 border-dashed border-white/20 text-white/80 flex items-center justify-center gap-2"
+            className={`w-full min-h-[44px] p-3.5 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple-400 text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
           >
             <Type className="w-5 h-5" />
             Add Text
           </motion.button>
           <div className="space-y-2">
             {textOverlays.map((overlay) => (
-              <div key={overlay.id} className="flex items-center gap-3 p-3 rounded-xl bg-white/5">
-                <input
-                  aria-label="Overlay text"
-                  type="text"
-                  value={overlay.text}
-                  onChange={(e) => setTextOverlays(textOverlays.map((t) => t.id === overlay.id ? { ...t, text: e.target.value } : t))}
-                  className="flex-1 bg-transparent text-white border-b border-white/20 focus:outline-none"
-                />
-                <input
-                  aria-label="Text color"
-                  type="color"
-                  value={overlay.color}
-                  onChange={(e) => setTextOverlays(textOverlays.map((t) => t.id === overlay.id ? { ...t, color: e.target.value } : t))}
-                  className="w-8 h-8 rounded cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeTextOverlay(overlay.id)}
-                  aria-label="Remove text overlay"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-red-400 hover:bg-red-500/10"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              <div key={overlay.id} className="space-y-2 p-3 rounded-xl bg-white/5 border border-white/10">
+                <div className="flex items-center gap-3">
+                  <input
+                    aria-label="Overlay text"
+                    type="text"
+                    value={overlay.text}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTextOverlays((prev) => prev.map((t) => (t.id === overlay.id ? { ...t, text: val } : t)));
+                    }}
+                    className={`flex-1 min-h-[44px] bg-transparent text-white border-b border-white/20 focus:outline-none focus:border-arvdoul-purple-400`}
+                  />
+                  <input
+                    aria-label="Text color"
+                    type="color"
+                    value={overlay.color}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTextOverlays((prev) => prev.map((t) => (t.id === overlay.id ? { ...t, color: val } : t)));
+                    }}
+                    className={`w-11 h-11 rounded cursor-pointer bg-transparent ${focusRing}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeTextOverlay(overlay.id)}
+                    aria-label="Remove text overlay"
+                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/10 ${focusRing}`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-3 text-xs text-white/70">
+                  <span>Size</span>
+                  <input
+                    aria-label="Overlay text size"
+                    type="range"
+                    min={14}
+                    max={56}
+                    value={overlay.fontSize}
+                    onChange={(e) => {
+                      const size = Number(e.target.value);
+                      setTextOverlays((prev) => prev.map((t) => (t.id === overlay.id ? { ...t, fontSize: size } : t)));
+                    }}
+                    className={`flex-1 accent-arvdoul-purple-500 cursor-pointer ${focusRing}`}
+                  />
+                  <span className="font-mono tabular-nums w-10 text-right">{overlay.fontSize}px</span>
+                </div>
               </div>
             ))}
           </div>
@@ -485,28 +644,28 @@ const VideoEditor = memo(({
             type="button"
             whileTap={motionEnabled ? { scale: 0.97 } : undefined}
             onClick={() => audioInputRef.current?.click()}
-            className="w-full p-4 rounded-xl border-2 border-dashed border-white/20 hover:border-purple-400 text-white/80 flex items-center justify-center gap-2"
+            className={`w-full min-h-[48px] p-4 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple-400 text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
           >
-            <Upload className="w-5 h-5 text-purple-400" />
+            <Upload className="w-5 h-5 text-arvdoul-purple-400" />
             <span>Import Audio Track From Device</span>
           </motion.button>
 
           {selectedTrack ? (
-            <div className="p-3.5 rounded-xl bg-purple-500/15 border border-purple-500/40 flex items-center justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-arvdoul-purple-500/15 border border-arvdoul-purple-500/40 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style={{ background: BRAND_GRADIENT }}>
                   <Music className="w-5 h-5 text-white" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-white text-sm font-medium truncate">{selectedTrack.name}</p>
-                  <p className="text-white/60 text-xs">{(selectedTrack.size / 1024 / 1024).toFixed(2)} MB</p>
+                  <p className="text-white/60 text-xs tabular-nums">{(selectedTrack.size / 1024 / 1024).toFixed(2)} MB</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedTrack(null)}
                 aria-label="Remove audio track"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/10"
+                className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/10 ${focusRing}`}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -521,14 +680,17 @@ const VideoEditor = memo(({
         <div className="px-4 pb-4 grid grid-cols-5 gap-2">
           {speedOptions.map((opt) => (
             <motion.button
+              type="button"
               key={opt.value}
+              aria-pressed={playbackSpeed === opt.value}
               whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={() => setPlaybackSpeed(opt.value)}
-              className={`p-3 rounded-xl text-center transition-colors ${
+              className={`min-h-[44px] p-3 rounded-xl text-center tabular-nums transition-colors ${focusRing} ${
                 playbackSpeed === opt.value
-                  ? 'bg-purple-500 text-white'
-                  : 'bg-white/10 text-white/80'
+                  ? 'text-white font-semibold'
+                  : 'bg-white/10 text-white/80 hover:bg-white/15'
               }`}
+              style={playbackSpeed === opt.value ? { background: BRAND_GRADIENT } : undefined}
             >
               {opt.label}
             </motion.button>
@@ -543,15 +705,17 @@ const VideoEditor = memo(({
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
               {coverFrames.map((frame) => (
                 <motion.button
+                  type="button"
                   key={frame.timeSec}
+                  aria-pressed={coverFrame?.timeSec === frame.timeSec}
                   whileTap={motionEnabled ? { scale: 0.95 } : undefined}
                   onClick={() => setCoverFrame(frame)}
-                  className={`relative aspect-video rounded-lg bg-white/10 border-2 overflow-hidden ${
-                    coverFrame?.timeSec === frame.timeSec ? 'border-purple-500' : 'border-transparent'
+                  className={`min-h-[44px] relative aspect-video rounded-lg bg-white/10 border-2 overflow-hidden ${focusRing} ${
+                    coverFrame?.timeSec === frame.timeSec ? 'border-arvdoul-purple-500' : 'border-transparent'
                   }`}
                 >
                   <LazyImage src={frame.dataUrl} alt={`Frame at ${frame.timeSec}s`} className="w-full h-full object-cover" />
-                  <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/70 text-[10px] text-white font-mono">
+                  <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/70 text-[10px] text-white font-mono tabular-nums">
                     {formatDuration(frame.timeSec)}
                   </span>
                 </motion.button>
@@ -567,13 +731,25 @@ const VideoEditor = memo(({
 
       {activeTab === 'schedule' && (
         <div className="px-4 pb-4 space-y-4">
-          <p className="text-white/60 text-sm">Choose when to publish your video</p>
+          <div className="flex items-center justify-between">
+            <p className="text-white/60 text-sm">Choose when to publish your video</p>
+            {scheduleDate && (
+              <button
+                type="button"
+                onClick={() => setScheduleDate(null)}
+                className={`min-h-[44px] px-3 rounded-lg text-xs text-rose-400 hover:underline ${focusRing}`}
+              >
+                Clear
+              </button>
+            )}
+          </div>
           <input
             aria-label="Choose when to publish your video"
             type="datetime-local"
+            min={nowLocalMin}
             value={scheduleDate || ''}
-            onChange={(e) => setScheduleDate(e.target.value)}
-            className="w-full p-4 rounded-xl bg-white/10 text-white border border-white/10 focus:outline-none focus:border-purple-500"
+            onChange={(e) => setScheduleDate(e.target.value || null)}
+            className={`w-full min-h-[44px] p-4 rounded-xl bg-white/10 text-white border border-white/10 focus:outline-none focus:border-arvdoul-purple-500 [color-scheme:dark]`}
           />
           {scheduleDate && (
             <p className="text-white/50 text-sm">
@@ -584,15 +760,16 @@ const VideoEditor = memo(({
       )}
 
       {/* Bottom Navigation */}
-      <div className={`flex border-t border-white/10 bg-[#03071B]/95 ${blurEnabled ? 'backdrop-blur-xl' : ''}`}>
+      <div className={`flex border-t border-white/10 bg-[#03071B]/95 pb-[env(safe-area-inset-bottom)] ${blurEnabled ? 'backdrop-blur-xl' : ''}`}>
         {tabs.map((tab) => (
           <motion.button
             key={tab.id}
             type="button"
+            aria-pressed={activeTab === tab.id}
             whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-1 py-2.5 transition-colors ${
-              activeTab === tab.id ? 'text-purple-400' : 'text-white/50'
+            className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 transition-colors ${focusRing} ${
+              activeTab === tab.id ? 'text-arvdoul-purple-400' : 'text-white/50 hover:text-white/80'
             }`}
           >
             <tab.icon className="w-5 h-5" />

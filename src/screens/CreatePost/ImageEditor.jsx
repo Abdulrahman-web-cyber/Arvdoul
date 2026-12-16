@@ -234,7 +234,7 @@ const STYLES = `
 .ie-btn-danger{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border:1px solid color-mix(in srgb,var(--danger) 45%,transparent);
   border-radius:13px;background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger);font-size:13px;font-weight:800;cursor:pointer}
 .ie-hist{display:block;width:76px;height:32px;border:1px solid var(--field-border);border-radius:10px;background:var(--field-bg-solid)}
-@media(pointer:coarse){.ie-iconbtn{width:44px;height:44px}.ie-btn,.ie-btn-sec,.ie-btn-danger{min-height:44px}}
+@media(pointer:coarse){.ie-iconbtn,.ie-float .ie-iconbtn{width:44px;height:44px}.ie-panel-body .ie-iconbtn,.ie-layer-actions .ie-iconbtn{width:40px;height:40px}.ie-zoom-val{min-height:44px;height:44px}.ie-btn,.ie-btn-sec,.ie-btn-danger{min-height:44px}}
 @media(max-width:719px){.ie-hide-md{display:none!important}}
 @media(max-width:519px){.ie-hide-sm{display:none!important}.ie-btn,.ie-btn-sec{padding:0 12px}}
 
@@ -285,7 +285,7 @@ const STYLES = `
 .ie-panel-actions{display:flex;align-items:center;gap:6px}
 .ie-panel-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px;-webkit-overflow-scrolling:touch}
 .ie-panel-body .ie-iconbtn{width:36px;height:36px}
-.ie-tool-host,.ie-tool-host *{color:inherit!important}
+.ie-tool-host{color:var(--text)}
 @media(min-width:769px){
   .ie-main{flex-direction:row}
   .ie-dock{order:0;flex-direction:column;overflow-x:hidden;overflow-y:auto;width:80px;padding:12px 8px;border-top:0;border-right:1px solid var(--line)}
@@ -348,7 +348,8 @@ const STYLES = `
 .ie-layer-ico{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--pop-active);color:var(--accent-text)}
 .ie-layer-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700}
 .ie-layer-actions{display:flex;align-items:center;gap:2px;flex:none}
-.ie-layer-actions .ie-iconbtn{width:30px;height:30px;border-radius:9px;border-color:transparent;background:transparent}
+.ie-layer-actions .ie-iconbtn{position:relative;width:30px;height:30px;border-radius:9px;border-color:transparent;background:transparent}
+.ie-layer-actions .ie-iconbtn::after{content:"";position:absolute;inset:-6px}
 .ie-layer-actions .ie-iconbtn svg{width:15px;height:15px}
 .ie-hist-item{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:0 12px;border:1px solid var(--field-border);border-radius:12px;background:var(--field-bg);
   color:var(--text-2);font-size:13px;font-weight:700;text-align:left;cursor:pointer}
@@ -3451,6 +3452,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
                   type="button"
                   className="ie-iconbtn"
                   data-active={showOriginal}
+                  aria-pressed={showOriginal}
                   aria-label="Hold to compare with original"
                   title="Hold to compare with original"
                   onPointerDown={(e) => { e.stopPropagation(); setShowOriginal(true); }}

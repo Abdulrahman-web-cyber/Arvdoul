@@ -241,6 +241,7 @@ export default function PostDetails() {
               onOpenComments={() => setShowComments(true)}
               onOpenOptions={() => setShowOptions(true)}
               isVisible
+              enableRealtimeStats
               authorStanding={authorStanding[post.authorId || post.userId]}
               vibeRing={vibeRing}
             />

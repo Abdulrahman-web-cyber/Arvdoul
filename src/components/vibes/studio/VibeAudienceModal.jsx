@@ -61,6 +61,15 @@ export default function VibeAudienceModal({
     }
   }, [open, initialTab, interactionControls.length]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const loadCloseCircle = useCallback(async () => {
     if (!userId) return;
     setCircleLoading(true);
@@ -245,7 +254,7 @@ export default function VibeAudienceModal({
                 onClick={onClose}
                 aria-label="Close audience picker"
                 className={cn(
-                  'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer',
+                  'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                   isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-200/70 text-slate-700'
                 )}
               >
@@ -268,7 +277,7 @@ export default function VibeAudienceModal({
                   aria-selected={activeTab === 'audience'}
                   onClick={() => setActiveTab('audience')}
                   className={cn(
-                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                     activeTab === 'audience'
                       ? 'text-white shadow-sm'
                       : isDark
@@ -286,7 +295,7 @@ export default function VibeAudienceModal({
                   aria-selected={activeTab === 'interactions'}
                   onClick={() => setActiveTab('interactions')}
                   className={cn(
-                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                     activeTab === 'interactions'
                       ? 'text-white shadow-sm'
                       : isDark
@@ -319,7 +328,7 @@ export default function VibeAudienceModal({
                           value={control.value}
                           onChange={(event) => control.onChange(event.target.value)}
                           className={cn(
-                            'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus:ring-2 focus:ring-arvdoul-purple cursor-pointer',
+                            'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 cursor-pointer',
                             isDark
                               ? 'bg-[#03071B] border-white/15 text-white'
                               : 'bg-[#F6F8FC] border-slate-300 text-slate-900'
@@ -345,9 +354,10 @@ export default function VibeAudienceModal({
                   <button
                     type="button"
                     key={opt.id}
+                    aria-pressed={active}
                     onClick={() => onSelectAudience(opt.id)}
                     className={cn(
-                      'w-full flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-all cursor-pointer',
+                      'w-full min-h-[56px] flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                       active
                         ? isDark
                           ? 'bg-white/10 border-white/40 text-white'
@@ -395,21 +405,24 @@ export default function VibeAudienceModal({
                   isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'
                 )}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold">
+                    <span className="text-xs font-bold tabular-nums">
                       Close Circle ({circleLoading ? '…' : closeCircleMembers.length})
                     </span>
                     <button
                       type="button"
                       onClick={() => setManagingCircle((v) => !v)}
-                      className="min-h-[44px] px-2 text-xs font-bold text-indigo-400 hover:underline cursor-pointer"
+                      className={cn(
+                        'min-h-[44px] px-2.5 rounded-xl text-xs font-bold hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        isDark ? 'text-indigo-300' : 'text-indigo-700'
+                      )}
                     >
                       {managingCircle ? 'Done editing' : 'Edit members'}
                     </button>
                   </div>
                   {circleError && (
-                    <div className="flex items-center justify-between gap-2 text-xs text-rose-400">
+                    <div role="alert" className={cn('flex items-center justify-between gap-2 text-xs', isDark ? 'text-rose-400' : 'text-rose-600')}>
                       <span>{circleError}</span>
-                      <button type="button" onClick={loadCloseCircle} className="min-h-[44px] px-2 underline font-bold cursor-pointer">
+                      <button type="button" onClick={loadCloseCircle} className="min-h-[44px] px-2 underline font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
                         Retry
                       </button>
                     </div>
@@ -420,7 +433,7 @@ export default function VibeAudienceModal({
                         <span
                           key={m.id}
                           className={cn(
-                            'inline-flex items-center gap-1.5 pl-2 pr-2 min-h-[44px] py-1 rounded-full text-xs font-semibold',
+                            'inline-flex items-center gap-1.5 pl-2.5 pr-1 min-h-[44px] py-1 rounded-full text-xs font-semibold',
                             isDark ? 'bg-white/10 text-white' : 'bg-white border border-slate-200 text-slate-800'
                           )}
                         >
@@ -432,7 +445,7 @@ export default function VibeAudienceModal({
                               disabled={circleBusyId === m.id}
                               onClick={() => handleRemoveFromCloseCircle(m.id)}
                               aria-label={`Remove ${m.name} from Close Circle`}
-                              className="w-9 h-9 rounded-full flex items-center justify-center text-rose-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                              className="w-11 h-11 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -450,7 +463,7 @@ export default function VibeAudienceModal({
                   'mt-3 p-3 rounded-2xl border space-y-2',
                   isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'
                 )}>
-                  <span className="text-xs font-bold block">
+                  <span className="text-xs font-bold block tabular-nums">
                     Selected Recipients ({selectedUsers.length})
                   </span>
                   {selectedUsers.length === 0 ? (
@@ -465,7 +478,7 @@ export default function VibeAudienceModal({
                           key={u.id}
                           onClick={() => toggleSelectedUser(u)}
                           className={cn(
-                            'inline-flex items-center gap-1.5 pl-2 pr-2.5 min-h-[44px] py-1.5 rounded-full text-xs font-semibold cursor-pointer',
+                            'inline-flex items-center gap-1.5 pl-2.5 pr-3 min-h-[44px] py-1.5 rounded-full text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                             isDark ? 'bg-white/15 text-white' : 'bg-white border border-slate-300 text-slate-800'
                           )}
                         >
@@ -520,7 +533,7 @@ export default function VibeAudienceModal({
                                 else handleAddToCloseCircle(u);
                               }}
                               className={cn(
-                                'w-full min-h-[44px] flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer disabled:opacity-50',
+                                'w-full min-h-[44px] flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                               )}
                             >
@@ -553,7 +566,7 @@ export default function VibeAudienceModal({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 w-full min-h-[44px] py-3 rounded-2xl text-white font-bold text-sm shadow-lg cursor-pointer"
+              className="mt-2 w-full min-h-[44px] py-3 rounded-2xl text-white font-bold text-sm shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
               style={{ background: BRAND_GRADIENT }}
             >
               Confirm Audience

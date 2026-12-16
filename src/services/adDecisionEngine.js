@@ -297,40 +297,62 @@ export async function selectAdForPlacement({
     return getHouseAdForPlacement(safePlacement, userId);
   };
 
-  const resolvePartnerOrHouse = () => googleAd() || houseAd();
-
-  // 1. Prefer real Advertising Center campaigns
-  try {
-    const res = await advertisingService
-      .getEligibleFeedAds(safePlacement, limit, query ? { query } : {})
-      .catch(() => null);
-    const rawAds = Array.isArray(res?.ads)
-      ? res.ads
-      : Array.isArray(res)
-        ? res
-        : [];
-    const normalized = rawAds
-      .map((item) => normalizeCampaignAd({ ...item, isCampaignAd: true }, safePlacement))
-      .filter((item) => {
-        if (!item || !isRenderableAd(item)) return false;
-        const cid = item.campaignId || item.id;
-        if (hiddenIds.has(item.id) || (cid && hiddenIds.has(cid))) return false;
-        if (cid && getSessionImpressionCount(cid) >= MAX_SESSION_IMPRESSIONS_PER_CAMPAIGN) {
-          return false;
-        }
-        return true;
-      });
-
-    if (normalized.length > 0) {
-      const ranked = safePlacement === 'search' ? rankSearchCandidates(normalized, query) : normalized;
-      const offset = safePlacement === 'search' ? 0 : Math.abs(Number(position) || 0) % ranked.length;
-      return ranked[offset] || ranked[0];
+  const isTestEnv = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
+  const ensureRemoteAdSyncIfNeeded = async () => {
+    if (
+      !allowGoogleAds
+      || safePlacement === 'messages'
+      || isTestEnv
+      || adMobService.isGoogleAdsConfigured(safePlacement)
+      || typeof adMobService.syncFirebaseAdConfig !== 'function'
+    ) {
+      return;
     }
-  } catch (err) {
-    logIgnored('src/services/adDecisionEngine.js:selectAdForPlacement:campaign')(err);
+    await Promise.race([
+      adMobService.syncFirebaseAdConfig().catch(() => null),
+      new Promise((resolve) => setTimeout(resolve, 350)),
+    ]);
+  };
+
+  const resolvePartnerOrHouse = async () => {
+    await ensureRemoteAdSyncIfNeeded();
+    return googleAd() || houseAd();
+  };
+
+  // 1. Prefer real Advertising Center campaigns (authenticated users only)
+  if (userId) {
+    try {
+      const res = await advertisingService
+        .getEligibleFeedAds(safePlacement, limit, query ? { query } : {})
+        .catch(() => null);
+      const rawAds = Array.isArray(res?.ads)
+        ? res.ads
+        : Array.isArray(res)
+          ? res
+          : [];
+      const normalized = rawAds
+        .map((item) => normalizeCampaignAd({ ...item, isCampaignAd: true }, safePlacement))
+        .filter((item) => {
+          if (!item || !isRenderableAd(item)) return false;
+          const cid = item.campaignId || item.id;
+          if (hiddenIds.has(item.id) || (cid && hiddenIds.has(cid))) return false;
+          if (cid && getSessionImpressionCount(cid) >= MAX_SESSION_IMPRESSIONS_PER_CAMPAIGN) {
+            return false;
+          }
+          return true;
+        });
+
+      if (normalized.length > 0) {
+        const ranked = safePlacement === 'search' ? rankSearchCandidates(normalized, query) : normalized;
+        const offset = safePlacement === 'search' ? 0 : Math.abs(Number(position) || 0) % ranked.length;
+        return ranked[offset] || ranked[0];
+      }
+    } catch (err) {
+      logIgnored('src/services/adDecisionEngine.js:selectAdForPlacement:campaign')(err);
+    }
   }
 
-  // 2. Legacy platform `ads` inventory (no coin or XP payouts)
+  // 2. Legacy platform `ads` inventory (no coin or rewards)
   if (!allowLegacyFallback || !userId) return resolvePartnerOrHouse();
   try {
     const monetization = getMonetizationService();

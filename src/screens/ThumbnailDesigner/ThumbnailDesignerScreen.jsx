@@ -9,8 +9,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
 import { cn } from '../../lib/utils';
-import { tokens } from '../../design-system/tokens.js';
-import { ChevronLeft, Undo2, Redo2, Layers, Sparkles, Wand2, Scissors, ChevronDown, Crop, Sliders, Sparkle, Zap, Minus, Plus, Maximize2, Image as ImageIcon, Type, Pencil, Smile, Square, MoreHorizontal, Columns, RotateCcw, Clock, SlidersHorizontal, Download, Eye, EyeOff, Trash2, X } from "lucide-react";
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
+import { ChevronLeft, Undo2, Redo2, Layers, Sparkles, ChevronDown, Crop, Sliders, Sparkle, Zap, Minus, Plus, Maximize2, Image as ImageIcon, Type, Pencil, Smile, Square, MoreHorizontal, Columns, RotateCcw, Clock, SlidersHorizontal, Download, Eye, EyeOff, Trash2, X } from "lucide-react";
 import { LazyImage } from '../../components/Shared/LazyImage';
 
 // Studio base canvas presets (vector gradient artwork, self-contained SVG)
@@ -78,7 +78,7 @@ const FILTER_PRESETS = [
 const CATEGORIES = [
   { id: 'favorites', label: 'Favorites' },
   { id: 'all', label: 'All Tools' },
-  { id: 'ai', label: 'AI Tools', isNew: true },
+  { id: 'enhance', label: 'Enhance' },
   { id: 'adjust', label: 'Adjust' },
   { id: 'draw', label: 'Draw' },
   { id: 'filters', label: 'Filters' },
@@ -94,7 +94,7 @@ const GRID_TOOLS = [
   { id: 'stickers', label: 'Stickers', icon: Smile },
   { id: 'frames', label: 'Frames', icon: Square },
   { id: 'effects', label: 'Effects', icon: Zap },
-  { id: 'ai-enhance', label: 'AI Enhance', icon: Sparkles, isAi: true },
+  { id: 'auto-enhance', label: 'Auto Enhance', icon: Sparkles, isEnhance: true },
   { id: 'more', label: 'More', icon: MoreHorizontal },
 ];
 
@@ -114,7 +114,7 @@ export default function ThumbnailDesignerScreen() {
   const incomingThumbnailSource = location.state?.videoThumbnailSource || null;
   const incomingThumbnailFile = location.state?.videoThumbnailFile || null;
   const { theme } = useTheme();
-  const _isDark = theme !== 'light';
+  const isDark = theme !== 'light';
 
   // Photo filmstrip state
   const [photos, setPhotos] = useState(STUDIO_CANVASES);
@@ -171,8 +171,11 @@ export default function ThumbnailDesignerScreen() {
 
   // Layers
   const [layers, setLayers] = useState(INITIAL_LAYERS);
+  const layersRef = useRef(layers);
+  layersRef.current = layers;
   const [selectedLayerId, setSelectedLayerId] = useState('layer-bg');
   const [showLayersModal, setShowLayersModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
 
   // History Stacks
   const [history, setHistory] = useState([{ adjustments: { ...adjustments }, filter: 'v1', layers: [...layers] }]);
@@ -214,9 +217,9 @@ export default function ThumbnailDesignerScreen() {
   const filteredTools = useMemo(() => {
     switch (activeCategory) {
       case 'favorites':
-        return GRID_TOOLS.filter((t) => ['crop', 'adjust', 'filters', 'text', 'ai-enhance'].includes(t.id));
-      case 'ai':
-        return GRID_TOOLS.filter((t) => t.isAi || ['effects', 'adjust'].includes(t.id));
+        return GRID_TOOLS.filter((t) => ['crop', 'adjust', 'filters', 'text', 'auto-enhance'].includes(t.id));
+      case 'enhance':
+        return GRID_TOOLS.filter((t) => t.isEnhance || ['effects', 'adjust'].includes(t.id));
       case 'adjust':
         return GRID_TOOLS.filter((t) => ['crop', 'adjust', 'effects', 'more'].includes(t.id));
       case 'draw':
@@ -326,6 +329,7 @@ export default function ThumbnailDesignerScreen() {
   // Add new photo upload
   const handleAddPhoto = (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const url = URL.createObjectURL(file);
     ownedPhotoUrlsRef.current.push(url);
@@ -340,27 +344,43 @@ export default function ThumbnailDesignerScreen() {
     toast.success(`Photo ${newPhoto.num} added to session`);
   };
 
-  // Tool actions. Auto Enhance is a deterministic local adjustment, applied
-  // immediately — there is no image-generation backend, so the buttons that
-  // would need one report that honestly instead of faking a success toast.
-  const handleAiAction = (actionType) => {
-    if (actionType === 'AI Enhance') {
-      const enhanced = {
-        brightness: 112,
-        contrast: 128,
-        saturation: 142,
-        warmth: 12,
-        vignette: 20,
-        blur: 0,
-      };
-      setAdjustments(enhanced);
-      setActiveFilter('v1');
-      pushState(enhanced, 'v1', layers);
-      toast.success('Auto Enhance applied.');
-      return;
-    }
-    toast.info(`${actionType} is not available yet.`);
-  };
+  const handleAutoEnhance = useCallback(() => {
+    const enhanced = {
+      brightness: 112,
+      contrast: 128,
+      saturation: 142,
+      warmth: 12,
+      vignette: 20,
+      blur: 0,
+    };
+    setAdjustments(enhanced);
+    setActiveFilter('v1');
+    pushState(enhanced, 'v1', layers);
+    toast.success('Auto Enhance applied.');
+  }, [layers, pushState]);
+
+  const handleQuickAddText = useCallback(() => {
+    const newLayer = {
+      id: `layer-text-${Date.now()}`,
+      name: 'New Text',
+      type: 'text',
+      text: 'NEW HEADLINE',
+      font: 'bebas',
+      fontSize: 54,
+      color: '#FFFFFF',
+      x: 50,
+      y: 50,
+      visible: true,
+      locked: false,
+      opacity: 100,
+    };
+    const nextLayers = [newLayer, ...layersRef.current];
+    setLayers(nextLayers);
+    setSelectedLayerId(newLayer.id);
+    setActiveTool('text');
+    pushState(adjustments, activeFilter, nextLayers);
+    toast.success('Text layer added — drag it or use arrow keys to position');
+  }, [adjustments, activeFilter, pushState]);
 
   // Render canvas to blob/dataUrl for export or CreateVideo return handoff
   const renderCompositionCanvas = async () => {
@@ -559,74 +579,195 @@ export default function ThumbnailDesignerScreen() {
     toast.info('Adjustments reset to original');
   };
 
+  // Keyboard shortcuts: Escape closes modals/drawer, Ctrl/Cmd+Z/Y undo/redo, arrows nudge active layer
+  const shortcutsRef = useRef({});
+  shortcutsRef.current = {
+    showHistoryModal,
+    showLayersModal,
+    activeTool,
+    selectedLayerId,
+    adjustments,
+    activeFilter,
+    handleUndo,
+    handleRedo,
+    pushState,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const S = shortcutsRef.current;
+      if (e.key === 'Escape') {
+        if (S.showHistoryModal) { setShowHistoryModal(false); return; }
+        if (S.showLayersModal) { setShowLayersModal(false); return; }
+        if (S.activeTool) { setActiveTool(null); return; }
+      }
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+
+      const cmd = e.ctrlKey || e.metaKey;
+      if (cmd && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) S.handleRedo();
+        else S.handleUndo();
+        return;
+      }
+      if (cmd && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        S.handleRedo();
+        return;
+      }
+
+      if (S.showHistoryModal || S.showLayersModal) return;
+
+      const selected = layersRef.current.find((l) => l.id === S.selectedLayerId && !l.locked);
+      if (!selected) return;
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selected.type !== 'image') {
+          e.preventDefault();
+          const next = layersRef.current.filter((l) => l.id !== selected.id);
+          setLayers(next);
+          setSelectedLayerId('layer-bg');
+          S.pushState(S.adjustments, S.activeFilter, next);
+          toast.info('Layer deleted');
+        }
+        return;
+      }
+
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 5 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const next = layersRef.current.map((l) =>
+          l.id === selected.id
+            ? {
+                ...l,
+                x: Number(Math.min(95, Math.max(5, (l.x ?? 50) + dx)).toFixed(1)),
+                y: Number(Math.min(95, Math.max(5, (l.y ?? 50) + dy)).toFixed(1)),
+              }
+            : l
+        );
+        layersRef.current = next;
+        setLayers(next);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#03071B] text-white select-none overflow-hidden font-sans">
-      {/* ========================================================
-          1. TOP APP BAR (EXACT IMAGE 3 SPEC)
-          Back Button | 4K Badge | Undo / Redo | Zoom % | Histogram | Export Button
-      ======================================================== */}
-      <header className="h-14 sm:h-16 px-3 sm:px-6 bg-[#03071B]/95 border-b border-white/[0.08] flex items-center justify-between z-30 shrink-0 backdrop-blur-xl">
+    <div
+      className={cn(
+        'fixed inset-0 z-50 flex flex-col select-none overflow-hidden font-sans transition-colors',
+        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+      )}
+    >
+      {/* 1. TOP APP BAR */}
+      <header
+        className={cn(
+          'h-14 sm:h-16 px-3 sm:px-6 border-b flex items-center justify-between gap-2 z-30 shrink-0 backdrop-blur-xl transition-colors',
+          isDark ? 'bg-[#03071B]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200 shadow-sm'
+        )}
+      >
         {/* Left: Back Arrow + 4K Badge */}
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex items-center gap-2.5 sm:gap-4">
           <button
+            type="button"
             onClick={() => navigate(-1)}
             aria-label="Back"
-            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center transition-all active:scale-95"
+            className={cn(
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full border flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark
+                ? 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.1] text-white'
+                : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+            )}
           >
-            <ChevronLeft className="w-5 h-5 text-white" />
+            <ChevronLeft className="w-5 h-5" />
           </button>
 
-          {/* 4K 3840 x 2160 Badge */}
-          <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full arv-glass-c">
-            <span className="text-[10px] sm:text-xs font-black tracking-wider px-1.5 py-0.2 rounded bg-purple-600 text-white shadow-sm">
+          <div
+            className={cn(
+              'flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-full border',
+              isDark ? 'bg-white/[0.06] border-white/[0.1]' : 'bg-slate-100 border-slate-200'
+            )}
+          >
+            <span
+              className="text-[10px] sm:text-xs font-black tracking-wider px-1.5 py-0.5 rounded text-white shadow-sm"
+              style={{ background: BRAND_GRADIENT }}
+            >
               4K
             </span>
-            <span className="text-[11px] sm:text-xs font-mono font-bold tracking-tight text-purple-200">
-              3840 x 2160
+            <span
+              className={cn(
+                'text-[11px] sm:text-xs font-mono tabular-nums font-bold tracking-tight',
+                isDark ? 'text-slate-200' : 'text-slate-700'
+              )}
+            >
+              3840 × 2160
             </span>
           </div>
         </div>
 
         {/* Center: Undo + Redo + Zoom readout */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           <button
+            type="button"
             onClick={handleUndo}
             disabled={historyIndex === 0}
             aria-label="Undo"
+            title="Undo (Ctrl+Z)"
             className={cn(
-              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all',
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
               historyIndex > 0
-                ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
-                : 'bg-white/[0.03] text-white/30 cursor-not-allowed'
+                ? isDark
+                  ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800 active:scale-95'
+                : isDark
+                ? 'bg-white/[0.03] text-white/30 cursor-not-allowed'
+                : 'bg-slate-100/60 text-slate-300 cursor-not-allowed'
             )}
           >
             <Undo2 className="w-4 h-4" />
           </button>
 
           <button
+            type="button"
             onClick={handleRedo}
             disabled={historyIndex >= history.length - 1}
             aria-label="Redo"
+            title="Redo (Ctrl+Y)"
             className={cn(
-              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all',
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
               historyIndex < history.length - 1
-                ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
-                : 'bg-white/[0.03] text-white/30 cursor-not-allowed'
+                ? isDark
+                  ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800 active:scale-95'
+                : isDark
+                ? 'bg-white/[0.03] text-white/30 cursor-not-allowed'
+                : 'bg-slate-100/60 text-slate-300 cursor-not-allowed'
             )}
           >
             <Redo2 className="w-4 h-4" />
           </button>
 
-          <div className="hidden sm:flex items-center px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11px] font-mono text-white/70">
+          <div
+            className={cn(
+              'hidden sm:flex items-center px-2.5 py-1 rounded-full border text-[11px] font-mono tabular-nums',
+              isDark ? 'bg-white/[0.05] border-white/[0.08] text-white/80' : 'bg-slate-100 border-slate-200 text-slate-700'
+            )}
+          >
             {zoomLevel}%
           </div>
         </div>
 
         {/* Right: Color Histogram + Export/Apply Button */}
-        <div className="flex items-center gap-2.5 sm:gap-4">
-          {/* Live Pixel RGB Histogram */}
+        <div className="flex items-center gap-2 sm:gap-3">
           <div
-            className="w-16 sm:w-20 h-7 sm:h-8 rounded-lg bg-black/50 border border-white/[0.1] p-1 flex items-center justify-center overflow-hidden shadow-inner"
+            className={cn(
+              'hidden xs:flex w-16 sm:w-20 h-8 rounded-lg border p-1 items-center justify-center overflow-hidden shadow-inner',
+              isDark ? 'bg-black/50 border-white/[0.1]' : 'bg-slate-900 border-slate-300'
+            )}
             title={histogram.unavailable ? 'Histogram unavailable for cross-origin asset' : 'Live RGB Histogram'}
           >
             {histogram.unavailable || histogram.r.length === 0 ? (
@@ -658,445 +799,541 @@ export default function ThumbnailDesignerScreen() {
             )}
           </div>
 
-          {/* Primary Export / Use Thumbnail Button */}
           <button
+            type="button"
             onClick={handleExport}
             disabled={isExporting}
-            className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-full bg-arvdoul-gradient text-white text-xs sm:text-sm font-bold tracking-wide shadow-sm hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5"
+            className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-full text-white text-xs sm:text-sm font-bold tracking-wide shadow-sm hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+            style={{ background: BRAND_GRADIENT }}
           >
-            <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <Download className="w-4 h-4" />
             <span>{returnTo ? 'Use Cover' : 'Export'}</span>
           </button>
         </div>
       </header>
 
-      {/* ========================================================
-          2. MAIN WORKSPACE / CANVAS STAGE (IMAGE 3 SPEC)
-          - Left Floating Vertical Pill (Layers 3, AI Enhance, Magic Eraser, Remove BG, Chevron)
-          - Right Floating Vertical Pill (Crop, Adjust, Filters, Effects)
-          - Bottom-Center Floating Zoom Controller (— 100% + [ ])
-      ======================================================== */}
-      <div className="relative flex-1 bg-[#04081E] flex items-center justify-center p-3 sm:p-6 overflow-hidden">
-        {/* Subtle Backdrop Glow */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_#0c143d_0%,_#03071B_70%)] pointer-events-none" />
+      {/* 2. MAIN WORKSPACE / CANVAS STAGE */}
+      <div
+        className={cn(
+          'relative flex-1 flex flex-col items-center justify-center px-3 sm:px-20 py-3 sm:py-4 overflow-hidden transition-colors',
+          isDark ? 'bg-[#04081E]' : 'bg-[#E8EDF6]'
+        )}
+      >
+        {isDark && (
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_#0c143d_0%,_#03071B_70%)] pointer-events-none" />
+        )}
 
-        {/* Center Canvas Frame */}
-        <div
-          ref={compareFrameRef}
-          onPointerDown={isComparing ? () => setDraggingCompare(true) : undefined}
-          onPointerMove={(e) => {
-            if (isComparing && draggingCompare) {
-              const rect = compareFrameRef.current?.getBoundingClientRect();
-              if (!rect?.width) return;
-              const pct = ((e.clientX - rect.left) / rect.width) * 100;
-              setCompareSlider(Math.min(100, Math.max(0, pct)));
-            } else if (draggingLayerRef.current) {
-              const rect = compareFrameRef.current?.getBoundingClientRect();
-              if (!rect?.width || !rect?.height) return;
-              const xPct = Math.min(95, Math.max(5, ((e.clientX - rect.left) / rect.width) * 100));
-              const yPct = Math.min(95, Math.max(5, ((e.clientY - rect.top) / rect.height) * 100));
-              const dragId = draggingLayerRef.current;
-              setLayers((prev) =>
-                prev.map((l) => (l.id === dragId ? { ...l, x: Number(xPct.toFixed(1)), y: Number(yPct.toFixed(1)) } : l))
-              );
-            }
-          }}
-          onPointerUp={() => {
-            if (draggingCompare) setDraggingCompare(false);
-            if (draggingLayerRef.current) {
-              draggingLayerRef.current = null;
-              pushState(adjustments, activeFilter, layers);
-            }
-          }}
-          onPointerLeave={() => {
-            if (draggingCompare) setDraggingCompare(false);
-            draggingLayerRef.current = null;
-          }}
-          className={cn(
-            'relative w-full max-w-3xl aspect-[16/10] sm:aspect-[16/9] rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.85)] border border-white/[0.12] bg-black transition-transform duration-200',
-            cropAspect === '1:1' && 'max-w-md aspect-square',
-            cropAspect === '9:16' && 'max-w-xs aspect-[9/16]',
-            isComparing && 'cursor-ew-resize touch-none'
-          )}
-          style={{
-            transform: `scale(${zoomLevel / 100})`,
-          }}
-        >
-          {/* Main Background Artwork */}
-          <LazyImage
-            src={currentPhoto.url}
-            alt={currentPhoto.name}
-            referrerPolicy="no-referrer"
-            style={{
-              filter: computedFilter,
-              transform: `rotate(${orientation.rotate}deg) scaleX(${orientation.flipH ? -1 : 1}) scaleY(${orientation.flipV ? -1 : 1})`,
-            }}
-            className="w-full h-full object-cover transition-all duration-300"
-          />
-
-          {/* Vignette Overlay if adjusted */}
-          {adjustments.vignette > 0 && (
-            <div
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                boxShadow: `inset 0 0 ${adjustments.vignette * 1.8}px rgba(0,0,0,0.85)`,
-              }}
-            />
-          )}
-
-          {/* Frame Overlays */}
-          {activeFrame === 'neon' && (
-            <div className="absolute inset-0 border-4 border-purple-500 ring-2 ring-inset ring-cyan-400/70 pointer-events-none rounded-xl" />
-          )}
-          {activeFrame === 'cinematic' && (
-            <div className="absolute inset-0 pointer-events-none flex flex-col justify-between">
-              <div className="h-10 sm:h-14 bg-black w-full" />
-              <div className="h-10 sm:h-14 bg-black w-full" />
-            </div>
-          )}
-          {activeFrame === 'minimal' && (
-            <div className="absolute inset-3 border border-white/60 pointer-events-none rounded-lg" />
-          )}
-          {activeFrame === 'cyber' && (
-            <div className="absolute inset-0 border-2 border-cyan-400/80 shadow-[inset_0_0_18px_rgba(6,182,212,0.5)] pointer-events-none">
-              <div className="absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-pink-500" />
-              <div className="absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-pink-500" />
-              <div className="absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-pink-500" />
-              <div className="absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-pink-500" />
-            </div>
-          )}
-          {activeFrame === 'vintage' && (
-            <div className="absolute inset-0 border-8 border-[#f4eedb] shadow-inner pointer-events-none" />
-          )}
-
-          {/* Freehand Drawing Overlay Canvas */}
-          <canvas
-            ref={drawCanvasRef}
-            width={1280}
-            height={720}
-            onPointerDown={(e) => {
-              if (activeTool !== 'draw') return;
-              const canvas = drawCanvasRef.current;
-              const ctx = canvas?.getContext('2d');
-              if (!canvas || !ctx) return;
-              drawSnapshotsRef.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
-              const rect = canvas.getBoundingClientRect();
-              const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
-              const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
-              isDrawingRef.current = true;
-              ctx.strokeStyle = drawColor;
-              ctx.lineWidth = drawSize * 2;
-              ctx.lineCap = 'round';
-              ctx.lineJoin = 'round';
-              ctx.beginPath();
-              ctx.moveTo(cx, cy);
-            }}
-            onPointerMove={(e) => {
-              if (activeTool !== 'draw' || !isDrawingRef.current) return;
-              const canvas = drawCanvasRef.current;
-              const ctx = canvas?.getContext('2d');
-              if (!canvas || !ctx) return;
-              const rect = canvas.getBoundingClientRect();
-              const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
-              const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
-              ctx.lineTo(cx, cy);
-              ctx.stroke();
-            }}
-            onPointerUp={() => { isDrawingRef.current = false; }}
-            onPointerLeave={() => { isDrawingRef.current = false; }}
+        {/* Compact Mobile Quick Bar (prevents floating side rails from covering artwork on < 640px screens) */}
+        <div className="sm:hidden relative z-30 w-full flex items-center justify-center gap-1.5 pb-2">
+          <button
+            type="button"
+            onClick={() => setShowLayersModal((s) => !s)}
             className={cn(
-              'absolute inset-0 w-full h-full z-10 touch-none',
-              activeTool === 'draw' ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'
+              'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'bg-[#080F2E]/90 border-white/15 text-white' : 'bg-white border-slate-200 text-slate-800 shadow-sm'
             )}
-          />
-
-          {/* Dynamic Layers (Text & Stickers) — pointer-draggable */}
-          {[...layers]
-            .reverse()
-            .filter((l) => l.visible)
-            .map((layer) => {
-              if (layer.type === 'text') {
-                return (
-                  <div
-                    key={layer.id}
-                    role="button"
-                    tabIndex={0}
-                    onPointerDown={(e) => {
-                      if (layer.locked || activeTool === 'draw') return;
-                      e.stopPropagation();
-                      setSelectedLayerId(layer.id);
-                      draggingLayerRef.current = layer.id;
-                    }}
-                    onClick={() => setSelectedLayerId(layer.id)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') setSelectedLayerId(layer.id); }}
-                    className="absolute cursor-move z-10 select-none group touch-none"
-                    style={{
-                      left: `${layer.x}%`,
-                      top: `${layer.y}%`,
-                      transform: 'translate(-50%, -50%)',
-                      opacity: layer.opacity / 100,
-                    }}
-                  >
-                    <div
-                      className={cn(
-                        'px-4 py-1.5 rounded-lg border-2 transition-colors',
-                        selectedLayerId === layer.id ? 'border-purple-500/80 bg-black/20' : 'border-transparent'
-                      )}
-                    >
-                      <span
-                        className="font-black tracking-wider drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
-                        style={{
-                          fontSize: `${layer.fontSize}px`,
-                          color: layer.color,
-                          fontFamily: FONT_OPTIONS.find((f) => f.id === layer.font)?.family || "'Bebas Neue', sans-serif",
-                        }}
-                      >
-                        {layer.text}
-                      </span>
-                    </div>
-                  </div>
-                );
-              }
-
-              if (layer.type === 'sticker') {
-                return (
-                  <div
-                    key={layer.id}
-                    role="button"
-                    tabIndex={0}
-                    onPointerDown={(e) => {
-                      if (layer.locked || activeTool === 'draw') return;
-                      e.stopPropagation();
-                      setSelectedLayerId(layer.id);
-                      draggingLayerRef.current = layer.id;
-                    }}
-                    onClick={() => setSelectedLayerId(layer.id)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') setSelectedLayerId(layer.id); }}
-                    className="absolute cursor-move z-10 select-none touch-none"
-                    style={{
-                      left: `${layer.x}%`,
-                      top: `${layer.y}%`,
-                      transform: 'translate(-50%, -50%)',
-                      opacity: layer.opacity / 100,
-                    }}
-                  >
-                    <div className="px-3 py-1 rounded-full bg-arvdoul-gradient text-white text-xs font-black tracking-widest shadow-xl border border-white/20">
-                      {layer.label}
-                    </div>
-                  </div>
-                );
-              }
-
-              return null;
-            })}
-
-          {/* Interactive Split Comparison Slider */}
-          {isComparing && (
-            <div
-              className="absolute inset-y-0 right-0 overflow-hidden border-l-2 border-white pointer-events-none shadow-2xl z-20"
-              style={{ width: `${100 - compareSlider}%` }}
-            >
-              <LazyImage
-                src={currentPhoto.url}
-                alt="Original Unedited"
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover filter-none"
-                style={{ width: '100%', height: '100%' }}
-              />
-              <div className="absolute top-3 right-3 px-2 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white uppercase tracking-wider">
-                Original
-              </div>
-              {/* Divider handle — drag anywhere on the frame to move the split */}
-              <div className="absolute top-1/2 -translate-y-1/2 -left-3 w-6 h-6 rounded-full bg-white shadow-lg flex items-center justify-center z-30">
-                <span className="w-3 h-0.5 bg-gray-700 rounded-full" />
-              </div>
-            </div>
-          )}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span className="tabular-nums">Layers ({layers.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleQuickAddText}
+            className={cn(
+              'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'bg-[#080F2E]/90 border-white/15 text-white' : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+            )}
+          >
+            <Type className="w-3.5 h-3.5" />
+            <span>+ Text</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAutoEnhance}
+            className={cn(
+              'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'bg-[#080F2E]/90 border-white/15 text-arvdoul-purple-400' : 'bg-white border-slate-200 text-arvdoul-purple-700 shadow-sm'
+            )}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Auto</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsComparing((c) => !c)}
+            aria-pressed={isComparing}
+            className={cn(
+              'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isComparing
+                ? 'bg-arvdoul-gradient border-transparent text-white'
+                : isDark
+                ? 'bg-[#080F2E]/90 border-white/15 text-white'
+                : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+            )}
+          >
+            <Columns className="w-3.5 h-3.5" />
+            <span>Split</span>
+          </button>
         </div>
 
-        {/* ========================================================
-            LEFT FLOATING PILL TOOLBAR (IMAGE 3 SPEC)
-            - Layers (Badge 3)
-            - AI Enhance (Sparkles)
-            - Magic Eraser (Wand)
-            - Remove BG (Scissors)
-            - ChevronDown (Expand)
-        ======================================================== */}
-        <div className="absolute left-4 sm:left-8 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 p-1.5 rounded-full bg-black/60 backdrop-blur-2xl border border-white/[0.12] shadow-2xl">
-          {/* Layers Button with badge count '3' */}
+        {/* Center Canvas Frame */}
+        <div className="flex-1 w-full flex items-center justify-center min-h-0">
+          <div
+            ref={compareFrameRef}
+            onPointerDown={isComparing ? () => setDraggingCompare(true) : undefined}
+            onPointerMove={(e) => {
+              if (isComparing && draggingCompare) {
+                const rect = compareFrameRef.current?.getBoundingClientRect();
+                if (!rect?.width) return;
+                const pct = ((e.clientX - rect.left) / rect.width) * 100;
+                setCompareSlider(Math.min(100, Math.max(0, pct)));
+              } else if (draggingLayerRef.current) {
+                const rect = compareFrameRef.current?.getBoundingClientRect();
+                if (!rect?.width || !rect?.height) return;
+                const xPct = Math.min(95, Math.max(5, ((e.clientX - rect.left) / rect.width) * 100));
+                const yPct = Math.min(95, Math.max(5, ((e.clientY - rect.top) / rect.height) * 100));
+                const dragId = draggingLayerRef.current;
+                const nextLayers = layersRef.current.map((l) =>
+                  l.id === dragId ? { ...l, x: Number(xPct.toFixed(1)), y: Number(yPct.toFixed(1)) } : l
+                );
+                layersRef.current = nextLayers;
+                setLayers(nextLayers);
+              }
+            }}
+            onPointerUp={() => {
+              if (draggingCompare) setDraggingCompare(false);
+              if (draggingLayerRef.current) {
+                draggingLayerRef.current = null;
+                pushState(adjustments, activeFilter, layersRef.current);
+              }
+            }}
+            onPointerCancel={() => {
+              if (draggingCompare) setDraggingCompare(false);
+              draggingLayerRef.current = null;
+            }}
+            onPointerLeave={() => {
+              if (draggingCompare) setDraggingCompare(false);
+              if (draggingLayerRef.current) {
+                draggingLayerRef.current = null;
+                pushState(adjustments, activeFilter, layersRef.current);
+              }
+            }}
+            className={cn(
+              'relative w-full max-w-3xl aspect-[16/10] sm:aspect-[16/9] rounded-2xl sm:rounded-3xl overflow-hidden border transition-transform duration-200 bg-black',
+              isDark
+                ? 'border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85)]'
+                : 'border-slate-300 shadow-[0_20px_50px_rgba(15,23,42,0.22)]',
+              cropAspect === '1:1' && 'max-w-md aspect-square',
+              cropAspect === '9:16' && 'max-w-[260px] aspect-[9/16]',
+              cropAspect === '4:3' && 'max-w-2xl aspect-[4/3]',
+              isComparing && 'cursor-ew-resize touch-none'
+            )}
+            style={{
+              transform: `scale(${zoomLevel / 100})`,
+            }}
+          >
+            {/* Main Background Artwork */}
+            <LazyImage
+              src={currentPhoto.url}
+              alt={currentPhoto.name}
+              referrerPolicy="no-referrer"
+              style={{
+                filter: computedFilter,
+                transform: `rotate(${orientation.rotate}deg) scaleX(${orientation.flipH ? -1 : 1}) scaleY(${orientation.flipV ? -1 : 1})`,
+              }}
+              className="w-full h-full object-cover transition-all duration-300"
+            />
+
+            {/* Vignette Overlay if adjusted */}
+            {adjustments.vignette > 0 && (
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  boxShadow: `inset 0 0 ${adjustments.vignette * 1.8}px rgba(0,0,0,0.85)`,
+                }}
+              />
+            )}
+
+            {/* Frame Overlays */}
+            {activeFrame === 'neon' && (
+              <div className="absolute inset-0 border-4 border-arvdoul-purple ring-2 ring-inset ring-cyan-400/70 pointer-events-none rounded-xl" />
+            )}
+            {activeFrame === 'cinematic' && (
+              <div className="absolute inset-0 pointer-events-none flex flex-col justify-between">
+                <div className="h-10 sm:h-14 bg-black w-full" />
+                <div className="h-10 sm:h-14 bg-black w-full" />
+              </div>
+            )}
+            {activeFrame === 'minimal' && (
+              <div className="absolute inset-3 border border-white/60 pointer-events-none rounded-lg" />
+            )}
+            {activeFrame === 'cyber' && (
+              <div className="absolute inset-0 border-2 border-cyan-400/80 shadow-[inset_0_0_18px_rgba(6,182,212,0.5)] pointer-events-none">
+                <div className="absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-pink-500" />
+                <div className="absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-pink-500" />
+                <div className="absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-pink-500" />
+                <div className="absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-pink-500" />
+              </div>
+            )}
+            {activeFrame === 'vintage' && (
+              <div className="absolute inset-0 border-8 border-[#f4eedb] shadow-inner pointer-events-none" />
+            )}
+
+            {/* Freehand Drawing Overlay Canvas */}
+            <canvas
+              ref={drawCanvasRef}
+              width={1280}
+              height={720}
+              onPointerDown={(e) => {
+                if (activeTool !== 'draw') return;
+                const canvas = drawCanvasRef.current;
+                const ctx = canvas?.getContext('2d');
+                if (!canvas || !ctx) return;
+                drawSnapshotsRef.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+                const rect = canvas.getBoundingClientRect();
+                const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+                const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+                isDrawingRef.current = true;
+                ctx.strokeStyle = drawColor;
+                ctx.lineWidth = drawSize * 2;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+              }}
+              onPointerMove={(e) => {
+                if (activeTool !== 'draw' || !isDrawingRef.current) return;
+                const canvas = drawCanvasRef.current;
+                const ctx = canvas?.getContext('2d');
+                if (!canvas || !ctx) return;
+                const rect = canvas.getBoundingClientRect();
+                const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+                const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+                ctx.lineTo(cx, cy);
+                ctx.stroke();
+              }}
+              onPointerUp={() => { isDrawingRef.current = false; }}
+              onPointerLeave={() => { isDrawingRef.current = false; }}
+              className={cn(
+                'absolute inset-0 w-full h-full z-10 touch-none',
+                activeTool === 'draw' ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'
+              )}
+            />
+
+            {/* Dynamic Layers (Text & Stickers) — pointer-draggable + arrow-key nudged */}
+            {[...layers]
+              .reverse()
+              .filter((l) => l.visible)
+              .map((layer) => {
+                if (layer.type === 'text') {
+                  return (
+                    <div
+                      key={layer.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Text layer: ${layer.text}`}
+                      onPointerDown={(e) => {
+                        if (layer.locked || activeTool === 'draw') return;
+                        e.stopPropagation();
+                        setSelectedLayerId(layer.id);
+                        draggingLayerRef.current = layer.id;
+                      }}
+                      onClick={() => setSelectedLayerId(layer.id)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') setSelectedLayerId(layer.id); }}
+                      className="absolute cursor-move z-10 select-none group touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded-lg"
+                      style={{
+                        left: `${layer.x}%`,
+                        top: `${layer.y}%`,
+                        transform: 'translate(-50%, -50%)',
+                        opacity: layer.opacity / 100,
+                      }}
+                    >
+                      <div
+                        className={cn(
+                          'px-4 py-1.5 rounded-lg border-2 transition-colors',
+                          selectedLayerId === layer.id ? 'border-arvdoul-purple/90 bg-black/25' : 'border-transparent'
+                        )}
+                      >
+                        <span
+                          className="font-black tracking-wider drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
+                          style={{
+                            fontSize: `${layer.fontSize}px`,
+                            color: layer.color,
+                            fontFamily: FONT_OPTIONS.find((f) => f.id === layer.font)?.family || "'Bebas Neue', sans-serif",
+                          }}
+                        >
+                          {layer.text}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (layer.type === 'sticker') {
+                  return (
+                    <div
+                      key={layer.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Badge layer: ${layer.label}`}
+                      onPointerDown={(e) => {
+                        if (layer.locked || activeTool === 'draw') return;
+                        e.stopPropagation();
+                        setSelectedLayerId(layer.id);
+                        draggingLayerRef.current = layer.id;
+                      }}
+                      onClick={() => setSelectedLayerId(layer.id)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') setSelectedLayerId(layer.id); }}
+                      className="absolute cursor-move z-10 select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded-full"
+                      style={{
+                        left: `${layer.x}%`,
+                        top: `${layer.y}%`,
+                        transform: 'translate(-50%, -50%)',
+                        opacity: layer.opacity / 100,
+                      }}
+                    >
+                      <div
+                        className={cn(
+                          'px-3.5 py-1.5 rounded-full text-white text-xs font-black tracking-widest shadow-xl border',
+                          selectedLayerId === layer.id ? 'border-white ring-2 ring-arvdoul-purple' : 'border-white/25'
+                        )}
+                        style={{ background: BRAND_GRADIENT }}
+                      >
+                        {layer.label}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return null;
+              })}
+
+            {/* Interactive Split Comparison Slider */}
+            {isComparing && (
+              <div
+                className="absolute inset-y-0 right-0 overflow-hidden border-l-2 border-white pointer-events-none shadow-2xl z-20"
+                style={{ width: `${100 - compareSlider}%` }}
+              >
+                <LazyImage
+                  src={currentPhoto.url}
+                  alt="Original Unedited"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover filter-none"
+                  style={{ width: '100%', height: '100%' }}
+                />
+                <div className="absolute top-3 right-3 px-2 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white uppercase tracking-wider">
+                  Original
+                </div>
+                <div className="absolute top-1/2 -translate-y-1/2 -left-3 w-6 h-6 rounded-full bg-white shadow-lg flex items-center justify-center z-30">
+                  <span className="w-3 h-0.5 bg-gray-700 rounded-full" />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* LEFT FLOATING PILL TOOLBAR (Desktop/Tablet) */}
+        <div
+          className={cn(
+            'hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-1.5 rounded-full backdrop-blur-2xl border shadow-2xl',
+            isDark ? 'bg-black/65 border-white/[0.12]' : 'bg-white/95 border-slate-200'
+          )}
+        >
           <button
+            type="button"
             onClick={() => setShowLayersModal((s) => !s)}
             aria-label="Layers"
-            className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center transition-all active:scale-95 group"
+            title="Layers"
+            className={cn(
+              'relative min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+            )}
           >
-            <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[9px] font-black flex items-center justify-center ring-2 ring-black shadow-md">
+            <Layers className="w-5 h-5" />
+            <span
+              className={cn(
+                'absolute -top-1 -right-1 w-4 h-4 rounded-full text-white text-[9px] font-black tabular-nums flex items-center justify-center ring-2 shadow-md',
+                isDark ? 'ring-black' : 'ring-white'
+              )}
+              style={{ background: BRAND_GRADIENT }}
+            >
               {layers.length}
             </span>
           </button>
 
-          {/* AI Enhance */}
           <button
-            onClick={() => handleAiAction('AI Enhance')}
-            aria-label="AI Enhance"
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-purple-300 flex items-center justify-center transition-all active:scale-95"
-            title="AI Enhance"
+            type="button"
+            onClick={handleAutoEnhance}
+            aria-label="Auto Enhance"
+            title="Auto Enhance"
+            className={cn(
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-arvdoul-purple-400' : 'bg-slate-100 hover:bg-slate-200 text-arvdoul-purple-600'
+            )}
           >
-            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400" />
+            <Sparkles className="w-5 h-5" />
           </button>
 
-          {/* Magic Eraser */}
           <button
-            onClick={() => handleAiAction('Magic Eraser')}
-            aria-label="Magic Eraser"
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-amber-300 flex items-center justify-center transition-all active:scale-95"
-            title="Magic Eraser"
+            type="button"
+            onClick={handleQuickAddText}
+            aria-label="Add Text Layer"
+            title="Add Text Layer"
+            className={cn(
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+            )}
           >
-            <Wand2 className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
+            <Type className="w-5 h-5" />
           </button>
 
-          {/* Remove BG */}
           <button
-            onClick={() => handleAiAction('Remove Background')}
-            aria-label="Remove Background"
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-emerald-300 flex items-center justify-center transition-all active:scale-95"
-            title="Remove Background"
+            type="button"
+            onClick={() => setIsComparing((c) => !c)}
+            aria-label="Toggle Original Comparison"
+            aria-pressed={isComparing}
+            title="Before / After Comparison"
+            className={cn(
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isComparing
+                ? 'bg-arvdoul-gradient text-white shadow-sm'
+                : isDark
+                ? 'bg-white/[0.08] hover:bg-white/[0.16] text-emerald-400'
+                : 'bg-slate-100 hover:bg-slate-200 text-emerald-600'
+            )}
           >
-            <Scissors className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
+            <Columns className="w-5 h-5" />
           </button>
 
-          {/* Chevron Down for more quick tools */}
           <button
+            type="button"
             onClick={() => setActiveTool((prev) => (prev === 'more' ? null : 'more'))}
             aria-label="More Quick Tools"
-            className="w-8 h-8 rounded-full hover:bg-white/[0.1] text-white/60 hover:text-white flex items-center justify-center transition-all"
+            title="Rotate & Flip"
+            className={cn(
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              activeTool === 'more'
+                ? 'bg-arvdoul-gradient text-white'
+                : isDark
+                ? 'hover:bg-white/[0.1] text-white/70 hover:text-white'
+                : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+            )}
           >
             <ChevronDown className="w-4 h-4" />
           </button>
         </div>
 
-        {/* ========================================================
-            RIGHT FLOATING PILL TOOLBAR (IMAGE 3 SPEC)
-            - Crop
-            - Adjust
-            - Filters
-            - Effects
-        ======================================================== */}
-        <div className="absolute right-4 sm:right-8 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 p-1.5 rounded-full bg-black/60 backdrop-blur-2xl border border-white/[0.12] shadow-2xl">
-          <button
-            onClick={() => setActiveTool((prev) => (prev === 'crop' ? null : 'crop'))}
-            aria-label="Crop"
-            className={cn(
-              'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
-              activeTool === 'crop'
-                ? 'bg-arvdoul-gradient text-white shadow-sm'
-                : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
-            )}
-            title="Crop"
-          >
-            <Crop className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-
-          <button
-            onClick={() => setActiveTool((prev) => (prev === 'adjust' ? null : 'adjust'))}
-            aria-label="Adjust"
-            className={cn(
-              'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
-              activeTool === 'adjust'
-                ? 'bg-arvdoul-gradient text-white shadow-sm'
-                : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
-            )}
-            title="Adjust"
-          >
-            <Sliders className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-
-          <button
-            onClick={() => setActiveTool((prev) => (prev === 'filters' ? null : 'filters'))}
-            aria-label="Filters"
-            className={cn(
-              'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
-              activeTool === 'filters'
-                ? 'bg-arvdoul-gradient text-white shadow-sm'
-                : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
-            )}
-            title="Filters"
-          >
-            <Sparkle className="w-4 h-4 sm:w-5 sm:h-5 text-purple-300" />
-          </button>
-
-          <button
-            onClick={() => setActiveTool((prev) => (prev === 'effects' ? null : 'effects'))}
-            aria-label="Effects"
-            className={cn(
-              'w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all active:scale-95',
-              activeTool === 'effects'
-                ? 'bg-arvdoul-gradient text-white shadow-sm'
-                : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
-            )}
-            title="Effects"
-          >
-            <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" />
-          </button>
+        {/* RIGHT FLOATING PILL TOOLBAR (Desktop/Tablet) */}
+        <div
+          className={cn(
+            'hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-1.5 rounded-full backdrop-blur-2xl border shadow-2xl',
+            isDark ? 'bg-black/65 border-white/[0.12]' : 'bg-white/95 border-slate-200'
+          )}
+        >
+          {[
+            { id: 'crop', label: 'Crop', icon: Crop },
+            { id: 'adjust', label: 'Adjust', icon: Sliders },
+            { id: 'filters', label: 'Filters', icon: Sparkle },
+            { id: 'effects', label: 'Effects', icon: Zap },
+          ].map(({ id, label, icon: RailIcon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTool((prev) => (prev === id ? null : id))}
+              aria-label={label}
+              aria-pressed={activeTool === id}
+              title={label}
+              className={cn(
+                'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                activeTool === id
+                  ? 'bg-arvdoul-gradient text-white shadow-sm'
+                  : isDark
+                  ? 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              )}
+            >
+              <RailIcon className="w-5 h-5" />
+            </button>
+          ))}
         </div>
 
-        {/* ========================================================
-            BOTTOM-CENTER FLOATING ZOOM CONTROLLER (IMAGE 3 SPEC)
-            - Zoom Out (—) | 100% | Zoom In (+) | Fit Screen [ ]
-        ======================================================== */}
-        <div className="absolute bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-1.5 rounded-full bg-black/65 backdrop-blur-2xl border border-white/[0.12] shadow-2xl">
+        {/* ZOOM CONTROLLER — Docked cleanly below canvas so it never overlaps artwork */}
+        <div
+          className={cn(
+            'mt-2 sm:mt-3 z-30 flex items-center gap-1 px-3 py-1 rounded-full backdrop-blur-2xl border shadow-xl shrink-0',
+            isDark ? 'bg-black/70 border-white/[0.12] text-white' : 'bg-white/95 border-slate-200 text-slate-800'
+          )}
+        >
           <button
+            type="button"
             onClick={() => setZoomLevel((z) => Math.max(25, z - 15))}
             aria-label="Zoom Out"
-            className="w-6 h-6 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/80 hover:text-white transition"
+            className={cn(
+              'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'hover:bg-white/[0.12] text-white/80 hover:text-white' : 'hover:bg-slate-100 text-slate-700'
+            )}
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
 
-          <span className="text-xs font-mono font-bold tracking-tight text-white/90 min-w-[42px] text-center">
+          <span className="text-xs font-mono tabular-nums font-bold tracking-tight min-w-[44px] text-center">
             {zoomLevel}%
           </span>
 
           <button
+            type="button"
             onClick={() => setZoomLevel((z) => Math.min(250, z + 15))}
             aria-label="Zoom In"
-            className="w-6 h-6 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/80 hover:text-white transition"
+            className={cn(
+              'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'hover:bg-white/[0.12] text-white/80 hover:text-white' : 'hover:bg-slate-100 text-slate-700'
+            )}
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
 
-          <div className="w-px h-4 bg-white/20" />
+          <div className={cn('w-px h-4', isDark ? 'bg-white/20' : 'bg-slate-300')} />
 
           <button
+            type="button"
             onClick={() => setZoomLevel(100)}
             aria-label="Fit to Screen"
-            className="w-6 h-6 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/80 hover:text-white transition"
-            title="Reset to 100%"
+            title="Reset Zoom to 100%"
+            className={cn(
+              'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              isDark ? 'hover:bg-white/[0.12] text-white/80 hover:text-white' : 'hover:bg-slate-100 text-slate-700'
+            )}
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* ========================================================
-          ACTIVE TOOL DRAWER / SUB-PANEL (EXPANDABLE)
-      ======================================================== */}
+      {/* ACTIVE TOOL DRAWER / SUB-PANEL */}
       <AnimatePresence>
         {activeTool && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="bg-[#05081E]/95 border-t border-white/[0.08] px-4 sm:px-8 py-3.5 z-30 overflow-hidden shadow-2xl"
+            className={cn(
+              'border-t px-4 sm:px-8 py-3.5 z-30 overflow-hidden shadow-2xl',
+              isDark ? 'bg-[#05081E]/95 border-white/[0.08]' : 'bg-white border-slate-200'
+            )}
           >
             <div className="max-w-4xl mx-auto">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-black uppercase tracking-wider text-purple-400">
-                  {activeTool} Controls
+                <span className="text-xs font-black uppercase tracking-wider text-arvdoul-purple-400">
+                  {activeTool.replace('-', ' ')} Controls
                 </span>
                 <button
+                  type="button"
+                  aria-label="Close tool controls"
                   onClick={() => setActiveTool(null)}
-                  className="p-1 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
+                  className={cn(
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                  )}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1104,22 +1341,32 @@ export default function ThumbnailDesignerScreen() {
 
               {/* Crop Aspect Tool */}
               {activeTool === 'crop' && (
-                <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1">
-                  {['16:9', '9:16', '1:1', '4:3', 'Free'].map((aspect) => (
+                <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1">
+                  {[
+                    { id: '16:9', label: '16:9' },
+                    { id: '9:16', label: '9:16' },
+                    { id: '1:1', label: '1:1' },
+                    { id: '4:3', label: '4:3' },
+                    { id: 'free', label: 'Free' },
+                  ].map((aspect) => (
                     <button
-                      key={aspect}
+                      type="button"
+                      key={aspect.id}
+                      aria-pressed={cropAspect === aspect.id}
                       onClick={() => {
-                        setCropAspect(aspect);
-                        toast.success(`Crop aspect ratio: ${aspect}`);
+                        setCropAspect(aspect.id);
+                        toast.success(`Crop aspect ratio: ${aspect.label}`);
                       }}
                       className={cn(
-                        'px-4 py-1.5 rounded-xl text-xs font-bold transition-all',
-                        cropAspect === aspect
-                          ? 'bg-purple-600 text-white shadow-md'
-                          : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.12]'
+                        'min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        cropAspect === aspect.id
+                          ? 'bg-arvdoul-gradient text-white shadow-md'
+                          : isDark
+                          ? 'bg-white/[0.06] text-white/80 hover:bg-white/[0.12]'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       )}
                     >
-                      {aspect}
+                      {aspect.label}
                     </button>
                   ))}
                 </div>
@@ -1129,47 +1376,50 @@ export default function ThumbnailDesignerScreen() {
               {activeTool === 'adjust' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                   <div>
-                    <div className="flex justify-between font-semibold mb-1">
+                    <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Brightness</span>
-                      <span className="font-mono text-purple-400">{adjustments.brightness}%</span>
+                      <span className="font-mono text-arvdoul-purple-400">{adjustments.brightness}%</span>
                     </div>
-                    <input aria-label="Brightness"
+                    <input
+                      aria-label="Brightness"
                       type="range"
                       min="50"
                       max="150"
                       value={adjustments.brightness}
                       onChange={(e) => setAdjustments((a) => ({ ...a, brightness: Number(e.target.value) }))}
-                      className="w-full accent-purple-500 cursor-pointer"
+                      className="w-full accent-arvdoul-purple cursor-pointer"
                     />
                   </div>
 
                   <div>
-                    <div className="flex justify-between font-semibold mb-1">
+                    <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Contrast</span>
-                      <span className="font-mono text-purple-400">{adjustments.contrast}%</span>
+                      <span className="font-mono text-arvdoul-purple-400">{adjustments.contrast}%</span>
                     </div>
-                    <input aria-label="Contrast"
+                    <input
+                      aria-label="Contrast"
                       type="range"
                       min="50"
                       max="180"
                       value={adjustments.contrast}
                       onChange={(e) => setAdjustments((a) => ({ ...a, contrast: Number(e.target.value) }))}
-                      className="w-full accent-purple-500 cursor-pointer"
+                      className="w-full accent-arvdoul-purple cursor-pointer"
                     />
                   </div>
 
                   <div>
-                    <div className="flex justify-between font-semibold mb-1">
+                    <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Saturation</span>
-                      <span className="font-mono text-purple-400">{adjustments.saturation}%</span>
+                      <span className="font-mono text-arvdoul-purple-400">{adjustments.saturation}%</span>
                     </div>
-                    <input aria-label="Saturation"
+                    <input
+                      aria-label="Saturation"
                       type="range"
                       min="0"
                       max="200"
                       value={adjustments.saturation}
                       onChange={(e) => setAdjustments((a) => ({ ...a, saturation: Number(e.target.value) }))}
-                      className="w-full accent-purple-500 cursor-pointer"
+                      className="w-full accent-arvdoul-purple cursor-pointer"
                     />
                   </div>
                 </div>
@@ -1180,16 +1430,20 @@ export default function ThumbnailDesignerScreen() {
                 <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1">
                   {FILTER_PRESETS.map((preset) => (
                     <button
+                      type="button"
                       key={preset.id}
+                      aria-pressed={activeFilter === preset.id}
                       onClick={() => {
                         setActiveFilter(preset.id);
                         toast.success(`Filter ${preset.name} applied`);
                       }}
                       className={cn(
-                        'flex flex-col items-center gap-1.5 p-1.5 rounded-xl border transition-all shrink-0',
+                        'min-h-[44px] flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                         activeFilter === preset.id
                           ? 'border-arvdoul-purple bg-arvdoul-purple/20 shadow-xs'
-                          : 'border-white/10 hover:border-white/20 bg-white/[0.04]'
+                          : isDark
+                          ? 'border-white/10 hover:border-white/25 bg-white/[0.04]'
+                          : 'border-slate-200 hover:border-slate-300 bg-slate-50'
                       )}
                     >
                       <div className="w-14 h-14 rounded-lg overflow-hidden relative">
@@ -1200,7 +1454,9 @@ export default function ThumbnailDesignerScreen() {
                           className="w-full h-full object-cover"
                         />
                       </div>
-                      <span className="text-[10px] font-bold text-slate-300">{preset.name}</span>
+                      <span className={cn('text-[10px] font-bold', isDark ? 'text-slate-200' : 'text-slate-700')}>
+                        {preset.name}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -1210,24 +1466,37 @@ export default function ThumbnailDesignerScreen() {
               {activeTool === 'text' && (
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                    {FONT_OPTIONS.map((font) => (
-                      <button
-                        key={font.id}
-                        onClick={() => {
-                          setLayers((prev) =>
-                            prev.map((l) => (l.id === selectedLayerId ? { ...l, font: font.id } : l))
-                          );
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold whitespace-nowrap"
-                        style={{ fontFamily: font.family }}
-                      >
-                        {font.name}
-                      </button>
-                    ))}
+                    {FONT_OPTIONS.map((font) => {
+                      const activeFont = layers.find((l) => l.id === selectedLayerId && l.type === 'text')?.font;
+                      return (
+                        <button
+                          type="button"
+                          key={font.id}
+                          aria-pressed={activeFont === font.id}
+                          onClick={() => {
+                            setLayers((prev) =>
+                              prev.map((l) => (l.id === selectedLayerId ? { ...l, font: font.id } : l))
+                            );
+                          }}
+                          className={cn(
+                            'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                            activeFont === font.id
+                              ? 'bg-arvdoul-gradient text-white'
+                              : isDark
+                              ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                          )}
+                          style={{ fontFamily: font.family }}
+                        >
+                          {font.name}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">
-                    <input aria-label="Enter typography text..."
+                    <input
+                      aria-label="Enter typography text..."
                       type="text"
                       value={layers.find((l) => l.id === selectedLayerId && l.type === 'text')?.text || ''}
                       onChange={(e) => {
@@ -1236,11 +1505,16 @@ export default function ThumbnailDesignerScreen() {
                           prev.map((l) => (l.id === selectedLayerId ? { ...l, text: val } : l))
                         );
                       }}
-                      placeholder="Select a text layer or click + Add Text"
-                      className="flex-1 min-w-[160px] bg-white/[0.06] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-purple-500"
+                      placeholder="Select a text layer or tap + Add Text"
+                      className={cn(
+                        'min-h-[44px] flex-1 min-w-[160px] border rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        isDark
+                          ? 'bg-white/[0.06] border-white/10 text-white placeholder-white/40'
+                          : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                      )}
                     />
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] text-white/70">Size</span>
+                    <div className="flex items-center gap-2">
+                      <span className={cn('text-[11px] font-medium', isDark ? 'text-white/70' : 'text-slate-600')}>Size</span>
                       <input
                         aria-label="Text Font Size"
                         type="range"
@@ -1253,7 +1527,7 @@ export default function ThumbnailDesignerScreen() {
                             prev.map((l) => (l.id === selectedLayerId && l.type === 'text' ? { ...l, fontSize: size } : l))
                           );
                         }}
-                        className="w-20 accent-purple-500 cursor-pointer"
+                        className="w-24 accent-arvdoul-purple cursor-pointer"
                       />
                     </div>
                     <div className="flex items-center gap-1">
@@ -1267,33 +1541,16 @@ export default function ThumbnailDesignerScreen() {
                               prev.map((l) => (l.id === selectedLayerId && l.type === 'text' ? { ...l, color: clr } : l))
                             );
                           }}
-                          className="w-5 h-5 rounded-full border border-white/30 cursor-pointer"
-                          style={{ backgroundColor: clr }}
-                        />
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer hover:bg-black/10 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                        >
+                          <span className="w-6 h-6 rounded-full border border-slate-400/60 block" style={{ backgroundColor: clr }} />
+                        </button>
                       ))}
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        const newLayer = {
-                          id: `layer-text-${Date.now()}`,
-                          name: 'New Text',
-                          type: 'text',
-                          text: 'NEW HEADLINE',
-                          font: 'bebas',
-                          fontSize: 54,
-                          color: '#FFFFFF',
-                          x: 50,
-                          y: 50,
-                          visible: true,
-                          locked: false,
-                          opacity: 100,
-                        };
-                        setLayers((prev) => [newLayer, ...prev]);
-                        setSelectedLayerId(newLayer.id);
-                        toast.success('Text layer added — drag it directly on canvas');
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white transition cursor-pointer"
+                      onClick={handleQuickAddText}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-xs font-bold text-white transition cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
                     >
                       + Add Text
                     </button>
@@ -1303,8 +1560,8 @@ export default function ThumbnailDesignerScreen() {
 
               {/* Drawing Tool */}
               {activeTool === 'draw' && (
-                <div className="flex flex-wrap items-center gap-4 text-xs font-semibold">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                  <div className="flex items-center gap-1">
                     <span>Color:</span>
                     {[tokens.color.brand.violet, tokens.color.semantic.error, tokens.color.semantic.success, '#3B82F6', tokens.color.semantic.warning, '#FFFFFF'].map((color) => (
                       <button
@@ -1312,25 +1569,31 @@ export default function ThumbnailDesignerScreen() {
                         key={color}
                         aria-label={`Brush color ${color}`}
                         onClick={() => setDrawColor(color)}
-                        className={cn(
-                          'w-6 h-6 rounded-full border-2 transition cursor-pointer',
-                          drawColor === color ? 'border-white scale-110 shadow-lg' : 'border-transparent'
-                        )}
-                        style={{ backgroundColor: color }}
-                      />
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer hover:bg-black/10 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      >
+                        <span
+                          className={cn(
+                            'w-6 h-6 rounded-full border-2 transition block',
+                            drawColor === color ? 'border-arvdoul-purple scale-110 shadow-lg' : 'border-slate-400/50'
+                          )}
+                          style={{ backgroundColor: color }}
+                        />
+                      </button>
                     ))}
                   </div>
 
                   <div className="flex items-center gap-2">
                     <span>Brush:</span>
-                    <input aria-label="Brush:"
+                    <input
+                      aria-label="Brush size"
                       type="range"
                       min="2"
                       max="30"
                       value={drawSize}
                       onChange={(e) => setDrawSize(Number(e.target.value))}
-                      className="accent-purple-500"
+                      className="accent-arvdoul-purple cursor-pointer"
                     />
+                    <span className="font-mono tabular-nums text-[11px]">{drawSize}px</span>
                   </div>
 
                   <div className="flex items-center gap-2 ml-auto">
@@ -1342,7 +1605,10 @@ export default function ThumbnailDesignerScreen() {
                         const snap = drawSnapshotsRef.current.pop();
                         if (ctx && snap) ctx.putImageData(snap, 0, 0);
                       }}
-                      className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs cursor-pointer"
+                      className={cn(
+                        'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                      )}
                     >
                       Undo Stroke
                     </button>
@@ -1356,7 +1622,7 @@ export default function ThumbnailDesignerScreen() {
                           ctx.clearRect(0, 0, canvas.width, canvas.height);
                         }
                       }}
-                      className="px-3 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs cursor-pointer"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-500 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
                     >
                       Clear Drawing
                     </button>
@@ -1366,9 +1632,10 @@ export default function ThumbnailDesignerScreen() {
 
               {/* Stickers & Badges */}
               {activeTool === 'stickers' && (
-                <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1">
                   {['4K ULTRA', 'PRO', 'CREATOR', 'VERIFIED', 'NEW RELEASE', 'ARVDOUL'].map((badge) => (
                     <button
+                      type="button"
                       key={badge}
                       onClick={() => {
                         const newLayer = {
@@ -1382,11 +1649,18 @@ export default function ThumbnailDesignerScreen() {
                           locked: false,
                           opacity: 100,
                         };
-                        setLayers((prev) => [newLayer, ...prev]);
+                        const next = [newLayer, ...layersRef.current];
+                        setLayers(next);
                         setSelectedLayerId(newLayer.id);
+                        pushState(adjustments, activeFilter, next);
                         toast.success(`Badge "${badge}" added`);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600/30 to-indigo-600/30 border border-purple-500/40 text-xs font-black tracking-wider text-purple-200 hover:brightness-125 transition"
+                      className={cn(
+                        'min-h-[44px] px-4 py-2 rounded-xl border text-xs font-black tracking-wider transition cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        isDark
+                          ? 'bg-arvdoul-purple-500/20 border-arvdoul-purple-500/40 text-slate-100 hover:bg-arvdoul-purple-500/30'
+                          : 'bg-arvdoul-purple-500/10 border-arvdoul-purple-500/30 text-arvdoul-purple-700 hover:bg-arvdoul-purple-500/20'
+                      )}
                     >
                       {badge}
                     </button>
@@ -1396,7 +1670,7 @@ export default function ThumbnailDesignerScreen() {
 
               {/* Frames Tool */}
               {activeTool === 'frames' && (
-                <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1">
+                <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1">
                   {[
                     { id: 'none', label: 'None' },
                     { id: 'neon', label: 'Neon Glow' },
@@ -1406,16 +1680,20 @@ export default function ThumbnailDesignerScreen() {
                     { id: 'vintage', label: 'Vintage Film' },
                   ].map((frame) => (
                     <button
+                      type="button"
                       key={frame.id}
+                      aria-pressed={activeFrame === frame.id}
                       onClick={() => {
                         setActiveFrame(frame.id);
                         toast.success(`Frame: ${frame.label}`);
                       }}
                       className={cn(
-                        'px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all',
+                        'min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                         activeFrame === frame.id
-                          ? 'bg-purple-600 text-white shadow-lg'
-                          : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.12] hover:text-white'
+                          ? 'bg-arvdoul-gradient text-white shadow-lg'
+                          : isDark
+                          ? 'bg-white/[0.06] text-white/80 hover:bg-white/[0.12]'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       )}
                     >
                       {frame.label}
@@ -1428,45 +1706,48 @@ export default function ThumbnailDesignerScreen() {
               {activeTool === 'effects' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                   <div>
-                    <div className="flex justify-between font-semibold mb-1">
+                    <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Vignette Edge</span>
-                      <span className="font-mono text-purple-400">{adjustments.vignette}%</span>
+                      <span className="font-mono text-arvdoul-purple-400">{adjustments.vignette}%</span>
                     </div>
-                    <input aria-label="Vignette Edge"
+                    <input
+                      aria-label="Vignette Edge"
                       type="range"
                       min="0"
                       max="100"
                       value={adjustments.vignette}
                       onChange={(e) => setAdjustments((a) => ({ ...a, vignette: Number(e.target.value) }))}
-                      className="w-full accent-purple-500 cursor-pointer"
+                      className="w-full accent-arvdoul-purple cursor-pointer"
                     />
                   </div>
                   <div>
-                    <div className="flex justify-between font-semibold mb-1">
+                    <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Warmth & Glow</span>
-                      <span className="font-mono text-purple-400">{adjustments.warmth}%</span>
+                      <span className="font-mono text-arvdoul-purple-400">{adjustments.warmth}%</span>
                     </div>
-                    <input aria-label="Warmth &amp; Glow"
+                    <input
+                      aria-label="Warmth & Glow"
                       type="range"
                       min="0"
                       max="100"
                       value={adjustments.warmth}
                       onChange={(e) => setAdjustments((a) => ({ ...a, warmth: Number(e.target.value) }))}
-                      className="w-full accent-purple-500 cursor-pointer"
+                      className="w-full accent-arvdoul-purple cursor-pointer"
                     />
                   </div>
                   <div>
-                    <div className="flex justify-between font-semibold mb-1">
+                    <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Gaussian Blur</span>
-                      <span className="font-mono text-purple-400">{adjustments.blur}px</span>
+                      <span className="font-mono text-arvdoul-purple-400">{adjustments.blur}px</span>
                     </div>
-                    <input aria-label="Gaussian Blur"
+                    <input
+                      aria-label="Gaussian Blur"
                       type="range"
                       min="0"
                       max="20"
                       value={adjustments.blur}
                       onChange={(e) => setAdjustments((a) => ({ ...a, blur: Number(e.target.value) }))}
-                      className="w-full accent-purple-500 cursor-pointer"
+                      className="w-full accent-arvdoul-purple cursor-pointer"
                     />
                   </div>
                 </div>
@@ -1476,39 +1757,52 @@ export default function ThumbnailDesignerScreen() {
               {activeTool === 'more' && (
                 <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1">
                   <button
+                    type="button"
                     onClick={() => {
                       setOrientation((o) => ({ ...o, flipH: !o.flipH }));
                       toast.info('Flipped horizontally');
                     }}
-                    className="px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white whitespace-nowrap transition"
+                    className={cn(
+                      'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                    )}
                   >
-                    ⇄ Flip Horizontal
+                    Flip Horizontal
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       setOrientation((o) => ({ ...o, flipV: !o.flipV }));
                       toast.info('Flipped vertically');
                     }}
-                    className="px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white whitespace-nowrap transition"
+                    className={cn(
+                      'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                    )}
                   >
-                    ⇅ Flip Vertical
+                    Flip Vertical
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       setOrientation((o) => ({ ...o, rotate: (o.rotate + 90) % 360 }));
                       toast.info(`Rotated to ${(orientation.rotate + 90) % 360}°`);
                     }}
-                    className="px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white whitespace-nowrap transition"
+                    className={cn(
+                      'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                    )}
                   >
-                    ↻ Rotate 90°
+                    Rotate 90°
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       setOrientation({ flipH: false, flipV: false, rotate: 0 });
                       setActiveFrame('none');
                       toast.info('Transformations reset');
                     }}
-                    className="px-3.5 py-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-xs font-semibold whitespace-nowrap transition"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
                   >
                     Reset Transforms
                   </button>
@@ -1519,18 +1813,25 @@ export default function ThumbnailDesignerScreen() {
         )}
       </AnimatePresence>
 
-      {/* ========================================================
-          3. MULTI-PHOTO FILMSTRIP CAROUSEL (EXACT IMAGE 3 SPEC)
-          + Add | Thumbnail 1 | Thumbnail 2 (Active with Purple Glow) | Thumbnail 3 | Thumbnail 4
-      ======================================================== */}
-      <div className="px-3 sm:px-6 py-2.5 bg-[#03071B]/95 border-t border-white/[0.08] flex items-center gap-3 overflow-x-auto no-scrollbar shrink-0">
-        {/* + Add Button */}
+      {/* 3. MULTI-PHOTO FILMSTRIP CAROUSEL */}
+      <div
+        className={cn(
+          'px-3 sm:px-6 py-2.5 border-t flex items-center gap-3 overflow-x-auto no-scrollbar shrink-0 transition-colors',
+          isDark ? 'bg-[#03071B]/95 border-white/[0.08]' : 'bg-white border-slate-200'
+        )}
+      >
         <button
+          type="button"
           onClick={() => fileInputRef.current?.click()}
           aria-label="Add Photo"
-          className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-dashed border-white/20 flex flex-col items-center justify-center gap-1 text-white/70 hover:text-white transition-all active:scale-95 shrink-0"
+          className={cn(
+            'w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-1 transition-all active:scale-95 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+            isDark
+              ? 'bg-white/[0.04] hover:bg-white/[0.08] border-white/25 text-white/75 hover:text-white'
+              : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900'
+          )}
         >
-          <Plus className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400" />
+          <Plus className="w-4 h-4 sm:w-5 sm:h-5 text-arvdoul-purple-400" />
           <span className="text-[10px] font-bold">Add</span>
         </button>
         <input
@@ -1541,7 +1842,6 @@ export default function ThumbnailDesignerScreen() {
           className="hidden"
         />
 
-        {/* Thumbnail Filmstrip with Numbers (1, 2, 3, 4...) */}
         {photos.map((p) => {
           const isActive = p.id === activePhotoId;
 
@@ -1551,24 +1851,29 @@ export default function ThumbnailDesignerScreen() {
               key={p.id}
               onClick={() => {
                 setActivePhotoId(p.id);
-                toast.info(`Switched to Image ${p.num}`);
+                toast.info(`Switched to ${p.name}`);
               }}
               aria-label={`Select Canvas ${p.name}`}
+              aria-pressed={isActive}
               className={cn(
-                'relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden cursor-pointer transition-all duration-200 shrink-0 group text-left',
+                'relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden cursor-pointer transition-all duration-200 shrink-0 group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                 isActive
-                  ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-[#03071B] shadow-md scale-105'
-                  : 'opacity-70 hover:opacity-100 border border-white/[0.1]'
+                  ? isDark
+                    ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-[#03071B] shadow-md scale-105'
+                    : 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-white shadow-md scale-105'
+                  : isDark
+                  ? 'opacity-70 hover:opacity-100 border border-white/[0.1]'
+                  : 'opacity-80 hover:opacity-100 border border-slate-200'
               )}
             >
               <LazyImage src={p.url} alt={p.name} className="w-full h-full object-cover" />
 
-              {/* Number Badge (1, 2, 3...) in top left corner */}
               <div
                 className={cn(
-                  'absolute top-1 left-1 w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-black shadow-md',
-                  isActive ? 'bg-purple-600 text-white' : 'bg-black/70 text-white/80'
+                  'absolute top-1 left-1 w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-black tabular-nums shadow-md',
+                  isActive ? 'text-white' : 'bg-black/75 text-white/90'
                 )}
+                style={isActive ? { background: BRAND_GRADIENT } : undefined}
               >
                 {p.num}
               </div>
@@ -1577,69 +1882,78 @@ export default function ThumbnailDesignerScreen() {
         })}
       </div>
 
-      {/* ========================================================
-          4. CATEGORY NAVIGATION PILLS (EXACT IMAGE 3 SPEC)
-          Favorites | All Tools (Active) | AI Tools (NEW) | Adjust | Draw | Filters
-      ======================================================== */}
-      <div className="px-3 sm:px-6 py-2 bg-[#03071B]/95 border-t border-white/[0.05] flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
+      {/* 4. CATEGORY NAVIGATION */}
+      <div
+        className={cn(
+          'px-3 sm:px-6 py-2 border-t flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0 transition-colors',
+          isDark ? 'bg-[#03071B]/95 border-white/[0.05]' : 'bg-slate-50 border-slate-200'
+        )}
+      >
         {CATEGORIES.map((cat) => {
           const isActive = activeCategory === cat.id;
 
           return (
             <button
+              type="button"
               key={cat.id}
+              aria-pressed={isActive}
               onClick={() => setActiveCategory(cat.id)}
               className={cn(
-                'px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5',
+                'min-h-[44px] px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                 isActive
-                  ? 'bg-arvdoul-gradient text-white shadow-xs'
-                  : 'bg-white/[0.05] text-white/70 hover:bg-white/[0.1] hover:text-white'
+                  ? 'text-white shadow-xs'
+                  : isDark
+                  ? 'bg-white/[0.05] text-white/75 hover:bg-white/[0.1] hover:text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               )}
+              style={isActive ? { background: BRAND_GRADIENT } : undefined}
             >
               <span>{cat.label}</span>
-              {cat.isNew && (
-                <span className="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-gradient-to-r from-red-500 to-pink-500 text-white shadow-sm animate-pulse">
-                  NEW
-                </span>
-              )}
             </button>
           );
         })}
       </div>
 
-      {/* ========================================================
-          5. 10-TOOL GRID (2 ROWS × 5 COLUMNS) (EXACT IMAGE 3 SPEC)
-          Row 1: Crop | Adjust | Filters | Text | Draw
-          Row 2: Stickers | Frames | Effects | AI Enhance | More
-      ======================================================== */}
-      <div className="px-3 sm:px-6 py-2.5 bg-[#03071B]/95 border-t border-white/[0.06] overflow-x-auto shrink-0">
-        <div className="flex flex-wrap sm:grid sm:grid-cols-5 gap-2 sm:gap-3 max-w-4xl mx-auto justify-center">
+      {/* 5. 10-TOOL GRID */}
+      <div
+        className={cn(
+          'px-3 sm:px-6 py-2.5 border-t overflow-x-auto shrink-0 transition-colors',
+          isDark ? 'bg-[#03071B]/95 border-white/[0.06]' : 'bg-white border-slate-200'
+        )}
+      >
+        <div className="grid grid-cols-5 gap-2 sm:gap-3 max-w-4xl mx-auto">
           {filteredTools.map((tool) => {
             const Icon = tool.icon;
             const isToolActive = activeTool === tool.id;
 
             return (
               <button
+                type="button"
                 key={tool.id}
+                aria-pressed={isToolActive}
                 onClick={() => {
-                  if (tool.id === 'ai-enhance') {
-                    handleAiAction('AI Enhance');
+                  if (tool.id === 'auto-enhance') {
+                    handleAutoEnhance();
                   } else {
                     setActiveTool((prev) => (prev === tool.id ? null : tool.id));
                   }
                 }}
                 className={cn(
-                  'flex flex-col items-center justify-center p-2 rounded-2xl transition-all duration-200 active:scale-95 group',
+                  'min-h-[56px] flex flex-col items-center justify-center p-2 rounded-2xl transition-all duration-200 active:scale-95 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                   isToolActive
-                    ? 'bg-arvdoul-purple/25 border border-arvdoul-purple/75 text-white shadow-xs'
-                    : 'bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-white/70 hover:text-white'
+                    ? isDark
+                      ? 'bg-arvdoul-purple/25 border border-arvdoul-purple/75 text-white shadow-xs'
+                      : 'bg-arvdoul-purple/10 border border-arvdoul-purple/60 text-arvdoul-purple-700 shadow-xs'
+                    : isDark
+                    ? 'bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-white/80 hover:text-white'
+                    : 'bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900'
                 )}
               >
-                <div className="w-8 h-8 rounded-xl flex items-center justify-center mb-1">
+                <div className="w-7 h-7 rounded-xl flex items-center justify-center mb-1">
                   <Icon
                     className={cn(
                       'w-5 h-5 transition-transform group-hover:scale-110',
-                      tool.isAi ? 'text-purple-400' : 'text-white/80 group-hover:text-white'
+                      tool.isEnhance ? 'text-arvdoul-purple-400' : ''
                     )}
                   />
                 </div>
@@ -1652,17 +1966,21 @@ export default function ThumbnailDesignerScreen() {
         </div>
       </div>
 
-      {/* ========================================================
-          6. BOTTOM STICKY NAVIGATION (IMAGE 3 SPEC)
-          Tools (Active) | Presets | History | Compare | Reset
-      ======================================================== */}
-      <footer className="h-14 px-4 sm:px-8 bg-[#03071B] border-t border-white/[0.08] flex items-center justify-around z-30 shrink-0">
+      {/* 6. BOTTOM STICKY NAVIGATION */}
+      <footer
+        className={cn(
+          'h-16 px-4 sm:px-8 border-t flex items-center justify-around z-30 shrink-0 transition-colors',
+          isDark ? 'bg-[#03071B] border-white/[0.08]' : 'bg-white border-slate-200'
+        )}
+      >
         {BOTTOM_NAV_TABS.map((tab) => {
           const isActive = bottomNavTab === tab.id;
           const Icon = tab.icon;
+          const highlighted = isActive || (tab.id === 'compare' && isComparing) || (tab.id === 'history' && showHistoryModal);
 
           return (
             <button
+              type="button"
               key={tab.id}
               onClick={() => {
                 setBottomNavTab(tab.id);
@@ -1674,53 +1992,147 @@ export default function ThumbnailDesignerScreen() {
                 } else if (tab.id === 'presets') {
                   setActiveTool('filters');
                 } else if (tab.id === 'history') {
-                  toast.info(`History: ${historyIndex + 1} / ${history.length} snapshots`);
+                  setShowHistoryModal((s) => !s);
                 } else if (tab.id === 'tools') {
                   setActiveTool(null);
+                  setShowHistoryModal(false);
                 }
               }}
               className={cn(
-                'flex flex-col items-center justify-center gap-1 transition-all group relative',
-                isActive || (tab.id === 'compare' && isComparing)
-                  ? 'text-purple-400 font-bold'
-                  : 'text-white/50 hover:text-white'
+                'min-w-[44px] min-h-[44px] px-3 flex flex-col items-center justify-center gap-1 transition-all group relative cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                highlighted
+                  ? 'text-arvdoul-purple-400 font-bold'
+                  : isDark
+                  ? 'text-white/55 hover:text-white'
+                  : 'text-slate-500 hover:text-slate-900'
               )}
             >
               <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
               <span className="text-[10px] tracking-tight">{tab.label}</span>
-              {(isActive || (tab.id === 'compare' && isComparing)) && (
-                <div className="w-1.5 h-1.5 rounded-full bg-arvdoul-purple" />
-              )}
+              {highlighted && <div className="w-1.5 h-1.5 rounded-full bg-arvdoul-purple" />}
             </button>
           );
         })}
       </footer>
 
-      {/* ========================================================
-          LAYERS MODAL OVERLAY
-      ======================================================== */}
+      {/* HISTORY SNAPSHOTS MODAL OVERLAY */}
+      <AnimatePresence>
+        {showHistoryModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShowHistoryModal(false)}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="thumbnail-history-title"
+              initial={{ scale: 0.95, y: 10 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.95, y: 10 }}
+              onClick={(e) => e.stopPropagation()}
+              className={cn(
+                'w-full max-w-sm rounded-3xl border shadow-2xl p-4 flex flex-col gap-3',
+                isDark ? 'bg-[#0F1738] border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900'
+              )}
+            >
+              <div className={cn('flex items-center justify-between pb-2 border-b', isDark ? 'border-white/10' : 'border-slate-200')}>
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-arvdoul-purple-400" aria-hidden="true" />
+                  <span id="thumbnail-history-title" className="text-sm font-bold tabular-nums">
+                    Edit History ({history.length})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close history"
+                  onClick={() => setShowHistoryModal(false)}
+                  className={cn(
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                  )}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
+                {history.map((snap, idx) => (
+                  <button
+                    type="button"
+                    key={idx}
+                    onClick={() => {
+                      setAdjustments(snap.adjustments);
+                      setActiveFilter(snap.filter);
+                      setLayers(snap.layers);
+                      setHistoryIndex(idx);
+                      setShowHistoryModal(false);
+                      toast.success(`Restored snapshot ${idx + 1}`);
+                    }}
+                    className={cn(
+                      'min-h-[44px] p-3 rounded-xl border flex items-center justify-between text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      idx === historyIndex
+                        ? isDark
+                          ? 'bg-arvdoul-purple-500/20 border-arvdoul-purple text-white'
+                          : 'bg-arvdoul-purple-500/10 border-arvdoul-purple text-arvdoul-purple-700'
+                        : isDark
+                        ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    )}
+                  >
+                    <span className="text-xs font-semibold">
+                      {idx === 0 ? 'Initial Canvas' : `Snapshot ${idx}`}
+                    </span>
+                    <span className={cn('text-[11px] font-mono tabular-nums', isDark ? 'text-white/60' : 'text-slate-500')}>
+                      {snap.layers?.length || 1} layers · {snap.filter}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* LAYERS MODAL OVERLAY */}
       <AnimatePresence>
         {showLayersModal && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            onClick={() => setShowLayersModal(false)}
             className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="thumbnail-layers-title"
               initial={{ scale: 0.95, y: 10 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.95, y: 10 }}
-              className="w-full max-w-sm rounded-3xl bg-[#0F1738] border border-white/20 shadow-2xl p-4 flex flex-col gap-3"
+              onClick={(e) => e.stopPropagation()}
+              className={cn(
+                'w-full max-w-sm rounded-3xl border shadow-2xl p-4 flex flex-col gap-3',
+                isDark ? 'bg-[#0F1738] border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900'
+              )}
             >
-              <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <div className={cn('flex items-center justify-between pb-2 border-b', isDark ? 'border-white/10' : 'border-slate-200')}>
                 <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-purple-400" />
-                  <span className="text-sm font-bold text-white">Project Layers ({layers.length})</span>
+                  <Layers className="w-4 h-4 text-arvdoul-purple-400" aria-hidden="true" />
+                  <span id="thumbnail-layers-title" className="text-sm font-bold tabular-nums">
+                    Project Layers ({layers.length})
+                  </span>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close layers"
                   onClick={() => setShowLayersModal(false)}
-                  className="p-1 rounded-full hover:bg-white/10 text-white/60 hover:text-white"
+                  className={cn(
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                  )}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1735,17 +2147,21 @@ export default function ThumbnailDesignerScreen() {
                     onClick={() => setSelectedLayerId(l.id)}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedLayerId(l.id); }}
                     className={cn(
-                      'p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition',
+                      'min-h-[48px] p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
                       selectedLayerId === l.id
-                        ? 'bg-purple-600/25 border-purple-500 text-white'
-                        : 'bg-white/5 hover:bg-white/10 border-white/5 text-slate-300'
+                        ? isDark
+                          ? 'bg-arvdoul-purple-500/20 border-arvdoul-purple text-white'
+                          : 'bg-arvdoul-purple-500/10 border-arvdoul-purple text-arvdoul-purple-700'
+                        : isDark
+                        ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                     )}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       {l.type === 'text' ? (
-                        <Type className="w-4 h-4 text-purple-400 shrink-0" />
+                        <Type className="w-4 h-4 text-arvdoul-purple-400 shrink-0" />
                       ) : (
-                        <ImageIcon className="w-4 h-4 text-blue-400 shrink-0" />
+                        <ImageIcon className="w-4 h-4 text-arvdoul-blue shrink-0" />
                       )}
                       <span className="text-xs font-semibold truncate">{l.name}</span>
                     </div>
@@ -1760,9 +2176,9 @@ export default function ThumbnailDesignerScreen() {
                             prev.map((item) => (item.id === l.id ? { ...item, visible: !item.visible } : item))
                           );
                         }}
-                        className="p-1 rounded hover:text-white"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-purple-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
                       >
-                        {l.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-red-400" />}
+                        {l.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-rose-400" />}
                       </button>
                       {l.type !== 'image' && (
                         <button
@@ -1773,9 +2189,9 @@ export default function ThumbnailDesignerScreen() {
                             setLayers((prev) => prev.filter((item) => item.id !== l.id));
                             toast.info('Layer deleted');
                           }}
-                          className="p-1 rounded hover:text-red-400"
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:text-rose-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -1784,26 +2200,9 @@ export default function ThumbnailDesignerScreen() {
               </div>
 
               <button
-                onClick={() => {
-                  const newLayer = {
-                    id: `layer-text-${Date.now()}`,
-                    name: 'New Text Layer',
-                    type: 'text',
-                    text: 'NEW HEADLINE',
-                    font: 'bebas',
-                    fontSize: 56,
-                    color: '#FFFFFF',
-                    x: 50,
-                    y: 50,
-                    visible: true,
-                    locked: false,
-                    opacity: 100,
-                  };
-                  setLayers((prev) => [newLayer, ...prev]);
-                  setSelectedLayerId(newLayer.id);
-                  toast.success('Text layer created');
-                }}
-                className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white transition"
+                type="button"
+                onClick={handleQuickAddText}
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-xs font-bold text-white transition cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
               >
                 + Add New Layer
               </button>

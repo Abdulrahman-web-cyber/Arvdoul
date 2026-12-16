@@ -336,7 +336,17 @@ export default function CreateAudio() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => navigate('/audio-editor')}
+            onClick={() =>
+              navigate('/audio-editor', {
+                state: {
+                  audioUrl: previewUrl || persistedAudioUrl || undefined,
+                  title: trackTitle || audioFile?.name || undefined,
+                  artist: artistName || undefined,
+                  draftId: state.draftId || null,
+                  returnTo: '/create-post',
+                },
+              })
+            }
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Sliders className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
@@ -502,6 +512,8 @@ export default function CreateAudio() {
                       audioUrl: previewUrl || persistedAudioUrl,
                       title: trackTitle || audioFile?.name || 'Untitled Audio',
                       artist: artistName,
+                      draftId: state.draftId || null,
+                      returnTo: '/create-post',
                     },
                   })
                 }
@@ -591,18 +603,18 @@ export default function CreateAudio() {
               className="w-full min-h-[92px] bg-transparent resize-none outline-none text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
             />
             <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => insertTag('#NewMusic')}
-                  className="hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="min-h-[44px] inline-flex items-center px-2 hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   #NewMusic
                 </button>
                 <button
                   type="button"
                   onClick={() => insertTag('#ArvdoulAudio')}
-                  className="hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="min-h-[44px] inline-flex items-center px-2 hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   #ArvdoulAudio
                 </button>

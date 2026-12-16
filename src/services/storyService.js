@@ -350,6 +350,8 @@ class UltimateStoryService {
 
     this.feedListeners = new Map();
     this.activeUploads = new Map();
+    this._inflightRequests = new Map();
+    this._vibeRingCache = new Map();
 
     // Cross‑tab invalidation (with cleanup)
     try {
@@ -1169,118 +1171,122 @@ class UltimateStoryService {
         this.metrics.cacheHits++;
         return { ...cached.data, cached: true };
       }
+      const inflight = this._inflightRequests.get(cacheKey);
+      if (inflight) return inflight;
     }
     this.metrics.cacheMisses++;
 
-    const feedRef = this.fs.collection(this.firestore, 'users', effectiveUid, 'feeds');
-    const loadFeedPage = async () => {
-      if (!lastDocId && !isFirstPage) return { docs: [] };
-      try {
-        let q = this.fs.query(feedRef,
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(feedLimit + 20));
-        if (lastDocId) {
-          const lastDocSnapshot = await this.fs
-            .getDoc(this.fs.doc(this.firestore, 'users', effectiveUid, 'feeds', lastDocId))
-            .catch(() => null);
-          if (lastDocSnapshot?.exists?.()) {
-            q = this.fs.query(q, this.fs.startAfter(lastDocSnapshot));
+    const runFeedFetch = async () => {
+      const feedRef = this.fs.collection(this.firestore, 'users', effectiveUid, 'feeds');
+      const loadFeedPage = async () => {
+        if (!lastDocId && !isFirstPage) return { docs: [] };
+        try {
+          let q = this.fs.query(feedRef,
+            this.fs.orderBy('createdAt', 'desc'),
+            this.fs.limit(feedLimit + 20));
+          if (lastDocId) {
+            const lastDocSnapshot = await this.fs
+              .getDoc(this.fs.doc(this.firestore, 'users', effectiveUid, 'feeds', lastDocId))
+              .catch(() => null);
+            if (lastDocSnapshot?.exists?.()) {
+              q = this.fs.query(q, this.fs.startAfter(lastDocSnapshot));
+            }
           }
+          return await this.fs.getDocs(q);
+        } catch (feedErr) {
+          logger.warn('[StoryService] feeds fanout page unavailable; falling back to pull leg', {
+            error: feedErr?.message,
+          });
+          return { docs: [] };
         }
-        return await this.fs.getDocs(q);
-      } catch (feedErr) {
-        logger.warn('[StoryService] feeds fanout page unavailable; falling back to pull leg', {
-          error: feedErr?.message,
-        });
-        return { docs: [] };
+      };
+
+      const publicPagePromise = (isFirstPage || publicCursor)
+        ? this._fetchPublicVibesPage(effectiveUid, feedLimit, { cursor: publicCursor })
+        : Promise.resolve({ stories: [], nextCursor: null, hasMore: false });
+
+      const peerVibesPromise = isFirstPage
+        ? this._fetchPeerAudienceVibesFallback(effectiveUid, { pageSize: feedLimit }).catch(() => [])
+        : Promise.resolve([]);
+
+      const [hiddenAuthors, feedSnap, ownStories, pulled, peerVibes, publicPage] = await Promise.all([
+        this._getHiddenAuthors(effectiveUid),
+        loadFeedPage(),
+        isFirstPage ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
+        isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, feedLimit, { publicPage: publicPagePromise, peerPage: peerVibesPromise }) : Promise.resolve([]),
+        peerVibesPromise,
+        publicPagePromise,
+      ]);
+      const feedEntries = feedSnap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(e => !hiddenAuthors.has(e.ownerId));
+
+      const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
+      const stories = [];
+      const seenStoryIds = new Set();
+
+      ownStories.forEach((s) => {
+        if (s?.id && !s.isDeleted && s.moderationStatus !== 'rejected' && !this._isStoryExpired(s) && !seenStoryIds.has(s.id)) {
+          seenStoryIds.add(s.id);
+          stories.push(s);
+        }
+      });
+
+      const batchedStories = await this._fetchStoriesBatch(storyIds, effectiveUid);
+      for (const s of batchedStories) {
+        if (s?.id && !seenStoryIds.has(s.id)) {
+          seenStoryIds.add(s.id);
+          stories.push(s);
+        }
       }
-    };
 
-    // Public discovery pages independently of the follow fan-out, so a viewer
-    // with no follows (or one whose feed cursor is exhausted) can still page
-    // through public Vibes from anywhere.
-    const publicPagePromise = (isFirstPage || publicCursor)
-      ? this._fetchPublicVibesPage(effectiveUid, feedLimit, { cursor: publicCursor })
-      : Promise.resolve({ stories: [], nextCursor: null, hasMore: false });
-
-    // These reads are independent; awaiting them in series added multiple
-    // round trips to every first Vibe paint.
-    const [hiddenAuthors, feedSnap, ownStories, pulled, peerVibes, publicPage] = await Promise.all([
-      this._getHiddenAuthors(effectiveUid),
-      loadFeedPage(),
-      isFirstPage ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
-      isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, feedLimit, { publicPage: publicPagePromise }) : Promise.resolve([]),
-      isFirstPage ? this._fetchPeerAudienceVibesFallback(effectiveUid, { pageSize: feedLimit }).catch(() => []) : Promise.resolve([]),
-      publicPagePromise,
-    ]);
-    const feedEntries = feedSnap.docs
-      .map(d => ({ id: d.id, ...d.data() }))
-      // The fan-out writes the author as `ownerId`; hide blocked/blocked-by/muted
-      // authors here, in the read path (the write fan-out cannot know the future
-      // relationship, and the server-side story feed does not filter per viewer).
-      .filter(e => !hiddenAuthors.has(e.ownerId));
-
-    const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
-    const stories = [];
-    const seenStoryIds = new Set();
-
-    // Always include creator's own active Vibes on first page (including private/selected)
-    ownStories.forEach((s) => {
-      if (s?.id && !s.isDeleted && s.moderationStatus !== 'rejected' && !this._isStoryExpired(s) && !seenStoryIds.has(s.id)) {
+      for (const s of [...publicPage.stories, ...peerVibes, ...pulled]) {
+        if (!s?.id || seenStoryIds.has(s.id) || hiddenAuthors.has(s.userId)) continue;
+        if (s.isDeleted || s.status === 'expired' || s.status === 'removed' || s.moderationStatus === 'rejected' || s.moderationStatus === 'removed' || this._isStoryExpired(s)) continue;
         seenStoryIds.add(s.id);
         stories.push(s);
+      }
+
+      const scored = await this._applyFeedScoring(stories, effectiveUid);
+      const withAds = await this._insertSponsoredStories(scored, effectiveUid);
+      const grouped = this._groupStoriesByUser(withAds);
+      const seenStatus = await this._getSeenStatus(effectiveUid, withAds.map(s => s.id));
+      const groupsWithSeen = grouped.map(g => ({
+        userId: g.userId,
+        stories: g.stories.map(s => ({ ...s, seen: seenStatus[s.id] || false })),
+      }));
+
+      const lastDocSnapshot = feedSnap.docs.length ? feedSnap.docs[feedSnap.docs.length - 1] : null;
+      const result = {
+        success: true,
+        groups: groupsWithSeen,
+        hasMore: feedSnap.docs.length === (feedLimit + 20) || Boolean(publicPage.hasMore),
+        lastDocId: lastDocSnapshot?.id || null,
+        publicCursor: publicPage.nextCursor || null,
+        count: withAds.length,
+      };
+      if (withAds.length > 0) {
+        this.feedCache.set(cacheKey, { data: result, timestamp: Date.now() });
+      }
+      return result;
+    };
+
+    const feedPromise = runFeedFetch().finally(() => {
+      if (this._inflightRequests.get(cacheKey) === feedPromise) {
+        this._inflightRequests.delete(cacheKey);
       }
     });
-
-    const batchedStories = await this._fetchStoriesBatch(storyIds, effectiveUid);
-    for (const s of batchedStories) {
-      if (s?.id && !seenStoryIds.has(s.id)) {
-        seenStoryIds.add(s.id);
-        stories.push(s);
-      }
+    if (cacheFirst) {
+      this._inflightRequests.set(cacheKey, feedPromise);
     }
-
-    // Merge server pull-model Vibes, direct authorized peer Vibes and the
-    // public page (the public page is the only source on a cursor load-more).
-    for (const s of [...publicPage.stories, ...peerVibes, ...pulled]) {
-      if (!s?.id || seenStoryIds.has(s.id) || hiddenAuthors.has(s.userId)) continue;
-      if (s.isDeleted || s.status === 'expired' || s.status === 'removed' || s.moderationStatus === 'rejected' || s.moderationStatus === 'removed' || this._isStoryExpired(s)) continue;
-      seenStoryIds.add(s.id);
-      stories.push(s);
-    }
-
-    const scored = await this._applyFeedScoring(stories, effectiveUid);
-    const withAds = await this._insertSponsoredStories(scored, effectiveUid);
-    const grouped = this._groupStoriesByUser(withAds);
-    const seenStatus = await this._getSeenStatus(effectiveUid, withAds.map(s => s.id));
-    const groupsWithSeen = grouped.map(g => ({
-      userId: g.userId,
-      stories: g.stories.map(s => ({ ...s, seen: seenStatus[s.id] || false })),
-    }));
-
-    const lastDocSnapshot = feedSnap.docs.length ? feedSnap.docs[feedSnap.docs.length - 1] : null;
-    const result = {
-      success: true,
-      groups: groupsWithSeen,
-      hasMore: feedSnap.docs.length === (feedLimit + 20) || Boolean(publicPage.hasMore),
-      lastDocId: lastDocSnapshot?.id || null,
-      publicCursor: publicPage.nextCursor || null,
-      count: withAds.length,
-    };
-    // An empty first paint is usually "auth had not settled yet", not "nobody
-    // posted". Caching it hid every Vibe for the whole TTL once the session
-    // became ready, so only cache a page that actually contains something.
-    if (withAds.length > 0) {
-      this.feedCache.set(cacheKey, { data: result, timestamp: Date.now() });
-    }
-    return result;
+    return feedPromise;
   }
 
   /**
    * Pull-model leg for accounts the write-side fan-out skips. The callable
    * resolves followed/public visibility server-side; this only merges its page.
    */
-  async _fetchPersonalizedVibes(userId, pageSize, { publicPage = null } = {}) {
+  async _fetchPersonalizedVibes(userId, pageSize, { publicPage = null, peerPage = null } = {}) {
     if (!userId) return [];
     const cacheKey = `pull_${userId}_${pageSize}`;
     const cached = this.feedCache.get(cacheKey);
@@ -1293,15 +1299,11 @@ class UltimateStoryService {
       const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
       callableFeed = Array.isArray(res?.feed) ? res.feed : [];
     } catch (err) {
-      // The fan-out feed still works for regular accounts; log and continue with
-      // bounded authorized client queries so public & friend Vibes stay visible.
       logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
     }
-    // Public discovery is nationwide even when the callable returns a
-    // following-only page; merge both legs instead of skipping the fallback.
     const [publicResult, peerFallback] = await Promise.all([
       publicPage ? Promise.resolve(publicPage) : this._fetchPublicVibesPage(userId, pageSize),
-      this._fetchPeerAudienceVibesFallback(userId, { pageSize }),
+      peerPage ? Promise.resolve(peerPage) : this._fetchPeerAudienceVibesFallback(userId, { pageSize }),
     ]);
     const publicFallback = publicResult.stories;
     const byId = new Map();
@@ -1322,19 +1324,23 @@ class UltimateStoryService {
    * constrained to match `stories` list rules and composite indexes.
    */
   async _fetchPeerAudienceVibesFallback(viewerId, { pageSize = 24, targetUserIds = null, hiddenAuthors = null } = {}) {
-    try {
-      const sessionUid = this._getSessionUid();
-      if (!viewerId || (sessionUid && sessionUid !== viewerId)) {
-        return [];
+    const sessionUid = this._getSessionUid();
+    if (!viewerId || (sessionUid && sessionUid !== viewerId)) {
+      return [];
+    }
+    const isTargeted = Array.isArray(targetUserIds) && targetUserIds.length > 0;
+    const cacheKey = isTargeted ? null : `peer_${viewerId}_${pageSize}`;
+    if (cacheKey) {
+      const cached = this.feedCache.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+        return cached.data;
       }
-      const isTargeted = Array.isArray(targetUserIds) && targetUserIds.length > 0;
-      const cacheKey = isTargeted ? null : `peer_${viewerId}_${pageSize}`;
-      if (cacheKey) {
-        const cached = this.feedCache.get(cacheKey);
-        if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
-          return cached.data;
-        }
-      }
+      const inflight = this._inflightRequests.get(cacheKey);
+      if (inflight) return inflight;
+    }
+
+    const executePeerFallback = async () => {
+      try {
 
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const sg = getSocialGraphService();
@@ -1505,6 +1511,18 @@ class UltimateStoryService {
       logger.warn('[Story] peer audience Vibes fallback unavailable', { error: err?.message });
       return [];
     }
+    };
+
+    if (!cacheKey) {
+      return executePeerFallback();
+    }
+    const peerPromise = executePeerFallback().finally(() => {
+      if (this._inflightRequests.get(cacheKey) === peerPromise) {
+        this._inflightRequests.delete(cacheKey);
+      }
+    });
+    this._inflightRequests.set(cacheKey, peerPromise);
+    return peerPromise;
   }
 
   /**
@@ -3054,6 +3072,17 @@ class UltimateStoryService {
     if (requested.length === 0 || !uid) return ringMap;
 
     const requestedSet = new Set(requested);
+    const ringCacheKey = `${uid}:${[...requested].sort().join(',')}`;
+    const cachedRing = this._vibeRingCache.get(ringCacheKey);
+    if (cachedRing && Date.now() - cachedRing.ts < 20000) {
+      return new Map(cachedRing.map);
+    }
+    const inflightRing = this._inflightRequests.get(`ring_${ringCacheKey}`);
+    if (inflightRing) {
+      return inflightRing.then((m) => new Map(m));
+    }
+
+    const resolveRings = async () => {
     try {
       const feedData = await this.getStoriesFeed(uid, { cacheFirst: true, limit: 30 }).catch(() => null);
       const groups = Array.isArray(feedData?.groups) ? feedData.groups : [];
@@ -3122,9 +3151,6 @@ class UltimateStoryService {
             ? this._fetchStoriesBatch(extraStoryIds, uid).catch(() => [])
             : Promise.resolve([]),
           this._fetchPeerAudienceVibesFallback(uid, { targetUserIds: remaining }).catch(() => []),
-          // Read the safety set even when no public fallback rows came back;
-          // peer ring rows also need it, and the old conditional left mutes
-          // unenforced whenever the public query was empty.
           this._getHiddenAuthors(uid).catch(() => null),
         ]);
         const combinedById = new Map();
@@ -3162,10 +3188,23 @@ class UltimateStoryService {
           }
         }
       }
+      this._vibeRingCache.set(ringCacheKey, { map: new Map(ringMap), ts: Date.now() });
+      while (this._vibeRingCache.size > 40) {
+        this._vibeRingCache.delete(this._vibeRingCache.keys().next().value);
+      }
     } catch (err) {
       logger.warn('[StoryService] getUserVibeRingStates error', { error: err?.message });
     }
     return ringMap;
+    };
+
+    const ringPromise = resolveRings().finally(() => {
+      if (this._inflightRequests.get(`ring_${ringCacheKey}`) === ringPromise) {
+        this._inflightRequests.delete(`ring_${ringCacheKey}`);
+      }
+    });
+    this._inflightRequests.set(`ring_${ringCacheKey}`, ringPromise);
+    return ringPromise.then((m) => new Map(m));
   }
 
   _isStoryExpired(story, now = Date.now()) {
@@ -4213,7 +4252,7 @@ class UltimateStoryService {
     const errors = [];
     if (!STORY_CONFIG.ALLOWED_MEDIA_TYPES.includes(data.type)) errors.push(`Invalid type: ${data.type}`);
     if (data.type === 'text' && (!data.content || !data.content.trim())) errors.push('Text story must have content');
-    if (['image','video','audio'].includes(data.type) && !data.mediaFile) errors.push(`Media file required for ${data.type}`);
+    if (['image','video','audio'].includes(data.type) && !data.mediaFile && !data.uploadedMedia?.url) errors.push(`Media file required for ${data.type}`);
     if (data.visibility && !Object.values(STORY_CONFIG.VISIBILITY).includes(data.visibility)) errors.push(`Invalid visibility: ${data.visibility}`);
     return { valid: errors.length === 0, errors };
   }
@@ -4225,6 +4264,11 @@ class UltimateStoryService {
         || key.startsWith(`peer_${userId}`)
         || key.startsWith(`public_${userId}`)) {
         this.feedCache.delete(key);
+      }
+    }
+    for (const key of this._vibeRingCache.keys()) {
+      if (key.startsWith(`${userId}:`)) {
+        this._vibeRingCache.delete(key);
       }
     }
     cacheManager.invalidateUser(userId);
@@ -4297,6 +4341,7 @@ class UltimateStoryService {
     this.followedUsersCache.clear();
     this.archivedStoriesCache.clear();
     this.highlightsCache.clear();
+    this._vibeRingCache.clear();
     if (this.crossTabChannel) this.crossTabChannel.postMessage({ action: 'clearAll' });
   }
 

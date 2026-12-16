@@ -405,6 +405,7 @@ class UltimateSearchService {
     this.fallbackCursorCache = new Map();
     this.fallbackCursorSeq = 0;
     this.directoryScanCache = new Map();
+    this.profileInfoCache = new Map();
   }
 
   /**
@@ -1404,19 +1405,35 @@ class UltimateSearchService {
     // show real public location/bio even when searchTokens wasn't indexed yet.
     const hydratedInfoById = new Map();
     if (typeof getDoc === 'function') {
-      const infoTargets = docs.filter((d) => {
+      const PROFILE_INFO_TTL_MS = 5 * 60 * 1000;
+      const nowMs = Date.now();
+      const uncachedInfoTargets = [];
+      for (const d of docs) {
+        if (callableHitMap.has(d.id)) continue;
         const raw = typeof d.data === 'function' ? d.data() : {};
         const scope = raw?.privacy?.profileInfo || 'EVERYONE';
         const isPublic = d.id === viewerId || scope === 'EVERYONE' || scope === 'everyone' || scope === 'public';
         const hasInline = Boolean(raw.country || raw.state || raw.city || raw.location || raw.bio);
-        return isPublic && !hasInline;
-      }).slice(0, 25);
-      if (infoTargets.length > 0) {
-        await Promise.allSettled(infoTargets.map(async (d) => {
+        if (!isPublic || hasInline) continue;
+        const cachedInfo = this.profileInfoCache.get(d.id);
+        if (cachedInfo && nowMs - cachedInfo.ts < PROFILE_INFO_TTL_MS) {
+          if (cachedInfo.data) hydratedInfoById.set(d.id, cachedInfo.data);
+          continue;
+        }
+        uncachedInfoTargets.push(d);
+        if (uncachedInfoTargets.length >= 25) break;
+      }
+      if (uncachedInfoTargets.length > 0) {
+        await Promise.allSettled(uncachedInfoTargets.map(async (d) => {
           try {
             const infoSnap = await getDoc(doc(this.firestore, 'users', d.id, 'profile_info', 'details'));
-            if (infoSnap?.exists?.()) {
-              hydratedInfoById.set(d.id, infoSnap.data() || {});
+            const infoPayload = infoSnap?.exists?.() ? (infoSnap.data() || {}) : null;
+            this.profileInfoCache.set(d.id, { data: infoPayload, ts: Date.now() });
+            while (this.profileInfoCache.size > 200) {
+              this.profileInfoCache.delete(this.profileInfoCache.keys().next().value);
+            }
+            if (infoPayload) {
+              hydratedInfoById.set(d.id, infoPayload);
             }
           } catch {
             // Safe no-op in mocked environments

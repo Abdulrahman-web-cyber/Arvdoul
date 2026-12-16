@@ -61,6 +61,7 @@ export default function ClipInspectorModule({
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
     const history = [];
 
     const render = () => {
@@ -132,21 +133,23 @@ export default function ClipInspectorModule({
               {selectedClip ? 'Selected Clip' : 'No Clip Selected'}
             </span>
             <button
+              type="button"
               onClick={toggleReverse}
               disabled={!selectedClip}
+              aria-pressed={isReversed}
               className={cn(
-                "flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border transition cursor-pointer disabled:opacity-40",
+                "min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-3 rounded-xl border transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
                 isReversed
-                  ? "bg-purple-500/20 text-purple-400 border-purple-500/40"
-                  : isDark ? "border-white/10 text-gray-400" : "border-gray-200 text-gray-600"
+                  ? "bg-arvdoul-purple-500/20 text-arvdoul-purple-400 border-arvdoul-purple-500/40"
+                  : isDark ? "border-white/10 text-gray-300 hover:bg-white/5" : "border-gray-200 text-gray-600 hover:bg-gray-100"
               )}
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Reverse</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center text-xs">
+          <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
             <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-gray-50 border-gray-200")}>
               <span className="text-[10px] text-gray-400 block">Start</span>
               <span className="font-mono font-bold">{start === null ? '—' : formatClock(start)}</span>
@@ -157,13 +160,13 @@ export default function ClipInspectorModule({
             </div>
             <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-gray-50 border-gray-200")}>
               <span className="text-[10px] text-gray-400 block">Length</span>
-              <span className="font-mono font-bold text-purple-400">
+              <span className="font-mono font-bold text-arvdoul-purple-400">
                 {selectedClip ? formatClock(selectedClip.duration) : '—'}
               </span>
             </div>
           </div>
 
-          <div className="space-y-2 text-xs">
+          <div className="space-y-2 text-xs tabular-nums">
             <div className="flex items-center justify-between">
               <span className="text-gray-400">Clip peak</span>
               <span className="font-mono font-bold">
@@ -175,7 +178,8 @@ export default function ClipInspectorModule({
               <span className="text-gray-400">Volume</span>
               <span className="font-mono font-bold">{clipVolume} dB</span>
             </div>
-            <input aria-label="Volume"
+            <input
+              aria-label="Volume"
               type="range"
               min="-24"
               max="6"
@@ -183,7 +187,7 @@ export default function ClipInspectorModule({
               value={clipVolume}
               disabled={!selectedClip}
               onChange={(e) => commitVolume(Number(e.target.value))}
-              className="w-full accent-purple-500 h-1.5 bg-gray-700 rounded-lg cursor-pointer disabled:opacity-40"
+              className="w-full accent-arvdoul-purple h-1.5 bg-gray-700 rounded-lg cursor-pointer disabled:opacity-40"
             />
 
             <div className="flex items-center justify-between">
@@ -192,7 +196,8 @@ export default function ClipInspectorModule({
                 {clipPan === 0 ? 'Center' : clipPan > 0 ? `R ${clipPan}` : `L ${Math.abs(clipPan)}`}
               </span>
             </div>
-            <input aria-label="Pan"
+            <input
+              aria-label="Pan"
               type="range"
               min="-50"
               max="50"
@@ -200,19 +205,19 @@ export default function ClipInspectorModule({
               value={clipPan}
               disabled={!selectedClip}
               onChange={(e) => commitPan(Number(e.target.value))}
-              className="w-full accent-indigo-500 h-1.5 bg-gray-700 rounded-lg cursor-pointer disabled:opacity-40"
+              className="w-full accent-arvdoul-indigo h-1.5 bg-gray-700 rounded-lg cursor-pointer disabled:opacity-40"
             />
           </div>
         </div>
 
-        <div className="space-y-2 border-x px-3 border-inherit">
+        <div className="space-y-2 border-y py-4 md:border-y-0 md:border-x md:px-4 md:py-0 border-inherit">
           <div className="flex items-center justify-between pb-1">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Signal</span>
-            <Radio className="w-3.5 h-3.5 text-purple-400" />
+            <Radio className="w-3.5 h-3.5 text-arvdoul-purple-400" aria-hidden="true" />
           </div>
           <div className="space-y-2 text-xs text-gray-400">
             <div className="flex items-center gap-2">
-              <Activity className="w-3.5 h-3.5 text-purple-400" />
+              <Activity className="w-3.5 h-3.5 text-arvdoul-purple-400 shrink-0" aria-hidden="true" />
               <span>Live master signal, measured at the analyser.</span>
             </div>
             <p className="text-[11px] leading-relaxed">
@@ -223,18 +228,20 @@ export default function ClipInspectorModule({
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between pb-1">
+          <div className="flex items-center justify-between gap-2 pb-1">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Spectrum Analyzer</span>
-            <div className="flex items-center gap-1 text-[10px]">
+            <div className="flex items-center gap-1 text-[11px]">
               {['Spectrum', 'Spectrogram'].map((m) => (
                 <button
+                  type="button"
                   key={m}
+                  aria-pressed={visualizerMode === m}
                   onClick={() => setVisualizerMode(m)}
                   className={cn(
-                    "px-2 py-0.5 rounded cursor-pointer",
+                    "min-h-[44px] px-3 rounded-xl font-semibold cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
                     visualizerMode === m
-                      ? "bg-purple-600 text-white"
-                      : isDark ? "text-gray-400 hover:text-white" : "text-gray-600 hover:text-gray-900"
+                      ? "bg-arvdoul-gradient text-white"
+                      : isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-gray-600 hover:text-gray-900 hover:bg-gray-100"
                   )}
                 >
                   {m}
@@ -248,7 +255,7 @@ export default function ClipInspectorModule({
             isDark ? "bg-[#0B1130] border-white/10" : "bg-slate-900 border-gray-300"
           )}>
             <canvas ref={canvasRef} width={280} height={120} className="w-full h-full" />
-            <div className="absolute top-1.5 right-2 text-[9px] font-mono text-purple-400">
+            <div className="absolute top-1.5 right-2 text-[9px] font-mono tabular-nums text-arvdoul-purple-400">
               20Hz — 20kHz
             </div>
           </div>

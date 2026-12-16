@@ -7,7 +7,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import {
-  Mic, Lock, Unlock, Plus, Music, Radio,
+  Mic, Lock, Unlock, Plus, Music, Radio, Trash2,
   ZoomIn, ZoomOut, Maximize2, Sparkles,
   Guitar, Disc, Headphones
 } from 'lucide-react';
@@ -141,59 +141,64 @@ export default function MultiTrackConsole({
       isDark ? "bg-[#03071B]/95 border-white/10" : "bg-white border-gray-200 shadow-sm"
     )}>
       <div className={cn(
-        "flex items-center justify-between px-4 py-2.5 border-b text-xs",
+        "flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b text-xs",
         isDark ? "bg-white/5 border-white/10" : "bg-gray-50 border-gray-200"
       )}>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 font-medium">
-            <span className="text-gray-400">Snap:</span>
-            <select aria-label="Snap:"
-              value={snapMode}
-              onChange={(e) => setSnapMode(e.target.value)}
-              className={cn(
-                "rounded px-2 py-1 border text-xs font-semibold outline-none",
-                isDark ? "bg-[#0B1130] border-white/10 text-white" : "bg-white border-gray-300 text-gray-900"
-              )}
-            >
-              <option value="Bar">Bar</option>
-              <option value="Beat">Beat</option>
-              <option value="1/16">1/16</option>
-              <option value="1/32">1/32</option>
-              <option value="Off">Snap Off</option>
-            </select>
-          </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="audio-snap-select" className="text-gray-400 font-medium">Snap:</label>
+          <select
+            id="audio-snap-select"
+            aria-label="Snap:"
+            value={snapMode}
+            onChange={(e) => setSnapMode(e.target.value)}
+            className={cn(
+              "min-h-[44px] rounded-xl px-3 border text-xs font-semibold outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              isDark ? "bg-[#0B1130] border-white/10 text-white" : "bg-white border-gray-300 text-gray-900"
+            )}
+          >
+            <option value="Bar">Bar</option>
+            <option value="Beat">Beat</option>
+            <option value="1/16">1/16</option>
+            <option value="1/32">1/32</option>
+            <option value="Off">Snap Off</option>
+          </select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           <button
-            onClick={() => setZoom((z) => Math.max(0.5, z - 0.2))}
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(1))))}
             aria-label="Zoom out"
             className={cn(
-              "p-1.5 rounded cursor-pointer",
-              isDark ? "hover:bg-purple-500/20 text-gray-400 hover:text-white" : "hover:bg-purple-100 text-slate-600 hover:text-slate-900"
+              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
             )}
             title="Zoom Out"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
-          <span className={cn("font-mono text-xs font-bold", isDark ? "text-purple-400" : "text-purple-700")}>{Math.round(zoom * 100)}%</span>
+          <span className={cn("font-mono tabular-nums text-xs font-bold min-w-[44px] text-center", isDark ? "text-arvdoul-purple-400" : "text-arvdoul-purple-700")}>
+            {Math.round(zoom * 100)}%
+          </span>
           <button
-            onClick={() => setZoom((z) => Math.min(2.5, z + 0.2))}
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.2).toFixed(1))))}
             aria-label="Zoom in"
             className={cn(
-              "p-1.5 rounded cursor-pointer",
-              isDark ? "hover:bg-purple-500/20 text-gray-400 hover:text-white" : "hover:bg-purple-100 text-slate-600 hover:text-slate-900"
+              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
             )}
             title="Zoom In"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={() => setZoom(1.0)}
             aria-label="Fit to window"
             className={cn(
-              "p-1.5 rounded cursor-pointer",
-              isDark ? "hover:bg-purple-500/20 text-gray-400 hover:text-white" : "hover:bg-purple-100 text-slate-600 hover:text-slate-900"
+              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
             )}
             title="Fit to Window"
           >
@@ -204,23 +209,25 @@ export default function MultiTrackConsole({
 
       <div className="flex w-full overflow-hidden">
         <div className={cn(
-          "w-56 sm:w-64 flex-shrink-0 border-r border-inherit",
+          "w-52 sm:w-64 flex-shrink-0 border-r border-inherit",
           isDark ? "bg-[#060B24]" : "bg-gray-50/70"
         )}>
-          <div className="flex items-center justify-between px-3 py-2 border-b border-inherit h-8">
+          <div className="flex items-center justify-between px-3 border-b border-inherit h-12">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Tracks</span>
             <button
+              type="button"
               onClick={addTrack}
-              className="w-5 h-5 rounded-full flex items-center justify-center bg-purple-600 hover:bg-purple-500 text-white cursor-pointer"
+              aria-label="Add New Track"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-arvdoul-gradient text-white cursor-pointer hover:brightness-110 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
               title="Add New Track"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-4 h-4" />
             </button>
           </div>
 
           {tracks.length === 0 && (
             <div className="p-4 text-xs text-gray-500">
-              No tracks yet. Add a track, or open a recording from Create Post.
+              No tracks yet. Add a track, or import audio.
             </div>
           )}
 
@@ -228,87 +235,107 @@ export default function MultiTrackConsole({
             {tracks.map((t) => {
               const Icon = t.icon || Music;
               return (
-                <div key={t.id} className="p-2.5 min-h-20 flex flex-col justify-between select-none">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: t.color }} />
-                      <Icon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                      <span className={cn("text-xs font-bold truncate", isDark ? "text-white" : "text-slate-900")}>{t.name}</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => toggleField(t.id, 'muted')}
-                        className={cn(
-                          "w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center cursor-pointer transition",
-                          t.muted
-                            ? "bg-rose-500 text-white"
-                            : isDark
-                            ? "bg-gray-700/40 text-gray-400 hover:text-white"
-                            : "bg-slate-200 text-slate-700 hover:bg-slate-300"
-                        )}
-                        title="Mute Track"
-                      >
-                        M
-                      </button>
-                      <button
-                        onClick={() => toggleField(t.id, 'solo')}
-                        className={cn(
-                          "w-4 h-4 rounded text-[9px] font-bold flex items-center justify-center cursor-pointer transition",
-                          t.solo
-                            ? "bg-amber-500 text-white"
-                            : isDark
-                            ? "bg-gray-700/40 text-gray-400 hover:text-white"
-                            : "bg-slate-200 text-slate-700 hover:bg-slate-300"
-                        )}
-                        title="Solo Track"
-                      >
-                        S
-                      </button>
-                      <button
-                        onClick={() => toggleField(t.id, 'locked')}
-                        className={cn("cursor-pointer", isDark ? "text-gray-400 hover:text-white" : "text-slate-500 hover:text-slate-900")}
-                        title="Lock Track"
-                      >
-                        {t.locked ? <Lock className="w-3 h-3 text-amber-400" /> : <Unlock className="w-3 h-3 opacity-50" />}
-                      </button>
-                      <button
-                        onClick={() => removeTrack(t.id)}
-                        className="text-gray-500 hover:text-rose-500 cursor-pointer text-xs font-bold"
-                        title="Remove Track"
-                      >
-                        ×
-                      </button>
-                    </div>
+                <div key={t.id} className="p-2.5 h-36 flex flex-col justify-between select-none">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: t.color }} />
+                    <Icon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" aria-hidden="true" />
+                    <span className={cn("text-xs font-bold truncate", isDark ? "text-white" : "text-slate-900")}>{t.name}</span>
                   </div>
 
-                  <div className="flex items-center gap-2 mt-1">
-                    <input
-                      type="range"
-                      min="-24"
-                      max="6"
-                      step="0.5"
-                      value={t.volume}
-                      onChange={(e) => updateTrackVolume(t.id, e.target.value)}
-                      className="w-full h-1 accent-purple-500 bg-gray-700 rounded-lg cursor-pointer"
-                      aria-label={`${t.name} volume`}
-                    />
-                    <span className="text-[10px] font-mono text-gray-400 w-12 text-right">
-                      {t.volume > 0 ? `+${t.volume}` : t.volume} dB
-                    </span>
+                  <div className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleField(t.id, 'muted')}
+                      aria-label={`Mute ${t.name}`}
+                      aria-pressed={t.muted}
+                      className={cn(
+                        "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                        t.muted
+                          ? "bg-rose-500 text-white"
+                          : isDark
+                          ? "bg-white/5 text-gray-300 hover:bg-white/10"
+                          : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                      )}
+                      title="Mute Track"
+                    >
+                      M
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleField(t.id, 'solo')}
+                      aria-label={`Solo ${t.name}`}
+                      aria-pressed={t.solo}
+                      className={cn(
+                        "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                        t.solo
+                          ? "bg-amber-500 text-white"
+                          : isDark
+                          ? "bg-white/5 text-gray-300 hover:bg-white/10"
+                          : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                      )}
+                      title="Solo Track"
+                    >
+                      S
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleField(t.id, 'locked')}
+                      aria-label={t.locked ? `Unlock ${t.name}` : `Lock ${t.name}`}
+                      aria-pressed={t.locked}
+                      className={cn(
+                        "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                        t.locked
+                          ? "bg-amber-500/15 text-amber-400"
+                          : isDark ? "text-gray-400 hover:text-white hover:bg-white/5" : "text-slate-500 hover:text-slate-900 hover:bg-slate-200"
+                      )}
+                      title="Lock Track"
+                    >
+                      {t.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeTrack(t.id)}
+                      aria-label={`Remove ${t.name}`}
+                      className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      title="Remove Track"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className="text-[9px] text-gray-500 w-6">Pan</span>
-                    <input
-                      type="range"
-                      min="-50"
-                      max="50"
-                      step="1"
-                      value={t.pan}
-                      onChange={(e) => updateTrackPan(t.id, e.target.value)}
-                      className="w-full h-1 accent-indigo-500 bg-gray-700 rounded-lg cursor-pointer"
-                      aria-label={`${t.name} pan`}
-                    />
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min="-24"
+                        max="6"
+                        step="0.5"
+                        value={t.volume}
+                        onChange={(e) => updateTrackVolume(t.id, e.target.value)}
+                        className="w-full h-1.5 accent-arvdoul-purple bg-gray-700/60 rounded-lg cursor-pointer"
+                        aria-label={`${t.name} volume`}
+                      />
+                      <span className="text-[10px] font-mono tabular-nums text-gray-400 w-12 text-right">
+                        {t.volume > 0 ? `+${t.volume}` : t.volume} dB
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-gray-500 w-6">Pan</span>
+                      <input
+                        type="range"
+                        min="-50"
+                        max="50"
+                        step="1"
+                        value={t.pan}
+                        onChange={(e) => updateTrackPan(t.id, e.target.value)}
+                        className="w-full h-1.5 accent-arvdoul-indigo bg-gray-700/60 rounded-lg cursor-pointer"
+                        aria-label={`${t.name} pan`}
+                      />
+                      <span className="text-[10px] font-mono tabular-nums text-gray-400 w-8 text-right">
+                        {t.pan === 0 ? 'C' : t.pan > 0 ? `R${t.pan}` : `L${Math.abs(t.pan)}`}
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
@@ -317,119 +344,132 @@ export default function MultiTrackConsole({
         </div>
 
         <div className="flex-1 overflow-x-auto relative touch-none" ref={timelineRef} onPointerDown={handleTimelinePointerDown}>
-          <div className={cn(
-            "h-8 border-b border-inherit flex items-end relative select-none cursor-pointer",
-            isDark ? "bg-[#060B24]" : "bg-gray-100/70"
-          )}>
-            {rulerTicks.map((tick) => (
-              <div
-                key={tick}
-                className={cn("absolute bottom-0 border-l pl-1 pb-1", isDark ? "border-white/20" : "border-slate-300")}
-                style={{ left: `${(tick / duration) * 100}%` }}
-              >
-                <span className={cn("text-[10px] font-mono", isDark ? "text-gray-400" : "text-slate-600")}>{formatSeconds(tick)}</span>
-              </div>
-            ))}
-
-            {totalDuration > 0 && (
-              <div
-                className="absolute top-0 bottom-0 z-30 pointer-events-none"
-                style={{ left: `${(currentTime / duration) * 100}%` }}
-              >
-                <div className="px-1.5 py-0.5 rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue text-white text-[9px] font-mono font-bold -translate-x-1/2 shadow-lg">
-                  {formatSeconds(currentTime)}
+          <div style={{ minWidth: `${Math.round(600 * zoom)}px` }}>
+            <div className={cn(
+              "h-12 border-b border-inherit flex items-end relative select-none cursor-pointer",
+              isDark ? "bg-[#060B24]" : "bg-gray-100/70"
+            )}>
+              {rulerTicks.map((tick) => (
+                <div
+                  key={tick}
+                  className={cn("absolute bottom-0 border-l pl-1.5 pb-1.5", isDark ? "border-white/20" : "border-slate-300")}
+                  style={{ left: `${(tick / duration) * 100}%` }}
+                >
+                  <span className={cn("text-[10px] font-mono tabular-nums", isDark ? "text-gray-400" : "text-slate-600")}>{formatSeconds(tick)}</span>
                 </div>
-              </div>
-            )}
-          </div>
+              ))}
 
-          <div className="divide-y divide-inherit relative min-w-[600px]">
-            {totalDuration > 0 && (
-              <div
-                className="absolute top-0 bottom-0 w-0.5 bg-gradient-to-b from-arvdoul-glow-magenta to-arvdoul-blue z-20 pointer-events-none"
-                style={{ left: `${(currentTime / duration) * 100}%` }}
-              />
-            )}
-
-            {tracks.length === 0 && (
-              <div className="h-32 flex items-center justify-center text-xs text-gray-500">
-                Timeline is empty — there is no audio in this session yet.
-              </div>
-            )}
-
-            {tracks.map((t) => (
-              <div
-                key={t.id}
-                className={cn(
-                  "h-20 relative flex items-center overflow-hidden transition-colors",
-                  isDark ? "bg-[#020514]/60 hover:bg-[#060B24]/40" : "bg-gray-50/30 hover:bg-gray-100/40"
-                )}
-              >
-                <div className="absolute inset-0 grid grid-cols-8 pointer-events-none opacity-10">
-                  {Array.from({ length: 8 }).map((_, i) => (
-                    <div key={i} className={cn("border-r", isDark ? "border-white" : "border-slate-400")} />
-                  ))}
+              {totalDuration > 0 && (
+                <div
+                  className="absolute top-0 bottom-0 z-30 pointer-events-none"
+                  style={{ left: `${(currentTime / duration) * 100}%` }}
+                >
+                  <div className="px-2 py-0.5 rounded-full bg-arvdoul-gradient text-white text-[9px] font-mono tabular-nums font-bold -translate-x-1/2 shadow-lg">
+                    {formatSeconds(currentTime)}
+                  </div>
                 </div>
+              )}
+            </div>
 
-                {t.clips.length === 0 && (
-                  <span className={cn("pl-3 text-[10px]", isDark ? "text-gray-600" : "text-slate-400")}>Empty track</span>
-                )}
+            <div className="divide-y divide-inherit relative">
+              {totalDuration > 0 && (
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-gradient-to-b from-arvdoul-glow-magenta to-arvdoul-blue z-20 pointer-events-none"
+                  style={{ left: `${(currentTime / duration) * 100}%` }}
+                />
+              )}
 
-                {t.clips.map((clip) => {
-                  const left = `${(clip.start / duration) * 100}%`;
-                  const width = `${(clip.duration / duration) * 100}%`;
-                  const isSelected = selectedClipId === clip.id;
-                  const peaks = clip.peaks;
+              {tracks.length === 0 && (
+                <div className="h-36 flex items-center justify-center text-xs text-gray-500">
+                  Timeline is empty — there is no audio in this session yet.
+                </div>
+              )}
 
-                  return (
-                    <div
-                      key={clip.id}
-                      data-clip="true"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectClip?.(clip);
-                      }}
-                      className={cn(
-                        "absolute h-16 rounded-xl border p-1.5 flex flex-col justify-between shadow-md cursor-pointer transition-all overflow-hidden group",
-                        isSelected
-                          ? isDark
-                            ? "ring-2 ring-white scale-[1.01]"
-                            : "ring-2 ring-purple-600 scale-[1.01]"
-                          : "hover:brightness-110"
-                      )}
-                      style={{ left, width, backgroundColor: `${t.color}26`, borderColor: t.color }}
-                    >
-                      <div className={cn(
-                        "flex items-center justify-between text-[10px] font-bold z-10",
-                        isDark ? "text-white" : "text-slate-900"
-                      )}>
-                        <span className="truncate">{clip.name}</span>
-                        <span className="text-[9px] font-mono opacity-80">{clip.duration.toFixed(1)}s</span>
-                      </div>
+              {tracks.map((t) => (
+                <div
+                  key={t.id}
+                  className={cn(
+                    "h-36 relative flex items-center overflow-hidden transition-colors",
+                    isDark ? "bg-[#020514]/60 hover:bg-[#060B24]/40" : "bg-gray-50/30 hover:bg-gray-100/40"
+                  )}
+                >
+                  <div className="absolute inset-0 grid grid-cols-8 pointer-events-none opacity-10">
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <div key={i} className={cn("border-r", isDark ? "border-white" : "border-slate-400")} />
+                    ))}
+                  </div>
 
-                      {peaks ? (
-                        <div className="w-full h-8 flex items-center gap-px opacity-85">
-                          {peaks.map((p, idx) => {
-                            const height = Math.max(2, Math.abs(p.max - p.min) * 28);
-                            return (
-                              <div
-                                key={idx}
-                                className="flex-1 rounded-full"
-                                style={{ height: `${height}px`, backgroundColor: t.color }}
-                              />
-                            );
-                          })}
+                  {t.clips.length === 0 && (
+                    <span className={cn("pl-4 text-xs", isDark ? "text-gray-500" : "text-slate-400")}>Empty track</span>
+                  )}
+
+                  {t.clips.map((clip) => {
+                    const left = `${(clip.start / duration) * 100}%`;
+                    const width = `${Math.max(4, (clip.duration / duration) * 100)}%`;
+                    const isSelected = selectedClipId === clip.id;
+                    const peaks = clip.peaks;
+
+                    return (
+                      <div
+                        key={clip.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Select audio clip ${clip.name}`}
+                        aria-pressed={isSelected}
+                        data-clip="true"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectClip?.(clip);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onSelectClip?.(clip);
+                          }
+                        }}
+                        className={cn(
+                          "absolute h-24 rounded-xl border p-2 flex flex-col justify-between shadow-md cursor-pointer transition-all overflow-hidden group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                          isSelected
+                            ? isDark
+                              ? "ring-2 ring-white scale-[1.01]"
+                              : "ring-2 ring-arvdoul-purple-600 scale-[1.01]"
+                            : "hover:brightness-110"
+                        )}
+                        style={{ left, width, backgroundColor: `${t.color}26`, borderColor: t.color }}
+                      >
+                        <div className={cn(
+                          "flex items-center justify-between gap-2 text-[11px] font-bold z-10",
+                          isDark ? "text-white" : "text-slate-900"
+                        )}>
+                          <span className="truncate">{clip.name}</span>
+                          <span className="text-[10px] font-mono tabular-nums opacity-80 shrink-0">{clip.duration.toFixed(1)}s</span>
                         </div>
-                      ) : (
-                        <span className={cn("text-[9px] z-10", isDark ? "text-gray-300/70" : "text-slate-600")}>
-                          Waveform unavailable
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+
+                        {peaks ? (
+                          <div className="w-full h-12 flex items-center gap-px opacity-85">
+                            {peaks.map((p, idx) => {
+                              const height = Math.max(2, Math.abs(p.max - p.min) * 44);
+                              return (
+                                <div
+                                  key={idx}
+                                  className="flex-1 rounded-full"
+                                  style={{ height: `${height}px`, backgroundColor: t.color }}
+                                />
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className={cn("text-[10px] z-10", isDark ? "text-gray-300/70" : "text-slate-600")}>
+                            Waveform unavailable
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

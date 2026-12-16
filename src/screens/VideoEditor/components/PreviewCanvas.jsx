@@ -211,7 +211,7 @@ export default function PreviewCanvas({
   // Keyboard shortcuts for frame stepping (Space is handled by VideoEditorScreen)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable) return;
       if (e.code === 'ArrowLeft') {
         e.preventDefault();
         onStepFrame?.(-1);
@@ -290,12 +290,15 @@ export default function PreviewCanvas({
     '21:9': 'aspect-[21/9] max-w-full max-h-[50vh]',
   }[aspectRatio] || 'aspect-[16/9] max-w-full max-h-[50vh]';
 
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const hasVisibleVisual = Boolean(activeVideoClip?.url || mainVideoUrl || activeTextClips.length > 0 || activeStickers.length > 0 || activeOverlayClip);
+
   return (
     <div
       ref={containerRef}
       className={`relative flex flex-col items-center justify-between w-full h-full rounded-2xl sm:rounded-3xl p-2 sm:p-4 border overflow-hidden shadow-2xl backdrop-blur-md ${
         isDark
-          ? 'bg-black/80 border-white/10'
+          ? 'bg-[#03071B]/85 border-white/10'
           : 'bg-slate-200/80 border-slate-300'
       }`}
     >
@@ -346,6 +349,16 @@ export default function PreviewCanvas({
             }}
           />
 
+          {!hasVisibleVisual && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
+              <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-arvdoul-purple-400 mb-2">
+                <Play className="w-5 h-5 ml-0.5" />
+              </div>
+              <p className="text-xs sm:text-sm font-semibold text-white/85">Preview Canvas Ready</p>
+              <p className="text-[11px] text-white/50 mt-0.5">Import media below or add text, stickers, and voiceover</p>
+            </div>
+          )}
+
           {/* Active Overlay Layer */}
           {activeOverlayClip && (
             <div
@@ -371,7 +384,7 @@ export default function PreviewCanvas({
             <div className="absolute inset-0 pointer-events-none shadow-[inset_0_0_100px_rgba(0,0,0,0.85)]" />
           )}
           {activeEffect === 'glow' && (
-            <div className="absolute inset-0 pointer-events-none bg-purple-500/15 mix-blend-screen animate-pulse" />
+            <div className="absolute inset-0 pointer-events-none bg-arvdoul-purple-500/15 mix-blend-screen" />
           )}
 
           {/* Dynamic Interactive Text Overlays */}
@@ -471,72 +484,84 @@ export default function PreviewCanvas({
       {/* Bottom Controls Bar Below Preview */}
       <div className={`w-full flex items-center justify-between gap-2 sm:gap-4 mt-3 px-2 py-1.5 rounded-xl border ${
         isDark
-          ? 'bg-gray-950/70 border-white/10'
-          : 'bg-white/90 border-gray-200'
+          ? 'bg-[#080F2E]/85 border-white/10'
+          : 'bg-white/95 border-slate-200'
       }`}>
         {/* Timecode Indicator */}
-        <div className={`flex items-center gap-1 text-xs sm:text-sm font-mono font-semibold tracking-wider ${
-          isDark ? 'text-gray-200' : 'text-gray-800'
+        <div className={`flex items-center gap-1 text-xs sm:text-sm font-mono tabular-nums font-semibold tracking-wider ${
+          isDark ? 'text-gray-200' : 'text-slate-800'
         }`}>
-          <span className="text-purple-500 font-bold">{formatTimecode(currentTime)}</span>
+          <span className="text-arvdoul-purple-400 font-bold">{formatTimecode(currentTime)}</span>
           <span className="text-gray-500">/</span>
-          <span className={isDark ? 'text-gray-400' : 'text-gray-600'}>{formatTimecode(duration)}</span>
+          <span className={isDark ? 'text-gray-400' : 'text-slate-600'}>{formatTimecode(duration)}</span>
         </div>
 
         {/* Center Transport Controls */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-2">
           <button
+            type="button"
             onClick={() => onStepFrame?.(-1)}
+            aria-label="Previous Frame"
             title="Previous Frame (Left Arrow)"
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
-              isDark ? 'text-gray-300 hover:text-white hover:bg-white/10' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+            className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
+              isDark ? 'text-gray-300 hover:text-white hover:bg-white/10' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
           >
-            <SkipBack className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+            <SkipBack className="w-4 h-4 fill-current" />
           </button>
 
           <button
+            type="button"
             id="editor-play-pause-btn"
             onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
             title="Play / Pause (Space)"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-sm transition-all duration-150 active:scale-95"
+            className={`min-w-[44px] min-h-[44px] rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-sm transition-all duration-150 active:scale-95 ${focusRing}`}
           >
             {isPlaying ? (
-              <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
+              <Pause className="w-5 h-5 fill-current" />
             ) : (
-              <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current ml-0.5" />
+              <Play className="w-5 h-5 fill-current ml-0.5" />
             )}
           </button>
 
           <button
+            type="button"
             onClick={() => onStepFrame?.(1)}
+            aria-label="Next Frame"
             title="Next Frame (Right Arrow)"
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
-              isDark ? 'text-gray-300 hover:text-white hover:bg-white/10' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+            className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
+              isDark ? 'text-gray-300 hover:text-white hover:bg-white/10' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
           >
-            <SkipForward className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+            <SkipForward className="w-4 h-4 fill-current" />
           </button>
 
           <button
+            type="button"
             onClick={onToggleLoop}
+            aria-pressed={isLooping}
+            aria-label={isLooping ? 'Disable loop' : 'Enable loop'}
             title={isLooping ? 'Looping enabled' : 'Enable loop'}
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
+            className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
               isLooping
-                ? 'text-purple-500 bg-purple-500/15'
-                : isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
+                ? 'text-arvdoul-purple-400 bg-arvdoul-purple-500/15'
+                : isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
             }`}
           >
-            <Repeat className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <Repeat className="w-4 h-4" />
           </button>
         </div>
 
         {/* Right Volume & Fullscreen Controls */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-2">
           <div className="flex items-center gap-1.5 group">
             <button
+              type="button"
               onClick={onToggleMute}
-              className={`transition-colors ${isDark ? 'text-gray-300 hover:text-white' : 'text-gray-600 hover:text-gray-900'}`}
+              aria-pressed={isMuted}
+              aria-label={isMuted ? 'Unmute' : 'Mute'}
+              className={`min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors ${focusRing} ${isDark ? 'text-gray-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'}`}
               title={isMuted ? 'Unmute' : 'Mute'}
             >
               {isMuted || volume === 0 ? (
@@ -553,30 +578,34 @@ export default function PreviewCanvas({
               step="0.05"
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange?.(parseFloat(e.target.value))}
-              className={`w-14 sm:w-20 h-1.5 rounded-lg appearance-none cursor-pointer accent-purple-500 ${
-                isDark ? 'bg-white/20' : 'bg-gray-300'
+              className={`w-14 sm:w-20 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${
+                isDark ? 'bg-white/20' : 'bg-slate-300'
               }`}
             />
           </div>
 
           <button
+            type="button"
             onClick={() => setShowGrid((g) => !g)}
+            aria-label={showGrid ? 'Hide framing grid' : 'Show framing grid'}
             title={showGrid ? 'Hide framing grid' : 'Show framing grid'}
             aria-pressed={showGrid}
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center transition-colors active:scale-95 ${
+            className={`min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
               showGrid
                 ? 'text-cyan-500 bg-cyan-500/10'
-                : isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
+                : isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
             }`}
           >
             <Grid3x3 className="w-4 h-4" />
           </button>
 
           <button
+            type="button"
             onClick={handleToggleFullscreen}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             title="Toggle Fullscreen"
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center transition-colors active:scale-95 ${
-              isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
+            className={`min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
+              isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
             }`}
           >
             {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}

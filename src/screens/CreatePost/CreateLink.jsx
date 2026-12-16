@@ -2,7 +2,6 @@
 import { logger as __log } from '../../utils/Logger.js';
 import React, { useEffect, useCallback, useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { toast } from 'sonner';
 import { CheckCircle2, Edit3, Eye, Link2, Save } from 'lucide-react';
 import { callFunction, FUNCTIONS } from '../../services/callableService.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
@@ -57,6 +56,8 @@ export default function CreateLink() {
   const content = state.content || '';
 
   const [scraping, setScraping] = useState(false);
+  const [scrapeNotice, setScrapeNotice] = useState('');
+  const [thumbError, setThumbError] = useState('');
   const [customThumbnail, setCustomThumbnail] = useState(link.thumbnail || '');
   const [previewOpen, setPreviewOpen] = useState(false);
 
@@ -94,6 +95,7 @@ export default function CreateLink() {
 
       const currentId = ++requestIdRef.current;
       setScraping(true);
+      setScrapeNotice('');
       try {
         const data = (await callFunction(FUNCTIONS.SCRAPE_LINK, { url })) ?? {};
         if (currentId !== requestIdRef.current || urlRef.current !== url) return;
@@ -111,7 +113,7 @@ export default function CreateLink() {
       } catch (err) {
         if (currentId === requestIdRef.current && urlRef.current === url) {
           __log.warn('[CreateLink] Preview scrape failed:', err?.message);
-          toast.error('Could not fetch link preview metadata');
+          setScrapeNotice('Live preview unavailable for this site — you can still enter a custom title and thumbnail.');
         }
       } finally {
         if (currentId === requestIdRef.current) {
@@ -196,10 +198,8 @@ export default function CreateLink() {
         }
       }
       setCustomThumbnail(raw);
+      setThumbError(!valid && raw.length > 0 ? 'Thumbnail URL must start with http:// or https://' : '');
       dispatch({ type: 'SET_LINK_THUMBNAIL', payload: valid ? raw : '' });
-      if (!valid && raw.length > 0) {
-        toast.error('Invalid thumbnail URL — must start with http:// or https://');
-      }
     },
     [dispatch]
   );
@@ -237,8 +237,9 @@ export default function CreateLink() {
           <button
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
+            aria-pressed={previewOpen}
             aria-label={previewOpen ? 'Switch to link editor' : 'Preview link card'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -249,7 +250,7 @@ export default function CreateLink() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
             aria-label="Save draft"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -282,10 +283,11 @@ export default function CreateLink() {
               className={`${INPUT_CLASS} pl-10`}
               autoFocus
               aria-label="Link URL"
+              aria-invalid={!isValidUrl && normalizedUrl.length > 0}
             />
           </div>
           {!isValidUrl && normalizedUrl.length > 0 && (
-            <p className="text-xs text-rose-500 mt-1.5">
+            <p className="text-xs text-rose-500 mt-1.5" role="alert">
               Please enter a valid http or https URL
             </p>
           )}
@@ -295,12 +297,17 @@ export default function CreateLink() {
               <span>Fetching link metadata...</span>
             </div>
           )}
+          {!scraping && scrapeNotice && isValidUrl && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+              {scrapeNotice}
+            </p>
+          )}
         </div>
 
         <div>
           <label
             htmlFor="link-title-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block"
+            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block tabular-nums"
           >
             Custom Title ({(link.title || '').length}/{MAX_TITLE_LENGTH})
           </label>
@@ -319,7 +326,7 @@ export default function CreateLink() {
         <div>
           <label
             htmlFor="link-description-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block"
+            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block tabular-nums"
           >
             Commentary ({content.length}/{MAX_DESCRIPTION_LENGTH})
           </label>
@@ -350,10 +357,16 @@ export default function CreateLink() {
             placeholder="https://example.com/preview.jpg"
             className={INPUT_CLASS}
             aria-label="Custom thumbnail URL"
+            aria-invalid={Boolean(thumbError)}
           />
+          {thumbError && (
+            <p className="text-xs text-rose-500 mt-1.5" role="alert">
+              {thumbError}
+            </p>
+          )}
         </div>
 
-        <div className="flex items-center justify-end text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
+        <div className="flex items-center justify-end text-xs text-slate-500 dark:text-slate-400 tabular-nums" aria-live="polite">
           {autoSaveStatus === 'saving' && (
             <span className="flex items-center gap-1.5">
               <LoadingSpinner size="xs" /> Saving draft...

@@ -9,9 +9,33 @@ const isBrowser = typeof window !== 'undefined';
 
 const isTestRuntime = () => typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
 let _remoteAdConfigOverrides = {};
+const _configChangeListeners = new Set();
 
-export function setRemoteAdConfigOverrides(overrides = {}) {
-  _remoteAdConfigOverrides = overrides && typeof overrides === 'object' ? { ...overrides } : {};
+function _notifyConfigChange() {
+  for (const fn of Array.from(_configChangeListeners)) {
+    try {
+      fn();
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+export function subscribeAdConfigChange(listener) {
+  if (typeof listener !== 'function') return () => {};
+  _configChangeListeners.add(listener);
+  return () => {
+    _configChangeListeners.delete(listener);
+  };
+}
+
+export function setRemoteAdConfigOverrides(overrides = {}, { notify = true } = {}) {
+  const next = overrides && typeof overrides === 'object' ? { ...overrides } : {};
+  const changed = JSON.stringify(_remoteAdConfigOverrides) !== JSON.stringify(next);
+  _remoteAdConfigOverrides = next;
+  if (notify && changed) {
+    _notifyConfigChange();
+  }
 }
 
 export function getAdNetworkConfig() {
@@ -60,6 +84,7 @@ class AdMobService {
     this._initialized = false;
     this._initPromise = null;
     this._webScriptPromise = null;
+    this._webScriptClientId = null;
     this._registeredPlugin = null;
     this._consentRequested = false;
     this._bannerOwners = new Map();
@@ -67,11 +92,31 @@ class AdMobService {
     this._interstitialPrepared = false;
     this._rewardedPrepared = false;
     this._firebaseSyncPromise = null;
+    this._remoteConfigSynced = false;
+    this._syncedForUid = undefined;
   }
 
-  async syncFirebaseAdConfig() {
+  subscribeConfigChange(listener) {
+    return subscribeAdConfigChange(listener);
+  }
+
+  async syncFirebaseAdConfig({ force = false } = {}) {
     if (!isBrowser) return {};
     if (this._firebaseSyncPromise) return this._firebaseSyncPromise;
+
+    let currentUid = null;
+    try {
+      const fb = await import('../firebase/firebase.js');
+      const authInst = typeof fb.getAuthInstance === 'function' ? await fb.getAuthInstance().catch(() => null) : null;
+      currentUid = authInst?.currentUser?.uid || null;
+      if (!force && this._remoteConfigSynced && this._syncedForUid === currentUid) {
+        return { ..._remoteAdConfigOverrides };
+      }
+    } catch {
+      if (!force && this._remoteConfigSynced && this._syncedForUid === null) {
+        return { ..._remoteAdConfigOverrides };
+      }
+    }
 
     this._firebaseSyncPromise = (async () => {
       const merged = {};
@@ -88,6 +133,7 @@ class AdMobService {
               ['admob_interstitial_id', 'interstitialId'],
               ['admob_native_id', 'nativeAdId'],
               ['admob_rewarded_id', 'rewardedId'],
+              ['admob_testing', 'testingMode'],
               ['adsense_client_id', 'adSenseClientId'],
               ['adsense_slot_feed', 'adSenseSlotFeed'],
               ['adsense_slot_search', 'adSenseSlotSearch'],
@@ -103,7 +149,9 @@ class AdMobService {
         }
 
         const authInst = typeof fb.getAuthInstance === 'function' ? await fb.getAuthInstance().catch(() => null) : null;
-        if (authInst?.currentUser?.uid && typeof fb.getFirestoreInstance === 'function') {
+        const resolvedUid = authInst?.currentUser?.uid || null;
+        currentUid = resolvedUid;
+        if (resolvedUid && typeof fb.getFirestoreInstance === 'function') {
           const firestore = await fb.getFirestoreInstance().catch(() => null);
           if (firestore) {
             const { doc, getDoc } = await import('firebase/firestore');
@@ -124,6 +172,8 @@ class AdMobService {
             }
           }
         }
+        this._remoteConfigSynced = true;
+        this._syncedForUid = currentUid;
       } catch (err) {
         logger.debug('[AdMobService] Firebase ad config sync skipped:', err?.message);
       }
@@ -332,15 +382,16 @@ class AdMobService {
 
   ensureWebAdSenseScript(clientId) {
     if (!isBrowser || !clientId) return Promise.resolve(false);
-    if (this._webScriptPromise) return this._webScriptPromise;
+    if (this._webScriptPromise && this._webScriptClientId === clientId) return this._webScriptPromise;
 
     const existing = document.querySelector('script[data-arvdoul-adsense="1"]');
     if (existing) {
       const state = existing.dataset.arvdoulAdsenseState;
-      if (state === 'loaded' || Array.isArray(window.adsbygoogle) || existing.readyState === 'complete') {
+      const sameClient = !existing.src || existing.src.includes(`client=${encodeURIComponent(clientId)}`);
+      if (sameClient && (state === 'loaded' || Array.isArray(window.adsbygoogle) || existing.readyState === 'complete')) {
         return Promise.resolve(true);
       }
-      if (state === 'error') {
+      if (state === 'error' || !sameClient) {
         existing.remove();
       } else {
         return new Promise((resolve) => {
@@ -351,6 +402,7 @@ class AdMobService {
       }
     }
 
+    this._webScriptClientId = clientId;
     this._webScriptPromise = new Promise((resolve) => {
       try {
         const script = document.createElement('script');
@@ -366,11 +418,13 @@ class AdMobService {
         script.onerror = () => {
           script.dataset.arvdoulAdsenseState = 'error';
           this._webScriptPromise = null;
+          this._webScriptClientId = null;
           resolve(false);
         };
         document.head.appendChild(script);
       } catch {
         this._webScriptPromise = null;
+        this._webScriptClientId = null;
         resolve(false);
       }
     });
