@@ -122,13 +122,13 @@ export default function CreateText() {
       LinkExtension.configure({
         openOnClick: true,
         HTMLAttributes: {
-          class: 'text-[#4431F7] dark:text-[#A5B4FC] underline hover:opacity-80',
+          class: 'text-arvdoul-indigo dark:text-[#A5B4FC] underline hover:opacity-80',
           rel: 'noopener noreferrer',
           target: '_blank',
         },
       }),
       UserMention.configure({
-        HTMLAttributes: { class: 'text-[#4431F7] dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
         suggestion: mentionSuggestion,
         renderLabel({ node }) {
           return `@${node.attrs.label ?? node.attrs.id}`;
@@ -139,7 +139,7 @@ export default function CreateText() {
       }),
       HashtagMention.configure({
         char: '#',
-        HTMLAttributes: { class: 'text-[#4431F7] dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
         suggestion: hashtagSuggestion,
         renderLabel({ node }) {
           return `#${node.attrs.label ?? node.attrs.id}`;
@@ -367,7 +367,7 @@ export default function CreateText() {
             ) : isSpeaking ? (
               <VolumeX className="w-3.5 h-3.5 text-rose-500" />
             ) : (
-              <Volume2 className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
+              <Volume2 className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
             )}
             <span>{isSpeaking ? 'Stop' : 'Listen'}</span>
           </button>

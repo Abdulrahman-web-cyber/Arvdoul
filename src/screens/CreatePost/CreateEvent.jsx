@@ -109,7 +109,7 @@ const EventPreview = React.memo(({ eventData }) => {
         {name || 'Untitled Event'}
       </h3>
       {date && (
-        <p className="text-xs font-medium text-[#4431F7] dark:text-[#A5B4FC] flex items-center gap-1.5">
+        <p className="text-xs font-medium text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center gap-1.5">
           <Calendar className="w-3.5 h-3.5" />
           <span>{new Date(date).toLocaleString()}</span>
         </p>
@@ -650,7 +650,7 @@ export default function CreateEvent() {
               type="button"
               onClick={() => coverInputRef.current?.click()}
               disabled={uploadingCover}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-[#4431F7] dark:text-[#A5B4FC] hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-50"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-arvdoul-indigo dark:text-[#A5B4FC] hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-50"
             >
               {uploadingCover ? <LoadingSpinner size="xs" /> : <Upload className="w-4 h-4" />}
               <span>{uploadingCover ? 'Uploading...' : 'Upload Cover'}</span>
@@ -719,7 +719,7 @@ export default function CreateEvent() {
               type="checkbox"
               checked={rsvpEnabled}
               onChange={handleRsvpToggle}
-              className="w-4 h-4 rounded accent-[#4431F7] dark:accent-[#818CF8] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
             <span>Enable RSVP registration</span>
           </label>

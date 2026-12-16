@@ -125,7 +125,15 @@ function findDeniedWrites(file, src) {
   for (const m of src.matchAll(refAssign)) {
     const argCount = m[0].slice(m[0].indexOf('(')).split(',').length;
     // doc(): 3 args = top-level collection. collection(): 2 args = top-level.
-    if (argCount === 3 || (argCount === 2 && m[0].includes('collection('))) varToCollection.set(m[1], m[2]);
+    if (argCount !== 3 && !(argCount === 2 && m[0].includes('collection('))) continue;
+    // A variable name is reused across functions in the same file
+    // (`requestRef` is a `follow_requests` ref in one method and a
+    // `friend_requests` ref in another). Key by position and resolve the
+    // nearest preceding binding at the write site, not the last one in the file.
+    const lineNo = src.slice(0, m.index).split('\n').length;
+    const bindings = varToCollection.get(m[1]) || [];
+    bindings.push({ line: lineNo, coll: m[2] });
+    varToCollection.set(m[1], bindings);
   }
 
   const offenders = [];
@@ -141,8 +149,9 @@ function findDeniedWrites(file, src) {
     for (const m of line.matchAll(topColl)) candidates.add(m[1]);
     // … or a ref variable bound to a top-level collection earlier in the file.
     for (const m of line.matchAll(/\b(?:setDoc|addDoc|updateDoc|deleteDoc|[A-Za-z_$][\w$]*\.(?:set|update|delete))\s*\(\s*([A-Za-z_$][\w$]*)/g)) {
-      const coll = varToCollection.get(m[1]);
-      if (coll) candidates.add(coll);
+      const bindings = varToCollection.get(m[1]) || [];
+      const nearest = bindings.filter((b) => b.line <= i + 1).pop();
+      if (nearest) candidates.add(nearest.coll);
     }
     const verb = /\bdeleteDoc\b|\.delete\s*\(/.test(line) ? 'delete'
       : /\bupdateDoc\b|\.update\s*\(/.test(line) ? 'update'

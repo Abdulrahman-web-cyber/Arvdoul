@@ -151,36 +151,48 @@ class AIStudioService {
       return this.promptCache.get(cacheKey);
     }
 
-    // 3. Server-side AI gateway (Express /api/ai/* or Cloud Function VITE_AI_GATEWAY_URL).
-    // Under Jest (no VITE_AI_GATEWAY_URL configured), stay null per noMocks.test.js.
-    const isJest = typeof process !== 'undefined' && Boolean(process.env?.JEST_WORKER_ID);
-    const gatewayUrl = import.meta.env?.VITE_AI_GATEWAY_URL || (!isJest ? '/api/ai/generate' : null);
-    if (!gatewayUrl) {
-      log.warn('VITE_AI_GATEWAY_URL not configured - AI requests require a server-side gateway (functions/ai.js). No local fallback is produced; the caller must show an honest error.');
-      return null;
-    }
+    // The provider key is server-side only, so generation goes through the
+    // `generateAIContent` callable (auth, rate limit, transactional budget).
+    // `VITE_AI_GATEWAY_URL` remains an opt-in for a self-hosted gateway; there is
+    // no built-in relative URL fallback, because a hosting deploy serves
+    // index.html on every path and the call would silently parse HTML.
+    const gatewayUrl = import.meta.env?.VITE_AI_GATEWAY_URL || null;
 
     const executeRequest = async () => {
-      const headers = await this._buildGatewayHeaders();
-      const response = await fetch(gatewayUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ prompt, systemPrompt, capability: 'chat' }),
-        credentials: 'include',
-      });
+      let content = null;
+      let usage = null;
+      let transport = gatewayUrl || 'callable:generateAIContent';
 
-      if (!response.ok) {
-        throw new Error(`AI gateway error: ${response.status} ${response.statusText}`);
+      if (gatewayUrl) {
+        const headers = await this._buildGatewayHeaders();
+        const response = await fetch(gatewayUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ prompt, systemPrompt, capability: 'chat' }),
+          credentials: 'include',
+        });
+        if (!response.ok) {
+          throw new Error(`AI gateway error: ${response.status} ${response.statusText}`);
+        }
+        const data = await response.json();
+        content = data.content || data.text || data.choices?.[0]?.message?.content || null;
+        usage = data.usage || null;
+      } else {
+        const { callFunction, FUNCTIONS } = await import('./callableService.js');
+        const data = await callFunction(FUNCTIONS.GENERATE_AI_CONTENT, {
+          prompt,
+          systemPrompt,
+          capability: 'chat',
+        });
+        content = data?.content || null;
+        usage = data?.usage || null;
       }
 
-      const data = await response.json();
-      const content = data.content || data.text || data.choices?.[0]?.message?.content || null;
-
       // Server-reported usage/cost is authoritative; local estimate is a fallback.
-      const promptTokens = data.usage?.prompt_tokens || 0;
-      const completionTokens = data.usage?.completion_tokens || 0;
+      const promptTokens = usage?.prompt_tokens || 0;
+      const completionTokens = usage?.completion_tokens || 0;
       const totalTokens = promptTokens + completionTokens;
-      const estimatedCost = data.usage?.cost || totalTokens * this.costPerToken;
+      const estimatedCost = usage?.cost || totalTokens * this.costPerToken;
 
       this._enforceLogsLimit();
       this.usageLogs.push({
@@ -189,11 +201,10 @@ class AIStudioService {
         completionTokens,
         totalTokens,
         estimatedCost,
-        gateway: gatewayUrl,
+        gateway: transport,
       });
       await this._persistLogs();
 
-      // Save cache
       if (content) {
         this.promptCache.set(cacheKey, content);
       }

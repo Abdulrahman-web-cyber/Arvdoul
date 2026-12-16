@@ -2,6 +2,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 import { logger, setCorrelationId, getCorrelationId } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { clearOnboardingRequired } from '../utils/profileCompletion.js';
+import { isPlaceholderName } from './profileReadModel.js';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 const AUTH_CONFIG = {
@@ -936,7 +937,7 @@ class ProductionAuthService {
       }
 
       let displayName = step1DisplayName || user.displayName;
-      if (!displayName || /^User\s+\d{2,6}$/i.test(displayName) || displayName === 'Mobile' || displayName === user.phoneNumber) {
+      if (!displayName || isPlaceholderName(displayName) || displayName === user.phoneNumber) {
         displayName = step1DisplayName || `User ${user.phoneNumber ? user.phoneNumber.slice(-4) : 'Mobile'}`;
       }
 
@@ -1642,7 +1643,10 @@ class ProductionAuthService {
       // user-defined displayName, firstName, lastName, or photoURL.
       const patch = {};
       const existingName = String(profile.displayName || '').trim();
-      const isPlaceholder = !existingName || /^user[\s_]/i.test(existingName);
+      // One placeholder definition (read model), not a local `^user[\s_]` regex:
+      // that regex missed `Mobile` and digits-only names, so a real name was
+      // never backfilled onto a phone-created account.
+      const isPlaceholder = !existingName || isPlaceholderName(existingName);
       if (isPlaceholder && (combinedNames || extracted.fullName)) {
         patch.displayName = combinedNames || extracted.fullName;
       }

@@ -41,10 +41,20 @@ function walk(dir, out = []) {
 
 function readUsedVars() {
   const used = new Set();
-  const re = /import\.meta\.env\??\.(VITE_[A-Z0-9_]+)/g;
+  // Direct member access plus the string-keyed forms a config helper uses
+  // (`env[key]`, `pick('VITE_X', …)`), which is how the ad bridge reads its
+  // network ids. A literal key in a helper call is still a real read.
+  const patterns = [
+    /import\.meta\.env\??\.(VITE_[A-Z0-9_]+)/g,
+    /import\.meta\.env\s*\[\s*['"](VITE_[A-Z0-9_]+)['"]\s*\]/g,
+    /\benv\s*\[\s*['"](VITE_[A-Z0-9_]+)['"]\s*\]/g,
+    /\b(?:pick|getEnv|readEnv|envValue)\(\s*['"](VITE_[A-Z0-9_]+)['"]/g,
+  ];
   for (const file of walk(SRC)) {
     const src = fs.readFileSync(file, 'utf8');
-    for (const m of src.matchAll(re)) used.add(m[1]);
+    for (const re of patterns) {
+      for (const m of src.matchAll(re)) used.add(m[1]);
+    }
   }
   return used;
 }

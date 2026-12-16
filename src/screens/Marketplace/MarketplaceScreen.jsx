@@ -309,7 +309,7 @@ export default function MarketplaceScreen() {
                 <div>
                   <span className="text-xs text-gray-400 block">Price</span>
                   <div className="flex items-center gap-1 font-extrabold text-sm text-yellow-400">
-                    <Coins className="w-4 h-4" /> {prod.priceCoins.toLocaleString()}
+                    <Coins className="w-4 h-4" /> {(prod.priceCoins ?? 0).toLocaleString()}
                   </div>
                 </div>
 
@@ -411,9 +411,13 @@ export default function MarketplaceScreen() {
               <div className="flex items-center justify-between pt-4 border-t border-gray-800">
                 <div className="flex items-center gap-2">
                   <Coins className="w-6 h-6 text-yellow-400" />
-                  <span className="text-2xl font-extrabold text-yellow-400">{selectedProduct.priceCoins.toLocaleString()} Coins</span>
+                  <span className="text-2xl font-extrabold text-yellow-400">{(selectedProduct.priceCoins ?? 0).toLocaleString()} Coins</span>
                   {selectedProduct.priceUsd != null && (
-                    <span className="text-xs text-gray-400">(${selectedProduct.priceUsd})</span>
+                    <span className="text-xs text-gray-400">
+                      ({typeof selectedProduct.priceUsd === 'number'
+                        ? `$${selectedProduct.priceUsd.toFixed(2)}`
+                        : `$${selectedProduct.priceUsd}`})
+                    </span>
                   )}
                 </div>
 

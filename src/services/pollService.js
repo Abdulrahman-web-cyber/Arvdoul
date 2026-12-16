@@ -214,18 +214,36 @@ class PollService {
 
   async createPoll({ question, category = 'General', options = [], creator }) {
     log.info('Creating poll in Firestore', { question });
-    const firestore = await getFirestoreInstance();
-    const { collection, addDoc } = await import('firebase/firestore');
-
+    // Validate before touching the network so a bad payload fails fast and is
+    // testable without a Firestore instance.
     // Honest creator identity: real user fields only. Never fabricate an
     // id/name/avatar — anonymous fallbacks are explicit, not invented people.
     if (!creator?.uid) {
       throw new Error('Sign in to create a poll');
     }
+    // Mirror the `polls` create rule: the document is read by the whole poll
+    // feed, so an unbounded question or option list is a 1 MiB document and a
+    // read-cost amplifier. Fail here with an actionable message instead of
+    // surfacing a raw `permission-denied`.
+    const questionText = typeof question === 'string' ? question.trim() : '';
+    if (!questionText || questionText.length > 300) {
+      throw new Error('A poll question must be between 1 and 300 characters.');
+    }
+    const cleanOptions = (Array.isArray(options) ? options : [])
+      .map((opt) => (typeof opt === 'string' ? opt.trim() : ''))
+      .filter(Boolean);
+    if (cleanOptions.length < 2 || cleanOptions.length > 10) {
+      throw new Error('A poll needs between 2 and 10 options.');
+    }
+    if (cleanOptions.some((opt) => opt.length > 120)) {
+      throw new Error('Poll options are limited to 120 characters each.');
+    }
+    const firestore = await getFirestoreInstance();
+    const { collection, addDoc } = await import('firebase/firestore');
     const now = new Date();
     const POLL_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
     const newPoll = {
-      question,
+      question: questionText,
       category,
       // Top-level creatorId is REQUIRED by firestore.rules
       // (match /polls/{pollId} create: creatorId == uid()).
@@ -240,7 +258,7 @@ class PollService {
       // Real end timestamp (computed, not a hardcoded label). The UI derives
       // the human label from this value.
       endsAt: new Date(now.getTime() + POLL_DURATION_MS).toISOString(),
-      options: options.map((optText, idx) => ({
+      options: cleanOptions.map((optText, idx) => ({
         id: `opt-${idx}`,
         text: optText,
         votes: 0,

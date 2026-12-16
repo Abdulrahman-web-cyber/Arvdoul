@@ -12,6 +12,7 @@ import {
   Plus, Check, Clock, Sparkles, MoreHorizontal, ChevronRight, Gift, ExternalLink,
   Lock, BarChart3, Loader2,
 } from 'lucide-react';
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useVideoStore } from '../../store/videoStore';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -214,17 +215,33 @@ const VideoCard = memo(({
     }
   }, [isActive, autoPlay, hls.src]);
 
+  // Pause a backgrounded tab (battery/data) and resume only the Spark the user
+  // was actually watching — a pause without a matching resume leaves the feed
+  // frozen until a manual tap.
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
+    let pausedByHide = false;
     const onVisibilityChange = () => {
-      if (document.hidden && videoRef.current && !videoRef.current.paused) {
-        videoRef.current.pause();
-        setIsPlaying(false);
+      const el = videoRef.current;
+      if (!el) return;
+      if (document.hidden) {
+        if (!el.paused) {
+          pausedByHide = true;
+          el.pause();
+          setIsPlaying(false);
+        }
+        return;
+      }
+      if (pausedByHide && isActive && autoPlay && hls.src) {
+        pausedByHide = false;
+        el.play()
+          .then(() => setIsPlaying(true))
+          .catch(logIgnored('src/components/Videos/VideoCard.jsx:resume'));
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, []);
+  }, [isActive, autoPlay, hls.src]);
 
   useEffect(() => {
     if (videoRef.current) {

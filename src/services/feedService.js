@@ -69,7 +69,10 @@ const FEED_CONFIG = {
     ML_ENDPOINT: 'getPersonalizedFeedML',
     ML_CACHE_TTL: 2 * 60 * 1000,
     DIVERSITY: {
+      // Consecutive posts by one author. `MAX_SAME_AUTHOR_PER_PAGE` is the
+      // page-level cap (Instagram/Facebook keep a page from being one account).
       MAX_SAME_USER: 1,
+      MAX_SAME_AUTHOR_PER_PAGE: 2,
       MAX_SAME_TYPE: 3,
       MAX_SAME_TOPIC: 2,
       MAX_SAME_CATEGORY: 2,
@@ -2497,6 +2500,8 @@ class UltimateFeedService {
     let categoryStreak = 0, lastCategory = null;
     const topicStreakCounts = { ...topicStreaks };
     const remaining = [...posts];
+    const authorCounts = new Map();
+    const authorCap = FEED_CONFIG.DIVERSITY.MAX_SAME_AUTHOR_PER_PAGE || 2;
 
     let madeProgress = true;
     while (diversified.length < targetLimit && madeProgress) {
@@ -2505,6 +2510,9 @@ class UltimateFeedService {
         if (diversified.length >= targetLimit) break;
         if (seenPosts.has(post.id)) continue;
         if (post.authorId === lastAuthor) continue;
+        // Page-level cap: without it one account can take every other slot of a
+        // 20-item page (the consecutive rule alone only forbids adjacency).
+        if ((authorCounts.get(post.authorId) || 0) >= authorCap) continue;
 
         const postType = post.type || 'unknown';
         const nextTypeStreak = postType === lastType ? typeStreak + 1 : 0;
@@ -2526,6 +2534,7 @@ class UltimateFeedService {
 
         diversified.push(post);
         seenPosts.add(post.id);
+        authorCounts.set(post.authorId, (authorCounts.get(post.authorId) || 0) + 1);
         lastAuthor = post.authorId;
         typeStreak = nextTypeStreak;
         lastType = postType;

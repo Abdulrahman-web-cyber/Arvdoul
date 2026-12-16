@@ -26,6 +26,7 @@ export function isCallableUnavailableError(error) {
 
 export const FUNCTIONS = {
   GET_ADMIN_STATUS: 'getAdminStatus',
+  GENERATE_AI_CONTENT: 'generateAIContent',
   MIGRATE_MESSAGE_SHARDS: 'migrateMessageShards',
   BOOTSTRAP_OWNER: 'bootstrapOwner',
   GRANT_ADMIN: 'grantAdmin',

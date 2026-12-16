@@ -44,7 +44,8 @@ describe('search speed and result UX', () => {
     expect(svc).toContain('directoryScanCache');
     expect(svc).toMatch(/Promise\.all\(\[\s*callableTask,\s*Promise\.allSettled\(userQueries/);
     expect(svc).toMatch(/scanDirectoryPage\(globalNextCursor \|\| null\)/);
-    expect(svc).toMatch(/if \(docMap\.size < limitCount\)/);
+    // The sweep only contributes docs the indexed page did not already fill.
+    expect(svc).toMatch(/tokens\.length === 0 && docMap\.size \+ callableHitMap\.size < limitCount/);
   });
 
   test('results show tab counts, a more-results indicator and filter-aware empty state', () => {

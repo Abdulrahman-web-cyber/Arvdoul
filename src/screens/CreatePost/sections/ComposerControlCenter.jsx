@@ -155,7 +155,7 @@ function LivePostPreviewCard({ state, user }) {
       {hasPoll && (
         <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-            <BarChart2 className="w-3.5 h-3.5 shrink-0 text-[#4431F7] dark:text-[#A5B4FC]" aria-hidden="true" />
+            <BarChart2 className="w-3.5 h-3.5 shrink-0 text-arvdoul-indigo dark:text-[#A5B4FC]" aria-hidden="true" />
             <span className="truncate">{state.typeData.poll.question || 'Poll options'}</span>
           </div>
           {state.typeData.poll.options.filter(Boolean).slice(0, 2).map((opt, i) => (

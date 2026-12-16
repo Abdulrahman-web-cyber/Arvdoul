@@ -24,7 +24,12 @@ import { getAuthService } from '../../services/authService';
 import { getStorageService } from '../../services/storageService';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
-import { MEDIA_LIMITS, SURFACE_GLASS_CLASS, SURFACE_WELL_CLASS } from './createPostConstants.js';
+import {
+  MEDIA_LIMITS,
+  SURFACE_GLASS_CLASS,
+  SURFACE_WELL_CLASS,
+  MAX_CAPTION_LENGTH,
+} from './createPostConstants.js';
 import {
   enqueueMediaUpload,
   listMediaUploadsForOwner,
@@ -42,7 +47,6 @@ const Collage = lazy(() => import('../../components/Shared/Collage'));
 
 const MAX_IMAGES = MEDIA_LIMITS.maxImages;
 const MAX_IMAGE_SIZE_BYTES = MEDIA_LIMITS.maxImageSizeMB * 1024 * 1024;
-const MAX_CAPTION_LENGTH = 2200;
 const UPLOAD_CONCURRENCY = 3;
 const MAX_RETRIES = 3;
 const UPLOAD_TIMEOUT_MS = 90000;
@@ -702,7 +706,7 @@ const Thumbnail = React.memo(
         style={style}
         className={`relative flex-shrink-0 w-20 h-20 rounded-2xl overflow-hidden border transition-all group ${
           isSelected
-            ? 'border-[#4431F7] dark:border-[#818CF8] ring-2 ring-arvdoul-purple'
+            ? 'border-arvdoul-indigo dark:border-[#818CF8] ring-2 ring-arvdoul-purple'
             : isDark
             ? 'border-white/[0.1] hover:border-white/25'
             : 'border-slate-200 hover:border-slate-300'
@@ -859,11 +863,11 @@ const Filmstrip = React.memo(
                 className={`flex-shrink-0 w-20 h-20 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
                     ? 'border-white/[0.15] hover:border-[#818CF8] bg-[#0F1B44]/45 text-slate-300'
-                    : 'border-slate-300 hover:border-[#4431F7] bg-slate-50 text-slate-600'
+                    : 'border-slate-300 hover:border-arvdoul-indigo bg-slate-50 text-slate-600'
                 }`}
                 aria-label="Add more photos"
               >
-                <Plus className="w-5 h-5 text-[#4431F7] dark:text-[#A5B4FC]" />
+                <Plus className="w-5 h-5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
                 <span className="text-[11px] font-medium">Add</span>
               </button>
             )}
@@ -930,7 +934,7 @@ const EmptyState = React.memo(({ onUpload, onDropFiles }) => {
       }}
       className={`flex flex-col items-center justify-center py-14 px-4 gap-5 text-center rounded-2xl border-2 border-dashed transition-colors ${
         dragActive
-          ? 'border-[#4431F7] dark:border-[#818CF8] bg-[#4431F7]/10 dark:bg-[#818CF8]/14'
+          ? 'border-arvdoul-indigo dark:border-[#818CF8] bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14'
           : 'border-slate-200/80 dark:border-white/[0.1]'
       }`}
     >
@@ -938,7 +942,7 @@ const EmptyState = React.memo(({ onUpload, onDropFiles }) => {
         className="w-20 h-20 rounded-3xl flex items-center justify-center border border-slate-200/80 dark:border-white/[0.1]"
         style={{ background: brandRgba(0.12) }}
       >
-        <Camera className="w-9 h-9 text-[#4431F7] dark:text-[#A5B4FC]" />
+        <Camera className="w-9 h-9 text-arvdoul-indigo dark:text-[#A5B4FC]" />
       </div>
       <div className="space-y-1">
         <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -1084,7 +1088,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
                 className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs hover:bg-slate-100 dark:hover:bg-[#132252] rounded-lg text-slate-900 dark:text-slate-100"
               >
                 <span className="font-semibold truncate">{u.displayName || cleanHandle || 'Member'}</span>
-                {cleanHandle && <span className="text-[#4431F7] dark:text-[#A5B4FC] shrink-0">@{cleanHandle}</span>}
+                {cleanHandle && <span className="text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0">@{cleanHandle}</span>}
               </button>
             );
           })}
@@ -1095,7 +1099,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
           <button
             type="button"
             onClick={() => insertToken('#')}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-[#4431F7] dark:hover:text-[#A5B4FC] hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Insert hashtag"
           >
             <Hash className="w-4 h-4" />
@@ -1103,7 +1107,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
           <button
             type="button"
             onClick={() => insertToken('@')}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-[#4431F7] dark:hover:text-[#A5B4FC] hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Mention user"
           >
             <AtSign className="w-4 h-4" />
@@ -1930,7 +1934,7 @@ export default function CreateImage() {
               onClick={handleAddImage}
               className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
-              <Plus className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
+              <Plus className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
               <span>Add Photos</span>
             </button>
           )}
@@ -1946,7 +1950,7 @@ export default function CreateImage() {
             }}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#4431F7] dark:text-[#A5B4FC]" />
+            <LayoutGrid className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
             <span>Collage</span>
           </button>
 

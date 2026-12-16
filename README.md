@@ -1,6 +1,6 @@
 # 🏛️ Arvdoul
 
-**The privacy-first social platform** — feed, stories, reels, E2EE messaging,
+**The privacy-first social platform** — feed, stories, reels, messaging,
 live streaming, audio spaces, AI studio, marketplace, and creator
 monetization, built on Firebase (Firestore, Auth, Functions, Hosting).
 
@@ -14,7 +14,7 @@ monetization, built on Firebase (Firestore, Auth, Functions, Hosting).
 ```bash
 npm install
 npm run dev          # http://localhost:3000 (binds 0.0.0.0)
-npm test             # 1100+ unit/integration/a11y tests across ~80 suites
+npm test             # 3500 unit/integration/a11y tests across 347 suites
 npm run test:coverage # same + enforced coverage floor (see jest.config.cjs)
 npm run lint         # ESLint (0 errors is the CI gate)
 npm run build        # production bundle (dist/)
@@ -27,10 +27,10 @@ Cloud Functions live in [`functions/`](functions/) (deploy separately).
 | Area | Highlights |
 |---|---|
 | **Core** | 48 services (feed, messaging, monetization, moderation, wallet…) under `src/services/`, shared toolkit in `src/utils/` (CacheManager, RateLimiter, IdempotencyKey, Logger, AuditLogger) |
-| **Security** | E2EE messaging (client-side ECDH + AES-GCM; private key wrapped with a PBKDF2 password key), CSP, and server-side controls — `firestore.rules`, Cloud Functions, `functions/rateLimit.js` and App Check. Browser-side WAF/CSRF/DDoS "services" were removed as theatre (§11). |
+| **Security** | Server-enforced controls — `firestore.rules`, callable auth (`functions/auth.js`), `functions/rateLimit.js`, App Check and the `index.html` CSP. Messaging is **not** end-to-end encrypted: no key provisioning exists, so no lock badge or E2EE claim is rendered. Browser-side WAF/CSRF/DDoS "services" were removed as theatre (§11). |
 | **Observability** | Prometheus-format metrics + RUM web vitals (`metricsService`, `rumService`), `ops/` stack (Prometheus + Grafana + alerts) — see [OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | **Feature flags** | `src/services/featureFlagService.js` — Firebase Remote Config with static fallback and admin kill-switches |
-| **i18n** | 7 locales (en, es, fr, de, pt, hi, ar) with RTL support — `src/i18n/` |
+| **i18n** | Scaffolding, not a localized product: a 164-key catalog (en, es, fr, de, pt, hi, ar — key-parity tested, Arabic sets `dir="rtl"`) wired into 2 screens. The rest of the UI copy is hardcoded English. `src/i18n/` |
 | **CI/CD** | `.github/workflows/` — lint, test (coverage-gated), build, `npm audit`, Firebase rules syntax check, staging/production deploys |
 | **Infra** | `firestore.rules`, `firestore.indexes.json`, `storage.rules`, Firebase configs |
 
@@ -54,4 +54,4 @@ Cloud Functions live in [`functions/`](functions/) (deploy separately).
 - [Observability stack (Prometheus/Grafana)](docs/OBSERVABILITY.md)
 - [Disaster recovery](docs/DISASTER_RECOVERY.md)
 - [Cost budget](docs/COST_BUDGET.md)
-- [Messaging / E2EE](src/MESSAGING_README.md)
+- [Messaging](src/MESSAGING_README.md)

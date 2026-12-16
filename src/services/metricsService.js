@@ -13,6 +13,10 @@ class MetricsService {
     this.gauges = new Map();   // metricName -> value
     this.histograms = new Map(); // metricName -> Array<number>
     this.MAX_HISTOGRAM_SAMPLES = 500;
+    // Consent gate: `privacy.shareUsageData === false` turns recording into a
+    // no-op for the session (useUserSettings applies it). Collection without a
+    // switch is not a preference, it is a policy.
+    this.enabled = true;
   }
 
   /**
@@ -32,7 +36,12 @@ class MetricsService {
     return isNaN(num) ? 0 : num;
   }
 
+  setEnabled(enabled) {
+    this.enabled = Boolean(enabled);
+  }
+
   incrementCounter(name, value = 1) {
+    if (!this.enabled) return;
     const cleanName = this._sanitizeName(name);
     const cleanValue = this._sanitizeValue(value);
     const current = this.counters.get(cleanName) || 0;
@@ -40,12 +49,14 @@ class MetricsService {
   }
 
   setGauge(name, value) {
+    if (!this.enabled) return;
     const cleanName = this._sanitizeName(name);
     const cleanValue = this._sanitizeValue(value);
     this.gauges.set(cleanName, cleanValue);
   }
 
   recordHistogram(name, value) {
+    if (!this.enabled) return;
     const cleanName = this._sanitizeName(name);
     const cleanValue = this._sanitizeValue(value);
     let samples = this.histograms.get(cleanName);
@@ -87,6 +98,7 @@ class MetricsService {
    * @returns {string} Prometheus-compatible metric lines
    */
   getPrometheusMetrics() {
+    if (!this.enabled) return '';
     let lines = [];
 
     // Counters

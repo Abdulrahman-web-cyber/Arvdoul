@@ -9,12 +9,12 @@
 | Metric | Before (2026-08-20 baseline) | Now | Target (Q4 2026) |
 |---|---|---|---|
 | Test suites | 7 (1 failing, 1 flaky) | **17 (all green)** | 25+ |
-| Tests | 119 (1 failing) | **267 passing** | 500+ |
-| Coverage (full service tree) | ~11.9% stmts | **13.2% stmts / 13.8% lines** | 35% stmts |
-| Coverage floors enforced in CI | none | **global + 21 per-file floors** | raise quarterly |
+| Tests | 119 (1 failing) | **3,522 passing / 5 skipped (349 suites)** | 500+ |
+| Coverage (full service tree) | ~11.9% stmts | **33.8% stmts / 30.6% branches / 35.5% lines** (measured) | 35% stmts |
+| Coverage floors enforced in CI | none | **global floor + 5 per-file floors** | raise quarterly |
 | CI pipeline | pass-on-failure (`continue-on-error`) | **real gates** (lint/test/build/security/functions) | canary deploys |
 | a11y gates | none | **axe-core on core UI** (0 violations) | full-screen sweep |
-| i18n | hardcoded English | **7 locales + key-parity test + RTL** | 20+ locales |
+| i18n | hardcoded English | **scaffolding: 164-key catalog, 7 locales, parity test, RTL** (2 screens consume it; UI copy is otherwise English) | 20+ locales |
 | Feature flags | none | **Remote Config + kill switches + hook** | admin UI |
 | Observability | stubs only | **Prometheus export + RUM + Grafana + alerts** | production pushgateway |
 | Dependabot / CodeQL | none | **added** | triage SLA |
@@ -96,12 +96,15 @@
   loading/disabled states.
 - axe-core test suite (jest-axe) gates these components in CI.
 
-### 6. i18n — the platform can now leave the US
+### 6. i18n — scaffolding in place, not a localized product
 - i18next + react-i18next + language detector; 7 locales (en, es, fr, de, pt,
   hi, ar) with RTL direction handling for Arabic.
 - Key-parity test in CI (every locale ⊇ en keys).
-- First components translated: GlobalErrorBoundary, BottomNav; pattern
-  documented for the rest.
+- Scope, measured: **164 catalog keys**, consumed by **2 screens**
+  (`SettingsScreen`, `NotFoundScreen`). The rest of the UI copy is hardcoded
+  English, so the language switcher changes those strings only. Calling this
+  "localized" would be a claim the code does not support; localizing the
+  product is a per-screen migration, not a configuration change.
 
 ### 23. Next-70 batch: billion-user scale hardening + a11y/UX pass
 
@@ -928,13 +931,14 @@ docker compose -f ops/docker-compose.observability.yml up -d  # observability
 
 **ARCHITECTURE ASSESSMENT (spec §1)**
 
-CURRENT STATE — 3090-line `messagesService` (E2EE AES-GCM + per-recipient key wrap, deterministic
-direct-conv ids, monthly sharding for 1000+ supergroups, idempotency via message_dedupe, IndexedDB
-offline queue, RTDB presence/typing, conversation-level lastRead, reactions/replies/forward/edit/
-delete/polls/pins/invites/roles/scheduled/calls), 562-line `functions/messaging.js` (search, scheduled
-dispatcher, call signaling), 6 messaging components, 5 messaging screens.
+CURRENT STATE — `messagesService` (deterministic direct-conv ids, idempotency via message_dedupe,
+IndexedDB offline queue, RTDB presence/typing, conversation-level lastRead, reactions/replies/forward/
+edit/delete/polls/pins/invites/roles/scheduled/calls), `functions/messaging.js` (search, scheduled
+dispatcher, call signaling), 6 messaging components, 5 messaging screens. Messages are stored and
+transported in plaintext: the AES-GCM helpers have no caller and nothing provisions a recipient key,
+so the product makes no encryption claim.
 
-WHAT IS GOOD — real E2EE; deterministic dedup; sharded counters design; participant-scoped reads;
+WHAT IS GOOD — deterministic dedup; sharded counters design; participant-scoped reads;
 per-message status icons; skeletons/empty/error states; listener cleanup in ChatScreen.
 
 WHAT IS WEAK/CRITICAL —

@@ -1,4 +1,7 @@
 import { unknownNumber } from './unknownNumber.js';
+import compactCountModule from './compactCount.cjs';
+
+const { compactCount } = compactCountModule;
 
 /** Format a minor-unit money amount, or `—` when the amount is unknown. */
 export function formatMoneyMinor(minor, currency = 'USD') {
@@ -14,4 +17,14 @@ export function formatCountUnknown(value, fallback = '—') {
   return count == null ? fallback : count.toLocaleString();
 }
 
-export default { formatMoneyMinor, formatCountUnknown };
+/**
+ * Compact count for dense UI (1.2K / 3.4M). One implementation: a second
+ * rounding policy elsewhere drifts (1234 showed as "1,234" on one surface and
+ * "1.2K" on the next). The policy lives in `compactCount.cjs` so a CJS-loaded
+ * `.jsx` module can share it without a require(esm) cycle.
+ */
+export function formatCompactCount(value, fallback = '—') {
+  return compactCount(value, fallback);
+}
+
+export default { formatMoneyMinor, formatCountUnknown, formatCompactCount };

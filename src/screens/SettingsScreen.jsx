@@ -948,7 +948,7 @@ export default function SettingsScreen() {
           <NavRow
             icon={Monitor}
             label="Active Devices & Sessions"
-            description="Review signed-in browsers and revoke unfamiliar sessions"
+            description="Review signed-in devices, forget one, or sign out everywhere"
             onClick={handleOpenDevicesDialog}
           />
           <NavRow icon={DollarSign} label={t('settings.wallet')} description={t('settings.walletDesc')} onClick={() => navigate('/coins')} />
@@ -1096,6 +1096,14 @@ export default function SettingsScreen() {
             description={t('settings.privateProfileDesc')}
             checked={profileIsPrivate}
             onChange={handleToggleProfilePrivate}
+          />
+
+          <ToggleRow
+            icon={Activity}
+            label="Share crash reports & usage data"
+            description="Sends redacted crash reports and anonymous performance metrics. Off keeps both on this device only."
+            checked={settings?.privacy?.shareUsageData !== false}
+            onChange={(value) => updateSetting('privacy.shareUsageData', value)}
           />
 
           <NavRow

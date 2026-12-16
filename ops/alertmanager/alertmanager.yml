@@ -1,0 +1,37 @@
+# ops/alertmanager/alertmanager.yml
+#
+# Delivery for the rules in ops/prometheus/alerts.yml.
+#
+# The webhook URL is injected at runtime (`--config.expand-env`), so the same
+# file works for a Slack-compatible relay, PagerDuty Events, or an internal
+# on-call bridge. Without ALERT_WEBHOOK_URL the routes fall back to `null` —
+# Alertmanager still shows the alert in its UI, but nothing is paged. That
+# fallback is deliberate: a missing webhook must not stop the process, and the
+# `alertDeliveryGuard.test.js` check keeps the routing itself in place.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: ['alertname', 'team']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: critical
+      group_wait: 10s
+      repeat_interval: 1h
+
+receivers:
+  - name: default
+    webhook_configs:
+      - url: '${ALERT_WEBHOOK_URL}'
+        send_resolved: true
+        max_alerts: 0
+  - name: critical
+    webhook_configs:
+      - url: '${ALERT_WEBHOOK_URL}'
+        send_resolved: true
+        max_alerts: 0

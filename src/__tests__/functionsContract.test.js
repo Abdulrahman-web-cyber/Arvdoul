@@ -109,7 +109,10 @@ describe('Cloud Functions deploy contract', () => {
     // searchTokens.js is the shared search-token builder required by video.js.
     // giftPolicy.js is the shared recipient gift-policy check (no exports.*).
     // mediaCosts.js is the shared modeled Mux cost ledger helper (no exports.*).
-    const shared = new Set(['rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js', 'mediaCosts.js', 'concurrency.js']);
+    // callableOptions.js / validation.js / ledgerMath.js are helper-only modules
+    // (App Check options, payload bounds, pure ledger math) required by the
+    // modules that use them and never deployed standalone.
+    const shared = new Set(['callableOptions.js', 'validation.js', 'ledgerMath.js', 'rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js', 'mediaCosts.js', 'concurrency.js']);
     const missing = modules.filter((m) => !required.has(m) && m !== 'index.js' && m !== 'userDelete.js' && !shared.has(m));
     expect(missing).toEqual([]);
     // rateLimit.js must be required by at least the money-path modules.

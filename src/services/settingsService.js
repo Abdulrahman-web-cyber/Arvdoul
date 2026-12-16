@@ -48,6 +48,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     whoCanCall: 'everyone', // 'everyone' | 'friends' | 'followers' | 'none'
     whoCanAddToGroups: 'everyone', // 'everyone' | 'friends' | 'followers' | 'none'
     whoCanSendGifts: 'everyone', // 'everyone' | 'friends' | 'none'
+    // Crash reports and usage metrics. Read by useUserSettings, which enables
+    // or disables metricsService and crashReportingService for the session.
+    shareUsageData: true,
   },
   playback: {
     autoPlayVideos: true,

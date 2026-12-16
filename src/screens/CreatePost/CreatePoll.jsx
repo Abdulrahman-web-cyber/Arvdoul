@@ -27,7 +27,7 @@ const normalise = (str) =>
 const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) => (
   <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-3`}>
     <div className="flex items-center justify-between gap-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4431F7] dark:text-[#A5B4FC]">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[#A5B4FC]">
         Poll Preview
       </p>
       {closesAt && (
@@ -46,9 +46,9 @@ const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) 
           className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border ${SURFACE_WELL_CLASS}`}
         >
           {allowMultiple ? (
-            <CheckSquare className="w-4 h-4 text-[#4431F7] dark:text-[#A5B4FC] shrink-0" />
+            <CheckSquare className="w-4 h-4 text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0" />
           ) : (
-            <Circle className="w-4 h-4 text-[#4431F7] dark:text-[#A5B4FC] shrink-0" />
+            <Circle className="w-4 h-4 text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0" />
           )}
           <span className="text-sm text-slate-800 dark:text-slate-200">
             {opt.value || `Option ${idx + 1}`}
@@ -313,7 +313,7 @@ export default function CreatePoll() {
                   dispatch({ type: 'SET_ALLOW_MULTIPLE', payload: e.target.checked })
                 }
                 aria-label="Allow multiple choices"
-                className="w-4 h-4 rounded accent-[#4431F7] dark:accent-[#818CF8] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               />
               <span>Allow multiple choices</span>
             </label>

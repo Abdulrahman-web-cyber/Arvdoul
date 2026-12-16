@@ -106,6 +106,106 @@ async function buildReportRecord(reporterId, type, targetId, reason, details) {
 }
 
 // ----------------------------------------------------------------------
+//  Report-threshold auto-hide
+//
+//  A report used to be a label: `reportCount` was incremented on the target and
+//  nothing read it, so the content stayed live until a human opened the queue.
+//  At three distinct reporters (report ids are `{reporter}_{target}`, so a
+//  duplicate is impossible) the content is hidden through the field each read
+//  path already gates on, and the decision is reversible: a dismissed report
+//  decrements the count and restores content that was hidden only by us.
+//
+//  Only the three highest-volume targets have a reversible read gate. Stories
+//  and messages have none (a story's list rule does not read `status`), so they
+//  are queued for a human rather than half-hidden.
+// ----------------------------------------------------------------------
+const AUTO_HIDE_REPORT_THRESHOLD = 3;
+
+const AUTO_HIDE_SHAPES = {
+  post: { field: 'status', hidden: 'under_review', visible: 'published' },
+  // A video report resolves to the migrated `posts/{id}` document, whose read
+  // gate is `status == 'published'`.
+  video: { field: 'status', hidden: 'under_review', visible: 'published' },
+  comment: { field: 'isHidden', hidden: true, visible: false },
+};
+
+/**
+ * Build the report-threshold helpers against a Firestore-like surface.
+ *
+ * The factory exists so the decision can be exercised without an emulator (the
+ * production instance below is the only one the callables use): the logic is
+ * "count distinct reports, hide through the read gate, restore on dismissal",
+ * and that is what the tests assert against a document store.
+ */
+function createReportThreshold({ db: database, fieldValue, resolveSnapshot }) {
+  /** Increment the target's report counter, hiding it at the threshold. */
+  async function countReportAndMaybeHide(type, targetId) {
+    const targetSnap = await resolveSnapshot(type, targetId);
+    if (!targetSnap || !targetSnap.exists) return { reportCount: 0, autoHidden: false };
+    const shape = AUTO_HIDE_SHAPES[type];
+    return database.runTransaction(async (tx) => {
+      const fresh = await tx.get(targetSnap.ref);
+      if (!fresh.exists) return { reportCount: 0, autoHidden: false };
+      const data = fresh.data();
+      const reportCount = (data.reportCount || 0) + 1;
+      const patch = { reportCount };
+      let autoHidden = false;
+      if (shape && reportCount >= AUTO_HIDE_REPORT_THRESHOLD && data[shape.field] === shape.visible) {
+        patch[shape.field] = shape.hidden;
+        patch.autoHiddenAt = fieldValue.serverTimestamp();
+        patch.autoHiddenReason = 'report_threshold';
+        patch.moderationStatus = 'pending_review';
+        autoHidden = true;
+      }
+      tx.update(targetSnap.ref, patch);
+      return { reportCount, autoHidden };
+    });
+  }
+
+  /**
+   * Reverse one report's contribution. Called when a moderator dismisses a
+   * report: content hidden only by the threshold is restored once the count
+   * falls below it. A human removal is never undone here.
+   */
+  async function releaseReport(type, targetId) {
+    const targetSnap = await resolveSnapshot(type, targetId);
+    if (!targetSnap || !targetSnap.exists) return { reportCount: 0, restored: false };
+    const shape = AUTO_HIDE_SHAPES[type];
+    return database.runTransaction(async (tx) => {
+      const fresh = await tx.get(targetSnap.ref);
+      if (!fresh.exists) return { reportCount: 0, restored: false };
+      const data = fresh.data();
+      const reportCount = Math.max(0, (data.reportCount || 0) - 1);
+      const patch = { reportCount };
+      let restored = false;
+      if (
+        shape &&
+        data.autoHiddenReason === 'report_threshold' &&
+        reportCount < AUTO_HIDE_REPORT_THRESHOLD &&
+        data[shape.field] === shape.hidden &&
+        data.moderationStatus === 'pending_review'
+      ) {
+        patch[shape.field] = shape.visible;
+        patch.moderationStatus = 'approved';
+        patch.autoHiddenAt = fieldValue.delete();
+        patch.autoHiddenReason = fieldValue.delete();
+        restored = true;
+      }
+      tx.update(targetSnap.ref, patch);
+      return { reportCount, restored };
+    });
+  }
+
+  return { countReportAndMaybeHide, releaseReport };
+}
+
+const { countReportAndMaybeHide, releaseReport } = createReportThreshold({
+  db,
+  fieldValue: FieldValue,
+  resolveSnapshot: resolveContentSnapshot,
+});
+
+// ----------------------------------------------------------------------
 //  1. reportContent — unified report submission
 // ----------------------------------------------------------------------
 async function handleReportContent(data, context) {
@@ -142,23 +242,42 @@ async function handleReportContent(data, context) {
 
   await reportRef.set({ [contentField]: targetId, ...record });
 
-  // Keep a counter on the target so queues can prioritise heavily-reported
-  // content. Best-effort: a missing target document is not an error.
+  // Count the report against the target and hide it at the threshold. The
+  // count is copied onto the report so the admin queue can rank by it without
+  // re-reading every target.
+  let counted = { reportCount: 0, autoHidden: false };
   try {
-    const resolvedSnap = await resolveContentSnapshot(type, targetId);
-    if (resolvedSnap && resolvedSnap.exists) {
-      await resolvedSnap.ref.update({ reportCount: FieldValue.increment(1) });
-    }
+    counted = await countReportAndMaybeHide(type, targetId);
   } catch (err) {
     // Target may not exist (e.g. already deleted) — expected; a real write
     // failure (quota/permissions) is logged so it is not indistinguishable.
     logger.warn('reportCount increment skipped', { type, targetId, error: err.message });
   }
 
-  return { success: true, type, targetId };
+  try {
+    await reportRef.update({
+      reportCount: counted.reportCount,
+      autoHidden: counted.autoHidden,
+      // A heavily-reported item is triaged first; `priority` existed on the
+      // record but nothing ever raised it.
+      priority: counted.reportCount >= AUTO_HIDE_REPORT_THRESHOLD ? 'high' : 'normal',
+    });
+  } catch (err) {
+    logger.warn('report annotation failed', { type, targetId, error: err.message });
+  }
+
+  return { success: true, type, targetId, autoHidden: counted.autoHidden };
 }
 
 exports.reportContent = functions.https.onCall(handleReportContent);
+
+// Plain (non-trigger) exports: `merge()` in index.js only publishes functions
+// with a trigger, so these stay helpers for the admin dismissal path.
+exports.AUTO_HIDE_REPORT_THRESHOLD = AUTO_HIDE_REPORT_THRESHOLD;
+exports.AUTO_HIDE_SHAPES = AUTO_HIDE_SHAPES;
+exports.createReportThreshold = createReportThreshold;
+exports.countReportAndMaybeHide = countReportAndMaybeHide;
+exports.releaseReport = releaseReport;
 
 // Thin aliases preserve the existing client contracts and keep one code path.
 // Each reads its own target field so callers can keep their current payloads.

@@ -717,7 +717,50 @@ export const MESSAGE_DELIVERY_STATES = Object.freeze({
  * Single source of truth for resolving a message's delivery lifecycle state:
  * sending | queued | persisted | delivered | read | failed
  */
-export function resolveMessageDeliveryState(message, { isOwn, peerLastDeliveredAt, peerLastReadAt } = {}) {
+/**
+ * How many OTHER participants have advanced a watermark past this message.
+ * Group receipts are per-message counts, not one "latest" timestamp: taking the
+ * max over the map reported a group message as read when a single member had
+ * read it (WhatsApp shows blue ticks only when everyone has).
+ *
+ * @param {object} message
+ * @param {object} watermarks  uid -> timestamp map (`lastRead` / `lastDelivered`)
+ * @param {object} opts
+ * @returns {number}
+ */
+export function countWatermarkReaders(message, watermarks = {}, { senderId, participants } = {}) {
+  const msgMs = toEpochMs(message?.createdAt);
+  if (!msgMs) return 0;
+  const allowed = Array.isArray(participants) && participants.length ? new Set(participants) : null;
+  let count = 0;
+  for (const [participantId, ts] of Object.entries(watermarks || {})) {
+    if (!participantId || participantId === senderId) continue;
+    if (allowed && !allowed.has(participantId)) continue;
+    if (toEpochMs(ts) >= msgMs) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Group receipt summary for one message.
+ *
+ * @returns {{ readCount: number, deliveredCount: number, totalOthers: number }}
+ */
+export function resolveGroupReceipts(message, { lastRead, lastDelivered, senderId, participants } = {}) {
+  const totalOthers = Math.max(0, (Array.isArray(participants) ? participants.length : 0) - 1);
+  // The message knows its own sender; callers only need to supply the roster.
+  const sender = senderId || message?.senderId;
+  return {
+    readCount: countWatermarkReaders(message, lastRead, { senderId: sender, participants }),
+    deliveredCount: countWatermarkReaders(message, lastDelivered, { senderId: sender, participants }),
+    totalOthers,
+  };
+}
+
+export function resolveMessageDeliveryState(
+  message,
+  { isOwn, peerLastDeliveredAt, peerLastReadAt, readCount, deliveredCount, totalOthers } = {}
+) {
   if (!message || typeof message !== 'object') return MESSAGE_DELIVERY_STATES.PERSISTED;
   if (message._failed || message.status === MESSAGE_DELIVERY_STATES.FAILED) {
     return MESSAGE_DELIVERY_STATES.FAILED;
@@ -730,6 +773,12 @@ export function resolveMessageDeliveryState(message, { isOwn, peerLastDeliveredA
   }
 
   if (isOwn !== false) {
+    // Group chat: the caller resolved per-message counts from the watermarks.
+    if (Number(totalOthers) > 0) {
+      if (Number(readCount) >= Number(totalOthers)) return MESSAGE_DELIVERY_STATES.READ;
+      if (Number(readCount) > 0 || Number(deliveredCount) > 0) return MESSAGE_DELIVERY_STATES.DELIVERED;
+      return MESSAGE_DELIVERY_STATES.PERSISTED;
+    }
     const awaitingServerTimestamp = Boolean(message._local || message._awaitingServerTimestamp);
     const msgMs = toEpochMs(message.createdAt);
     const hasOtherRead = Boolean(

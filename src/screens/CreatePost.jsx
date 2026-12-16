@@ -1636,7 +1636,7 @@ function StepIndicator() {
                     isCurrent
                       ? 'text-white shadow-md'
                       : isActive
-                      ? 'bg-[#4431F7]/12 dark:bg-[#1E285B] text-[#4431F7] dark:text-[#C7D2FE]'
+                      ? 'bg-arvdoul-indigo/12 dark:bg-[#1E285B] text-arvdoul-indigo dark:text-[#C7D2FE]'
                       : 'bg-slate-200/90 dark:bg-[#14204E] text-slate-600 dark:text-slate-300'
                   }`}
                   style={isCurrent ? { background: BRAND_GRADIENT } : {}}
@@ -1738,7 +1738,7 @@ const LauncherGrid = React.memo(() => {
                   Sponsored &amp; Promoted Post
                 </h2>
                 <span aria-hidden="true" className="text-xs text-slate-400">·</span>
-                <span className="text-xs font-semibold text-[#4431F7] dark:text-[#A5B4FC] whitespace-nowrap">
+                <span className="text-xs font-semibold text-arvdoul-indigo dark:text-[#A5B4FC] whitespace-nowrap">
                   Ads Studio
                 </span>
               </div>
@@ -1758,7 +1758,7 @@ const LauncherGrid = React.memo(() => {
                 type="button"
                 onClick={() => startAdPost(adFormat.id)}
                 onPointerEnter={() => preloadEditor(adFormat.id)}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/[0.08] bg-slate-50 dark:bg-[#0F1B44] hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-all cursor-pointer whitespace-nowrap truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/[0.08] bg-slate-50 dark:bg-[#0F1B44] hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-all cursor-pointer whitespace-nowrap truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 {adFormat.label}
               </button>
@@ -1772,7 +1772,7 @@ const LauncherGrid = React.memo(() => {
         <div className={`${SURFACE_GLASS_CLASS} p-3.5 sm:p-4 flex items-center justify-between gap-3`}>
           <div className="flex items-center gap-3 min-w-0">
             <span
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-[#4431F7] dark:text-[#C4B5FD]"
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-arvdoul-indigo dark:text-[#C4B5FD]"
               style={{ backgroundColor: brandRgba(0.12) }}
             >
               <RotateCcw className="w-4 h-4" />
@@ -1840,7 +1840,7 @@ const LauncherGrid = React.memo(() => {
                         <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-100 dark:bg-[#0F1B44] border border-slate-200/60 dark:border-white/[0.08] mb-2">
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                              <span className="font-semibold capitalize text-[#4431F7] dark:text-[#C4B5FD]">
+                              <span className="font-semibold capitalize text-arvdoul-indigo dark:text-[#C4B5FD]">
                                 {draft.postType}
                               </span>
                               <span aria-hidden="true">·</span>
@@ -1978,7 +1978,7 @@ const LauncherGrid = React.memo(() => {
             onClick={loadTemplates}
             className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/[0.09] bg-white dark:bg-[#0A1332] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#111E4A] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            <LayoutTemplate className="w-4 h-4 text-[#4431F7] dark:text-[#C4B5FD]" />
+            <LayoutTemplate className="w-4 h-4 text-arvdoul-indigo dark:text-[#C4B5FD]" />
             <span>Templates</span>
           </button>
           <button
@@ -1994,7 +1994,7 @@ const LauncherGrid = React.memo(() => {
             }
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               activeSidePanel === 'schedule'
-                ? 'text-[#4431F7] dark:text-[#C4B5FD]'
+                ? 'text-arvdoul-indigo dark:text-[#C4B5FD]'
                 : 'border-slate-200/90 dark:border-white/[0.09] bg-white dark:bg-[#0A1332] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#111E4A]'
             }`}
           >
@@ -2016,7 +2016,7 @@ const LauncherGrid = React.memo(() => {
             }
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               activeSidePanel === 'analytics'
-                ? 'text-[#4431F7] dark:text-[#C4B5FD]'
+                ? 'text-arvdoul-indigo dark:text-[#C4B5FD]'
                 : 'border-slate-200/90 dark:border-white/[0.09] bg-white dark:bg-[#0A1332] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#111E4A]'
             }`}
           >
@@ -2040,13 +2040,13 @@ const LauncherGrid = React.memo(() => {
                   onPointerDown={() => preloadEditor(type.id)}
                   onPointerEnter={() => preloadEditor(type.id)}
                   onFocus={() => preloadEditor(type.id)}
-                  className={`${SURFACE_GLASS_CLASS} group relative flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 px-2 py-2 sm:px-2.5 sm:py-2 min-h-[54px] sm:min-h-[52px] rounded-xl text-center sm:text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple cursor-pointer`}
+                  className={`${SURFACE_GLASS_CLASS} group relative flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 px-2 py-2 sm:px-2.5 sm:py-2 min-h-[54px] sm:min-h-[52px] rounded-xl text-center sm:text-left hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple cursor-pointer`}
                   aria-label={`Create ${type.label}`}
                 >
                   <type.icon className="w-6 h-6 sm:w-7 sm:h-7 shrink-0 transition-transform duration-150 group-hover:scale-105" />
                   {draftCount > 0 && (
                     <span
-                      className="absolute top-1.5 right-2 text-[10px] font-bold text-[#4431F7] dark:text-[#A5B4FC] tabular-nums leading-none"
+                      className="absolute top-1.5 right-2 text-[10px] font-bold text-arvdoul-indigo dark:text-[#A5B4FC] tabular-nums leading-none"
                       title={`${draftCount} draft${draftCount === 1 ? '' : 's'}`}
                     >
                       {draftCount}
@@ -2299,7 +2299,7 @@ function CreatePostContent() {
               <div className="max-w-5xl mx-auto pt-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                   <div className="flex items-center gap-2.5">
-                    <span className="w-7 h-7 rounded-lg bg-[#4431F7]/10 dark:bg-[#1E285B] text-[#4431F7] dark:text-[#C7D2FE] flex items-center justify-center font-bold text-xs tabular-nums">
+                    <span className="w-7 h-7 rounded-lg bg-arvdoul-indigo/10 dark:bg-[#1E285B] text-arvdoul-indigo dark:text-[#C7D2FE] flex items-center justify-center font-bold text-xs tabular-nums">
                       01
                     </span>
                     <div>

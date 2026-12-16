@@ -128,6 +128,7 @@ merge(require('./scheduledPosts.js'));
 // `readUserCounter` is a plain helper required in-process by the fan-out
 // threshold decisions.
 merge(require('./userCounters.js'));
+merge(require('./liveRooms.js'));
 
 // ==================== CONFIGURATION ====================
 const VIDEO_CONFIG = {
@@ -581,54 +582,13 @@ exports.cleanupAiUsage = functions.pubsub.schedule('every 24 hours').onRun(async
   return null;
 });
 
-// Health Check endpoint for Uptime monitoring & external probes.
-// Reports live probe results, never a canned "all operational": Firestore is
-// actually read and each service reflects the outcome.
-exports.healthCheck = functions.https.onRequest(async (req, res) => {
-  res.set('Access-Control-Allow-Origin', '*');
-  const probeStart = Date.now();
-  let firestoreStatus = 'operational';
-  try {
-    await db.collection('system_health').limit(1).get();
-  } catch (err) {
-    firestoreStatus = 'degraded';
-  }
-  const firestore = firestoreStatus;
-  const overall = firestoreStatus === 'operational' ? 'ok' : 'degraded';
-  res.status(overall === 'ok' ? 200 : 503).json({
-    status: overall,
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    version: process.env.npm_package_version || require('./package.json').version,
-    probeLatencyMs: Date.now() - probeStart,
-    services: {
-      firestore,
-      // Storage/Auth share the same Admin SDK credentials; a live Firestore
-      // read confirms the credential chain is intact.
-      storage: firestoreStatus,
-      auth: firestoreStatus,
-    },
-  });
-});
+// Health probe, Prometheus scrape endpoint and the queue-depth snapshot.
+// See functions/observability.js — the alert rules are written against the
+// metric names it emits, and alertMetricSourceGuard.test.js keeps them in step.
+merge(require('./observability.js'));
 
-// System Metrics endpoint for Prometheus / Datadog scraping
-exports.systemMetrics = functions.https.onRequest(async (req, res) => {
-  res.set('Access-Control-Allow-Origin', '*');
-  try {
-    const memUsage = process.memoryUsage();
-    res.status(200).json({
-      status: 'healthy',
-      timestamp: Date.now(),
-      memory: {
-        heapUsedMb: (memUsage.heapUsed / 1024 / 1024).toFixed(2),
-        heapTotalMb: (memUsage.heapTotal / 1024 / 1024).toFixed(2),
-        rssMb: (memUsage.rss / 1024 / 1024).toFixed(2),
-      },
-      environment: process.env.NODE_ENV || 'production',
-      nodeVersion: process.version,
-      version: process.env.npm_package_version || require('./package.json').version,
-    });
-  } catch (err) {
-    res.status(500).json({ status: 'error', message: 'Metrics unavailable' });
-  }
-});
+// Retention sweep for operational collections whose Firestore TTL policy is a
+// manual console step (push_queue, notification_dedupe, system_load_shards).
+// See functions/retention.js — evidence collections are never listed there.
+merge(require('./retention.js'));
+merge(require('./ledgerReconciliation.js'));

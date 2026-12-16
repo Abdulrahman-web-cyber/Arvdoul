@@ -1401,11 +1401,14 @@ job) pins all of the above.
 precedes the call site (position, not first match), follow `q = query(q, …)`
 reassignments, treat any `*limit(`/`*Query(` alias as the same call, and continue across
 a multi-line ternary. When it under-reported, 78 phantom rows sat in
-`firebaseCostBaseline.json` and a real regression was invisible among them; the baseline
-is now empty and `firebaseCostGuard` requires it to *equal* the measurement (it may only
-shrink). `analyzeSource(text)` exists so the guard keeps a negative control — an empty
-baseline is only trustworthy while the analyzer can still flag an unbounded read.
-`auditBatchN591N620.test.js` pins all of it.
+`firebaseCostBaseline.json` and a real regression was invisible among them. The analyzer
+now resolves declarations and query reassignments correctly, so the baseline is the real
+measurement; `firebaseCostGuard` requires it to *equal* the measurement. It may only
+shrink, except in a change that adds a listener/read it can justify in the same diff (the
+`live_rooms` signaling transport added three `onSnapshot` calls and raised the
+`realtimeRoomClient` entry). `analyzeSource(text)` exists so the guard keeps a negative
+control — the measurement is only trustworthy while the analyzer can still flag an
+unbounded read. `auditBatchN591N620.test.js` pins all of it.
 
 **A per-item `get` inside a loop is the recurring server-side cost bug.** `admin.listUsers`
 (200 sequential reads for one page), the community announcement fan-out, mutual-friend
@@ -1730,3 +1733,277 @@ controls and make the composer look like it has competing entry points.
   form, and passes the exact `amountCents` from the canonical package/tier table. A failed
   purchase must reject the wallet event (`event.complete('fail')`), not resolve as success.
 - `globalDiscoveryAndConnectionsGuard.test.js` pins these shapes.
+
+## Live and Spaces signaling runs on Firestore (N850)
+`src/services/realtimeRoomClient.js` keeps one WebRTC protocol and two transports.
+The default is Firestore: presence in `live_rooms/{roomId}/participants/{peerId}`,
+SDP/ICE in `signals`, broadcasts in `room_events`. The old client opened
+`ws://<host>/ws`, which Firebase Hosting answers with `index.html`, so the upgrade
+never completed and Live video / Spaces could not negotiate a single peer in the
+deployed app. A self-hosted signaling server is opt-in through
+`VITE_REALTIME_WS_URL` — there is no host-derived fallback, because that is exactly
+how the dead path was hidden. Presence is a 25 s heartbeat and a peer older than
+90 s is dropped from the roster, so a crashed tab cannot leave a ghost tile.
+`firestore.rules` gates a join on `liveRoomJoinable()` (the stream must be visible
+to the caller), pins `participants.uid`/`signals.fromUid`/`room_events.fromUid` to
+`uid()`, and lets the recipient delete a signal it consumed.
+`realtimeRoomTransport.test.js` pins the wire shape and the rules.
+
+## AI generation is a callable, never a relative URL (N851)
+`aiStudioService._callOpenAI` calls the `generateAIContent` callable (auth, rate
+limit, transactional budget, server-side key). The previous relative
+`/api/ai/generate` fallback only worked under the Express dev server; on Firebase
+Hosting it received `index.html`, so the feature failed in the deployed app while
+the UI claimed it was available. `VITE_AI_GATEWAY_URL` remains an explicit opt-in
+for a self-hosted gateway, and a missing provider key surfaces the callable's
+`failed-precondition` instead of a fabricated response.
+
+## The legacy `videos` collection is server-write-only (N852)
+Nothing in `src` creates or updates a `videos/{id}` document; Sparks live in
+`posts`. The owner carve-out only allowed a client to set `moderationStatus`,
+`stats`, `rankingScore` or `viralScore` on a document no screen writes, so every
+client write is denied and the admin path (`isAdmin()`) remains. Do not re-add a
+signed-in write there without the writer that needs it.
+
+## Messaging bounds are one shared config (N859-N860)
+
+`src/shared/messagingLimits.cjs` (synced to `functions/messagingLimits.cjs`) owns
+`DIRECT_MAX_PARTICIPANTS`, `GROUP_MAX_PARTICIPANTS` (250),
+`GROUP_INVITE_BATCH_MAX` (50, a per-request batch), `MAX_PENDING_JOIN_REQUESTS`
+(200) and `UNREAD_INCREMENT_MAX_PARTICIPANTS` (= the group cap). Before this the
+limit existed three times with three values and was enforced zero times, so a
+group could grow past all of them and push `participants` + the `lastRead` map
+toward the 1 MiB document limit.
+
+- Every membership path refuses a full group: `createGroupConversation`,
+  `manageGroupMember`, `requestGroupJoin`, `joinGroupViaInvite`,
+  `respondGroupJoinRequest` (`resource-exhausted`). Add the check to any new path.
+- `firestore.rules` caps `request.resource.data.participants.size() <= 250` on
+  update, because a conversation admin can write `participants` directly.
+- `joinRequests` is a map on the document; an unattended queue is capped, never
+  unbounded.
+- Do not add a second cap constant in a screen or service, and do not raise one
+  number without raising the others — `messagingLimitsGuard.test.js` pins the
+  shared source, the rules literal and the five enforcement points.
+
+## The live-room transport is swept (N861)
+
+`functions/liveRooms.js#sweepLiveRoomTransport` (pubsub, every 5 min, bounded to
+200 docs per collection per run) deletes `live_rooms/*/signals` older than 2 min,
+`participants` older than 10 min and `room_events` older than 1 h. Clients delete
+what they consume, but a crashed tab, an unread signal and every broadcast event
+used to survive forever. Presence is swept on the server-written `updatedAt`, not
+the client's `lastSeenMs` — a skewed clock must not keep a dead row alive or sweep
+a live one. `liveRoomTransportLifecycle.test.js` pins the shape.
+
+## Capacity model
+
+`docs/SCALE_CEILINGS.md` is the honest capacity model: measured baseline, the
+Firestore limits that bind, per-subsystem ceilings with the mitigation in place,
+and the residual risks (client-writable counter shards first). Update it when a
+ceiling moves; do not describe a limit as "solved" there unless a guard enforces it.
+
+## CI checks must be able to fail (N862-N865)
+
+- The `security` job's secret scan is `src/__tests__/secretScanGuard.test.js` — an
+  offline, deterministic scan for live provider keys, PEM and service-account
+  private keys, plus a tracked-`.env` check. The previous step installed
+  `trufflehog` and never ran it. Do not replace it with a step that cannot fail.
+- `npm audit --omit=dev --audit-level=high` is a hard gate (0 vulnerabilities).
+  The full-tree audit stays advisory for the dev-only `firebase-tools` tree (N858).
+- The coverage floor is 32/28/28/33% against a measured 33.8/30.6/30.3/35.5%.
+  Raise it with the measurement, never lower it to make a change pass.
+- Documentation must state measured scope: the i18n catalog is 164 keys consumed
+  by 2 screens, and `i18nScopeHonesty.test.js` fails if a doc claims the product
+  is localized or the stated key count drifts.
+
+## Operational endpoints, alerts and retention (N866-N872)
+
+- `functions/observability.js` owns the two operational HTTP endpoints.
+  `healthCheck` performs a real Firestore round-trip and answers `503` with
+  `status: 'degraded'` when it fails — never a hardcoded `ok`. `systemMetrics`
+  requires `Authorization: Bearer $METRICS_TOKEN` and answers `503` when the
+  secret is unset (an unauthenticated scrape endpoint is an open port) and `401`
+  on a wrong token. It reads one document (`system_metrics/current`, written by
+  `systemHealthSnapshot` every 5 minutes) rather than scanning collections.
+  `system_metrics/*` is `allow read, write: if false`; do not open it to clients.
+- **An alert rule must name a metric something emits, and it must be routed.**
+  `alertMetricSourceGuard.test.js` fails on a rule expression that references a
+  metric no emitter produces (and on retired names like `arvdoul_error_count`),
+  and `alertDeliveryGuard.test.js` fails if `prometheus.yml` loses its
+  `alerting:` block, the Alertmanager service leaves the compose file, or a
+  severity used by a rule has no route. A rule that evaluates into the void is
+  the same dead control as a toggle nobody reads.
+- **Retention is code, not a comment.** Firestore TTL policies are a manual
+  `gcloud` step, so `functions/retention.js#purgeExpiredOperationalRows` (daily,
+  merged in `index.js`) sweeps `push_queue`, `notification_dedupe` and
+  `system_load_shards` with one bounded single-field range query per policy.
+  Never delete a row whose status is not in the policy's `terminalStatuses`, and
+  never add an evidence collection (`moderation_logs`, `*_reports`, ledgers,
+  `counter_shards`, `users`) to `RETENTION_POLICIES` — `retentionSweep.test.js`
+  fails if one appears. See `docs/RETENTION.md`.
+- **Device sessions are server-owned evidence.** `user_devices/{uid}` and its
+  `sessions/*` rows are `allow write: if false`: a compromised session must not
+  be able to erase its own row. Register through `registerDeviceSession` (cap
+  `MAX_DEVICE_SESSIONS = 20`, prunes the oldest, raises a server-side
+  `security_alert` on a new device), and revoke through the callables only. Do
+  not promise per-device sign-out in the UI: Firebase cannot invalidate one
+  refresh token, so the dialog states that and offers "sign out of all devices".
+  `deviceSessionSecurity.test.js` pins all of it.
+- **A report must change something.** `reportCount` drives
+  `AUTO_HIDE_REPORT_THRESHOLD` (3 distinct reporters, report ids are
+  `{reporter}_{target}`) through `functions/moderation.js
+  #createReportThreshold`: posts/videos flip `status → under_review` (the field
+  every post read rule and feed query already gates on), comments flip
+  `isHidden → true` (what the comment readers filter on). The hide is reversible
+  — `resolveUserReport` with `dismissed` calls `releaseReport`, which restores
+  content hidden **only** by the threshold and never a moderator removal. Only
+  targets with a reversible read gate are hidden; stories/messages are queued
+  for a human instead of half-hidden. The admin queue ranks pending → priority →
+  report count → recency. `moderationAutoHide.test.js` pins the decision.
+- **Telemetry needs consent.** `privacy.shareUsageData` (default on) is applied
+  once per session by `useUserSettings` to `metricsService.setEnabled` and
+  `crashReportingService.setEnabled`. With it off, counters/gauges/histograms
+  record nothing, the Prometheus text is empty, and crashes are logged locally
+  but never exported. Any new telemetry sink must read the same switch;
+  `telemetryConsentGuard.test.js` pins the gate.
+- **A load test must measure the platform.** `tests/load/k6-health.js` is the
+  only load test: real HTTP against `healthCheck`/`systemMetrics` with a
+  threshold contract, runnable from the manual **Load Test** workflow. Do not
+  add a script that fakes network I/O with `setTimeout`, and do not mark load
+  benchmarking complete for endpoints the script does not call —
+  `loadTestHonestyGuard.test.js` fails on both.
+
+## Firestore double tests (no emulator available)
+
+`moderationAutoHide.test.js` and `retentionSweep.test.js` need document state but
+not a real Firestore. Both modules therefore export a factory
+(`createReportThreshold` / `createRetentionSweep`) that takes the Firestore-like
+surface, and the production singleton is built from the same factory. Keep new
+decision logic in a factory like this rather than trying to mock
+`firebase-admin` from a `.js` suite: `functions/*.js` are CommonJS, so
+`jest.unstable_mockModule` does not reach their `require` (the N524 trap), and a
+suite that "passes" while the mock is inert proves nothing.
+
+## A document the whole feed reads must be bounded by the rules (Z001-Z044)
+`src/__tests__/zeroTrustPassV2.test.js` (guards job) and
+`docs/audits/ZERO_TRUST_PASS_V2.md` pin this pass.
+
+- **Every client-writable content document is size-bounded in `firestore.rules`, not only
+  in the composer.** A `maxLength` attribute is a convenience for the honest client; the
+  rule is the authority. Current bounds: `posts.content <= 2200` / `title <= 200`,
+  `comments.content <= 1000` (top-level and Vibe), `polls.question <= 300` with 2-10
+  options (`pollService` also caps an option at 120 chars), `spaces.title <= 120`,
+  `sounds.title <= 120` + `audioUrl` must match `^https://`, `profile_info/details`
+  (`bio 500`, `website 200`, `location 100`, …), `profile_info/creator`
+  (`creatorCategory 100`, `inquiriesEmail 200`, `tipMessage 300`). `MAX_CAPTION_LENGTH`
+  lives once in `src/screens/CreatePost/createPostConstants.js` — do not re-declare it.
+- **An aggregate a client can seed is fabricated consensus.** `polls.totalVotes == 0` at
+  create; `marketplace_items` forbids seeding `salesCount`/`reviewsCount`/`rating` and
+  forbids the seller rewriting them (or `creatorId`) later; the only writers are the
+  callables. Do not "let the seller set an initial value".
+- **A displayed price is derived, never client-supplied.** A marketplace listing's
+  `priceUsd` is `coinsToUsd(priceCoins)`. The detail view renders both side by side, so an
+  independent `priceUsd` let a seller advertise "$1" on a 10,000-coin listing. Any future
+  dual-currency listing derives the second currency from the first.
+- **A read failure is not an empty result.** `marketplaceService.getProductsPage` and
+  `getProductById` rethrow; returning `[]`/`null` made a failed read look like "no
+  products" / "product not found" and made the screen's error state unreachable.
+- **Placeholder identity has one definition.** `isPlaceholderName`/`isPlaceholderHandle`
+  in `src/services/profileReadModel.js` cover `user`, `creator`, `mobile`,
+  `user <digits>` and digits-only; `authService` and `AuthContext` import them rather
+  than keeping their own regex.
+- **`resolveCount`/`resolveLevelValue` never return a negative, fractional or infinite
+  value** — a count is clamped at 0 and a level is an integer or `null` (unavailable),
+  never `Infinity` or `3.7`.
+- **Quiet hours use `hourCycle: 'h23'`**, not `hour12: false` (which some ICU builds
+  render as "24" at midnight, silently skipping a DND window that starts at 00:00).
+- **Search ranking reads fields the indexer writes.** `functions/search.js` stores
+  `likeCount`/`commentCount`/`viewCount`/`engagementScore` and no `shareCount`; the client
+  boost uses `engagementScore` (or the indexer's own formula), never a field nothing
+  writes.
+
+## Inert level gates and the untested money paths are known, tracked debt
+`LEVEL_GATES.liveStreaming|withdrawals|publicFollowers|civicVanguard|diplomaticEnvoy|sovereign`
+are all `1`, and every level's `coinReward` is `0` (Z045-Z049). They are **advertised
+gates that gate nothing** — do not add a screen that claims a level requirement the config
+does not set. `callService` (1.6%), `walletService` (1.8%), `liveService` (4.2%),
+`spacesService` (4.9%), `videoService` (5.5%) and the rest of the money/messaging services
+are the least-covered code in the repository (Z055-Z067); new behaviour there needs a real
+test, not a smoke import.
+
+## Platform scale invariants (WhatsApp/Facebook/Snapchat parity)
+
+`src/__tests__/platformScalePassV3.test.js` + `docs/audits/PLATFORM_SCALE_PASS_V3.md` pin these.
+
+- **Social notifications aggregate; transactional ones never do.**
+  `functions/notificationWriter.js` collapses a repeat on the same `(type, target)` into
+  one row with a deterministic id `agg_{type}_{target}`, `actors[]` (cap 3) and
+  `actorCount`, inside a 7-day window and one transaction. A distinct actor counts once;
+  a replay is a no-op. New activity on a read row re-raises it **and** bumps the unread
+  shard — the badge must move with the row. Payout/security/verification types are
+  excluded by `AGGREGATABLE_TYPES`. The inbox sentence is composed at render time from
+  `src/utils/notificationText.js`; never store a name in the document.
+- **A push collapses per (type, target).** `deriveCollapseKey` feeds
+  `android.collapseKey`, `apns-collapse-id`/`aps.threadId` and the Web Push `Topic`
+  (32-char limit). A burst of chat messages replaces the previous push instead of
+  stacking.
+- **Group read receipts are per-message counts, not a max watermark.** Use
+  `resolveGroupReceipts`/`countWatermarkReaders`; blue ticks require every other
+  participant. `ChatScreen` computes them for the last own message only, and the scalar
+  `peerLastReadAt`/`peerLastDeliveredAt` path is direct-chat only.
+- **A callable must bound what it writes.** Callables bypass `firestore.rules`, so use
+  `functions/validation.js` (`assertString`, `assertNumber`, `assertArray`,
+  `assertHttpsUrl`, `cleanText`). `cleanText` has one definition — do not re-declare it.
+- **Money and admin callables opt into App Check.** They use
+  `functions.https.onCall(callableOptions(), handler)`; `ENFORCE_APP_CHECK=true` at deploy
+  turns enforcement on for all of them. Adding a money/admin callable without it fails
+  the guard.
+- **The coin ledger is reconciled daily, not trusted.** `functions/ledgerReconciliation.js`
+  compares the newest `coin_transactions.balanceAfter` with `users/{uid}.coins` for the
+  last 24h (bounded 500 rows, batched `getAll`) and writes `platform_alerts`
+  `coin_balance_drift`. It reports and never repairs — a silent fix hides the writer bug.
+- **A feed page caps one author.** `MAX_SAME_AUTHOR_PER_PAGE` (2) on top of the
+  consecutive-author rule; otherwise one account takes every other slot.
+- **DND is computed on a 0-23 clock on both sides** (`hourCycle: 'h23'`); `hour12: false`
+  renders midnight as 24 on some ICU builds.
+- **A persisted store is a leaked account.** Every zustand `persist({ name: 'arvdoul-…' })`
+  key must be listed in `PERSISTED_STORE_KEYS` (`src/utils/localContentCache.js`) so
+  `purgeDeviceLocalContent` clears it on sign-out. `arvdoul-search-store` held the previous
+  user's search history for the next one on a shared device; `discoveryUxPassV4.test.js`
+  fails if a new persisted store is added without being purged.
+- **Sparks playback follows the tab.** `VideoCard` pauses on `visibilitychange` and resumes
+  the active Spark when the tab returns (a pause with no resume froze the feed). Autoplay
+  is additionally gated on `getDeviceCapabilities().prefersReducedMotion` — motion
+  preference is not the same control as the saved `playback.autoPlayVideos` toggle.
+- **A global shortcut must ignore text fields.** `VideoFeed` skips its key handler when the
+  event target is an input/textarea/select/contentEditable or a modifier key is held;
+  typing "j" in a comment used to jump the feed. Escape closes any open sheet.
+## Discovery reachability (why two users could not find each other)
+
+The indexed user queries in `src/services/searchService.js` match `searchTokens`,
+`usernameLower` and `displayNameLower`. An account written before those fields existed is
+reachable only through the bounded directory sweep (3 pages × 50, ordered by document id),
+which at real scale means it is invisible — the reported "same country, different state,
+cannot find each other". Three rules follow:
+
+- **Every writer sets all three fields.** `userService` create/update writes `searchTokens`
+  (via the shared `buildUserSearchTokens`), `usernameLower` and `displayNameLower`. A new
+  profile write path that omits one makes the account half-discoverable.
+- **Location is indexed only when the scope allows it.** `buildUserSearchTokens` takes
+  `includeIdentity` from `privacy.profileInfo === 'EVERYONE'`; a narrower scope still
+  indexes the name but not `city`/`state`/`country`. Do not index identity tokens for a
+  restricted profile — that would leak the location the privacy scope hides.
+- **Legacy documents need the backfill.** `scripts/backfill-search-tokens.mjs` recomputes
+  the three fields for users and posts in bounded document-id pages (dry-run by default,
+  `--apply` to write, `getAll` for the identity subdocs — never a read per user). Run it
+  after a schema change that adds a discovery field; `discoveryReachabilityGuard.test.js`
+  keeps the script and the writers aligned.
+
+## Ops steps that are not code
+
+A few fixes are operations, not commits — do not report them as shipped until they run:
+
+- `node scripts/backfill-search-tokens.mjs --apply` — makes legacy accounts findable.
+- `node scripts/backfill-post-author-privacy.mjs --apply` — legacy posts in For You.
+- `ENFORCE_APP_CHECK=true firebase deploy --only functions` — App Check enforcement.

@@ -222,8 +222,12 @@ describe('post-surface interaction analytics wiring', () => {
     const src = read('src/screens/PostCard.jsx');
     const m = src.match(/<ImageCard\b[^>]*>/);
     expect(m).not.toBeNull();
-    expect(m[0]).toContain('onSave={handleSave}');
+    // Save is gated on the viewer's capability and routed through the throwing
+    // wrapper, so a failed write surfaces instead of showing a saved state that
+    // never persisted.
+    expect(m[0]).toContain('onSave={canSave ? handleChildImageSave : undefined}');
     expect(m[0]).toContain('onReport={handleReportImage}');
+    expect(src).toMatch(/const handleChildImageSave = useCallback\(\(\) => handleSave\(\{ throwOnError: true \}\)/);
   });
 });
 

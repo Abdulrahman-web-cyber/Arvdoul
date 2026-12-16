@@ -17,6 +17,7 @@
 const admin = require('firebase-admin');
 const { assertGiftPolicyAllowed } = require('./giftPolicy');
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { logger } = require('./logger');
 const Stripe = require('stripe');
 const { v4: uuidv4 } = require('uuid');
@@ -314,7 +315,7 @@ const DEFAULT_GIFT_TYPES = require('./levelConfig.cjs').GIFT_VALUES;
 // pure minting. `clientAddReasonGuard` fails if a new key has no caller.
 
 
-exports.addCoins = functions.https.onCall(async (data, context) => {
+exports.addCoins = functions.https.onCall(callableOptions(), async (data, context) => {
   // Free coin faucets are retired. Coins are purchased spending credits only;
   // XP, levels, achievements and cosmetics remain progression rewards.
   getUserIdFromContext(context);
@@ -327,7 +328,7 @@ exports.addCoins = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 2. spendCoins (debit) – respects lockedCoins; ledger: debit user, credit system
 // ----------------------------------------------------------------------
-exports.spendCoins = functions.https.onCall(async (data, context) => {
+exports.spendCoins = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { amount, reason, metadata = {}, idempotencyKey } = data;
@@ -398,7 +399,7 @@ exports.spendCoins = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 3. transferCoins – double‑entry: debit sender, credit receiver
 // ----------------------------------------------------------------------
-exports.transferCoins = functions.https.onCall(async (data, context) => {
+exports.transferCoins = functions.https.onCall(callableOptions(), async (data, context) => {
   // Coins are account-bound and non-transferable. Creator payments use the
   // cash-denominated gift/tip and payout paths, never a user-to-user wallet
   // transfer.
@@ -419,7 +420,7 @@ exports.transferCoins = functions.https.onCall(async (data, context) => {
  * "Friends" recipient accepted gifts from strangers.
  */
 
-exports.sendGift = functions.https.onCall(async (data, context) => {
+exports.sendGift = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
@@ -605,7 +606,7 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 4b. sendMessageGift — real-time chat gift with atomic ledger & bubble
 // ----------------------------------------------------------------------
-exports.sendMessageGift = functions.https.onCall(async (data, context) => {
+exports.sendMessageGift = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
@@ -817,7 +818,7 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 5. boostPost – ownership enforced, cost cap
 // ----------------------------------------------------------------------
-exports.boostPost = functions.https.onCall(async (data, context) => {
+exports.boostPost = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { postId, days, idempotencyKey } = data;
@@ -950,7 +951,7 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 6. requestWithdrawal – with wallet locking, cooldown, daily cap, review
 // ----------------------------------------------------------------------
-exports.requestWithdrawal = functions.https.onCall(async (data, context) => {
+exports.requestWithdrawal = functions.https.onCall(callableOptions(), async (data, context) => {
   // The coin-era withdrawal route is retired. Creator payouts draw only from
   // cash-denominated available earnings (requestCreatorPayout).
   getUserIdFromContext(context);
@@ -1011,7 +1012,7 @@ exports.processWithdrawal = functions.https.onRequest(async (req, res) => {
 // ----------------------------------------------------------------------
 // 8. recordAdImpression (sharded counter)
 // ----------------------------------------------------------------------
-exports.recordAdImpression = functions.https.onCall(async (data, context) => {
+exports.recordAdImpression = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'recordAdImpression', 60, 60000);
@@ -1088,7 +1089,7 @@ exports.recordAdImpression = functions.https.onCall(async (data, context) => {
 //  document shape matches the other report queues (status/reporterId/reason)
 //  so the admin moderation queue can read it with no special casing.
 // ----------------------------------------------------------------------
-exports.reportAd = functions.https.onCall(async (data, context) => {
+exports.reportAd = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   const { adId, reason = '', details = '' } = data || {};
   if (!adId) throw new functions.https.HttpsError('invalid-argument', 'adId is required.');
@@ -1126,7 +1127,7 @@ exports.reportAd = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 9. getSponsoredSearchResult (returns exact shape client expects)
 // ----------------------------------------------------------------------
-exports.getSponsoredSearchResult = functions.https.onCall(async (data, context) => {
+exports.getSponsoredSearchResult = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'getSponsoredSearchResult', 30, 60000);
@@ -2568,7 +2569,7 @@ async function creditVerifiedCoinPurchase({
   });
 }
 
-exports.purchaseCoins = functions.https.onCall(async (data, context) => {
+exports.purchaseCoins = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.coin_purchases'))) {
@@ -2701,7 +2702,7 @@ exports.purchaseCoins = functions.https.onCall(async (data, context) => {
   } catch (err) { throw handleError(err); }
 });
 
-exports.confirmCoinPurchaseIntent = functions.https.onCall(async (data, context) => {
+exports.confirmCoinPurchaseIntent = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.coin_purchases'))) {
@@ -2795,7 +2796,7 @@ exports.confirmCoinPurchaseIntent = functions.https.onCall(async (data, context)
 // ---------------------------------------------------------------
 // SUBSCRIPTIONS — status / create / change tier / cancel
 // ---------------------------------------------------------------
-exports.getSubscriptionStatus = functions.https.onCall(async (data, context) => {
+exports.getSubscriptionStatus = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const snap = await admin.firestore().collection('subscriptions').doc(uid).get();
@@ -2818,7 +2819,7 @@ exports.getSubscriptionStatus = functions.https.onCall(async (data, context) => 
   } catch (err) { throw handleError(err); }
 });
 
-exports.changeSubscriptionTier = functions.https.onCall(async (data, context) => {
+exports.changeSubscriptionTier = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.coin_purchases'))) {
@@ -3011,7 +3012,7 @@ async function rollbackUncreditedSubscription({ stripe, uid, key, subscriptionId
   });
 }
 
-exports.createSubscription = functions.https.onCall(async (data, context) => {
+exports.createSubscription = functions.https.onCall(callableOptions(), async (data, context) => {
   let subscriptionKey = null, subscriptionUid = null, createdStripeSubscriptionId = null, stripeForRollback = null;
   try {
     const uid = subscriptionUid = getUserIdFromContext(context);
@@ -3272,7 +3273,7 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
   }
 });
 
-exports.cancelSubscription = functions.https.onCall(async (data, context) => {
+exports.cancelSubscription = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const key = generateIdempotencyKey(data.idempotencyKey);
@@ -3378,7 +3379,7 @@ function sanitizePayoutReturnUrl(rawUrl) {
   }
 }
 
-exports.getPayoutSettings = functions.https.onCall(async (data, context) => {
+exports.getPayoutSettings = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const snap = await admin.firestore().collection('payout_settings').doc(uid).get();
@@ -3386,7 +3387,7 @@ exports.getPayoutSettings = functions.https.onCall(async (data, context) => {
   } catch (err) { throw handleError(err); }
 });
 
-exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
+exports.createPayoutAccount = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { countryCode = 'US', returnUrl } = data || {};
@@ -3470,7 +3471,7 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
 // ADS — serve the highest-priority active ad for a placement,
 // and reward coins for completed ad views (idempotent).
 // ---------------------------------------------------------------
-exports.getAd = functions.https.onCall(async (data, context) => {
+exports.getAd = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { placement, context: adContext = {} } = data || {};
@@ -3525,7 +3526,7 @@ exports.getAd = functions.https.onCall(async (data, context) => {
   } catch (err) { throw handleError(err); }
 });
 
-exports.watchAd = functions.https.onCall(async (data, context) => {
+exports.watchAd = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { placement, adId, watchDurationSeconds, idempotencyKey } = data || {};
@@ -3558,7 +3559,6 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
     }
     await enforceDailyLimit(uid, 1, 'ad', MAX_ADS_PER_USER_PER_DAY);
 
-    let alreadyProcessed = false;
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
@@ -3566,7 +3566,6 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
-        alreadyProcessed = true;
         return ledgerSnap.data().result;
       }
 
@@ -3638,7 +3637,7 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
   } catch (err) { throw handleError(err); }
 });
 
-exports.processVideoEvent = functions.https.onCall(async (data, context) => {
+exports.processVideoEvent = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { eventType, videoId, payload = {} } = data || {};
@@ -3739,7 +3738,7 @@ exports.processVideoEvent = functions.https.onCall(async (data, context) => {
 // Client-side stock writes are denied by rules (buyer != creator), so the
 // whole purchase must happen here atomically.
 // ----------------------------------------------------------------------
-exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) => {
+exports.purchaseMarketplaceItem = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.marketplace'))) {
@@ -3877,7 +3876,7 @@ exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) =
 // priced from the shared GIFT_VALUES table, with the same abuse gates as
 // `sendGift`. A client cannot name the price or the recipient.
 // ----------------------------------------------------------------------
-exports.sendLiveGift = functions.https.onCall(async (data, context) => {
+exports.sendLiveGift = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
@@ -4034,7 +4033,7 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
 const LIVE_TIP_MIN = 1;
 const LIVE_TIP_MAX = 1000;
 
-exports.sendLiveTip = functions.https.onCall(async (data, context) => {
+exports.sendLiveTip = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
@@ -4210,7 +4209,7 @@ async function satisfiesVibePolicyScope(ownerId, viewerId, scope, storyData = {}
   return false;
 }
 
-exports.sendVibeGift = functions.https.onCall(async (data, context) => {
+exports.sendVibeGift = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
     if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
@@ -4469,7 +4468,7 @@ async function assertCreatorStanding(uid) {
 // ----------------------------------------------------------------------
 // 17. Affiliate Links & Promo Codes — tracked creator commercial attribution
 // ----------------------------------------------------------------------
-exports.createAffiliateLink = functions.https.onCall(async (data, context) => {
+exports.createAffiliateLink = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'createAffiliateLink', 20, 60000);
@@ -4496,7 +4495,7 @@ exports.createAffiliateLink = functions.https.onCall(async (data, context) => {
   } catch (err) { throw handleError(err); }
 });
 
-exports.createPromoCode = functions.https.onCall(async (data, context) => {
+exports.createPromoCode = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'createPromoCode', 20, 60000);
@@ -4522,7 +4521,7 @@ exports.createPromoCode = functions.https.onCall(async (data, context) => {
   } catch (err) { throw handleError(err); }
 });
 
-exports.listCreatorAffiliateAssets = functions.https.onCall(async (data, context) => {
+exports.listCreatorAffiliateAssets = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'listCreatorAffiliateAssets', 60, 60000);
@@ -4540,7 +4539,7 @@ exports.listCreatorAffiliateAssets = functions.https.onCall(async (data, context
   } catch (err) { throw handleError(err); }
 });
 
-exports.trackAffiliateConversion = functions.https.onCall(async (data, context) => {
+exports.trackAffiliateConversion = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'trackAffiliateConversion', 60, 60000);

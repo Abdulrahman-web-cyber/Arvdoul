@@ -26,6 +26,7 @@ const { isFlagEnabled } = require('./featureFlags');
 const { spendPurchasedCoins, creditCreatorEarnings } = require('./creatorFinance');
 const { writeNotification } = require('./notificationWriter');
 const { log } = require('./logger');
+const { cleanText } = require('./validation');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -96,9 +97,6 @@ async function requirePermission(projectId, uid, permission) {
   return { ref, data, role };
 }
 
-function cleanText(value, max) {
-  return typeof value === 'string' ? value.trim().slice(0, max) : '';
-}
 
 async function addTeamMember(projectId, userId, role, addedBy) {
   const teamRef = db.collection(`collaboration_projects/${projectId}/team`);

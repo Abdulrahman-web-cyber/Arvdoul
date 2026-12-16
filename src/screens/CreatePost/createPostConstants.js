@@ -34,6 +34,10 @@ export const TEMPLATES_STORE = 'templates';
 export const MEDIA_UPLOAD_QUEUE_STORE = 'media_upload_queue';
 
 export const MAX_VERSIONS_PER_DRAFT = 15;
+// Longest caption/body the composer accepts. Mirrored by the `posts` create
+// and update rules, which is what actually enforces it (a modified client can
+// ignore the input's maxLength).
+export const MAX_CAPTION_LENGTH = 2200;
 export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100MB
 
 export const INPUT_CLASS =

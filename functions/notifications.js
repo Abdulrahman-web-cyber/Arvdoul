@@ -19,6 +19,7 @@ const {
   normalizeActionUrl,
   CATEGORY_PREF_MAP,
   isDNDActive,
+  deriveCollapseKey,
 } = require('./notificationWriter');
 const { derivePushLink } = require('./pushLinks');
 
@@ -226,11 +227,25 @@ async function processPushTask(docRef, taskData, pushId) {
       // of the message/post it was about.
       const pushLink = derivePushLink(payload);
 
+      // WhatsApp/Facebook behaviour: a burst of activity on the SAME target
+      // replaces the previous push instead of stacking ten of them on the lock
+      // screen. The key is per (type, target) and platform-safe (APNs allows 64
+      // bytes, Web Push `Topic` allows 32).
+      const collapseKey = deriveCollapseKey(payload);
       const message = {
         notification: {
           title: payload.title || 'New Notification',
           body: payload.body || payload.message || 'Open Arvdoul to see what happened.',
         },
+        android: {
+          collapseKey,
+          priority: String(payload.priority || 'normal') === 'high' ? 'high' : 'normal',
+        },
+        apns: {
+          headers: { 'apns-collapse-id': collapseKey },
+          payload: { aps: { threadId: collapseKey } },
+        },
+        webpush: { headers: { Topic: collapseKey.slice(0, 32) } },
         data: {
           pushId: String(pushId || ''),
           notificationId: String(payload.notificationId || payload.data?.notificationId || ''),
@@ -249,7 +264,7 @@ async function processPushTask(docRef, taskData, pushId) {
       // same-origin paths, so sending one here made FCM reject the message;
       // the service worker reads `click_action`/`url` from `data` instead.
       if (/^https:\/\//i.test(pushLink)) {
-        message.webpush = { fcmOptions: { link: pushLink } };
+        message.webpush.fcmOptions = { link: pushLink };
       }
       if (payload.imageUrl) message.notification.imageUrl = payload.imageUrl;
       const response = await admin.messaging().sendEachForMulticast(message);

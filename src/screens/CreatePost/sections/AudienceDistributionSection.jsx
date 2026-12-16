@@ -111,7 +111,7 @@ export default function AudienceDistributionSection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
           03
         </span>
         <div>
@@ -170,7 +170,7 @@ export default function AudienceDistributionSection() {
                 type="checkbox"
                 checked={checked}
                 onChange={() => toggleDist(item.key)}
-                className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
+                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
               />
             </label>
           );

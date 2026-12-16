@@ -135,8 +135,7 @@ export default defineConfig({
           }
           if (
             id.includes('node_modules/marked') ||
-            id.includes('node_modules/dompurify') ||
-            id.includes('node_modules/react-markdown')
+            id.includes('node_modules/dompurify')
           ) {
             return 'markdown-vendor';
           }
@@ -209,15 +208,12 @@ export default defineConfig({
       '@tiptap/extension-mention',
       '@tiptap/extension-placeholder',
       '@tiptap/extension-underline',
-      '@tiptap/suggestion',
       'prosemirror-state',
-      '@tanstack/react-query',
       '@dnd-kit/core',
       '@dnd-kit/sortable',
       '@dnd-kit/utilities',
       'algoliasearch/lite',
       'browser-image-compression',
-      'crypto-js',
       'dompurify',
       'emoji-picker-react',
       'focus-trap-react',
@@ -238,10 +234,6 @@ export default defineConfig({
       'react-icons/fa6',
       'react-icons/md',
       'react-intersection-observer',
-      'react-loading-skeleton',
-      'react-markdown',
-      'react-modal',
-      'react-select',
       'react-swipeable',
       'react-virtuoso',
       'search-insights'

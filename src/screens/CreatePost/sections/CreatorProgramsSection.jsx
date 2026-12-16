@@ -57,7 +57,7 @@ export default function CreatorProgramsSection() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-[#4431F7]/10 dark:bg-[#818CF8]/14 text-[#4431F7] dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
             06
           </span>
           <div>
@@ -102,7 +102,7 @@ export default function CreatorProgramsSection() {
                 disabled={disabled}
                 checked={disabled ? false : checked}
                 onChange={() => toggleProgram(item.key)}
-                className="w-4 h-4 accent-[#4431F7] dark:accent-[#818CF8] rounded"
+                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
               />
             </label>
           );
@@ -113,7 +113,7 @@ export default function CreatorProgramsSection() {
         <button
           type="button"
           onClick={() => navigate('/wallet')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 transition-colors"
+          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Virtual Coins Wallet</span>
@@ -125,7 +125,7 @@ export default function CreatorProgramsSection() {
         <button
           type="button"
           onClick={() => navigate('/creator-payout')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 transition-colors"
+          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Creator Earnings Ledger</span>
@@ -139,7 +139,7 @@ export default function CreatorProgramsSection() {
         <button
           type="button"
           onClick={() => navigate('/ads/billing')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-[#4431F7]/40 dark:hover:border-[#818CF8]/40 transition-colors"
+          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Advertiser Billing</span>

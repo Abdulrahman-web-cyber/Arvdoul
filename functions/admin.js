@@ -12,9 +12,11 @@ const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 const { log } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
+const { releaseReport } = require('./moderation');
 const { assertAdmin, assertAdminRole, resolveAdminRoles, isAdmin, getUserIdFromContext } = require('./auth');
 const { settleWithdrawal } = require('./withdrawalSettlement');
 const { COINS_PER_DOLLAR } = require('./levelConfig.cjs');
+const { callableOptions } = require('./callableOptions');
 
 const db = admin.firestore();
 
@@ -48,7 +50,7 @@ module.exports.writeAudit = writeAudit;
 // ----------------------------------------------------------------------
 //  applyUserAdminAction — ban / suspend / restore / verify (admin only)
 // ----------------------------------------------------------------------
-exports.applyUserAdminAction = functions.https.onCall(async (data, context) => {
+exports.applyUserAdminAction = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'applyUserAdminAction', 60, 60000);
 
@@ -125,7 +127,7 @@ function resolveVerificationType(category = '', profileType = '') {
   return 'creator';
 }
 
-exports.applyVerificationDecision = functions.https.onCall(async (data, context) => {
+exports.applyVerificationDecision = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'applyVerificationDecision', 60, 60000);
 
@@ -221,7 +223,7 @@ exports.applyVerificationDecision = functions.https.onCall(async (data, context)
 // ----------------------------------------------------------------------
 //  listUsers — paginated user directory (admin only)
 // ----------------------------------------------------------------------
-exports.listUsers = functions.https.onCall(async (data, context) => {
+exports.listUsers = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'listUsers', 30, 60000);
 
@@ -324,7 +326,7 @@ const CONTENT_TARGETS = {
   ad: { collection: 'ads', field: 'adId' },
 };
 
-exports.resolveUserReport = functions.https.onCall(async (data, context) => {
+exports.resolveUserReport = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'resolveUserReport', 60, 60000);
 
@@ -372,13 +374,38 @@ exports.resolveUserReport = functions.https.onCall(async (data, context) => {
     });
   }
 
+  // Dismissing a report withdraws its weight against the content: the target's
+  // report counter is decremented and content that only the auto-hide threshold
+  // had hidden is restored. Without this a run of dismissed reports still hid
+  // the post, and `reportCount` only ever grew.
+  let released = null;
+  if (action === 'dismissed') {
+    const target = CONTENT_TARGETS[reportType];
+    const reportData = snap.data() || {};
+    const targetId = target
+      ? (reportData[target.field] || reportData.targetId || reportData.contentId)
+      : null;
+    if (target && targetId) {
+      try {
+        released = await releaseReport(reportType, targetId);
+      } catch (error) {
+        log('WARN', 'report release failed', { reportId, reportType, targetId, error: error.message });
+      }
+    }
+  }
+
   await reportRef.update({
     status: action,
     resolutionReason: String(reason).slice(0, 500),
     resolvedBy: actorUid,
     resolvedAt: admin.firestore.FieldValue.serverTimestamp(),
+    ...(released ? { targetReportCount: released.reportCount, contentRestored: released.restored } : {}),
   });
-  await writeAudit(actorUid, 'resolve_report', reportId, { action, reportType });
+  await writeAudit(actorUid, 'resolve_report', reportId, {
+    action,
+    reportType,
+    ...(released?.restored ? { contentRestored: true } : {}),
+  });
 
   return { success: true, reportId, status: action, reportType };
 });
@@ -397,7 +424,7 @@ const MODERATABLE_CONTENT = {
   story: 'stories',
 };
 
-exports.adminModerateContent = functions.https.onCall(async (data, context) => {
+exports.adminModerateContent = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminModerateContent', 60, 60000);
 
@@ -430,7 +457,7 @@ exports.adminModerateContent = functions.https.onCall(async (data, context) => {
 //  omitted post and story reports entirely). Reading them here keeps the queue
 //  and REPORT_TARGETS in step.
 // ----------------------------------------------------------------------
-exports.adminListModerationReports = functions.https.onCall(async (data, context) => {
+exports.adminListModerationReports = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminListModerationReports', 60, 60000);
 
@@ -457,7 +484,20 @@ exports.adminListModerationReports = functions.https.onCall(async (data, context
     });
   });
 
-  reports.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  // Pending first, then priority, then the target's report count, then recency.
+  // Sorting on `createdAt` alone buried a post with 20 reports behind the
+  // newest single report, and `priority` was written but never read.
+  const STATUS_RANK = { pending: 0, escalated: 0, in_progress: 1 };
+  const PRIORITY_RANK = { critical: 0, high: 1, normal: 2, low: 3 };
+  reports.sort((a, b) => {
+    const status = (STATUS_RANK[a.status] ?? 2) - (STATUS_RANK[b.status] ?? 2);
+    if (status !== 0) return status;
+    const priority = (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2);
+    if (priority !== 0) return priority;
+    const count = (b.reportCount || 0) - (a.reportCount || 0);
+    if (count !== 0) return count;
+    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
   return { success: true, reports };
 });
 
@@ -469,7 +509,7 @@ exports.adminListModerationReports = functions.https.onCall(async (data, context
 //  re-verified and the change is audited, rather than trusting a client write
 //  to `support_tickets` that could just as easily be forged.
 // ----------------------------------------------------------------------
-exports.adminListSupportTickets = functions.https.onCall(async (data, context) => {
+exports.adminListSupportTickets = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminListSupportTickets', 60, 60000);
 
@@ -485,7 +525,7 @@ exports.adminListSupportTickets = functions.https.onCall(async (data, context) =
   };
 });
 
-exports.adminResolveSupportTicket = functions.https.onCall(async (data, context) => {
+exports.adminResolveSupportTicket = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminResolveSupportTicket', 60, 60000);
 
@@ -554,7 +594,7 @@ async function grantAdmin(actorUid, targetUid, reason) {
 // ----------------------------------------------------------------------
 //  bootstrapOwner — one-time path to the first admin account
 // ----------------------------------------------------------------------
-exports.bootstrapOwner = functions.https.onCall(async (data, context) => {
+exports.bootstrapOwner = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'bootstrapOwner', 5, 60000);
 
@@ -583,7 +623,7 @@ exports.bootstrapOwner = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  grantAdmin / revokeAdmin / listAdmins (existing admins only)
 // ----------------------------------------------------------------------
-exports.grantAdmin = functions.https.onCall(async (data, context) => {
+exports.grantAdmin = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'grantAdmin', 30, 60000);
 
@@ -601,7 +641,7 @@ exports.grantAdmin = functions.https.onCall(async (data, context) => {
   return { success: true, userId, created };
 });
 
-exports.revokeAdmin = functions.https.onCall(async (data, context) => {
+exports.revokeAdmin = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'revokeAdmin', 30, 60000);
 
@@ -630,7 +670,7 @@ exports.revokeAdmin = functions.https.onCall(async (data, context) => {
   return { success: true, userId };
 });
 
-exports.listAdmins = functions.https.onCall(async (data, context) => {
+exports.listAdmins = functions.https.onCall(callableOptions(), async (data, context) => {
   await assertAdmin(context);
   // Bounded: the admin roster is small, but an unbounded read is still a read
   // of every grant document on every call.
@@ -651,7 +691,7 @@ exports.listAdmins = functions.https.onCall(async (data, context) => {
 //  `adminDecideWithdrawal` runs the same settlement path as the Stripe worker.
 // ----------------------------------------------------------------------
 
-exports.getEconomySummary = functions.https.onCall(async (data, context) => {
+exports.getEconomySummary = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: actorUid } = await assertAdminRole(context, [
     'finance_viewer',
     'payout_reviewer',
@@ -817,7 +857,7 @@ exports.getEconomySummary = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.adminDecideWithdrawal = functions.https.onCall(async (data, context) => {
+exports.adminDecideWithdrawal = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: actorUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   await checkRateLimit(actorUid, 'adminDecideWithdrawal', 60, 60000);
 
@@ -837,7 +877,7 @@ exports.adminDecideWithdrawal = functions.https.onCall(async (data, context) => 
   return { success: true, ...result };
 });
 
-exports.adminClearPayoutHold = functions.https.onCall(async (data, context) => {
+exports.adminClearPayoutHold = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: actorUid } = await assertAdminRole(context, [
     'payout_reviewer',
     'fraud_investigator',
@@ -876,7 +916,7 @@ exports.adminClearPayoutHold = functions.https.onCall(async (data, context) => {
 //  admin console reads the directory but never writes governance fields.
 // ----------------------------------------------------------------------
 
-exports.adminListCommunities = functions.https.onCall(async (data, context) => {
+exports.adminListCommunities = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminListCommunities', 30, 60000);
 
@@ -896,7 +936,7 @@ exports.adminListCommunities = functions.https.onCall(async (data, context) => {
   return { success: true, communities };
 });
 
-exports.adminSetCommunityVerified = functions.https.onCall(async (data, context) => {
+exports.adminSetCommunityVerified = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminSetCommunityVerified', 60, 60000);
 
@@ -931,7 +971,7 @@ exports.adminSetCommunityVerified = functions.https.onCall(async (data, context)
   return { success: true, communityId, isVerified: verified };
 });
 
-exports.adminIssueCommunityStrike = functions.https.onCall(async (data, context) => {
+exports.adminIssueCommunityStrike = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminIssueCommunityStrike', 30, 60000);
 
@@ -974,7 +1014,7 @@ exports.adminIssueCommunityStrike = functions.https.onCall(async (data, context)
 //  getAdminStatus — lets a signed-in client learn its *own* admin status
 //  without read access to the whole admins collection.
 // ----------------------------------------------------------------------
-exports.getAdminStatus = functions.https.onCall(async (data, context) => {
+exports.getAdminStatus = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   const [adminFlag, roles] = await Promise.all([isAdmin(uid), resolveAdminRoles(uid)]);
   return { success: true, isAdmin: adminFlag, roles };

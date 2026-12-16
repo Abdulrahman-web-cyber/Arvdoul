@@ -1,4 +1,5 @@
 import { logger as __log } from '../utils/Logger.js';
+import { formatNotificationActors } from '../utils/notificationText.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/NotificationsScreen.jsx
 
@@ -833,7 +834,13 @@ export default function NotificationsScreen() {
           avatar: getSafeAvatarUrl(fn.senderAvatar, rawSenderName || resolvedName, senderId),
           verified: !!fn.senderVerified,
         },
-        message: fn.body || fn.message || getFallbackNotificationMessage(routedType, fn),
+        // An aggregated row ("Alice and 3 others liked your post") is composed
+        // from the stored actor list; the server message describes only the
+        // first actor, which is wrong once a second person joins the row.
+        message: formatNotificationActors(fn)
+          || fn.body
+          || fn.message
+          || getFallbackNotificationMessage(routedType, fn),
         requestId:
           fn.metadata?.requestId ||
           (senderId && user?.uid

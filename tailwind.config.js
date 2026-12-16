@@ -1,3 +1,12 @@
+import { readFileSync } from 'node:fs';
+
+// Brand values come from the design-system token file, not a second copy of the
+// hex literals: a palette change must not require editing two registries.
+const { colors: tokens } = JSON.parse(
+  readFileSync(new URL('./src/design-system/tokens.json', import.meta.url), 'utf8')
+);
+const brand = tokens.brand;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -20,18 +29,18 @@ export default {
       colors: {
         'arvdoul-bg': '#03071B',
         'arvdoul-surface': 'rgba(3, 7, 27, 0.85)',
-        'arvdoul-purple': '#8B1EF3',
-        'arvdoul-indigo': '#4431F7',
-        'arvdoul-blue': '#055BFB',
-        'arvdoul-glow-magenta': '#C82BFF',
-        'arvdoul-glow-cyan': '#0088FF',
+        'arvdoul-purple': brand.violet,
+        'arvdoul-indigo': brand.indigo,
+        'arvdoul-blue': brand.blue,
+        'arvdoul-glow-magenta': brand.pink,
+        'arvdoul-glow-cyan': brand.cyan,
         'arvdoul-glass': 'rgba(255, 255, 255, 0.05)',
         'arvdoul-border': 'rgba(255, 255, 255, 0.08)',
         'arvdoul-text-primary': '#FFFFFF',
         'arvdoul-text-secondary': '#94A3B8',
       },
       backgroundImage: {
-        'arvdoul-gradient': 'linear-gradient(135deg, #8B1EF3 0%, #4431F7 50%, #055BFB 100%)',
+        'arvdoul-gradient': brand.gradient,
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
       },
       boxShadow: {

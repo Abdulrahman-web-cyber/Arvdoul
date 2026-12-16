@@ -1226,7 +1226,11 @@ describe('Messaging master-spec: backend behavior', () => {
     const src = fs.readFileSync(path.join(root, 'functions/messaging.js'), 'utf8');
     expect(src).toContain('exports.onMessageCreated');
     expect(src).toContain('exports.onShardedMessageCreated');
-    expect(src).toContain('UNREAD_INCREMENT_MAX_PARTICIPANTS = 200');
+    // The fan-out bound comes from the shared limits module and equals the
+    // group cap, so every legal group gets a badge (it used to be a bare 200
+    // while the group cap claimed 250 and the invite cap was 50).
+    expect(src).toContain("require('./messagingLimits.cjs')");
+    expect(src).not.toMatch(/UNREAD_INCREMENT_MAX_PARTICIPANTS\s*=\s*\d+/);
   });
 });
 
@@ -3233,11 +3237,16 @@ describe('A count the ledger did not confirm is unknown, never 0 (N156)', () => 
   const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
   test('the canonical search formatCount renders unknown as —', () => {
+    // The policy now lives in one shared module; search delegates to it.
     const s = read('src/lib/searchUtils.jsx');
-    expect(s).toContain("if (num === null || num === undefined || Number.isNaN(Number(num))) return '—';");
+    expect(s).toContain('return formatCompactCount(num);');
+    const policy = read('src/lib/compactCount.cjs');
+    expect(policy).toContain("if (value === null || value === undefined || value === '') return fallback;");
+    expect(policy).toContain('if (!Number.isFinite(n)) return fallback;');
     // The old body printed `num.toString()` for anything that reached the end,
     // so an absent count rendered as the literal string "undefined"/"0".
     expect(s).not.toContain('return num.toString();');
+    expect(policy).not.toContain('return value.toString();');
   });
 
   test('search result mapping leaves absent counts null instead of 0', () => {
