@@ -24,7 +24,12 @@ import { getAuthService } from '../../services/authService';
 import { getStorageService } from '../../services/storageService';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
-import { MEDIA_LIMITS, SURFACE_GLASS_CLASS, SURFACE_WELL_CLASS } from './createPostConstants.js';
+import {
+  MEDIA_LIMITS,
+  SURFACE_GLASS_CLASS,
+  SURFACE_WELL_CLASS,
+  MAX_CAPTION_LENGTH,
+} from './createPostConstants.js';
 import {
   enqueueMediaUpload,
   listMediaUploadsForOwner,
@@ -42,7 +47,6 @@ const Collage = lazy(() => import('../../components/Shared/Collage'));
 
 const MAX_IMAGES = MEDIA_LIMITS.maxImages;
 const MAX_IMAGE_SIZE_BYTES = MEDIA_LIMITS.maxImageSizeMB * 1024 * 1024;
-const MAX_CAPTION_LENGTH = 2200;
 const UPLOAD_CONCURRENCY = 3;
 const MAX_RETRIES = 3;
 const UPLOAD_TIMEOUT_MS = 90000;

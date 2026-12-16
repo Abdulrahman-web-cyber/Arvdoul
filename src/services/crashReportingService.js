@@ -16,6 +16,10 @@ class CrashReportingService {
   constructor() {
     this.breadcrumbs = [];
     this.MAX_BREADCRUMBS = 20;
+    // Consent gate: `privacy.shareUsageData === false` stops export for the
+    // session (useUserSettings applies it). The crash is still logged locally so
+    // a developer with the console open can see it.
+    this.enabled = true;
 
     const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
     this['sentryDsn'] = env.VITE_SENTRY_DSN || null;
@@ -149,6 +153,10 @@ class CrashReportingService {
   /**
    * Reports an unhandled crash with breadcrumbs and device context.
    */
+  setEnabled(enabled) {
+    this.enabled = Boolean(enabled);
+  }
+
   async reportCrash(error, context = {}) {
     const errorName = error?.name || 'Error';
     const errorMessage = error?.message || String(error);
@@ -165,6 +173,8 @@ class CrashReportingService {
     };
 
     logger.error('💥 [CrashReport] ' + errorName + ': ' + errorMessage, crashReport);
+
+    if (!this.enabled) return crashReport;
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       this._bufferOfflineCrash(crashReport);

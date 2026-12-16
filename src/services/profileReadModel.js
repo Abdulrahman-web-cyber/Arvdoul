@@ -11,7 +11,14 @@ import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { getVerificationBadgeMeta } from '../config/profileContracts.js';
 import { LEVEL_GATES } from '../shared/levelConfig.cjs';
 
-const PLACEHOLDER_NAMES = new Set(['user', 'creator']);
+// Names the writers mint when no real identity is known:
+// `authService` / `AuthContext` store `User <last4>` for a phone signup and
+// `Mobile` when there is no number at all, and `userService` seeds `User`.
+// Every one of those must be rejected as a display name, or a public profile
+// renders "User 1234" as if it were a name the owner chose.
+const PLACEHOLDER_NAMES = new Set(['user', 'creator', 'mobile', 'anonymous', 'anon']);
+const PLACEHOLDER_PHONE_NAME = /^user\s+\d{2,6}$/i;
+const DIGITS_ONLY = /^\d+$/;
 
 export const OFFLINE_PRESENCE = Object.freeze({ isOnline: false, status: 'offline', lastActive: null });
 
@@ -23,14 +30,24 @@ export function normalizeString(value) {
 /** True when a display name is the generic placeholder rather than a real name. */
 export function isPlaceholderName(value) {
   const cleaned = normalizeString(value);
-  return cleaned !== null && PLACEHOLDER_NAMES.has(cleaned.toLowerCase());
+  if (cleaned === null) return false;
+  return (
+    PLACEHOLDER_NAMES.has(cleaned.toLowerCase()) ||
+    PLACEHOLDER_PHONE_NAME.test(cleaned) ||
+    DIGITS_ONLY.test(cleaned)
+  );
 }
 
 /** True when a handle is a synthetic `user_*` id or a generic placeholder. */
 export function isPlaceholderHandle(value) {
   const cleaned = normalizeString(value);
   if (cleaned === null) return true;
-  return cleaned.startsWith('user_') || PLACEHOLDER_NAMES.has(cleaned.toLowerCase());
+  return (
+    cleaned.startsWith('user_') ||
+    PLACEHOLDER_NAMES.has(cleaned.toLowerCase()) ||
+    DIGITS_ONLY.test(cleaned) ||
+    PLACEHOLDER_PHONE_NAME.test(cleaned)
+  );
 }
 
 /**
@@ -87,12 +104,16 @@ export function resolveAvatarUrl(photoURL, displayName, userId) {
   return getSafeAvatarUrl(photoURL, displayName || '', userId || '');
 }
 
-/** First numeric candidate (0 counts), else 0. */
+/**
+ * First usable count, else 0. Negative and non-finite values are clamped: a
+ * follower/comment count is a non-negative integer, and rendering "-5 followers"
+ * or "Infinity posts" is a data bug surfaced to the user.
+ */
 export function resolveCount(...candidates) {
   for (const candidate of candidates) {
     if (candidate === undefined || candidate === null || candidate === '') continue;
     const num = Number(candidate);
-    if (!Number.isNaN(num)) return num;
+    if (Number.isFinite(num)) return Math.max(0, Math.trunc(num));
   }
   return 0;
 }
@@ -102,7 +123,7 @@ export function resolveLevelValue(...candidates) {
   for (const candidate of candidates) {
     if (candidate === undefined || candidate === null || candidate === '') continue;
     const num = Number(candidate);
-    if (!Number.isNaN(num) && num > 0) return num;
+    if (Number.isFinite(num) && num > 0) return Math.trunc(num);
   }
   return null;
 }

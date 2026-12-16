@@ -3237,11 +3237,16 @@ describe('A count the ledger did not confirm is unknown, never 0 (N156)', () => 
   const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
   test('the canonical search formatCount renders unknown as —', () => {
+    // The policy now lives in one shared module; search delegates to it.
     const s = read('src/lib/searchUtils.jsx');
-    expect(s).toContain("if (num === null || num === undefined || Number.isNaN(Number(num))) return '—';");
+    expect(s).toContain('return formatCompactCount(num);');
+    const policy = read('src/lib/compactCount.cjs');
+    expect(policy).toContain("if (value === null || value === undefined || value === '') return fallback;");
+    expect(policy).toContain('if (!Number.isFinite(n)) return fallback;');
     // The old body printed `num.toString()` for anything that reached the end,
     // so an absent count rendered as the literal string "undefined"/"0".
     expect(s).not.toContain('return num.toString();');
+    expect(policy).not.toContain('return value.toString();');
   });
 
   test('search result mapping leaves absent counts null instead of 0', () => {

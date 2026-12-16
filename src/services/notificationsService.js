@@ -1239,8 +1239,11 @@ class UltimateNotificationsService {
       if (now < until) return true;
     }
     const timezone = dnd.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: timezone });
-    const hour = parseInt(formatter.format(now));
+    // `hourCycle: 'h23'` is the portable 0-23 form; `hour12: false` renders
+    // midnight as "24" on some ICU builds, which silently disabled a DND window
+    // that starts at 00:00.
+    const formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: timezone });
+    const hour = parseInt(formatter.format(now), 10) % 24;
     const start = dnd.start;
     const end = dnd.end;
     if (start <= end) return hour >= start && hour < end;

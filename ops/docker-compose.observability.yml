@@ -13,6 +13,23 @@
 # dashboard to managed Grafana Cloud (see docs/OBSERVABILITY.md).
 
 services:
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: arvdoul-alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+    # expand-env lets the receiver URL come from ALERT_WEBHOOK_URL at runtime
+    # instead of being committed to the repository.
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      - '--config.expand-env'
+    environment:
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-http://host.docker.internal:9099/alert}
+    ports:
+      - '9093:9093'
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v2.53.0
     container_name: arvdoul-prometheus

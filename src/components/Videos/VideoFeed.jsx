@@ -68,7 +68,10 @@ const VideoFeed = memo(({
   const [selectedVideo, setSelectedVideo] = useState(null);
 
   const { user } = useAuth();
-  const autoPlayEnabled = settingsService.getCachedSettings(user?.uid)?.playback?.autoPlayVideos !== false;
+  // Autoplay is a motion preference, not only a saved toggle: a viewer with
+  // `prefers-reduced-motion` gets a poster frame and a tap-to-play control.
+  const autoPlayEnabled = settingsService.getCachedSettings(user?.uid)?.playback?.autoPlayVideos !== false
+    && getDeviceCapabilities().prefersReducedMotion !== true;
 
   const videos = useMemo(() => {
     if (!Array.isArray(notInterestedIds) || notInterestedIds.length === 0) return rawVideos;
@@ -241,8 +244,30 @@ const VideoFeed = memo(({
   }, [currentIndex, videos.length, hasMore, onLoadMore, loading, loadingMore, storeSetIndex]);
 
   useEffect(() => {
+    const isTypingTarget = (target) => {
+      if (!target || typeof target.tagName !== 'string') return false;
+      const tag = target.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable === true;
+    };
+
     const handleKeyDown = (e) => {
-      if (showComments || showShareSheet || showGiftModal || showReportSheet) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      // A shortcut must never steal a keystroke from the comment composer or
+      // search box — typing "j" in a comment used to jump the feed.
+      if (isTypingTarget(e.target)) return;
+
+      const anyOverlay = showComments || showShareSheet || showGiftModal || showReportSheet;
+      if (e.key === 'Escape') {
+        if (anyOverlay) {
+          e.preventDefault();
+          setShowComments(false);
+          setShowShareSheet(false);
+          setShowGiftModal(false);
+          setShowReportSheet(false);
+        }
+        return;
+      }
+      if (anyOverlay) return;
 
       if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();

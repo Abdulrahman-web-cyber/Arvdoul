@@ -57,7 +57,14 @@ describe('chat realtime subscription teardown (N537)', () => {
 describe('notification writes are idempotent (N538)', () => {
   test('the record and the unread bump commit in one transaction and skip a replay', () => {
     expect(notifWriter).toMatch(/runTransaction/);
-    expect(notifWriter).toMatch(/if \(existing\.exists\) return;/);
+    // A replay of a non-aggregatable notification is a no-op before any write.
+    expect(notifWriter).toMatch(/if \(existing\.exists\) \{/);
+    expect(notifWriter).toMatch(/if \(!canAggregate \|\| data\.actorCount === undefined\) return;/);
+    // An aggregated replay counts a distinct actor once, never twice.
+    expect(notifWriter).toMatch(/alreadyCounted/);
+    // The unread bump lives in the same transaction as the record.
+    expect(notifWriter).toMatch(/bumpUnread\(tx\)/);
+    expect(notifWriter).toMatch(/tx\.set\(\s*db\.collection\('notification_counters'\)/);
   });
 
   test('a message notification requires both parties to be conversation participants', () => {

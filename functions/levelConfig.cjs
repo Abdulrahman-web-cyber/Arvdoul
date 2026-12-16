@@ -322,7 +322,9 @@ function getCreatorCapabilities(profile) {
     canSellMerch: isCreator || level >= 1,
     canWithdraw: isVerified || isPartnerOrElite || level >= LEVEL_GATES.withdrawals,
     hasPrioritySupport: isPartnerOrElite || isVerified,
-    payoutCommissionRate: tierMeta ? tierMeta.commissionRate : 0.15,
+    // Falls back to the canonical platform fee, never a second literal: every
+    // tier charges 20%, so a missing tier must not display 15%.
+    payoutCommissionRate: tierMeta ? tierMeta.commissionRate : GIFT_PLATFORM_FEE_RATE,
   };
 }
 
@@ -1349,9 +1351,21 @@ const computeAdEventEconomics = ({
   };
 };
 
-/** Format an integer coin amount as USD, e.g. 1000 -> "$5.00". */
-const formatCoinsAsUsd = (coins, { placeholder = '—' } = {}) =>
-  coins == null ? placeholder : `$${coinsToUsd(coins).toFixed(2)}`;
+/**
+ * Format an integer coin amount as USD, e.g. 1000 -> "$5.00".
+ *
+ * A non-finite input (NaN, Infinity, a non-numeric string) renders as the
+ * placeholder: a money surface must never print "$NaN". A negative balance
+ * keeps the sign outside the symbol ("-$0.50"), which is the only form
+ * `Intl.NumberFormat` and every payment UI accept.
+ */
+const formatCoinsAsUsd = (coins, { placeholder = '—' } = {}) => {
+  if (coins == null || coins === '') return placeholder;
+  const value = coinsToUsd(coins);
+  if (!Number.isFinite(value)) return placeholder;
+  const sign = value < 0 ? '-' : '';
+  return `${sign}$${Math.abs(value).toFixed(2)}`;
+};
 
 /**
  * Initial economy/status values for a brand-new account — SINGLE SOURCE OF TRUTH.

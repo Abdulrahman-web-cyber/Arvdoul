@@ -32,6 +32,7 @@ import {
   MAX_FILE_SIZE_BYTES,
   SURFACE_GLASS_CLASS,
   SURFACE_WELL_CLASS,
+  MAX_CAPTION_LENGTH,
 } from './createPostConstants.js';
 import {
   generateVideoThumbnailBlob,
@@ -48,7 +49,6 @@ const {
 } = videoConfig;
 
 const MAX_VIDEOS = MEDIA_LIMITS.maxVideos;
-const MAX_CAPTION_LENGTH = 2200;
 
 function readVideoDuration(file) {
   return new Promise((resolve) => {

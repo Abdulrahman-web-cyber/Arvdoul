@@ -573,14 +573,61 @@ service cloud.firestore {
       // public copy is removed in phase 3 (the 30 reader surfaces migrate
       // first), which is when N640 actually closes.
       // Two scopes, two documents: the identity card and the creator suite.
+      // The descriptive identity card is a public read (scoped by
+      // `profileInfo`), so every free-text field is bounded here: a 1 MiB bio is
+      // a document-limit failure for the owner and a read-cost amplifier for
+      // every profile view. Limits mirror `PROFILE_CONSTRAINTS`.
       match /profile_info/details {
         allow read: if isSignedIn() && profileSectionReadable(userId, 'profileInfo', 'EVERYONE');
-        allow create, update: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.get('bio', '').size() <= 500
+          && request.resource.data.get('tagline', '').size() <= 200
+          && request.resource.data.get('location', '').size() <= 100
+          && request.resource.data.get('website', '').size() <= 200
+          && request.resource.data.get('websiteUrl', '').size() <= 200
+          && request.resource.data.get('pronouns', '').size() <= 30
+          && request.resource.data.get('profession', '').size() <= 100
+          && request.resource.data.get('education', '').size() <= 100
+          && request.resource.data.get('gender', '').size() <= 50
+          && request.resource.data.get('firstName', '').size() <= 60
+          && request.resource.data.get('lastName', '').size() <= 60;
+        // An update is bounded on the fields it actually rewrites, so a legacy
+        // over-limit bio does not make the whole profile card uneditable.
+        allow update: if isOwner(userId) && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['bio', 'tagline', 'location', 'website', 'websiteUrl', 'pronouns',
+              'profession', 'education', 'gender', 'firstName', 'lastName']) ||
+          (
+            request.resource.data.get('bio', '').size() <= 500 &&
+            request.resource.data.get('tagline', '').size() <= 200 &&
+            request.resource.data.get('location', '').size() <= 100 &&
+            request.resource.data.get('website', '').size() <= 200 &&
+            request.resource.data.get('websiteUrl', '').size() <= 200 &&
+            request.resource.data.get('pronouns', '').size() <= 30 &&
+            request.resource.data.get('profession', '').size() <= 100 &&
+            request.resource.data.get('education', '').size() <= 100 &&
+            request.resource.data.get('gender', '').size() <= 50 &&
+            request.resource.data.get('firstName', '').size() <= 60 &&
+            request.resource.data.get('lastName', '').size() <= 60
+          )
+        );
         allow delete: if isOwner(userId);
       }
       match /profile_info/creator {
         allow read: if isSignedIn() && profileSectionReadable(userId, 'creatorInfo', 'EVERYONE');
-        allow create, update: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.get('creatorCategory', '').size() <= 100
+          && request.resource.data.get('inquiriesEmail', '').size() <= 200
+          && request.resource.data.get('tipMessage', '').size() <= 300;
+        allow update: if isOwner(userId) && (
+          !request.resource.data.diff(resource.data)
+            .affectedKeys().hasAny(['creatorCategory', 'inquiriesEmail', 'tipMessage']) ||
+          (
+            request.resource.data.get('creatorCategory', '').size() <= 100 &&
+            request.resource.data.get('inquiriesEmail', '').size() <= 200 &&
+            request.resource.data.get('tipMessage', '').size() <= 300
+          )
+        );
         allow delete: if isOwner(userId);
       }
     }
@@ -831,6 +878,10 @@ service cloud.firestore {
       // users/{uid}.isPrivate. A client cannot publish a public post for a private
       // account (or vice versa) to bypass the read gate.
       allow create: if isSignedIn() && authoredBy('authorId') &&
+        // Unbounded content is a 1 MiB document and a read-cost amplifier for
+        // every feed reader; the composer's maxLength is not the authority.
+        request.resource.data.get('content', '').size() <= 2200 &&
+        request.resource.data.get('title', '').size() <= 200 &&
         request.resource.data.authorIsPrivate ==
           (exists(/databases/$(database)/documents/users/$(uid())) &&
             get(/databases/$(database)/documents/users/$(uid())).data.get('isPrivate', false) == true) &&
@@ -872,6 +923,18 @@ service cloud.firestore {
         request.resource.data.get('stats', {}).get('giftValue', 0) == 0 &&
         request.resource.data.get('stats', {}).get('reactions', {}).keys().size() == 0;
       allow update: if isAdmin() || (isSignedIn() && (
+        // Caption/body length is enforced here, not only by the composer's
+        // `maxLength` (which a modified client ignores). `MAX_CAPTION_LENGTH`
+        // in `createPostConstants.js` is the client mirror. The bound applies
+        // only when the field CHANGES: a legacy post longer than the limit must
+        // stay likeable/editable (the rule evaluates the resulting document).
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['content', 'title']) ||
+          (
+            request.resource.data.get('content', '').size() <= 2200 &&
+            request.resource.data.get('title', '').size() <= 200
+          )
+        ) &&
         (
           (request.auth.uid == resource.data.authorId &&
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -1052,7 +1115,10 @@ service cloud.firestore {
         request.resource.data.get('isDeleted', false) == false &&
         request.resource.data.get('isSpam', false) == false &&
         request.resource.data.get('likes', 0) == 0 &&
-        request.resource.data.get('dislikes', 0) == 0;
+        request.resource.data.get('dislikes', 0) == 0 &&
+        // `COMMENTS_CONFIG.MAX_COMMENT_LENGTH` is client-side only; the rule is
+        // the authority, so a modified client cannot write an unbounded body.
+        request.resource.data.get('content', '').size() <= 1000;
       // Two legitimate updates, nothing else:
       //  - the author editing their own comment, minus the moderation verdict
       //    (moderation is server-only: the moderateComment onCreate trigger and
@@ -1555,7 +1621,8 @@ service cloud.firestore {
         allow create: if isSignedIn() && authoredBy('userId') &&
           vibeData().get('allowComments', true) == true &&
           vibeIsActive(vibeData()) &&
-          vibeVisibleToViewer(vibeData(), uid());
+          vibeVisibleToViewer(vibeData(), uid()) &&
+          request.resource.data.get('content', '').size() <= 1000;
         allow update, delete: if isSignedIn() && resource.data.userId == uid();
       }
       // Coins gifts sent on a Vibe: written exclusively server-side by `sendVibeGift`.
@@ -2897,7 +2964,12 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         request.resource.data.hostId == uid() &&
         (request.resource.data.host.id == uid() || request.resource.data.userId == uid()) &&
-        request.resource.data.get('tipsTotalCoins', 0) == 0;
+        request.resource.data.get('tipsTotalCoins', 0) == 0 &&
+        // A room title is rendered in the public room list; bound it so a
+        // client cannot write an unbounded/1 MiB document into every list read.
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.title.size() <= 120;
       allow update: if isSignedIn() && (
         ((resource.data.host.id == uid() ||
           resource.data.userId == uid() ||
@@ -2918,14 +2990,40 @@ service cloud.firestore {
     match /sounds/{soundId} {
       // Sound library is app content; scope the read to signed-in clients.
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && (request.resource.data.creatorId == uid() || request.resource.data.authorId == uid());
-      allow update, delete: if isSignedIn() && (resource.data.creatorId == uid() || resource.data.authorId == uid() || isAdmin());
+      // `audioUrl` must be a durable https Storage URL (never a `blob:`/`data:`
+      // URL, which renders only for the uploader's tab), and the metadata is
+      // bounded so a sound document stays cheap to list.
+      allow create: if isSignedIn() && (request.resource.data.creatorId == uid() || request.resource.data.authorId == uid())
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.audioUrl is string
+        && request.resource.data.audioUrl.matches('^https://.*')
+        && request.resource.data.audioUrl.size() <= 2048;
+      allow update, delete: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.creatorId == uid() || resource.data.authorId == uid())
+      );
     }
     match /marketplace_items/{itemId} {
       // Marketplace listings are app content; scope the read to signed-in.
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && request.resource.data.creatorId == uid();
-      allow update, delete: if isSignedIn() && (resource.data.creatorId == uid() || isAdmin());
+      // Social proof and the paid-sales counter are not the seller's to write:
+      // a create that seeds `salesCount`/`reviewsCount`/`rating` renders a
+      // fabricated track record, and the only real writer is
+      // `functions/monetization.js#purchaseMarketplaceItem`.
+      allow create: if isSignedIn() && request.resource.data.creatorId == uid()
+        && request.resource.data.get('salesCount', 0) == 0
+        && request.resource.data.get('reviewsCount', 0) == 0
+        && request.resource.data.get('rating', null) == null
+        && request.resource.data.priceCoins is number
+        && request.resource.data.priceCoins >= 0;
+      allow update, delete: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.creatorId == uid() &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'creatorId', 'salesCount', 'reviewsCount', 'rating'
+          ]))
+      );
     }
     match /marketplace_orders/{orderId} {
       allow read: if isSignedIn() && (resource.data.buyerId == uid() || resource.data.sellerId == uid() || isAdmin());
@@ -2948,7 +3046,19 @@ service cloud.firestore {
       // Standalone polls (the `polls` collection; distinct from the
       // `posts`/`stories` poll subcollections). Scope the read to signed-in.
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && (request.resource.data.creatorId == uid() || request.resource.data.authorId == uid());
+      // A poll create must not seed its own results: `totalVotes` is an
+      // aggregate the `votePoll` callable maintains, and a client-chosen value
+      // renders as fake consensus on every viewer's screen. Sizes are bounded
+      // here because a poll document is read by the whole feed and an unbounded
+      // question/option list is a 1 MiB document and a read-cost amplifier.
+      allow create: if isSignedIn() && (request.resource.data.creatorId == uid() || request.resource.data.authorId == uid())
+        && request.resource.data.question is string
+        && request.resource.data.question.size() > 0
+        && request.resource.data.question.size() <= 300
+        && request.resource.data.get('totalVotes', 0) == 0
+        && request.resource.data.options is list
+        && request.resource.data.options.size() >= 2
+        && request.resource.data.options.size() <= 10;
       allow update, delete: if isSignedIn() && (resource.data.creatorId == uid() || resource.data.authorId == uid() || isAdmin());
       match /votes/{voteId} {
         // Message polls default to `anonymousVotes: true` (messagesService
@@ -3330,6 +3440,13 @@ service cloud.firestore {
     }
 
     // ==================== SYSTEM HEALTH / TELEMETRY ====================
+    // Queue-depth snapshot written by functions/observability.js and read only
+    // by the Prometheus scrape endpoint (Admin SDK). No client path touches it,
+    // so it stays server-only rather than defaulting open by accident.
+    match /system_metrics/{docId} {
+      allow read, write: if false;
+    }
+
     match /system_health/{docId} {
       // Platform telemetry. The only client reader is the admin health screen's
       // round-trip probe (`adminService.probeDatabase`), and nothing writes it
@@ -3373,10 +3490,18 @@ service cloud.firestore {
     match /user_sessions/{userId} {
       allow read, write: if isOwner(userId);
     }
+    // Device registry. Read is owner/admin; every write goes through the
+    // registerDeviceSession / revokeDeviceSession / revokeAllSessions callables
+    // (server-side, rate-limited, and the only path that can raise the
+    // new-device security alert). A client-writable registry let a compromised
+    // session delete or forge its own row, so the device list was not evidence
+    // of anything.
     match /user_devices/{userId} {
-      allow read, write: if isOwner(userId) || isAdmin();
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if false;
       match /sessions/{deviceId} {
-        allow read, write: if isOwner(userId) || isAdmin();
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
       }
     }
 

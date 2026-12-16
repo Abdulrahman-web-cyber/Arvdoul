@@ -3,6 +3,7 @@
 // Digital assets, presets, sound packs, creator merchandise, and real Firestore transactions.
 
 import { svcLogger } from './ServiceKit.js';
+import { coinsToUsd } from '../shared/levelConfig.cjs';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import localforage from 'localforage';
 
@@ -95,8 +96,10 @@ class MarketplaceService {
         nextCursor: snap?.size ? snap.docs[snap.size - 1].id : null,
       };
     } catch (err) {
+      // Rethrow: a swallowed read failure rendered an empty-but-successful page
+      // ("No products yet") and made the screen's own error state unreachable.
       log.error('Error fetching marketplace products', err);
-      return { items: [], hasMore: false, nextCursor: null };
+      throw err;
     }
   }
 
@@ -106,23 +109,23 @@ class MarketplaceService {
   }
 
   async getProductById(id, viewerId = null) {
-    try {
-      const firestore = await getFirestoreInstance();
-      const { doc, getDoc } = await import('firebase/firestore');
-      const snap = await getDoc(doc(firestore, 'marketplace_items', id));
-      if (snap.exists()) {
-        const data = snap.data();
-        if (data.isDeleted === true || data.status === 'removed') return null;
-        if (viewerId && data.creatorId) {
-          const hidden = await this._getHiddenAuthors(viewerId);
-          if (hidden.has(data.creatorId)) return null;
-        }
-        return { id: snap.id, ...data };
-      }
-    } catch (err) {
+    const firestore = await getFirestoreInstance();
+    const { doc, getDoc } = await import('firebase/firestore');
+    // A read failure must not look like "product not found": the purchase path
+    // resolves through this method, and a transient error would otherwise be
+    // reported to the buyer as a withdrawn listing.
+    const snap = await getDoc(doc(firestore, 'marketplace_items', id)).catch((err) => {
       log.error('Error fetching product by id', err);
+      throw err;
+    });
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    if (data.isDeleted === true || data.status === 'removed') return null;
+    if (viewerId && data.creatorId) {
+      const hidden = await this._getHiddenAuthors(viewerId);
+      if (hidden.has(data.creatorId)) return null;
     }
-    return null;
+    return { id: snap.id, ...data };
   }
 
   async purchaseProductWithCoins(productId, buyerUser) {
@@ -193,8 +196,18 @@ class MarketplaceService {
     if (!creator?.uid) {
       throw new Error('Sign in to list a product');
     }
+    const title = typeof productData?.title === 'string' ? productData.title.trim() : '';
+    if (!title || title.length > 120) {
+      throw new Error('A listing needs a title of 1-120 characters.');
+    }
+    const description = typeof productData?.description === 'string' ? productData.description : '';
+    if (description.length > 2000) {
+      throw new Error('A listing description is limited to 2000 characters.');
+    }
+    const priceCoins = Math.max(0, Math.min(10_000_000, Math.trunc(Number(productData.priceCoins) || 0)));
+    const stock = Math.max(0, Math.min(100_000, Math.trunc(Number(productData.stock) || 1)));
     const newProd = {
-      title: productData.title,
+      title,
       category: productData.category || 'Digital Assets',
       // Top-level creatorId is REQUIRED by firestore.rules
       // (match /marketplace_items/{itemId} create: creatorId == uid()).
@@ -206,8 +219,11 @@ class MarketplaceService {
         avatar: creator?.photoURL || null,
         badge: null
       },
-      priceCoins: Math.max(0, Number(productData.priceCoins) || 0),
-      priceUsd: productData.priceUsd != null ? Number(productData.priceUsd) : null,
+      priceCoins,
+      // Derived from `priceCoins`, never accepted from the client: the detail
+      // view renders both side by side, so an independent `priceUsd` let a
+      // seller advertise "$1" on a 10,000-coin listing.
+      priceUsd: Number(coinsToUsd(priceCoins).toFixed(2)),
       // `rating`/`reviewsCount`/`salesCount` are NOT seeded. No writer ever sets
       // a rating or a review count (there is no review pipeline), and the only
       // sales writer (`functions/monetization.js#purchaseMarketplaceItem`)
@@ -216,11 +232,13 @@ class MarketplaceService {
       // `MarketplaceScreen` already renders "No reviews yet" when `rating` is
       // absent, and `salesCount` is shown only when it is a positive number.
       image: productData.image || null,
-      description: productData.description || '',
-      includes: productData.includes ? productData.includes.split('\n') : [],
+      description,
+      includes: typeof productData.includes === 'string' && productData.includes
+        ? productData.includes.split('\n').slice(0, 30)
+        : [],
       isDigital: productData.isDigital !== false,
       // Explicit seller stock (default 1 = they are listing one item).
-      stock: Math.max(0, Number(productData.stock) || 1),
+      stock,
       createdAt: new Date().toISOString()
     };
 

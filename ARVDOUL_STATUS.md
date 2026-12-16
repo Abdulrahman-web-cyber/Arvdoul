@@ -231,9 +231,16 @@ service-worker lifecycle.
 ### 34. Automated Test Suites — ✅ COMPLETE
 **152 suites, 1,709 tests (1,704 passing, 5 skipped)** with enforced coverage floors.
 
-### 35. Load & Stress Benchmarking — ✅ COMPLETE
-`tests/load/offline-sync-benchmark.js`, `tests/load/concurrency-stress.js`,
-`tests/load/feed-load.js`. (Old per-run throughput numbers were unverifiable and omitted.)
+### 35. Load & Stress Benchmarking — ⚠️ PARTIAL
+`tests/load/k6-health.js` is a real k6 HTTP load test with a threshold contract
+(p95 < 800 ms, p99 < 2 s, failures < 1 %) against `healthCheck` and the
+token-gated `systemMetrics` scrape, runnable from the manual **Load Test**
+workflow. It does not measure feed reads, posting, messaging or payments: those
+need a signed-in user's ID token, which no test harness mints yet.
+
+The previous three scripts were removed: the feed-load script was an empty
+default export and the two former benchmark simulators faked network I/O with
+`setTimeout`, so the latency tables they printed measured the event loop (N871).
 
 ---
 

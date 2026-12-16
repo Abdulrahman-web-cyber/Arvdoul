@@ -12,6 +12,26 @@ const { log } = require('./logger');
 
 const NOTIFICATION_SHARDS = 10;
 
+// Social activity that repeats on one target collapses into a single inbox row
+// ("Alice and 3 others liked your post"). Every like used to be its own row, so
+// a popular post produced hundreds of inbox documents, hundreds of unread
+// counter increments and a notification list nobody can read. A transactional
+// notice (payout, security alert, verification) is never aggregated.
+const AGGREGATABLE_TYPES = new Set([
+  'like', 'post_like', 'story_like', 'vibe_like', 'reaction',
+  'comment', 'post_comment', 'mention', 'tag', 'follow',
+]);
+const AGGREGATION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_AGGREGATED_ACTORS = 3;
+const MAX_ACTOR_COUNT = 999;
+
+/** The object a social notification is about; aggregation is per (type, target). */
+function aggregateTarget(metadata = {}) {
+  return metadata.postId || metadata.videoId || metadata.storyId || metadata.vibeId
+    || metadata.commentId || metadata.liveStreamId || metadata.communityId
+    || metadata.targetId || null;
+}
+
 // Preference-controlled notification categories. A type outside this map is a
 // transactional notice (security alert, payout, verification) and must never be
 // silenced by a preference.
@@ -45,8 +65,11 @@ function isDNDActive(dnd, now = new Date()) {
     if (now < until) return true;
   }
   const timezone = dnd.timezone || 'UTC';
-  const formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: timezone });
-  const hour = parseInt(formatter.format(now));
+  // `hourCycle: 'h23'` is the portable 0-23 form; `hour12: false` renders
+  // midnight as "24" on some ICU builds, which silently disabled a DND window
+  // that starts at 00:00 (same defect fixed client-side in notificationsService).
+  const formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: timezone });
+  const hour = parseInt(formatter.format(now), 10) % 24;
   const start = dnd.start;
   const end = dnd.end;
   if (start <= end) return hour >= start && hour < end;
@@ -159,22 +182,81 @@ async function writeNotification(recipientId, notificationDoc = {}) {
   const gate = await shouldDeliver(recipientId, notificationDoc.type || 'system');
   if (!gate.deliver) return null;
   const FieldValue = admin.firestore.FieldValue;
-  const notificationId = notificationDoc.id || uuidv4();
+  const type = notificationDoc.type || 'system';
+  const target = aggregateTarget(notificationDoc.metadata);
+  // Aggregatable social activity gets a deterministic id so a repeat on the same
+  // target is an update of one row, never a second document. An explicit id
+  // (a caller that needs idempotency for a specific event) always wins.
+  const canAggregate = Boolean(
+    !notificationDoc.id && target && AGGREGATABLE_TYPES.has(type)
+  );
+  const notificationId = notificationDoc.id
+    || (canAggregate ? `agg_${type}_${target}`.slice(0, 1400) : uuidv4());
   const notifRef = db.collection('users').doc(recipientId).collection('notifications').doc(notificationId);
+  const actor = notificationDoc.senderId
+    ? {
+      id: notificationDoc.senderId,
+      name: notificationDoc.senderName || null,
+      avatar: notificationDoc.senderAvatar || null,
+    }
+    : null;
+
+  const bumpUnread = (tx) => {
+    const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
+    tx.set(
+      db.collection('notification_counters').doc(`${recipientId}_shard_${shardIndex}`),
+      { count: FieldValue.increment(1) },
+      { merge: true }
+    );
+  };
 
   // Transactional: a retried callable (or an at-least-once trigger) that carries
   // the same deterministic id must not create a second record or bump the unread
   // counter twice. Both writes commit together or not at all.
   await db.runTransaction(async (tx) => {
     const existing = await tx.get(notifRef);
-    if (existing.exists) return;
+    if (existing.exists) {
+      const data = existing.data() || {};
+      // A non-aggregatable id is idempotent: a retry is a no-op.
+      if (!canAggregate || data.actorCount === undefined) return;
+      const createdMs = Number(data.createdAtMs)
+        || (typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : 0)
+        || Date.now();
+      const withinWindow = Date.now() - createdMs <= AGGREGATION_WINDOW_MS;
+      const actorCount = Number(data.actorCount) || 1;
+      if (!withinWindow || actorCount >= MAX_ACTOR_COUNT) return;
+
+      const actors = Array.isArray(data.actors) ? data.actors : [];
+      const alreadyCounted = Boolean(actor && actors.some((a) => a && a.id === actor.id));
+      const nextActors = actor && !alreadyCounted
+        ? [...actors, actor].slice(-MAX_AGGREGATED_ACTORS)
+        : actors;
+      const patch = {
+        actors: nextActors,
+        actorCount: alreadyCounted ? actorCount : actorCount + 1,
+        lastActorId: actor?.id || data.lastActorId || null,
+        lastActorName: actor?.name || data.lastActorName || null,
+        lastActorAvatar: actor?.avatar || data.lastActorAvatar || null,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      // New activity on an already-read row re-raises it; the badge must move
+      // with the row or the inbox shows unread activity with a zero badge.
+      if (data.read === true) {
+        patch.read = false;
+        patch.clicked = false;
+        patch.readAt = FieldValue.delete();
+        bumpUnread(tx);
+      }
+      tx.update(notifRef, patch);
+      return;
+    }
     tx.set(notifRef, {
       id: notificationId,
       // The read/update rules authorize on the recipient field. Omitting it
       // made every server-written notification unreadable by its own owner.
       recipientId,
       userId: recipientId,
-      type: notificationDoc.type || 'system',
+      type,
       title: notificationDoc.title || 'Notification',
       message: notificationDoc.message || '',
       read: false,
@@ -193,21 +275,50 @@ async function writeNotification(recipientId, notificationDoc = {}) {
         || normalizeActionUrl(notificationDoc.metadata?.actionUrl)
         || null,
       createdAt: FieldValue.serverTimestamp(),
+      // Aggregation bookkeeping. `createdAtMs` is the window anchor: the
+      // `createdAt` sentinel has no `.toMillis()` inside this transaction.
+      createdAtMs: Date.now(),
+      actorCount: 1,
+      actors: actor ? [actor] : [],
+      lastActorId: actor?.id || null,
+      lastActorName: actor?.name || null,
+      lastActorAvatar: actor?.avatar || null,
     });
-    const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
-    tx.set(
-      db.collection('notification_counters').doc(`${recipientId}_shard_${shardIndex}`),
-      { count: FieldValue.increment(1) },
-      { merge: true }
-    );
+    bumpUnread(tx);
   });
 
   return notificationId;
 }
 
+/**
+ * Stable push collapse key: one slot per (type, target). A second push for the
+ * same conversation/post replaces the first on Android, APNs and Web Push
+ * instead of stacking, which is what a chat or a viral post needs.
+ *
+ * @param {object} payload
+ * @returns {string} <= 64 chars, `[A-Za-z0-9_-]` only
+ */
+function deriveCollapseKey(payload = {}) {
+  const type = String(payload.type || payload.data?.type || 'general');
+  const target = payload.targetId
+    || payload.data?.targetId
+    || payload.conversationId
+    || payload.data?.conversationId
+    || payload.postId
+    || payload.data?.postId
+    || '';
+  const base = target ? `${type}_${target}` : type;
+  return base.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+}
+
 module.exports = {
   writeNotification,
   normalizeActionUrl,
+  aggregateTarget,
+  deriveCollapseKey,
+  AGGREGATABLE_TYPES,
+  AGGREGATION_WINDOW_MS,
+  MAX_AGGREGATED_ACTORS,
   NOTIFICATION_SHARDS,
   shouldDeliver,
   isBlockedPair,

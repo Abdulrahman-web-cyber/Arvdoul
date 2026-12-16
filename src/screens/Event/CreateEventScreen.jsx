@@ -553,7 +553,7 @@ const CreateEventScreen = () => {
                   <input aria-label="0 = unlimited"
                     type="number"
                     value={formData.capacity || ''}
-                    onChange={(e) => handleChange('capacity', parseInt(e.target.value) || 0)}
+                    onChange={(e) => handleChange('capacity', parseInt(e.target.value, 10) || 0)}
                     placeholder="0 = unlimited"
                     min={0}
                     className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-arvdoul-purple"
@@ -740,7 +740,7 @@ const CreateEventScreen = () => {
                         aria-label={`Tier ${index + 1} quantity available`}
                         type="number"
                         value={tier.quantity}
-                        onChange={(e) => updateTicketTier(index, 'quantity', parseInt(e.target.value) || 0)}
+                        onChange={(e) => updateTicketTier(index, 'quantity', parseInt(e.target.value, 10) || 0)}
                         min={1}
                         className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm"
                       />

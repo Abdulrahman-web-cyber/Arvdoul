@@ -54,12 +54,16 @@ export const useSearchStore = create(
       setTrending: (trending) => set({ trending }),
       
       addRecent: (query) => set((state) => {
-        const filtered = state.recent.filter((q) => q !== query);
-        return { recent: [query, ...filtered].slice(0, 20) };
+        const entry = typeof query === 'string' ? query.trim() : '';
+        if (!entry) return { recent: state.recent };
+        // Case-insensitive: "Cats" after "cats" is the same search, not a second row.
+        const needle = entry.toLowerCase();
+        const filtered = state.recent.filter((q) => q.toLowerCase() !== needle);
+        return { recent: [entry, ...filtered].slice(0, 10) };
       }),
       
       removeRecent: (query) => set((state) => ({
-        recent: state.recent.filter((q) => q !== query)
+        recent: state.recent.filter((q) => q.toLowerCase() !== String(query || '').trim().toLowerCase())
       })),
       
       clearRecent: () => set({ recent: [] }),

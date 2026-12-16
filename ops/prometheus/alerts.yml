@@ -1,59 +1,106 @@
 # ops/prometheus/alerts.yml
-# Arvdoul alerting rules (SLO burn-rate, error spikes, RUM degradation).
+# Arvdoul alerting rules.
+#
+# Every metric referenced here is emitted by `functions/observability.js`
+# (`systemMetrics` + the `systemHealthSnapshot` job) and nothing else:
+# `src/__tests__/alertMetricSourceGuard.test.js` fails if a rule references a
+# series no code produces. The previous rules alerted on `arvdoul_error_count`,
+# `arvdoul_api_latency_ms`, `arvdoul_rum_lcp`, `arvdoul_rum_cls` and
+# `arvdoul_gcp_daily_accumulated_cost_dollars` — none of which existed, so every
+# alert was permanently silent (N866).
+#
+# Billing alerts are NOT here: GCP Budgets with a Pub/Sub notification is the
+# only control that can act on spend (Billing → Budgets & alerts → set budget →
+# connect Pub/Sub topic). A Prometheus rule cannot stop a spend.
 groups:
-  - name: arvdoul-client
+  - name: arvdoul-platform
     rules:
-      - alert: ArvdoulErrorRateHigh
-        expr: |
-          sum(rate(arvdoul_error_count[5m])) by (api)
-          / clamp_min(sum(rate(arvdoul_api_latency_ms[5m])) by (api), 1)
-          > 0.01
+      - alert: ArvdoulMetricsTargetDown
+        expr: arvdoul_up == 0
         for: 5m
         labels:
           severity: critical
           team: platform
         annotations:
-          summary: 'Error rate above 1% for {{ $labels.api }}'
-          description: 'The 5-minute error rate for {{ $labels.api }} exceeds 1%. Investigate before users do.'
+          summary: 'Arvdoul metrics endpoint is down'
+          description: 'The scrape target has reported itself down for 5 minutes. Check the function deployment and METRICS_TOKEN.'
 
-      - alert: ArvdoulLatencySLOBreach
-        expr: |
-          histogram_quantile(0.95, sum(rate(arvdoul_api_latency_ms_percentiles[5m])) by (le, quantile))
-          > 1.5
+      - alert: ArvdoulHealthProbeSlow
+        expr: arvdoul_health_probe_latency_ms > 2000
         for: 10m
         labels:
           severity: warning
           team: platform
         annotations:
-          summary: 'p95 latency above 1.5s'
-          description: 'p95 API latency exceeds the 1.5s SLO for 10 minutes.'
+          summary: 'Firestore health probe above 2s'
+          description: 'The readiness probe is taking longer than 2s. Check Firestore latency and function cold starts.'
 
-      - alert: ArvdoulRumLcpPoor
-        expr: arvdoul_rum_lcp > 4000
+      - alert: ArvdoulSnapshotStale
+        expr: arvdoul_snapshot_age_seconds > 900
         for: 10m
         labels:
           severity: warning
-          team: frontend
+          team: platform
         annotations:
-          summary: 'LCP above 4s'
-          description: 'Largest Contentful Paint exceeds 4s (poor bucket). Check bundle size and CDN.'
+          summary: 'Queue-depth snapshot is stale'
+          description: 'systemHealthSnapshot has not completed a clean run in 15 minutes. Backlog alerts below are unreliable until it recovers.'
 
-      - alert: ArvdoulRumClsHigh
-        expr: arvdoul_rum_cls > 0.25
-        for: 10m
-        labels:
-          severity: warning
-          team: frontend
-        annotations:
-          summary: 'CLS above 0.25'
-          description: 'Cumulative Layout Shift exceeds 0.25 (poor bucket).'
-
-      - alert: ArvdoulBillingCapApproaching
-        expr: arvdoul_gcp_daily_accumulated_cost_dollars > 120
+      - alert: ArvdoulSnapshotDegraded
+        expr: arvdoul_snapshot_degraded > 0
         for: 30m
         labels:
-          severity: critical
+          severity: warning
           team: platform
         annotations:
-          summary: 'Daily GCP cost above $120'
-          description: 'Daily Firestore/CDN spend is approaching the $150 cap. Verify traffic and queries.'
+          summary: 'Health snapshot probes are failing'
+          description: 'At least one count probe has failed for 30 minutes. Check the function logs for the failing collection.'
+
+      - alert: ArvdoulPushBacklogHigh
+        expr: arvdoul_push_queue_pending > 500
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: 'Push queue backlog above 500'
+          description: 'Notifications are accumulating. Check FCM quota, token cleanup and the retry scheduler.'
+
+      - alert: ArvdoulPushDeadLetter
+        expr: arvdoul_push_queue_dead_letter > 0
+        for: 30m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: 'Push tasks exhausted their retries'
+          description: 'A dead-lettered push is a notification the recipient never received. Inspect the stored lastError.'
+
+      - alert: ArvdoulModerationBacklog
+        expr: arvdoul_moderation_reports_open > 200
+        for: 1h
+        labels:
+          severity: critical
+          team: trust-safety
+        annotations:
+          summary: 'Moderation queue above 200 open reports'
+          description: 'Reported content is waiting more than an hour. Staff the queue or raise the auto-hide threshold review.'
+
+      - alert: ArvdoulPayoutBacklog
+        expr: arvdoul_payouts_pending > 25
+        for: 2h
+        labels:
+          severity: warning
+          team: payments
+        annotations:
+          summary: 'Creator payouts awaiting review'
+          description: 'More than 25 payouts have been pending for 2 hours. Review /admin/economy.'
+
+      - alert: ArvdoulMemoryPressure
+        expr: arvdoul_process_resident_memory_bytes > 1.2e9
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: 'Function memory above 1.2 GB'
+          description: 'RSS is close to the configured instance limit. Check for an unbounded read or a growing in-memory cache.'

@@ -9,7 +9,12 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
-import { MAX_FILE_SIZE_BYTES, SURFACE_GLASS_CLASS, SURFACE_WELL_CLASS } from './createPostConstants.js';
+import {
+  MAX_FILE_SIZE_BYTES,
+  SURFACE_GLASS_CLASS,
+  SURFACE_WELL_CLASS,
+  MAX_CAPTION_LENGTH,
+} from './createPostConstants.js';
 import {
   createMediaRecorderWithBestAudio,
   createRecordedAudioBlobAndFile,
@@ -27,7 +32,6 @@ const AUDIO_GENRES = [
   'Ambient',
 ];
 
-const MAX_CAPTION_LENGTH = 2200;
 
 export default function CreateAudio() {
   const navigate = useNavigate();

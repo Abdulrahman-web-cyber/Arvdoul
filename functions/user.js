@@ -14,6 +14,7 @@ const functions = require('firebase-functions');
 const { log } = require('./logger');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
+const { writeNotification } = require('./notificationWriter');
 const { writeAudit } = require('./admin');
 const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
 
@@ -745,6 +746,10 @@ exports.generateFriendRecommendations = functions.https.onCall(async (data, cont
   }
 });
 
+// A person rarely exceeds a handful of browsers/devices; the cap stops a
+// long-lived account from accumulating registry rows without bound.
+const MAX_DEVICE_SESSIONS = 20;
+
 // ----------------------------------------------------------------------
 //  4. Multi-device session registry (user_devices/{uid}/sessions/{deviceId})
 // ----------------------------------------------------------------------
@@ -758,19 +763,57 @@ exports.registerDeviceSession = functions.https.onCall(async (data, context) => 
     throw new functions.https.HttpsError('invalid-argument', 'deviceId is required.');
   }
 
-  const sessionRef = db.collection('user_devices').doc(uid).collection('sessions').doc(cleanId);
+  const sessionsRef = db.collection('user_devices').doc(uid).collection('sessions');
+  const sessionRef = sessionsRef.doc(cleanId);
   const existing = await sessionRef.get();
+  const isNewDevice = !existing.exists;
+  const safeLabel = typeof label === 'string' ? label.trim().slice(0, 120) : 'Web Browser';
+  const safePlatform = ['web', 'ios', 'android', 'desktop'].includes(platform) ? platform : 'web';
+
   await sessionRef.set({
     deviceId: cleanId,
     userId: uid,
-    label: typeof label === 'string' ? label.trim().slice(0, 120) : 'Web Browser',
-    platform: typeof platform === 'string' ? platform.trim().slice(0, 48) : 'web',
+    label: safeLabel || 'Web Browser',
+    platform: safePlatform,
     revoked: false,
     lastSeenAt: FieldValue.serverTimestamp(),
-    createdAt: existing.exists ? (existing.data().createdAt || FieldValue.serverTimestamp()) : FieldValue.serverTimestamp(),
+    createdAt: isNewDevice ? FieldValue.serverTimestamp() : (existing.data().createdAt || FieldValue.serverTimestamp()),
   }, { merge: true });
 
-  return { success: true, deviceId: cleanId };
+  // A new device is a security event: tell the owner while the session list is
+  // still small enough to audit. `security_alert` is a trusted server type — a
+  // client cannot mint it — and the tap opens the device list.
+  if (isNewDevice) {
+    try {
+      await writeNotification(uid, {
+        type: 'security_alert',
+        title: 'New device signed in',
+        message: `${safeLabel || 'A new device'} signed in to your account. If this was not you, sign out of all devices and change your password.`,
+        actionUrl: '/settings',
+        metadata: { deviceId: cleanId, platform: safePlatform },
+      });
+    } catch (error) {
+      // The sign-in itself must not fail because the alert could not be
+      // written; log it so a broken alert is visible.
+      log('WARN', 'new-device alert failed', { uid, deviceId: cleanId, error: error.message });
+    }
+  }
+
+  // Bound the registry: a device that is never reused must not accumulate rows
+  // forever. Oldest (by lastSeenAt) beyond the cap are dropped; the cap is well
+  // above a realistic person's device count.
+  try {
+    const stale = await sessionsRef.orderBy('lastSeenAt', 'desc').offset(MAX_DEVICE_SESSIONS).limit(20).get();
+    if (!stale.empty) {
+      const batch = db.batch();
+      stale.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+    }
+  } catch (error) {
+    log('WARN', 'device session pruning failed', { uid, error: error.message });
+  }
+
+  return { success: true, deviceId: cleanId, isNew: isNewDevice };
 });
 
 exports.listDeviceSessions = functions.https.onCall(async (data, context) => {
@@ -802,11 +845,17 @@ exports.revokeDeviceSession = functions.https.onCall(async (data, context) => {
   }
 
   const sessionRef = db.collection('user_devices').doc(uid).collection('sessions').doc(cleanId);
+  const sessionSnap = await sessionRef.get();
+  if (!sessionSnap.exists) {
+    // Writing anyway created a phantom "revoked" row for a device that never
+    // registered, which then appeared in the owner's device list.
+    throw new functions.https.HttpsError('not-found', 'No such device session.');
+  }
   await sessionRef.set({
     revoked: true,
     revokedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
-  return { success: true, deviceId: cleanId };
+  return { success: true, deviceId: cleanId, revoked: false, note: 'Removed from the list; use revokeAllSessions to invalidate tokens.' };
 });
 
 // Firebase cannot revoke one device's refresh token; this is the real

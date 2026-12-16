@@ -45,17 +45,56 @@ dashboard (latency percentiles, error rate, RUM vitals, GCP cost, long tasks).
 - **ArvdoulRumLcpPoor / ArvdoulRumClsHigh** — Core Web Vitals degradation (warning)
 - **ArvdoulBillingCapApproaching** — daily GCP spend > $120 (critical)
 
+## Server-side endpoints
+
+`functions/observability.js` (merged into `index.js`) owns both:
+
+| Endpoint | Auth | Answer |
+|---|---|---|
+| `GET /healthCheck` (`healthCheck`) | none | `{ status: 'ok' \| 'degraded', checks: { firestore: 'ok' \| 'error' }, version, uptimeSeconds }`. `200` when healthy, `503` when the datastore round-trip fails. |
+| `GET /systemMetrics` (`systemMetrics`) | `Authorization: Bearer $METRICS_TOKEN` | Prometheus text: `arvdoul_up`, `arvdoul_snapshot_age_seconds`, `arvdoul_snapshot_degraded`, plus the queue depths from the last snapshot. `503` when `METRICS_TOKEN` is unset (a scrape endpoint without a token is an open port), `401` on a wrong token. |
+
+`systemHealthSnapshot` (pubsub, every 5 minutes) writes
+`system_metrics/current` with `push_queue.pending`, `push_queue.deadLetter`,
+`reports.pending`, `callables.errors` and `degraded`. The scrape endpoint reads
+that one document, so a scrape costs one read instead of a collection scan.
+
+### Deploying with the token
+
+```bash
+# one-time, per project (never commit the value)
+firebase functions:secrets:set METRICS_TOKEN
+firebase deploy --only functions
+```
+
+Without the secret the endpoint answers `503` by design; `healthCheck` and every
+other function are unaffected. `system_metrics/*` is `allow read, write: if
+false` in `firestore.rules`, so the snapshot is server-only.
+
+## Alert delivery
+
+Prometheus routes to the Alertmanager in
+`ops/docker-compose.observability.yml`; `ops/alertmanager/alertmanager.yml`
+sends `critical` alerts on a 1 h repeat and everything else on a 4 h repeat to
+`ALERT_WEBHOOK_URL` (Slack-compatible relay, PagerDuty Events, or an internal
+bridge). With no webhook configured the process stays healthy and alerts remain
+visible at `http://localhost:9093`, but nothing is paged — set the variable in
+production. `alertMetricSourceGuard.test.js` pins every alert expression to a
+metric something actually emits, and `alertDeliveryGuard.test.js` pins the
+routing.
+
 ## Production
 
 Client-side metrics are best-effort telemetry; the source of truth in
-production is the Cloud Functions layer. Recommended production wiring:
+production is the Cloud Functions layer. To finish the production wiring:
 
-1. Add a metrics HTTP function (`/metrics`) exposing server-side counters.
-2. Push client metrics to a **Prometheus pushgateway** or **OTLP collector**
-   (the service is structured so an exporter can be swapped in).
-3. Point the `arvdoul-functions` scrape job in `prometheus.yml` at the
-   deployed function URL.
-4. Wire alertmanager (or Grafana Cloud) to PagerDuty/email.
+1. `firebase functions:secrets:set METRICS_TOKEN` and deploy.
+2. Uncomment the `arvdoul-functions` job in `ops/prometheus/prometheus.yml` and
+   put the token in `/etc/prometheus/metrics_token`.
+3. Set `ALERT_WEBHOOK_URL` for the Alertmanager.
+4. Push client metrics to a **Prometheus pushgateway** or **OTLP collector** if
+   you want the browser histograms in the same store (the client service
+   exposes Prometheus text only; nothing ships it off-device today).
 
 ## Correlation IDs
 

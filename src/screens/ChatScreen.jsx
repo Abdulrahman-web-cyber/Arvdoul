@@ -33,6 +33,7 @@ import {
   resolveSharedContentRoute,
   sanitizeExternalUrl,
   MESSAGE_DELIVERY_STATES,
+  resolveGroupReceipts,
   toEpochMs,
   clearScopedDraft,
 } from '../config/messagingContracts.js';
@@ -2538,8 +2539,29 @@ export default function ChatScreen() {
     return items;
   }, [messages, conversation, uid]);
 
+  // A group chat has no single "peer" watermark: the max over the map reported a
+  // message as read when ONE member had read it. Groups use per-message counts
+  // (`resolveGroupReceipts`); the scalar path below is direct-only.
+  const isDirectConversation = (conversation?.type || 'direct') === 'direct';
+
+  const groupReceiptsByMessageId = useMemo(() => {
+    if (isDirectConversation || !uid || !Array.isArray(conversation?.participants)) return null;
+    const lastOwn = [...messages].reverse().find(
+      (m) => m && !m.isDeleted && (m.senderId === uid || m.isOwn)
+    );
+    if (!lastOwn?.id) return null;
+    return {
+      [lastOwn.id]: resolveGroupReceipts(lastOwn, {
+        lastRead: conversation.lastRead,
+        lastDelivered: conversation.lastDelivered,
+        senderId: uid,
+        participants: conversation.participants,
+      }),
+    };
+  }, [isDirectConversation, uid, messages, conversation?.participants, conversation?.lastRead, conversation?.lastDelivered]);
+
   const peerLastReadAt = useMemo(() => {
-    if (!conversation?.lastRead || !uid) return null;
+    if (!isDirectConversation || !conversation?.lastRead || !uid) return null;
     let latest = null;
     for (const [participantId, ts] of Object.entries(conversation.lastRead)) {
       if (participantId === uid || !ts) continue;
@@ -2550,7 +2572,7 @@ export default function ChatScreen() {
   }, [conversation?.lastRead, uid]);
 
   const peerLastDeliveredAt = useMemo(() => {
-    if (!conversation?.lastDelivered || !uid) return null;
+    if (!isDirectConversation || !conversation?.lastDelivered || !uid) return null;
     let latest = null;
     for (const [participantId, ts] of Object.entries(conversation.lastDelivered)) {
       if (participantId === uid || !ts) continue;
@@ -3118,6 +3140,7 @@ export default function ChatScreen() {
               currentUid={uid}
               peerLastReadAt={peerLastReadAt}
               peerLastDeliveredAt={peerLastDeliveredAt}
+              groupReceipts={groupReceiptsByMessageId?.[msg.id] || null}
               deletedMessageIds={deletedMessageIds}
               senderName={resolveSenderLabel(msg, isOwn)}
               senderAvatar={resolveParticipantProfile(msg.senderId)?.photoURL || msg.senderPhoto || null}

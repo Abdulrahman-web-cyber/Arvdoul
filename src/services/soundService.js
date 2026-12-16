@@ -115,10 +115,13 @@ class SoundService {
    * a REAL waveform decoded from the audio bytes. No demo URLs, no invented
    * BPM/key/plays — unavailable metadata stays null and counts start at 0.
    */
-  async uploadCustomSound({ title, artist, genre, file, creatorId }) {
+  async uploadCustomSound({ title = '', artist = '', genre, file, creatorId }) {
     if (!file) throw new Error('No audio file provided');
     if (!creatorId) throw new Error('Sign in to upload a sound');
-    log.info('Uploading custom sound', { title, artist, size: file.size });
+    // `title` is optional, and the storage path below calls `.replace` on it —
+    // an omitted title used to throw a TypeError before the upload started.
+    const safeTitle = typeof title === 'string' ? title : '';
+    log.info('Uploading custom sound', { title: safeTitle, artist, size: file.size });
 
     const { getStorageInstance } = await import('../firebase/firebase.js');
     const storage = await getStorageInstance();
@@ -128,7 +131,7 @@ class SoundService {
 
     // 1. Upload the real file to Storage.
     const ext = (file.name?.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || 'mp3';
-    const storageRef = ref(storage, `sounds/${creatorId}/${Date.now()}-${title.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'sound'}.${ext}`);
+    const storageRef = ref(storage, `sounds/${creatorId}/${Date.now()}-${safeTitle.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'sound'}.${ext}`);
     await uploadBytes(storageRef, file);
     const audioUrl = await getDownloadURL(storageRef);
 
@@ -162,8 +165,8 @@ class SoundService {
     }
 
     const newSound = {
-      title: title || file.name || 'Untitled sound',
-      artist: artist || '',
+      title: (safeTitle || file.name || 'Untitled sound').slice(0, 120),
+      artist: typeof artist === 'string' ? artist.slice(0, 120) : '',
       creatorId,
       coverUrl: null,
       duration,

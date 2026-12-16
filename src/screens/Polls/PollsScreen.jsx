@@ -408,6 +408,7 @@ export default function PollsScreen() {
                   <input aria-label="Poll Question"
                     type="text"
                     required
+                    maxLength={300}
                     placeholder="e.g. Which camera sensor is best for 2026?"
                     value={newQuestion}
                     onChange={(e) => setNewQuestion(e.target.value)}
@@ -435,9 +436,10 @@ export default function PollsScreen() {
                 <div className="space-y-2">
                   <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Options</label>
                   {optionsList.map((opt, idx) => (
-                    <input aria-label="Options"
+                    <input aria-label={`Option ${idx + 1}`}
                       key={idx}
                       type="text"
+                      maxLength={120}
                       placeholder={`Option ${idx + 1}`}
                       value={opt}
                       onChange={(e) => {

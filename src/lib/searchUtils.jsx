@@ -1,5 +1,8 @@
 // src/lib/searchUtils.jsx
 
+import compactCountModule from './compactCount.cjs';
+
+const { compactCount: formatCompactCount } = compactCountModule;
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -150,16 +153,9 @@ export function getResultColor(type) {
  * @returns {string} Formatted number
  */
 export function formatCount(num) {
-  // An absent count is unknown; '0' would claim a measured empty value.
-  if (num === null || num === undefined || Number.isNaN(Number(num))) return '—';
-  const n = Number(num);
-  if (n >= 1000000) {
-    return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
-  }
-  if (n >= 1000) {
-    return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
-  }
-  return n.toString();
+  // Delegates to the one compaction policy; kept as a named export because
+  // existing search surfaces import it.
+  return formatCompactCount(num);
 }
 
 /**

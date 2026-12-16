@@ -2163,7 +2163,15 @@ class UltimateSearchService {
           const ageDays = (now - new Date(hit.createdAt).getTime()) / (1000 * 60 * 60 * 24);
           if (ageDays <= freshnessDays) score *= freshnessBoost;
         }
-        const engagement = (hit.likeCount || 0) + (hit.commentCount || 0) * 2 + (hit.shareCount || 0) * 3;
+        // Mirror `functions/search.js#buildPostRecord`: the index stores
+        // `likeCount`/`commentCount`/`viewCount` (and its own `engagementScore`),
+        // never `shareCount`. Reading a `shareCount` that no writer sets made the
+        // share term a constant 0, so the boost ignored a real ranking signal.
+        const engagement = Number.isFinite(Number(hit.engagementScore))
+          ? Number(hit.engagementScore)
+          : (Number(hit.likeCount) || 0) * 2
+            + (Number(hit.commentCount) || 0) * 3
+            + (Number(hit.viewCount) || 0) * 0.2;
         const engagementBoost = Math.min(engagementCap, 1 + Math.log10(engagement + 1) * 0.1);
         score *= engagementBoost;
         return { ...hit, score, normalizedScore: hit.normalizedScore };

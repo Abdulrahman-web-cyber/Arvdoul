@@ -54,6 +54,23 @@ export function useUserSettings(uid) {
     setSoundFxEnabled(settings?.notifications?.soundFx !== false);
   }, [settings?.notifications?.soundFx]);
 
+  // Telemetry consent. Both services are imported dynamically so the settings
+  // hook stays out of their module graph, and both default to enabled only
+  // until the signed-in user's real preference is known.
+  const shareUsageData = settings?.privacy?.shareUsageData !== false;
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      import('../services/metricsService.js'),
+      import('../services/crashReportingService.js'),
+    ]).then(([{ default: metricsService }, { crashReportingService }]) => {
+      if (cancelled) return;
+      metricsService.setEnabled(shareUsageData);
+      crashReportingService.setEnabled(shareUsageData);
+    }).catch((err) => __log.warn('[Settings] telemetry consent not applied', err?.message));
+    return () => { cancelled = true; };
+  }, [shareUsageData]);
+
   return settings;
 }
 

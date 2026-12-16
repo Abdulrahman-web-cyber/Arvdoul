@@ -42,9 +42,6 @@ function httpError(code, message) {
   return new functions.https.HttpsError(code, message);
 }
 
-function cleanText(value, max) {
-  return typeof value === 'string' ? value.trim().slice(0, max) : '';
-}
 
 /** Loads the community or throws; returns `{ ref, data }`. */
 async function loadCommunity(communityId) {
@@ -766,6 +763,7 @@ exports.getMyCommunities = functions.https.onCall(async (data, context) => {
 const { awardXpSafe } = require('./xpAward');
 const { logger } = require('./logger');
 const { writeNotification } = require('./notificationWriter');
+const { cleanText } = require('./validation');
 
 const DEFAULT_CHANNELS = [
   { id: 'general', name: 'general', type: 'discussion', description: 'General community discussion', isDefault: true, order: 1 },

@@ -652,7 +652,7 @@ const CreateCommunityScreen = () => {
                     </label>
                     <select aria-label="Slow Mode Delay (seconds)"
                       value={formData.moderation.slowModeDelay}
-                      onChange={(e) => handleNestedChange('moderation', 'slowModeDelay', parseInt(e.target.value))}
+                      onChange={(e) => handleNestedChange('moderation', 'slowModeDelay', parseInt(e.target.value, 10))}
                       className="w-full px-4 py-2 bg-white dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg text-gray-900 dark:text-white"
                     >
                       <option value={5}>5 seconds</option>

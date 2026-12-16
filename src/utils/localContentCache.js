@@ -2078,12 +2078,19 @@ const WARM_PREFIXES_TO_PURGE = [
   'arvdoul_coins_',
 ];
 
+// zustand `persist` stores write un-scoped localStorage keys (they hold the
+// previous account's search history and video state), so they must be removed on
+// sign-out like every warm-cache namespace. Kept exported so a guard can assert
+// that every `persist({ name: 'arvdoul-…' })` store is listed here.
+export const PERSISTED_STORE_KEYS = ['arvdoul-search-store', 'arvdoul-video-store'];
+
 export function purgeDeviceLocalContent() {
   if (typeof window === 'undefined' || !window.localStorage) return;
   const storage = window.localStorage;
   storage.removeItem(LOCAL_POSTS_KEY);
   storage.removeItem(LOCAL_LIKES_KEY);
   storage.removeItem(COMMENTS_STORE_KEY);
+  for (const key of PERSISTED_STORE_KEYS) storage.removeItem(key);
   const prefixedKeys = [];
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);

@@ -449,6 +449,19 @@ jobs:
           src/__tests__/formControlA11yGuard.test.js
           src/__tests__/envTemplateCoverage.test.js
           src/__tests__/publicAssetIntegrity.test.js
+          src/__tests__/alertMetricSourceGuard.test.js
+          src/__tests__/deviceSessionSecurity.test.js
+          src/__tests__/moderationAutoHide.test.js
+          src/__tests__/alertDeliveryGuard.test.js
+          src/__tests__/loadTestHonestyGuard.test.js
+          src/__tests__/telemetryConsentGuard.test.js
+          src/__tests__/retentionSweep.test.js
+          src/__tests__/operationalMetricSourceGuard.test.js
+          src/__tests__/zeroTrustPassV2.test.js
+          src/__tests__/platformScalePassV3.test.js
+          src/__tests__/discoveryUxPassV4.test.js
+          src/__tests__/discoveryReachabilityGuard.test.js
+          src/__tests__/platformPolishPassV5.test.js
 
       # The rules/graph adversarial checks only run against a live emulator.
       # `emulators:exec` boots it and exports FIRESTORE_EMULATOR_HOST for the

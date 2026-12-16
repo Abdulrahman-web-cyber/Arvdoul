@@ -1,13 +1,13 @@
 # ops/prometheus/prometheus.yml
-# Prometheus scrape configuration for Arvdoul.
+# Prometheus scrape + rule evaluation for Arvdoul.
 #
-# Targets:
-#   1. arvdoul-dev (Vite dev server /metrics endpoint) - client-side telemetry.
-#   2. firebase-functions (optional) - add a metrics HTTP function target when
-#      deployed (see docs/OBSERVABILITY.md).
+# Alerts are only a control if something receives them: this file routes to the
+# Alertmanager defined in ops/docker-compose.observability.yml, and
+# `alertMetricSourceGuard.test.js` fails if that wiring disappears.
 #
 # Start with: docker compose -f ops/docker-compose.observability.yml up -d
-# Dashboards: http://localhost:3001 (Grafana, admin/admin)
+# Prometheus: http://localhost:9090 · Alertmanager: http://localhost:9093
+# Grafana:    http://localhost:3001 (admin/admin)
 
 global:
   scrape_interval: 15s
@@ -16,7 +16,13 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
+  # Client-side telemetry from the Vite dev server (`/metrics`).
   - job_name: 'arvdoul-dev'
     metrics_path: /metrics
     scheme: http
@@ -26,12 +32,18 @@ scrape_configs:
           env: 'dev'
           app: 'arvdoul'
 
-  # When the Cloud Functions metrics endpoint is deployed, enable this:
+  # Production: the `systemMetrics` Cloud Function (functions/observability.js).
+  # It answers only with `Authorization: Bearer $METRICS_TOKEN`, so the token is
+  # read from a file instead of being committed. Replace <region>/<project>.
+  #
   # - job_name: 'arvdoul-functions'
-  #   metrics_path: /metrics
+  #   metrics_path: /systemMetrics
   #   scheme: https
+  #   authorization:
+  #     type: Bearer
+  #     credentials_file: /etc/prometheus/metrics_token
   #   static_configs:
-  #     - targets: ['us-central1-<project-id>.cloudfunctions.net']
+  #     - targets: ['<region>-<project-id>.cloudfunctions.net']
   #       labels:
   #         env: 'production'
   #         app: 'arvdoul-functions'

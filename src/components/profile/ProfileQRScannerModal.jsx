@@ -18,6 +18,7 @@ import { memo, useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from 'react-router-dom';
 import jsQR from 'jsqr';
+import { parseQRPayload, describeQRRejection } from '../../utils/qrPayload.js';
 import { X, Camera, Upload, Search, CheckCircle2, AlertCircle, Loader2, ScanLine, RefreshCw, UserCheck } from "lucide-react";
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
@@ -39,6 +40,7 @@ const ProfileQRScannerModal = memo(({
   const viewerId = currentUser?.uid || null;
   const isDark = theme === 'dark';
 
+  const [scanHint, setScanHint] = useState('');
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
@@ -66,58 +68,12 @@ const ProfileQRScannerModal = memo(({
   }, []);
 
   // Parse QR string into target user identifier
-  const parseQRContent = useCallback((rawText) => {
-    if (!rawText) return null;
-    const text = String(rawText).trim();
-    const decode = (val) => {
-      try {
-        return decodeURIComponent(val).replace(/^@/, '').trim();
-      } catch {
-        return String(val).replace(/^@/, '').trim();
-      }
-    };
-
-    // 1. Arvdoul web links: /profile/:id, /profile/public/:id, /passport/:id, /u/:id
-    const routeMatch = text.match(/\/(?:profile(?:\/public)?|passport|u)\/([^?&#/]+)/i);
-    if (routeMatch && routeMatch[1] && routeMatch[1].toLowerCase() !== 'public') {
-      return decode(routeMatch[1]);
-    }
-
-    // 2. Query param uid or u: ?uid=... or &u=...
-    const uidMatch = text.match(/[?&](?:uid|u)=([^&#]+)/i);
-    if (uidMatch && uidMatch[1]) {
-      return decode(uidMatch[1]);
-    }
-
-    // 3. Deep link: arvdoul://user/:id or arvdoul://profile/:id or arvdoul://passport/:id
-    const deepLinkMatch = text.match(/arvdoul:\/\/(?:user|profile|passport)\/([^?&#/]+)/i);
-    if (deepLinkMatch && deepLinkMatch[1]) {
-      return decode(deepLinkMatch[1]);
-    }
-
-    // 4. Global ARV identifier: ARV-XYZ123
-    const arvMatch = text.match(/^ARV-([a-zA-Z0-9_-]+)/i);
-    if (arvMatch && arvMatch[1]) {
-      return arvMatch[1];
-    }
-
-    // 5. Handle starting with @
-    if (text.startsWith('@')) {
-      return text.slice(1).trim();
-    }
-
-    // 6. Direct alphanumeric username/uid
-    if (/^[a-zA-Z0-9_.-]{3,64}$/.test(text)) {
-      return text;
-    }
-
-    return null;
-  }, []);
 
   // Handle successful detection
   const handleDetected = useCallback(async (targetIdOrUsername) => {
     if (isProcessing || !targetIdOrUsername) return;
     setIsProcessing(true);
+    setScanHint('');
     setLookupError(null);
     setScannedResult(null);
     stopCamera();
@@ -207,11 +163,12 @@ const ProfileQRScannerModal = memo(({
         if (detector) {
           const barcodes = await detector.detect(canvas);
           if (barcodes && barcodes.length > 0) {
-            const parsed = parseQRContent(barcodes[0].rawValue);
-            if (parsed) {
-              handleDetected(parsed);
+            const result = parseQRPayload(barcodes[0].rawValue);
+            if (result.ok) {
+              handleDetected(result.target);
               return;
             }
+            setScanHint(describeQRRejection(result.reason));
           }
         }
 
@@ -221,11 +178,14 @@ const ProfileQRScannerModal = memo(({
           inversionAttempts: 'dontInvert',
         });
         if (qrResult?.data) {
-          const parsed = parseQRContent(qrResult.data);
-          if (parsed) {
-            handleDetected(parsed);
+          const result = parseQRPayload(qrResult.data);
+          if (result.ok) {
+            handleDetected(result.target);
             return;
           }
+          // A code we cannot use is not a reason to stop looking: keep the loop
+          // alive and tell the viewer why nothing happened.
+          setScanHint(describeQRRejection(result.reason));
         }
       } catch {
         // Frame scan drop
@@ -235,7 +195,7 @@ const ProfileQRScannerModal = memo(({
     };
 
     animFrameRef.current = requestAnimationFrame(scanFrame);
-  }, [handleDetected, isProcessing, parseQRContent]);
+  }, [handleDetected, isProcessing]);
 
   // Start camera stream
   const startCamera = useCallback(async () => {
@@ -327,12 +287,13 @@ const ProfileQRScannerModal = memo(({
           const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
           const barcodes = await detector.detect(canvas);
           if (barcodes && barcodes.length > 0) {
-            const parsed = parseQRContent(barcodes[0].rawValue);
-            if (parsed) {
+            const result = parseQRPayload(barcodes[0].rawValue);
+            if (result.ok) {
               toast.dismiss(toastId);
-              handleDetected(parsed);
+              handleDetected(result.target);
               return;
             }
+            toast.error(describeQRRejection(result.reason), { id: toastId });
           }
         } catch (e) {
           __log.warn('QR payload parse failed', e?.message);
@@ -345,12 +306,14 @@ const ProfileQRScannerModal = memo(({
         inversionAttempts: 'attemptBoth',
       });
       if (qrResult?.data) {
-        const parsed = parseQRContent(qrResult.data);
-        if (parsed) {
+        const result = parseQRPayload(qrResult.data);
+        if (result.ok) {
           toast.dismiss(toastId);
-          handleDetected(parsed);
+          handleDetected(result.target);
           return;
         }
+        toast.error(describeQRRejection(result.reason), { id: toastId });
+        return;
       }
 
       // If no QR code could be decoded, prompt manual entry
@@ -372,11 +335,11 @@ const ProfileQRScannerModal = memo(({
       toast.error('Please enter a username or Arvdoul ID');
       return;
     }
-    const parsed = parseQRContent(manualInput.trim());
-    if (parsed) {
-      handleDetected(parsed);
+    const result = parseQRPayload(manualInput.trim());
+    if (result.ok) {
+      handleDetected(result.target);
     } else {
-      toast.error('Invalid format. Please enter a valid username or ID');
+      toast.error(describeQRRejection(result.reason));
     }
   };
 
@@ -623,6 +586,11 @@ const ProfileQRScannerModal = memo(({
         )}
 
         {/* Lookup Error Banner */}
+        {scanHint && !scannedResult && !lookupError && (
+          <div className="mx-4 mb-3 rounded-xl bg-amber-500/15 px-3 py-2 text-xs text-amber-200" role="status" aria-live="polite">
+            {scanHint}
+          </div>
+        )}
         {lookupError && !scannedResult && (
           <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-start justify-between gap-2.5 animate-fade-in mb-3">
             <div className="flex items-start gap-2 min-w-0">

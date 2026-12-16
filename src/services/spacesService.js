@@ -214,14 +214,18 @@ class SpacesService {
     if (!hostUser?.uid) {
       throw new Error('Sign in to start a space');
     }
-    log.info('Creating new live space in Firestore', { title, category });
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
+    if (!cleanTitle || cleanTitle.length > 120) {
+      throw new Error('A space needs a title of 1-120 characters.');
+    }
+    log.info('Creating new live space in Firestore', { title: cleanTitle, category });
     const firestore = await getFirestoreInstance();
     const { collection, addDoc } = await import('firebase/firestore');
 
     // Honest host identity: real user fields only; no fabricated names,
     // handles, avatars or "Verified" badges.
     const newSpace = {
-      title,
+      title: cleanTitle,
       category,
       isLive: true,
       startedAt: Date.now(),

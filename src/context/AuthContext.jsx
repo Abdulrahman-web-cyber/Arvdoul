@@ -24,7 +24,7 @@ import { cacheManager } from "../utils/CacheManager.js";
 import { purgeDeviceLocalContent } from "../utils/localContentCache.js";
 import { readWarmProfile, writeWarmProfile } from "../utils/localContentCache.js";
 import { PRIVATE_PROFILE_FIELDS } from "../config/profileContracts.js";
-import { IDENTITY_INFO_FIELDS } from "../services/profileReadModel.js";
+import { IDENTITY_INFO_FIELDS, isPlaceholderName as isPlaceholderProfileName } from "../services/profileReadModel.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
 import { useMessagingStore } from "../store/messagingStore";
 import { useSearchStore } from "../store/searchStore";
@@ -1035,8 +1035,10 @@ export function AuthProvider({ children }) {
               : (step1Data?.firstName || step1Data?.lastName || '');
 
             // If profile has a placeholder name (e.g. User 1234 or Mobile) and step 1 has real name, heal it immediately
-            const isPlaceholderName = !profile.displayName || /^User\s+\d{2,6}$/i.test(profile.displayName) || profile.displayName === 'Mobile' || profile.displayName === profile.phoneNumber;
-            if (hasStep1Names && isPlaceholderName && step1FullName) {
+            const profileNameIsPlaceholder = !profile.displayName
+              || isPlaceholderProfileName(profile.displayName)
+              || profile.displayName === profile.phoneNumber;
+            if (hasStep1Names && profileNameIsPlaceholder && step1FullName) {
               profile.displayName = step1FullName;
               profile.firstName = step1Data.firstName || '';
               profile.lastName = step1Data.lastName || '';

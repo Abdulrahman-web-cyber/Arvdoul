@@ -2253,6 +2253,8 @@ export default function HomeScreen() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
                   className="absolute top-12 left-1/2 -translate-x-1/2 z-50 min-h-[44px] cursor-pointer bg-arvdoul-gradient text-white py-2 px-5 rounded-2xl text-xs font-semibold shadow-lg backdrop-blur-sm"
+                  aria-live="polite"
+                  aria-atomic="true"
                   onClick={insertNewPosts}
                 >
                   {newPostsCount} new post{newPostsCount > 1 ? 's' : ''} – tap to refresh
