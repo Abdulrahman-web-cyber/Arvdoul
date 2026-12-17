@@ -226,7 +226,8 @@ const VideoComments = memo(({
         sortBy,
         targetType,
         expectedCount: expectedCommentsCount > 0 ? expectedCommentsCount : undefined,
-        cacheFirst: reset && !cursor && !silent && expectedCommentsCount === 0,
+        cacheFirst: reset && !cursor && !silent,
+        knownPinnedCommentId: video?.pinnedCommentId ?? null,
         viewerId: viewerUid,
         ...(cursor ? { startAfter: cursor } : {}),
       });

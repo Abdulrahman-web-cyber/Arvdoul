@@ -811,6 +811,7 @@ function CreatePostProvider({ children }) {
       ]);
       return uploadComposerMedia(mediaItems, {
         uid,
+        visibility: stateRef.current?.visibility || 'public',
         storageService,
         signal,
         onItemProgress: (id, percent) =>

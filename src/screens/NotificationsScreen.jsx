@@ -190,12 +190,14 @@ export default function NotificationsScreen() {
   const networkSeqRef = useRef(0);
   const initialMainTabRef = useRef(mainTab);
   const lastNetworkLoadedAtRef = useRef({ uid: null, ts: 0 });
+  const lastPendingReqLoadedAtRef = useRef({ uid: null, ts: 0 });
 
   const prevUidRef = useRef(user?.uid || null);
   useEffect(() => {
     setPendingNetworkAction(null);
     setPendingFollowRequestAction(null);
     lastNetworkLoadedAtRef.current = { uid: null, ts: 0 };
+    lastPendingReqLoadedAtRef.current = { uid: null, ts: 0 };
     if (prevUidRef.current !== (user?.uid || null)) {
       prevUidRef.current = user?.uid || null;
       const nextWarm = user?.uid ? readWarmNotifications(user.uid) : null;
@@ -240,6 +242,9 @@ export default function NotificationsScreen() {
       if (fr.status === 'fulfilled') {
         setFollowRequests(fr.value?.requests || []);
         setFollowRequestsLoaded(true);
+      }
+      if (r.status === 'fulfilled' || fr.status === 'fulfilled') {
+        lastPendingReqLoadedAtRef.current = { uid: targetUid, ts: Date.now() };
       }
     } catch {
       // Non-fatal: full loadNetwork handles error surface on tab open.
@@ -354,17 +359,31 @@ export default function NotificationsScreen() {
         return;
       }
 
+      const hasFreshPending =
+        !force &&
+        lastPendingReqLoadedAtRef.current.uid === targetUid &&
+        Date.now() - lastPendingReqLoadedAtRef.current.ts < 15000;
+
       const svc = getUserService();
       const [f, g, r, fr, recSettled] = await Promise.allSettled([
         svc.getFollowers(targetUid, { limit: 50 }),
         svc.getFollowing(targetUid, { limit: 50 }),
-        svc.getFriendRequests(targetUid, 'received'),
-        svc.getFollowRequests(targetUid),
+        hasFreshPending ? Promise.resolve(null) : svc.getFriendRequests(targetUid, 'received'),
+        hasFreshPending
+          ? Promise.resolve(null)
+          : (typeof svc.getFollowRequests === 'function' ? svc.getFollowRequests(targetUid) : Promise.resolve({ requests: [] })),
         typeof svc.getFriendRecommendations === 'function'
           ? svc.getFriendRecommendations(targetUid, 6)
           : Promise.resolve({ success: false, recommendations: [] }),
       ]);
       if (seq !== networkSeqRef.current) return;
+      if (
+        f.status === 'rejected' &&
+        g.status === 'rejected' &&
+        (!hasFreshPending && r.status === 'rejected' && fr.status === 'rejected')
+      ) {
+        throw new Error('Could not reach your network right now. Please try again.');
+      }
       const recResult = recSettled.status === 'fulfilled' ? recSettled.value : { recommendations: [] };
       const recList = recResult?.recommendations || [];
       setRecommended(recList);
@@ -403,34 +422,39 @@ export default function NotificationsScreen() {
       }
       setFollowStates(preHydrated);
 
-      if (r.status === 'fulfilled') {
-        setRequests(Array.isArray(r.value) ? r.value : r.value.requests || []);
-        setRequestsLoaded(true);
-      } else {
-        setRequests([]);
-      }
+      if (!hasFreshPending) {
+        if (r.status === 'fulfilled' && r.value !== null) {
+          setRequests(Array.isArray(r.value) ? r.value : r.value.requests || []);
+          setRequestsLoaded(true);
+        } else if (r.status === 'rejected') {
+          setRequests([]);
+        }
 
-      const rawFollowRequests = fr.status === 'fulfilled' ? (fr.value?.requests || []) : [];
-      setFollowRequests(rawFollowRequests);
-      if (fr.status === 'fulfilled') setFollowRequestsLoaded(true);
-      const unhydratedFollowIds = rawFollowRequests
-        .filter((item) => !item?.fromUser && item?.fromUserId)
-        .map((item) => item.fromUserId);
-      if (unhydratedFollowIds.length) {
-        try {
-          const profiles = await socialGraphService.hydrateProfiles(
-            unhydratedFollowIds,
-            { viewerId: targetUid }
-          );
-          if (seq !== networkSeqRef.current) return;
-          const byId = new Map(profiles.map((p) => [p.uid || p.id, p]));
-          setFollowRequests(rawFollowRequests.map((item) => ({
-            ...item,
-            fromUser: item.fromUser || byId.get(item.fromUserId) || null,
-          })));
-        } catch (err) {
-          if (seq === networkSeqRef.current) {
-            __log.warn('[Notifications] follow-request profile hydration failed', err?.message);
+        const rawFollowRequests = fr.status === 'fulfilled' && fr.value !== null ? (fr.value?.requests || []) : [];
+        if (fr.status === 'fulfilled' && fr.value !== null) {
+          setFollowRequests(rawFollowRequests);
+          setFollowRequestsLoaded(true);
+          lastPendingReqLoadedAtRef.current = { uid: targetUid, ts: Date.now() };
+          const unhydratedFollowIds = rawFollowRequests
+            .filter((item) => !item?.peerProfile && !item?.fromUser && item?.fromUserId)
+            .map((item) => item.fromUserId);
+          if (unhydratedFollowIds.length) {
+            try {
+              const profiles = await socialGraphService.hydrateProfiles(
+                unhydratedFollowIds,
+                { viewerId: targetUid }
+              );
+              if (seq !== networkSeqRef.current) return;
+              const byId = new Map(profiles.map((p) => [p.uid || p.id, p]));
+              setFollowRequests(rawFollowRequests.map((item) => ({
+                ...item,
+                fromUser: item.fromUser || byId.get(item.fromUserId) || null,
+              })));
+            } catch (err) {
+              if (seq === networkSeqRef.current) {
+                __log.warn('[Notifications] follow-request profile hydration failed', err?.message);
+              }
+            }
           }
         }
       }
@@ -1620,7 +1644,7 @@ export default function NotificationsScreen() {
               ? "bg-[#F6F8FC]/90 border-slate-200"
               : "bg-[#F6F8FC] border-slate-200"
       )}>
-        <div className="max-w-2xl mx-auto">
+        <div className="max-w-3xl mx-auto">
           {!hasTopAppBar && (
             <div className="flex items-center justify-between gap-3 mb-2">
               <div className="flex items-center gap-2 text-xs">
@@ -1900,7 +1924,7 @@ export default function NotificationsScreen() {
                       }
                     }}
                     className={cn(
-                      "min-h-[44px] sm:min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer border",
+                      "min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer border",
                       isActive
                         ? isDark
                           ? "bg-purple-500/15 text-purple-200 border-purple-400/30"
@@ -1934,7 +1958,7 @@ export default function NotificationsScreen() {
                     key={nt.id}
                     onClick={() => setNetworkTab(nt.id)}
                     className={cn(
-                      "min-h-[44px] sm:min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer border",
+                      "min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer border",
                       isActive
                         ? isDark
                           ? "bg-purple-500/15 text-purple-200 border-purple-400/30"
@@ -1965,7 +1989,7 @@ export default function NotificationsScreen() {
                 title="Refresh network"
                 aria-label="Refresh network"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] rounded-xl flex items-center justify-center transition-colors ml-auto shrink-0 cursor-pointer",
+                  "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors ml-auto shrink-0 cursor-pointer",
                   isDark ? "text-slate-400 hover:text-white bg-white/[0.04]" : "text-slate-600 hover:text-slate-900 bg-white border border-slate-200"
                 )}
               >
@@ -1977,7 +2001,7 @@ export default function NotificationsScreen() {
       </div>
 
       {/* Main Content Area */}
-      <main className="max-w-2xl mx-auto px-4 pt-4 space-y-6">
+      <main className="max-w-3xl mx-auto px-4 pt-4 space-y-6">
         {mainTab === 'network' ? (
           <div className="space-y-4">
             {networkLoading && (
@@ -2057,7 +2081,7 @@ export default function NotificationsScreen() {
                             type="button"
                             onClick={() => handleNetworkRequest(reqId, true)}
                             disabled={pendingNetworkAction === reqId}
-                            className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             Accept
@@ -2067,7 +2091,7 @@ export default function NotificationsScreen() {
                             onClick={() => handleNetworkRequest(reqId, false)}
                             disabled={pendingNetworkAction === reqId}
                             className={cn(
-                              "min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
+                              "min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
                               isDark ? "border-white/15 hover:bg-white/5 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
                             )}
                           >
@@ -2129,6 +2153,7 @@ export default function NotificationsScreen() {
                           >
                             <p className="font-semibold text-sm truncate">{reqName}</p>
                             <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                              {reqUser.username ? `@${reqUser.username} · ` : ''}
                               {reqUser.bio || 'Requested to follow you'}
                             </p>
                           </button>
@@ -2138,7 +2163,7 @@ export default function NotificationsScreen() {
                             type="button"
                             onClick={() => handleFollowRequestAction(req, true)}
                             disabled={busy}
-                            className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             Approve
@@ -2148,7 +2173,7 @@ export default function NotificationsScreen() {
                             onClick={() => handleFollowRequestAction(req, false)}
                             disabled={busy}
                             className={cn(
-                              "min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
+                              "min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
                               isDark ? "border-white/15 hover:bg-white/5 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
                             )}
                           >
@@ -2205,8 +2230,12 @@ export default function NotificationsScreen() {
                             className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           >
                             <p className="font-semibold text-sm truncate">{fName}</p>
-                            {fUser.bio && (
-                              <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>{fUser.bio}</p>
+                            {(fUser.username || fUser.bio) && (
+                              <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                                {fUser.username ? `@${fUser.username}` : ''}
+                                {fUser.username && fUser.bio ? ' · ' : ''}
+                                {fUser.bio || ''}
+                              </p>
                             )}
                           </button>
                         </div>
@@ -2223,7 +2252,7 @@ export default function NotificationsScreen() {
                             }}
                             disabled={rowStatus === 'loading'}
                             className={cn(
-                              "min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer",
+                              "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer",
                               state.isFollowing
                                 ? isDark
                                   ? "bg-white/10 text-slate-200 hover:bg-white/15"
@@ -2294,8 +2323,12 @@ export default function NotificationsScreen() {
                             className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           >
                             <p className="font-semibold text-sm truncate">{gName}</p>
-                            {gUser.bio && (
-                              <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>{gUser.bio}</p>
+                            {(gUser.username || gUser.bio) && (
+                              <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                                {gUser.username ? `@${gUser.username}` : ''}
+                                {gUser.username && gUser.bio ? ' · ' : ''}
+                                {gUser.bio || ''}
+                              </p>
                             )}
                           </button>
                         </div>
@@ -2308,7 +2341,7 @@ export default function NotificationsScreen() {
                             }}
                             disabled={networkActionState[gId] === 'loading'}
                             className={cn(
-                              "min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer border",
+                              "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer border",
                               isDark
                                 ? "bg-white/[0.06] border-white/10 hover:bg-red-500/15 hover:text-red-300 hover:border-red-500/30 text-slate-200"
                                 : "bg-slate-100 border-slate-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-700"
@@ -2369,6 +2402,7 @@ export default function NotificationsScreen() {
                         >
                           <p className="font-semibold text-sm truncate">{rName}</p>
                           <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                            {rUser.username ? `@${rUser.username} · ` : ''}
                             {rUser.bio || 'Suggested creator'}
                           </p>
                         </button>
@@ -2385,7 +2419,7 @@ export default function NotificationsScreen() {
                         }}
                         disabled={actionStatus === 'loading'}
                         className={cn(
-                          "min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer",
+                          "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer",
                           actionStatus === 'requested' || actionStatus === 'connected' || actionStatus === 'following'
                             ? isDark
                               ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
@@ -2656,23 +2690,25 @@ export default function NotificationsScreen() {
                                     <>
                                       <button
                                         type="button"
+                                        disabled={Boolean(pendingNetworkAction)}
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           handleFriendRequest(item.id, 'accepted', item.user, item.requestId);
                                         }}
-                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                                         style={{ background: BRAND_GRADIENT }}
                                       >
                                         Accept
                                       </button>
                                       <button
                                         type="button"
+                                        disabled={Boolean(pendingNetworkAction)}
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           handleFriendRequest(item.id, 'declined', item.user, item.requestId);
                                         }}
                                         className={cn(
-                                          "min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                                          "min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
                                           isDark ? "border-white/15 hover:bg-white/10 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
                                         )}
                                       >
@@ -2701,23 +2737,25 @@ export default function NotificationsScreen() {
                                     <>
                                       <button
                                         type="button"
+                                        disabled={Boolean(pendingFollowRequestAction)}
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           handleFollowRequestFromAlert(item.id, true, item.user, item.requestId);
                                         }}
-                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                                         style={{ background: BRAND_GRADIENT }}
                                       >
                                         Approve
                                       </button>
                                       <button
                                         type="button"
+                                        disabled={Boolean(pendingFollowRequestAction)}
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           handleFollowRequestFromAlert(item.id, false, item.user, item.requestId);
                                         }}
                                         className={cn(
-                                          "min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                                          "min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
                                           isDark ? "border-white/15 hover:bg-white/10 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
                                         )}
                                       >
@@ -2832,7 +2870,8 @@ export default function NotificationsScreen() {
                               {item.unread && (
                                 <span
                                   aria-label="Unread notification"
-                                  className="w-2 h-2 rounded-full bg-purple-500 shrink-0"
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ background: BRAND_GRADIENT }}
                                 />
                               )}
 

@@ -339,6 +339,28 @@ export async function callFunction(functionName, data = {}) {
       throw firstErr;
     }
   } catch (error) {
+    if (functionName === FUNCTIONS.SCRAPE_LINK && isCallableUnavailableError(error) && data?.url) {
+      try {
+        const { getAuthInstance } = await import('../firebase/firebase.js');
+        const auth = await getAuthInstance().catch(() => null);
+        const token = await auth?.currentUser?.getIdToken?.().catch(() => null);
+        if (token && typeof fetch === 'function') {
+          const resp = await fetch('/api/link-preview', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ url: data.url }),
+          });
+          if (resp.ok) {
+            return await resp.json();
+          }
+        }
+      } catch (fallbackErr) {
+        logger.debug('[callableService] /api/link-preview fallback failed', { error: fallbackErr?.message });
+      }
+    }
     if (isCallableUnavailableError(error)) {
       logger.warn(`[callableService] Function ${functionName} unavailable`, {
         code: error?.code || null,

@@ -1491,7 +1491,10 @@ class SocialGraphService {
       try {
         // Overlap hidden-author resolution with the edge list read (deduped via inflight/cache).
         const hiddenPrefetch = viewerId && !isSafetyList
-          ? this.getHiddenAuthorIds(viewerId).catch(() => null)
+          ? this.getHiddenAuthorIds(viewerId).then(
+              (set) => ({ ok: true, set }),
+              (err) => ({ ok: false, err })
+            )
           : null;
         const page = await this.listEdges(userId, kind, { limit, cursor });
         const { ids, hasMore, nextCursor } = page;
@@ -1500,8 +1503,9 @@ class SocialGraphService {
         // leaks the account. The safety-management lists (`blocked`/`muted`/
         // `restricted`) are the exception: hiding a blocked user there would make
         // the block impossible to review or lift.
-        const hidden = viewerId && !isSafetyList ? await this.getHiddenAuthorIds(viewerId) : null;
-        void hiddenPrefetch;
+        const hiddenRes = hiddenPrefetch ? await hiddenPrefetch : null;
+        if (hiddenRes && !hiddenRes.ok) throw hiddenRes.err;
+        const hidden = hiddenRes ? hiddenRes.set : null;
         const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;
         const connections = await this.hydrateProfiles(visibleIds, { viewerId, withPresence: Boolean(withPresence) });
         return { success: true, connections, hasMore, nextCursor, count: connections.length };

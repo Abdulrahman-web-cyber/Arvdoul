@@ -1,63 +1,52 @@
-/**
- * src/utils/notificationText.js
- *
- * Composes aggregated notification strings from the stored actor list
- * (`actors`, `actorCount`, `lastActorName`) so multi-actor notifications
- * ("Alice and 3 others liked your post") stay accurate even as more people
- * interact with the same item.
- */
+// src/utils/notificationText.js
+// Composes render-time sentence copy for aggregated social notifications without
+// storing mutable actor names inside notification documents.
 
-const AGGREGATED_ACTION_BY_TYPE = {
-  post_like: 'liked your post',
+import { resolveActorName } from '../services/profileReadModel.js';
+
+const ACTION_PHRASES = {
   like: 'liked your post',
-  post_reaction: 'reacted to your post',
+  post_like: 'liked your post',
+  story_like: 'liked your Vibe',
+  vibe_like: 'liked your Vibe',
   reaction: 'reacted to your post',
   comment: 'commented on your post',
   post_comment: 'commented on your post',
-  reply: 'replied to your comment',
-  comment_reply: 'replied to your comment',
-  follow: 'started following you',
-  follow_request: 'requested to follow you',
-  vibe_reaction: 'reacted to your vibe',
-  story_reply: 'replied to your vibe',
-  vibe_reply: 'replied to your vibe',
-  repost: 'shared your post',
-  share: 'shared your post',
-  coin_gift: 'sent you a gift',
   mention: 'mentioned you',
+  tag: 'tagged you',
+  follow: 'started following you',
 };
 
-export function formatNotificationActors(notification) {
-  if (!notification || typeof notification !== 'object') return '';
-  const actors = Array.isArray(notification.actors)
-    ? notification.actors.filter((a) => a && (a.name || a.displayName || a.username))
-    : [];
-  const totalCount = Math.max(Number(notification.actorCount) || 0, actors.length);
-  if (totalCount <= 1) return '';
-
-  const latestActor = actors.length > 0 ? actors[actors.length - 1] : null;
-  const leadName =
-    notification.lastActorName ||
-    latestActor?.name ||
-    latestActor?.displayName ||
-    latestActor?.username ||
-    notification.senderName ||
-    notification.metadata?.senderName ||
-    'Someone';
-
-  const type = String(notification.type || '').toLowerCase();
-  const verb = AGGREGATED_ACTION_BY_TYPE[type] || '';
-  const othersCount = totalCount - 1;
-  const othersText = othersCount === 1 ? '1 other' : `${othersCount.toLocaleString()} others`;
-
-  if (othersCount === 1 && actors.length >= 2) {
-    const prevName = actors[actors.length - 2]?.name || actors[actors.length - 2]?.displayName;
-    if (prevName && prevName !== leadName) {
-      return verb ? `${leadName} and ${prevName} ${verb}` : `${leadName} and ${prevName}`;
-    }
-  }
-
-  return verb ? `${leadName} and ${othersText} ${verb}` : `${leadName} and ${othersText}`;
+function getActorLabel(actor) {
+  if (!actor) return 'Someone';
+  if (typeof actor === 'string') return actor.trim() || 'Someone';
+  return resolveActorName([actor.name, actor.displayName, actor.username], actor.id || '');
 }
 
-export default formatNotificationActors;
+/**
+ * Formats an aggregated notification's actor summary (e.g. "Alice and 3 others liked your post").
+ * Returns null for single-actor or non-aggregated notifications so callers fall back to `body`/`message`.
+ */
+export function formatNotificationActors(notification) {
+  if (!notification || typeof notification !== 'object') return null;
+
+  const actors = Array.isArray(notification.actors) ? notification.actors.filter(Boolean) : [];
+  const totalCount = Math.max(Number(notification.actorCount) || 0, actors.length);
+  if (totalCount <= 1 || actors.length === 0) return null;
+
+  const action = ACTION_PHRASES[notification.type] || 'interacted with your content';
+  const latest = actors[actors.length - 1];
+  const latestName = getActorLabel(latest);
+
+  if (totalCount === 2 && actors.length >= 2) {
+    const previousName = getActorLabel(actors[actors.length - 2]);
+    return `${latestName} and ${previousName} ${action}`;
+  }
+
+  const othersCount = Math.max(1, totalCount - 1);
+  return `${latestName} and ${othersCount} ${othersCount === 1 ? 'other' : 'others'} ${action}`;
+}
+
+export default {
+  formatNotificationActors,
+};

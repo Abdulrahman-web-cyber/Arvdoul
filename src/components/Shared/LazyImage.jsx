@@ -8,7 +8,7 @@
 //   - an `aspectRatio` (e.g. '16 / 9', '1 / 1') reserves the box up-front;
 //   - a missing or broken source renders an honest neutral placeholder.
 
-import { useState, useEffect, forwardRef } from 'react';
+import { useState, useEffect, useRef, forwardRef } from 'react';
 import { ImageOff } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
@@ -19,6 +19,11 @@ import {
   prefetchImage,
 } from '../../utils/mediaCache.js';
 import { settingsService } from '../../services/settingsService.js';
+import {
+  isSupabaseStorageUrl,
+  isSignedUrlExpiringSoon,
+  resolveMediaUrl,
+} from '../../services/supabaseMediaClient.js';
 
 function Placeholder({ className, wrapperClassName }) {
   return (
@@ -49,10 +54,50 @@ export const LazyImage = forwardRef(function LazyImage({
   onLoad,
   ...rest
 }, ref) {
-  const [failed, setFailed] = useState(() => Boolean(src && isImageRecentlyFailed(src)));
+  const needsAsyncResolve = Boolean(
+    src && (String(src).startsWith('supabase://') || isSignedUrlExpiringSoon(src))
+  );
+  const [resolvedSrc, setResolvedSrc] = useState(() => (needsAsyncResolve ? '' : (src || '')));
+  const [failed, setFailed] = useState(() => Boolean(src && !needsAsyncResolve && isImageRecentlyFailed(src)));
+  const retriedRef = useRef(false);
 
   useEffect(() => {
-    setFailed(Boolean(src && isImageRecentlyFailed(src)));
+    let active = true;
+    retriedRef.current = false;
+
+    if (!src) {
+      setResolvedSrc('');
+      setFailed(false);
+      return undefined;
+    }
+
+    const shouldResolve = String(src).startsWith('supabase://') || isSignedUrlExpiringSoon(src);
+    if (!shouldResolve) {
+      setResolvedSrc(src);
+      setFailed(Boolean(isImageRecentlyFailed(src)));
+      return undefined;
+    }
+
+    setFailed(false);
+    resolveMediaUrl(src)
+      .then((fresh) => {
+        if (!active) return;
+        const nextUrl = fresh || (String(src).startsWith('http') ? src : '');
+        setResolvedSrc(nextUrl);
+        if (!nextUrl) setFailed(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        if (String(src).startsWith('http')) {
+          setResolvedSrc(src);
+        } else {
+          setFailed(true);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, [src]);
 
   useEffect(() => {
@@ -60,6 +105,7 @@ export const LazyImage = forwardRef(function LazyImage({
       return undefined;
     }
     const handleOnline = () => {
+      retriedRef.current = false;
       setFailed(false);
     };
     window.addEventListener('online', handleOnline, { once: true });
@@ -67,7 +113,8 @@ export const LazyImage = forwardRef(function LazyImage({
   }, [failed, src]);
 
   useEffect(() => {
-    if (!src || !priority || isImageCached(src)) return;
+    const activeSrc = resolvedSrc || src;
+    if (!activeSrc || String(activeSrc).startsWith('supabase://') || !priority || isImageCached(activeSrc)) return;
     let uid = null;
     try {
       uid = typeof window !== 'undefined'
@@ -79,8 +126,8 @@ export const LazyImage = forwardRef(function LazyImage({
     const autoDownloadPref = uid
       ? (settingsService.getCachedSettings(uid)?.messaging?.mediaAutoDownload || 'always')
       : 'always';
-    void prefetchImage(src, { autoDownloadPref });
-  }, [src, priority]);
+    void prefetchImage(activeSrc, { autoDownloadPref });
+  }, [resolvedSrc, src, priority]);
 
   const resolvedFallback =
     fallback !== undefined ? fallback : <Placeholder className={className} wrapperClassName={wrapperClassName} />;
@@ -89,14 +136,45 @@ export const LazyImage = forwardRef(function LazyImage({
     return resolvedFallback;
   }
 
+  if (!resolvedSrc) {
+    return (
+      <div
+        className={cn('bg-slate-200/40 dark:bg-white/5 animate-pulse', wrapperClassName, className)}
+        style={aspectRatio ? { aspectRatio } : undefined}
+        aria-hidden="true"
+      />
+    );
+  }
+
   const handleLoad = (event) => {
     const img = event?.currentTarget;
-    markImageCached(src, { width: img?.naturalWidth || 0, height: img?.naturalHeight || 0 });
+    markImageCached(resolvedSrc, { width: img?.naturalWidth || 0, height: img?.naturalHeight || 0 });
     onLoad?.(event);
   };
 
   const handleError = (event) => {
-    markImageFailed(src);
+    const candidate = resolvedSrc || src;
+    if (!retriedRef.current && candidate && isSupabaseStorageUrl(candidate)) {
+      retriedRef.current = true;
+      resolveMediaUrl(src, { forceRefresh: true })
+        .then((fresh) => {
+          if (fresh && fresh !== candidate) {
+            setResolvedSrc(fresh);
+            return;
+          }
+          markImageFailed(candidate);
+          setFailed(true);
+          onError?.(event);
+        })
+        .catch(() => {
+          markImageFailed(candidate);
+          setFailed(true);
+          onError?.(event);
+        });
+      return;
+    }
+
+    markImageFailed(candidate);
     setFailed(true);
     onError?.(event);
   };
@@ -106,7 +184,7 @@ export const LazyImage = forwardRef(function LazyImage({
   const image = (
     <img
       ref={ref}
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       loading={loading}
       decoding={decoding}

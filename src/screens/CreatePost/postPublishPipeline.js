@@ -490,6 +490,7 @@ export async function executePostPublish({
     const firestoreService = services?.firestore || getFirestoreService();
     const uploadedMedia = await uploadComposerMedia(current.mediaItems || [], {
       uid: userNow.uid,
+      visibility: current.visibility || 'public',
       storageService: services?.storage,
       onItemProgress: onMediaItemProgress,
       onBatchProgress: onMediaBatchProgress,
@@ -794,6 +795,7 @@ export async function executePostPublish({
     } else {
       const uploadedMedia = await uploadComposerMedia(current.mediaItems || [], {
         uid: userNow.uid,
+        visibility: current.visibility || 'public',
         storageService: services?.storage,
         onItemProgress: onMediaItemProgress,
         onBatchProgress: onMediaBatchProgress,

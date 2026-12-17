@@ -1932,7 +1932,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               type="button"
               onClick={() => navigate('/perks')}
               className={cn(
-                "min-h-[40px] px-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:underline",
+                "min-h-[44px] px-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:underline rounded-lg",
                 isDark ? "text-purple-400" : "text-purple-700"
               )}
             >
@@ -1973,7 +1973,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setSearchQuery('')}
-                className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1994,7 +1994,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Clear connection filter"
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] -mr-1.5 flex items-center justify-center rounded-xl hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>

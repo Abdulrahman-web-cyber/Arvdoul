@@ -1949,7 +1949,7 @@ export default function StoriesScreen() {
                   aria-label="Clear search"
                   onClick={() => setSearchQuery('')}
                   className={cn(
-                    'min-w-[40px] min-h-[40px] -mr-2 rounded-full flex items-center justify-center cursor-pointer transition-colors',
+                    'min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center cursor-pointer transition-colors',
                     isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
                   )}
                 >
@@ -1993,7 +1993,7 @@ export default function StoriesScreen() {
         {hasTopAppBar && isOffline && (
           <span
             className={cn(
-              'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0',
+              'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold shrink-0',
               isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
             )}
           >

@@ -1864,9 +1864,18 @@ export const TopAppBar = ({
                       className="w-4 h-4 absolute left-3 pointer-events-none"
                       style={{ color: tokens.iconSecondary }}
                     />
-                    <input aria-label="Search Arvdoul posts, creators, tags..."
+                    <input
+                      id="arvdoul-topbar-search-input"
+                      aria-label="Search Arvdoul posts, creators, tags..."
+                      aria-keyshortcuts="/"
                       type="text"
                       value={searchQuery}
+                      onFocus={() => {
+                        window.dispatchEvent(new CustomEvent("arvdoul:search_input_focus"));
+                      }}
+                      onBlur={() => {
+                        window.dispatchEvent(new CustomEvent("arvdoul:search_input_blur"));
+                      }}
                       onChange={(e) => {
                         const val = e.target.value;
                         setSearchQuery(val);
@@ -1885,10 +1894,10 @@ export const TopAppBar = ({
                       placeholder="Search Arvdoul posts, creators, tags..."
                       autoFocus={false}
                       className={cn(
-                        "w-full h-10 sm:h-11 pl-9 pr-10 py-1.5 rounded-full text-sm outline-none transition-all",
+                        "w-full h-10 sm:h-11 pl-9 pr-10 py-1.5 rounded-2xl text-sm outline-none transition-all border",
                         isDark
-                          ? "bg-white/[0.08] text-white placeholder-white/40 focus:bg-white/[0.12]"
-                          : "bg-black/[0.05] text-gray-900 placeholder-black/40 focus:bg-black/[0.08]"
+                          ? "bg-white/[0.07] border-white/10 text-white placeholder-white/45 focus:bg-white/[0.11] focus:border-arvdoul-purple"
+                          : "bg-slate-100/80 border-slate-200/80 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-arvdoul-purple"
                       )}
                     />
                     {searchQuery && (

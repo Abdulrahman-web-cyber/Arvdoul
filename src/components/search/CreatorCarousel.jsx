@@ -2,16 +2,16 @@
 
 import { memo, useCallback, useRef } from "react";
 import { motion } from 'framer-motion';
-import { Award, Users, Loader2, ChevronLeft, ChevronRight, UserPlus, UserCheck, Clock } from 'lucide-react';
+import { CheckCircle2, Users, Loader2, ChevronLeft, ChevronRight, UserPlus, UserCheck, Clock, MapPin } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { cn, formatCount } from '../../lib/searchUtils';
-import { brandRgba } from '../../design-system/tokens.js';
-import { pickHandle, resolveActorName } from '../../services/profileReadModel.js';
+import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { pickHandle, resolveActorName, resolveVerifiedFlag } from '../../services/profileReadModel.js';
 import ProfileAvatar from '../profile/ProfileAvatar';
 
 /**
- * Creator Carousel Component
+ * Creator Carousel Component — Horizontal Discovery Rail
  */
 const CreatorCarousel = memo(({
   creators = [],
@@ -28,29 +28,32 @@ const CreatorCarousel = memo(({
   const scrollRef = useRef(null);
 
   const scrollLeft = useCallback(() => {
-    scrollRef.current?.scrollBy({ left: -220, behavior: 'smooth' });
+    scrollRef.current?.scrollBy({ left: -240, behavior: 'smooth' });
   }, []);
 
   const scrollRight = useCallback(() => {
-    scrollRef.current?.scrollBy({ left: 220, behavior: 'smooth' });
+    scrollRef.current?.scrollBy({ left: 240, behavior: 'smooth' });
   }, []);
 
   return (
-    <div className="mb-6">
-      <div className="flex items-center justify-between mb-4 px-1">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl flex items-center justify-center bg-arvdoul-gradient shadow-sm">
-            <Users className="w-5 h-5 text-white" />
+    <section aria-label={title} className="mb-6">
+      <div className="flex items-center justify-between mb-3 px-0.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0"
+            style={{ background: BRAND_GRADIENT }}
+          >
+            <Users className="w-4 h-4" aria-hidden="true" />
           </div>
           <h2 className={cn(
-            'text-xl font-bold',
+            'text-base sm:text-lg font-bold tracking-tight truncate',
             isDark ? 'text-white' : 'text-slate-900'
           )}>
             {title}
           </h2>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-1.5 shrink-0">
           <ArrowButton direction="left" onClick={scrollLeft} isDark={isDark} blurEnabled={blurEnabled} />
           <ArrowButton direction="right" onClick={scrollRight} isDark={isDark} blurEnabled={blurEnabled} />
         </div>
@@ -58,7 +61,7 @@ const CreatorCarousel = memo(({
 
       <div
         ref={scrollRef}
-        className="flex gap-4 overflow-x-auto snap-x snap-mandatory scrollbar-hide pb-1"
+        className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory scrollbar-hide pb-2"
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
         {loading ? (
@@ -88,7 +91,7 @@ const CreatorCarousel = memo(({
           })
         )}
       </div>
-    </div>
+    </section>
   );
 });
 
@@ -99,9 +102,11 @@ const ArrowButton = memo(({ direction, onClick, isDark, blurEnabled }) => (
     type="button"
     onClick={onClick}
     className={cn(
-      'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center border shadow-sm transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+      'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
       blurEnabled && isDark && 'backdrop-blur-md',
-      isDark ? 'border-white/15 bg-white/10 hover:bg-white/20 text-white' : 'border-slate-200 bg-white hover:bg-slate-100 text-slate-700'
+      isDark
+        ? 'border-white/12 bg-white/[0.06] hover:bg-white/[0.12] text-white'
+        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-sm'
     )}
     aria-label={`Scroll ${direction}`}
   >
@@ -126,6 +131,7 @@ const CreatorCard = memo(({
   const creatorId = creator.id || creator.uid;
   const displayName = resolveActorName([creator.displayName, creator.name, creator.username], creatorId);
   const handle = pickHandle([creator.username, creator.handle]);
+  const isVerified = resolveVerifiedFlag(creator);
 
   const handleFollow = useCallback((e) => {
     e.stopPropagation();
@@ -152,11 +158,11 @@ const CreatorCard = memo(({
     <motion.div
       role="button"
       tabIndex={0}
-      initial={motionEnabled ? { opacity: 0, y: 14 } : false}
+      initial={motionEnabled ? { opacity: 0, y: 10 } : false}
       animate={{ opacity: 1, y: 0 }}
-      transition={motionEnabled ? { delay: index * 0.04 } : { duration: 0 }}
-      whileHover={motionEnabled ? { y: -4 } : undefined}
-      whileTap={motionEnabled ? { scale: 0.98 } : undefined}
+      transition={motionEnabled ? { delay: Math.min(index, 8) * 0.03 } : { duration: 0 }}
+      whileHover={motionEnabled ? { y: -2 } : undefined}
+      whileTap={motionEnabled ? { scale: 0.99 } : undefined}
       onClick={(e) => {
         if (e.target instanceof Element && e.target.closest('button, a')) return;
         handleClick();
@@ -168,14 +174,14 @@ const CreatorCard = memo(({
         }
       }}
       className={cn(
-        'flex-shrink-0 w-[192px] h-[252px] rounded-3xl overflow-hidden focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+        'flex-shrink-0 w-[198px] sm:w-[210px] rounded-2xl overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
         blurEnabled && 'backdrop-blur-2xl',
-        'border snap-start cursor-pointer transition-shadow duration-300',
+        'border snap-start cursor-pointer transition-all duration-200',
         isDark
-          ? blurEnabled ? 'bg-white/[0.06] border-white/12' : 'bg-[#09102E] border-white/12'
-          : 'bg-white border-slate-200 shadow-sm hover:shadow-md'
+          ? blurEnabled ? 'bg-white/[0.05] border-white/10 hover:border-white/20' : 'bg-[#080F2D] border-white/10'
+          : 'bg-white border-slate-200/90 shadow-sm hover:shadow-md'
       )}
-      style={isDark ? { boxShadow: `0 20px 56px -18px ${brandRgba(0.16)}` } : undefined}
+      style={isDark ? { boxShadow: `0 18px 44px -20px ${brandRgba(0.2)}` } : undefined}
     >
       <div className="h-full flex flex-col p-4">
         <div className="flex justify-center mb-3">
@@ -183,8 +189,8 @@ const CreatorCard = memo(({
             src={creator.photoURL || creator.avatar}
             name={displayName}
             userId={creatorId}
-            size={72}
-            isVerified={creator.isVerified}
+            size={68}
+            isVerified={isVerified}
             hasStory={hasStory}
             hasUnseen={Boolean(vibeRing?.hasUnseen)}
             onStoryPress={hasStory && onStoryPress && creatorId ? () => onStoryPress(creatorId) : undefined}
@@ -193,42 +199,40 @@ const CreatorCard = memo(({
         </div>
 
         <div className="flex-1 text-center min-w-0">
-          <div className="flex items-center justify-center gap-1.5 mb-1">
+          <div className="flex items-center justify-center gap-1 mb-0.5">
             <h3 className={cn(
-              'font-bold text-base truncate max-w-full',
+              'font-bold text-sm truncate max-w-full',
               isDark ? 'text-white' : 'text-slate-900'
             )}>
               {displayName}
             </h3>
-            {creator.isVerified && (
-              <Award className="w-4 h-4 text-blue-400 flex-shrink-0" />
+            {isVerified && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 flex-shrink-0" aria-label="Verified" />
             )}
           </div>
 
-          {handle ? (
-            <p className={cn(
-              'text-xs mb-2 truncate',
-              isDark ? 'text-slate-400' : 'text-slate-500'
-            )}>
-              @{handle}
-            </p>
-          ) : creator.creatorCategory ? (
-            <p className={cn(
-              'text-xs mb-2 truncate',
-              isDark ? 'text-slate-400' : 'text-slate-500'
-            )}>
-              {creator.creatorCategory}
-            </p>
-          ) : (
-            <div className="h-4 mb-2" aria-hidden="true" />
-          )}
-
           <p className={cn(
-            'text-xs tabular-nums',
+            'text-xs mb-1.5 truncate min-h-[16px]',
             isDark ? 'text-slate-400' : 'text-slate-500'
           )}>
-            {formatCount(creator.followers ?? creator.followerCount)} followers
+            {handle ? `@${handle}` : (creator.creatorCategory || creator.profession || '')}
           </p>
+
+          <div className={cn(
+            'flex items-center justify-center gap-1.5 text-xs tabular-nums mb-3',
+            isDark ? 'text-slate-400' : 'text-slate-500'
+          )}>
+            <span>{formatCount(creator.followers ?? creator.followerCount)} followers</span>
+            {creator.location && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-0.5 truncate max-w-[82px]">
+                  <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{creator.location}</span>
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
         <button
@@ -237,22 +241,22 @@ const CreatorCard = memo(({
           onClick={handleFollow}
           aria-label={`${followLabel} ${displayName || 'creator'}`}
           className={cn(
-            'w-full min-h-[44px] py-2 px-3 rounded-full font-semibold text-sm whitespace-nowrap flex items-center justify-center gap-1.5 disabled:opacity-60',
-            'transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+            'w-full min-h-[44px] py-2 px-3 rounded-xl font-semibold text-xs whitespace-nowrap flex items-center justify-center gap-1.5 disabled:opacity-60',
+            'transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
             creator.isFollowing || isRequested
               ? isDark
-                ? 'bg-white/10 border border-white/20 text-white hover:bg-white/15'
-                : 'bg-slate-100 border border-slate-300 text-slate-900 hover:bg-slate-200'
-              : 'bg-arvdoul-gradient text-white hover:brightness-105'
+                ? 'bg-white/[0.09] border border-white/15 text-white hover:bg-white/15'
+                : 'bg-slate-100 border border-slate-200 text-slate-900 hover:bg-slate-200'
+              : 'text-white hover:brightness-105'
           )}
           style={
             !creator.isFollowing && !isRequested
-              ? { boxShadow: `0 8px 18px -6px ${brandRgba(0.45)}` }
+              ? { background: BRAND_GRADIENT, boxShadow: `0 8px 18px -6px ${brandRgba(0.45)}` }
               : undefined
           }
         >
           {isFollowBusy ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
           ) : creator.isFollowing ? (
             <>
               <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -278,22 +282,22 @@ const CreatorCard = memo(({
 CreatorCard.displayName = 'CreatorCard';
 
 const LoadingSkeleton = memo(({ isDark, blurEnabled }) => (
-  <div className="flex gap-4">
+  <div className="flex gap-3.5">
     {[...Array(4)].map((_, i) => (
       <div
         key={i}
         className={cn(
-          'flex-shrink-0 w-[192px] h-[252px] rounded-3xl border animate-pulse',
+          'flex-shrink-0 w-[198px] sm:w-[210px] h-[238px] rounded-2xl border animate-pulse',
           blurEnabled && 'backdrop-blur-2xl',
-          isDark ? 'bg-white/[0.06] border-white/12' : 'bg-white border-slate-200'
+          isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
         )}
       >
         <div className="h-full flex flex-col p-4 items-center">
-          <div className={cn('w-[72px] h-[72px] rounded-full mb-3', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-          <div className={cn('h-4 w-24 rounded mb-2', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+          <div className={cn('w-[68px] h-[68px] rounded-full mb-3', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+          <div className={cn('h-3.5 w-24 rounded mb-2', isDark ? 'bg-white/10' : 'bg-slate-200')} />
           <div className={cn('h-3 w-16 rounded mb-2', isDark ? 'bg-white/5' : 'bg-slate-100')} />
-          <div className={cn('h-3 w-20 rounded mt-2', isDark ? 'bg-white/5' : 'bg-slate-100')} />
-          <div className={cn('w-full h-10 rounded-full mt-auto', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+          <div className={cn('h-3 w-20 rounded mb-3', isDark ? 'bg-white/5' : 'bg-slate-100')} />
+          <div className={cn('w-full h-11 rounded-xl mt-auto', isDark ? 'bg-white/10' : 'bg-slate-200')} />
         </div>
       </div>
     ))}
@@ -304,11 +308,11 @@ LoadingSkeleton.displayName = 'LoadingSkeleton';
 
 const EmptyCarousel = memo(({ isDark, blurEnabled }) => (
   <div className={cn(
-    'w-full py-12 text-center rounded-3xl border',
+    'w-full py-10 text-center rounded-2xl border',
     blurEnabled && 'backdrop-blur-2xl',
-    isDark ? 'bg-white/[0.06] border-white/12' : 'bg-white border-slate-200 shadow-sm'
+    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200 shadow-sm'
   )}>
-    <Users className={cn('w-12 h-12 mx-auto mb-3', isDark ? 'text-slate-500' : 'text-slate-400')} />
+    <Users className={cn('w-10 h-10 mx-auto mb-2.5 opacity-55', isDark ? 'text-slate-400' : 'text-slate-500')} aria-hidden="true" />
     <p className={cn('text-sm font-medium', isDark ? 'text-slate-400' : 'text-slate-500')}>
       No creators to recommend right now
     </p>

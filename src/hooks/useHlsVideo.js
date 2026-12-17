@@ -10,6 +10,11 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import videoService from '../services/videoService.js';
 import { useVideoStore } from '../store/videoStore.js';
 import { getDeviceCapabilities, isLiteModeEnabled } from '../utils/deviceCapabilities.js';
+import {
+  resolveMediaUrl,
+  isSignedUrlExpiringSoon,
+  isSupabaseStorageUrl,
+} from '../services/supabaseMediaClient.js';
 
 const SIGNED_URL_CACHE_MAX_AGE_MS = 50 * 60 * 1000;
 
@@ -178,6 +183,17 @@ export function useHlsVideo({
     }
 
     if (rawFallbackUrl && !(isMuxStreamUrl(rawFallbackUrl) && playbackPolicy === 'signed' && !rawFallbackUrl.includes('token='))) {
+      if (
+        String(rawFallbackUrl).startsWith('supabase://') ||
+        isSignedUrlExpiringSoon(rawFallbackUrl) ||
+        (forceRefresh && isSupabaseStorageUrl(rawFallbackUrl))
+      ) {
+        const freshUrl = await resolveMediaUrl(rawFallbackUrl, { forceRefresh }).catch(() => null);
+        if (freshUrl) {
+          setSrc(freshUrl);
+          return freshUrl;
+        }
+      }
       setSrc(rawFallbackUrl);
       return rawFallbackUrl;
     }

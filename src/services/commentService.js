@@ -47,6 +47,7 @@ class UltimateCommentService {
     this.initialized = false;
     this.cache = cacheManager.namespace('comments', COMMENTS_CONFIG.CACHE_EXPIRY);
     this.viewerStateCache = new Map();
+    this.viewerHydrationInflight = new Map();
     this.realtimeSubscriptions = new Map();
     this.activeUsers = new Map();
     this.batchOperations = [];
@@ -400,7 +401,13 @@ class UltimateCommentService {
       // this through the graph spine; the comment thread previously did not, so
       // blocking someone still showed their comments under a post.
       const viewerId = await this._resolveViewerId(options.viewerId);
-      const cacheKey = `post_comments_${postId}_${viewerId || 'anon'}_${JSON.stringify(options)}`;
+      const {
+        cacheFirst: _cacheFirstHint,
+        expectedCount: _expectedCountHint,
+        knownPinnedCommentId: _knownPinnedHint,
+        ...cacheKeyOptions
+      } = options;
+      const cacheKey = `post_comments_${postId}_${viewerId || 'anon'}_${JSON.stringify(cacheKeyOptions)}`;
 
       if (options.cacheFirst !== false) {
         const cached = this.cache.get(cacheKey);
@@ -442,6 +449,31 @@ class UltimateCommentService {
         COMMENTS_CONFIG.MAX_FETCH_LIMIT
       );
 
+      // Kick off pinned-comment resolution concurrently with the page query so
+      // it never adds a sequential round trip after getDocs resolves.
+      let pinnedLookupPromise = null;
+      if (!afterId && options.includePinned !== false) {
+        if (options.knownPinnedCommentId === null) {
+          pinnedLookupPromise = Promise.resolve(null);
+        } else if (typeof options.knownPinnedCommentId === 'string' && options.knownPinnedCommentId) {
+          const knownPid = options.knownPinnedCommentId;
+          pinnedLookupPromise = this.firestoreMethods
+            .getDoc(this.firestoreMethods.doc(this.firestore, 'comments', knownPid))
+            .catch(() => null);
+        } else {
+          pinnedLookupPromise = this.firestoreMethods
+            .getDoc(this.firestoreMethods.doc(this.firestore, 'posts', postId))
+            .then((postSnap) => {
+              const pid = postSnap.exists() ? postSnap.data()?.pinnedCommentId : null;
+              if (!pid) return null;
+              return this.firestoreMethods.getDoc(
+                this.firestoreMethods.doc(this.firestore, 'comments', pid)
+              );
+            })
+            .catch(() => null);
+        }
+      }
+
       let snapshot;
       let usedFallback = false;
       let firestoreQueryError = null;
@@ -453,22 +485,26 @@ class UltimateCommentService {
           probeFields.push('storyId');
         }
 
-        let lastSnap = { forEach: () => {}, size: 0, empty: true, docs: [] };
-        let firstErr = null;
-        for (const field of probeFields) {
-          try {
+        const results = await Promise.allSettled(
+          probeFields.map((field) => {
             const simpleQ = this.firestoreMethods.query(
               commentsRef,
               this.firestoreMethods.where(field, '==', postId),
               this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
             );
-            const snap = await this.firestoreMethods.getDocs(simpleQ);
-            lastSnap = snap;
-            if (snap && !snap.empty) {
-              return snap;
+            return this.firestoreMethods.getDocs(simpleQ);
+          })
+        );
+        let lastSnap = { forEach: () => {}, size: 0, empty: true, docs: [] };
+        let firstErr = null;
+        for (const res of results) {
+          if (res.status === 'fulfilled') {
+            lastSnap = res.value;
+            if (res.value && !res.value.empty) {
+              return res.value;
             }
-          } catch (probeErr) {
-            if (!firstErr) firstErr = probeErr;
+          } else if (!firstErr) {
+            firstErr = res.reason;
           }
         }
         if (firstErr && lastSnap.empty) {
@@ -602,34 +638,25 @@ class UltimateCommentService {
       }
 
       // A pinned comment is often older than page 1, and `rankComments` can
-      // only promote a comment it has — so pinning a comment from page 3
-      // toasted success and rendered nothing. One point read on page 1 only.
-      if (!afterId && options.includePinned !== false) {
+      // only promote a comment it has — include it if missing from page 1.
+      if (pinnedLookupPromise) {
         try {
-          const postSnap = await this.firestoreMethods.getDoc(
-            this.firestoreMethods.doc(this.firestore, 'posts', postId)
-          );
-          const pinnedId = postSnap.exists() ? postSnap.data()?.pinnedCommentId : null;
-          if (pinnedId && !commentMap.has(pinnedId)) {
-            const pinnedSnap = await this.firestoreMethods.getDoc(
-              this.firestoreMethods.doc(this.firestore, 'comments', pinnedId)
-            );
-            if (pinnedSnap.exists()) {
-              const data = pinnedSnap.data();
-              const hiddenAuthor = hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId);
-              const visible = !data.isDeleted && !data.isHidden
-                && data.moderationStatus !== 'rejected' && data.moderationStatus !== 'removed'
-                && !hiddenAuthor;
-              if (visible) {
-                const pinned = {
-                  id: pinnedSnap.id,
-                  ...data,
-                  createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
-                  updatedAt: data.updatedAt?.toDate?.() || new Date(),
-                };
-                comments.push(pinned);
-                commentMap.set(pinnedSnap.id, pinned);
-              }
+          const pinnedSnap = await pinnedLookupPromise;
+          if (pinnedSnap && pinnedSnap.exists() && !commentMap.has(pinnedSnap.id)) {
+            const data = pinnedSnap.data();
+            const hiddenAuthor = hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId);
+            const visible = !data.isDeleted && !data.isHidden
+              && data.moderationStatus !== 'rejected' && data.moderationStatus !== 'removed'
+              && !hiddenAuthor;
+            if (visible) {
+              const pinned = {
+                id: pinnedSnap.id,
+                ...data,
+                createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
+                updatedAt: data.updatedAt?.toDate?.() || new Date(),
+              };
+              comments.push(pinned);
+              commentMap.set(pinnedSnap.id, pinned);
             }
           }
         } catch (pinnedErr) {
@@ -646,9 +673,8 @@ class UltimateCommentService {
         };
       }
 
-      const viewerHydrationPromise = this._hydrateViewerState(comments, viewerId);
       await this._overlayReactionCounts(comments);
-      await viewerHydrationPromise;
+      await this._hydrateViewerState(comments, viewerId);
 
       let processedComments = comments;
       if (options.nested === true && (options.parentId === null || options.parentId === undefined || options.parentId === 'all')) {
@@ -1494,9 +1520,8 @@ class UltimateCommentService {
           // The numeric reaction fields on the doc are never written (the counts
           // live in shards), so overlay the real sums before emitting — otherwise
           // the live update replaces an optimistic like count with the seeded 0.
-          const viewerHydrationPromise = this._hydrateViewerState(comments, viewerId);
           await this._overlayReactionCounts(comments);
-          await viewerHydrationPromise;
+          await this._hydrateViewerState(comments, viewerId);
 
           let processedComments = comments;
           if (options.nested === true) {
@@ -1758,13 +1783,11 @@ class UltimateCommentService {
     if (!viewerId || !Array.isArray(comments) || comments.length === 0) return comments;
     const now = Date.now();
     const { doc, getDoc } = this.firestoreMethods;
-    // Hydrate every rendered comment, not the first 50. Comments past the cut
-    // showed an unliked state even when the viewer had liked them, and the next
-    // tap then toggled the wrong direction.
-    const targetComments = comments;
-
+    // Hydrate every rendered comment, using cached & uncapped comment-level
+    // evidence before falling back to per-comment subcollection reads so
+    // drawers don't emit 3xN redundant RPCs for comments with 0 reactions.
     await Promise.all(
-      targetComments.map(async (c) => {
+      comments.map(async (c) => {
         if (!c?.id || String(c.id).startsWith('temp_')) return;
         const cacheKey = `${c.id}:${viewerId}`;
         const cached = this.viewerStateCache.get(cacheKey);
@@ -1774,55 +1797,122 @@ class UltimateCommentService {
           c.userReaction = cached.userReaction;
           return;
         }
-        try {
-          const likeRef = doc(this.firestore, 'comments', c.id, 'likes', viewerId);
-          const dislikeRef = doc(this.firestore, 'comments', c.id, 'dislikes', viewerId);
-          const reactionRef = doc(this.firestore, 'comments', c.id, 'reactions', viewerId);
-          const [likeRes, dislikeRes, reactionRes] = await Promise.allSettled([
-            getDoc(likeRef),
-            getDoc(dislikeRef),
-            getDoc(reactionRef),
-          ]);
-          const allRead = likeRes.status === 'fulfilled'
-            && dislikeRes.status === 'fulfilled'
-            && reactionRes.status === 'fulfilled';
-          if (!allRead) {
-            logger.warn('Comment viewer state partially unavailable; keeping existing flags', {
-              commentId: c.id,
-              likeRead: likeRes.status,
-              dislikeRead: dislikeRes.status,
-              reactionRead: reactionRes.status,
-            });
+
+        const inflight = this.viewerHydrationInflight.get(cacheKey);
+        if (inflight) {
+          const resolved = await inflight.catch(() => null);
+          if (resolved) {
+            c.userLiked = resolved.userLiked;
+            c.userDisliked = Boolean(resolved.userDisliked);
+            c.userReaction = resolved.userReaction;
           }
-          // A failed edge read is not evidence of "not liked". `likesBy` is
-          // capped at REACTION_ARRAY_CAP, so using it as a failure fallback
-          // silently un-liked a comment for viewers past the cap.
-          if (likeRes.status === 'fulfilled') {
-            c.userLiked = likeRes.value.exists()
-              ? true
-              : Boolean(Array.isArray(c.likesBy) && c.likesBy.includes(viewerId));
-          }
-          if (dislikeRes.status === 'fulfilled') {
-            c.userDisliked = dislikeRes.value.exists()
-              ? true
-              : Boolean(Array.isArray(c.dislikesBy) && c.dislikesBy.includes(viewerId));
-          }
-          if (reactionRes.status === 'fulfilled') {
-            c.userReaction = reactionRes.value.exists() ? (reactionRes.value.data()?.emoji || null) : null;
-          }
-          if (!allRead) return;
-          if (this.viewerStateCache.size > 500) {
-            this.viewerStateCache.clear();
-          }
-          this.viewerStateCache.set(cacheKey, {
-            userLiked: Boolean(c.userLiked),
-            userDisliked: Boolean(c.userDisliked),
-            userReaction: c.userReaction ?? null,
-            expires: now + 60_000,
-          });
-        } catch (err) {
-          logger.warn('Comment viewer state hydration skipped', { commentId: c.id, error: err?.message });
+          return;
         }
+
+        const likesArr = Array.isArray(c.likesBy) ? c.likesBy : null;
+        const likesCount = Number(c.likes || 0);
+        const likedInArr = Boolean(likesArr && likesArr.includes(viewerId));
+        const definitelyNotLiked =
+          !likedInArr &&
+          ((likesCount <= 0 && (!likesArr || likesArr.length === 0)) ||
+            (likesArr !== null && likesArr.length < COMMENT_REACTION_ARRAY_CAP && likesCount <= likesArr.length));
+        const needLikeDoc = !likedInArr && !definitelyNotLiked;
+
+        const dislikesArr = Array.isArray(c.dislikesBy) ? c.dislikesBy : null;
+        const dislikesCount = Number(c.dislikes || 0);
+        const dislikedInArr = Boolean(dislikesArr && dislikesArr.includes(viewerId));
+        const definitelyNotDisliked =
+          !dislikedInArr &&
+          ((dislikesCount <= 0 && (!dislikesArr || dislikesArr.length === 0)) ||
+            (dislikesArr !== null && dislikesArr.length < COMMENT_REACTION_ARRAY_CAP && dislikesCount <= dislikesArr.length));
+        const needDislikeDoc = !dislikedInArr && !definitelyNotDisliked;
+
+        const hasEmojiReactions = Boolean(
+          c.reactionCounts &&
+            typeof c.reactionCounts === 'object' &&
+            Object.values(c.reactionCounts).some((n) => Number(n) > 0)
+        );
+        const needReactionDoc = hasEmojiReactions;
+
+        if (!needLikeDoc && !needDislikeDoc && !needReactionDoc) {
+          const state = {
+            userLiked: likedInArr,
+            userDisliked: dislikedInArr,
+            userReaction: null,
+            expires: now + 3 * 60_000,
+          };
+          c.userLiked = state.userLiked;
+          c.userDisliked = state.userDisliked;
+          c.userReaction = null;
+          if (this.viewerStateCache.size > 500) this.viewerStateCache.clear();
+          this.viewerStateCache.set(cacheKey, state);
+          return;
+        }
+
+        const task = (async () => {
+          try {
+            const [likeRes, dislikeRes, reactionRes] = await Promise.allSettled([
+              needLikeDoc ? getDoc(doc(this.firestore, 'comments', c.id, 'likes', viewerId)) : Promise.resolve(null),
+              needDislikeDoc ? getDoc(doc(this.firestore, 'comments', c.id, 'dislikes', viewerId)) : Promise.resolve(null),
+              needReactionDoc ? getDoc(doc(this.firestore, 'comments', c.id, 'reactions', viewerId)) : Promise.resolve(null),
+            ]);
+            const allRead = likeRes.status === 'fulfilled'
+              && dislikeRes.status === 'fulfilled'
+              && reactionRes.status === 'fulfilled';
+            if (!allRead) {
+              logger.warn('Comment viewer state partially unavailable; keeping existing flags', {
+                commentId: c.id,
+                likeRead: likeRes.status,
+                dislikeRead: dislikeRes.status,
+                reactionRead: reactionRes.status,
+              });
+            }
+
+            let resolvedLiked = c.userLiked;
+            if (!needLikeDoc) {
+              resolvedLiked = likedInArr;
+            } else if (likeRes.status === 'fulfilled' && likeRes.value) {
+              resolvedLiked = likeRes.value.exists() ? true : likedInArr;
+            }
+
+            let resolvedDisliked = c.userDisliked;
+            if (!needDislikeDoc) {
+              resolvedDisliked = dislikedInArr;
+            } else if (dislikeRes.status === 'fulfilled' && dislikeRes.value) {
+              resolvedDisliked = dislikeRes.value.exists() ? true : dislikedInArr;
+            }
+
+            let resolvedReaction = c.userReaction ?? null;
+            if (!needReactionDoc) {
+              resolvedReaction = null;
+            } else if (reactionRes.status === 'fulfilled' && reactionRes.value) {
+              resolvedReaction = reactionRes.value.exists() ? (reactionRes.value.data()?.emoji || null) : null;
+            }
+
+            c.userLiked = resolvedLiked;
+            c.userDisliked = resolvedDisliked;
+            c.userReaction = resolvedReaction;
+
+            if (!allRead) return null;
+            const entry = {
+              userLiked: Boolean(resolvedLiked),
+              userDisliked: Boolean(resolvedDisliked),
+              userReaction: resolvedReaction ?? null,
+              expires: Date.now() + 3 * 60_000,
+            };
+            if (this.viewerStateCache.size > 500) this.viewerStateCache.clear();
+            this.viewerStateCache.set(cacheKey, entry);
+            return entry;
+          } catch (err) {
+            logger.warn('Comment viewer state hydration skipped', { commentId: c.id, error: err?.message });
+            return null;
+          } finally {
+            this.viewerHydrationInflight.delete(cacheKey);
+          }
+        })();
+
+        this.viewerHydrationInflight.set(cacheKey, task);
+        await task;
       })
     );
     return comments;

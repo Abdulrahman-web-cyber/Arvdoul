@@ -295,6 +295,7 @@ async function purgeDepartingAccountQueues(departingUid) {
     import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingUid)),
     import('../utils/chatThemes.js').then(({ purgeChatPrefsForOwner }) => purgeChatPrefsForOwner(departingUid)),
     import('../utils/mediaCache.js').then(({ clearMediaCache }) => clearMediaCache()),
+    import('../services/supabaseMediaClient.js').then(({ purgeOfflineMediaQueueForOwner }) => purgeOfflineMediaQueueForOwner(departingUid)),
   ]);
 }
 

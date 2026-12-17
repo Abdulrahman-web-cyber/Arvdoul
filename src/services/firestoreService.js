@@ -14,6 +14,11 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { extractHashtags as parseHashtags, extractMentions as parseMentions } from '../utils/entityParser.js';
 import { buildPostSearchTokens } from '../utils/searchTokens.js';
 import { logIgnored } from '../utils/logIgnored.js';
+import {
+  resolveMediaUrls,
+  extractSupabaseStoragePath,
+  isSignedUrlExpiringSoon,
+} from './supabaseMediaClient.js';
 
 
 const CONFIG = {
@@ -582,6 +587,42 @@ class EnterpriseFirestoreService {
     return parseMentions(content);
   }
 
+  async _hydratePostsMediaUrls(posts = []) {
+    if (!Array.isArray(posts) || posts.length === 0) return posts;
+    const targets = [];
+    const consider = (obj, key, fallbackPath = null) => {
+      if (!obj || typeof obj !== 'object') return;
+      const val = obj[key];
+      const path = (typeof val === 'string' && val ? extractSupabaseStoragePath(val) : null) || fallbackPath;
+      if (path && (!val || String(val).startsWith('supabase://') || isSignedUrlExpiringSoon(val))) {
+        targets.push({ obj, key, candidate: path });
+      }
+    };
+
+    for (const post of posts) {
+      if (!post || typeof post !== 'object') continue;
+      consider(post, 'mediaUrl', post.storagePath || null);
+      consider(post, 'imageUrl', null);
+      consider(post, 'videoUrl', post.storagePath || null);
+      consider(post, 'audioUrl', null);
+      consider(post, 'thumbnailUrl', null);
+      if (Array.isArray(post.media)) {
+        for (const m of post.media) {
+          if (!m || typeof m !== 'object') continue;
+          consider(m, 'url', m.storagePath || null);
+          consider(m, 'thumbnailUrl', null);
+          consider(m, 'thumbnail', null);
+        }
+      }
+    }
+    if (targets.length === 0) return posts;
+    const resolved = await resolveMediaUrls(targets.map((t) => t.candidate), { expiresIn: 1800 }).catch(() => []);
+    targets.forEach((t, idx) => {
+      if (resolved[idx]) t.obj[t.key] = resolved[idx];
+    });
+    return posts;
+  }
+
   async getPost(postId, options = {}) {
     await this.ensureInitialized();
     if (options.cacheFirst !== false) {
@@ -606,6 +647,7 @@ class EnterpriseFirestoreService {
       // commentService/firestoreService; omitting it here left the post-detail
       // view rendering the seeded `0` while the feed showed the real count.
       await countersManager.apply({ data: postData, docPath: `posts/${postId}`, fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'] });
+      await this._hydratePostsMediaUrls([postData]).catch(() => {});
       this.cache.set(postId, { ...postData, _cachedAt: Date.now() });
       return { success: true, post: postData, cached: false };
     } catch (error) {
@@ -693,6 +735,7 @@ class EnterpriseFirestoreService {
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
       });
+      await this._hydratePostsMediaUrls(posts).catch(() => {});
       const hasMore = snap.docs.length === effectiveLimit;
       const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
       
@@ -751,6 +794,7 @@ class EnterpriseFirestoreService {
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
       });
+      await this._hydratePostsMediaUrls(posts).catch(() => {});
       const result = { success: true, posts, hasMore: snap.docs.length === effectiveLimit };
       this.cache.set(cacheKey, result);
       return result;

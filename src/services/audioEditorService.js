@@ -1,8 +1,7 @@
 import { logIgnored } from '../utils/logIgnored.js';
 // src/services/audioEditorService.js
 
-import { getStorageInstance } from '../firebase/firebase.js';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import storageService from './storageService.js';
 import { v4 as uuidv4 } from 'uuid';
 import { svcLogger } from './ServiceKit.js';
 
@@ -146,7 +145,7 @@ class AudioEditorService {
 
     this.initPromise = (async () => {
       try {
-        this.storage = await getStorageInstance();
+        this.storage = storageService;
         this.initialized = true;
         log.info('AudioEditorService successfully initialized');
       } catch (error) {
@@ -827,15 +826,18 @@ class AudioEditorService {
     const extension = options.extension
       || (mime.includes('wav') ? 'wav' : mime.includes('ogg') ? 'ogg' : mime.includes('webm') ? 'webm' : 'mp3');
     const storagePath = `audio_exports/${userId}/${audioId}.${extension}`;
-    const storageRef = ref(this.storage, storagePath);
 
-    const snapshot = await uploadBytes(storageRef, audioBlob, { contentType: mime });
-    const downloadUrl = await getDownloadURL(snapshot.ref);
+    const uploaded = await storageService.uploadFile(audioBlob, storagePath, {
+      userId,
+      allowedTypes: 'AUDIO',
+      maxSize: 50 * 1024 * 1024,
+      metadata: { contentType: mime },
+    });
 
     return {
       id: audioId,
-      url: downloadUrl,
-      path: storagePath,
+      url: uploaded.downloadURL,
+      path: uploaded.path || storagePath,
       size: audioBlob.size,
       format: extension,
       mimeType: mime,

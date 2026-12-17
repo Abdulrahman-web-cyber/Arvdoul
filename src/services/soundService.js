@@ -123,17 +123,19 @@ class SoundService {
     const safeTitle = typeof title === 'string' ? title : '';
     log.info('Uploading custom sound', { title: safeTitle, artist, size: file.size });
 
-    const { getStorageInstance } = await import('../firebase/firebase.js');
-    const storage = await getStorageInstance();
-    const { ref, uploadBytes, getDownloadURL } = await import('firebase/storage');
+    const { default: storageService } = await import('./storageService.js');
     const { collection, addDoc, serverTimestamp } = await import('firebase/firestore');
     const firestore = await getFirestoreInstance();
 
-    // 1. Upload the real file to Storage.
+    // 1. Upload the real file to Supabase-backed hybrid Storage.
     const ext = (file.name?.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || 'mp3';
-    const storageRef = ref(storage, `sounds/${creatorId}/${Date.now()}-${safeTitle.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'sound'}.${ext}`);
-    await uploadBytes(storageRef, file);
-    const audioUrl = await getDownloadURL(storageRef);
+    const soundPath = `sounds/${creatorId}/${Date.now()}-${safeTitle.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'sound'}.${ext}`;
+    const uploaded = await storageService.uploadFile(file, soundPath, {
+      userId: creatorId,
+      allowedTypes: 'AUDIO',
+      maxSize: 25 * 1024 * 1024,
+    });
+    const audioUrl = uploaded.downloadURL;
 
     // 2. Real duration + real waveform from the actual bytes (best-effort).
     let durationSec = null;
@@ -177,7 +179,7 @@ class SoundService {
       genre: genre || 'Original Audio',
       audioUrl,
       waveformData,
-      storagePath: storageRef.fullPath,
+      storagePath: uploaded.path || soundPath,
       createdAt: new Date().toISOString(),
       createdAtTS: serverTimestamp()
     };

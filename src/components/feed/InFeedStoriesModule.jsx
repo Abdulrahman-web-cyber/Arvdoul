@@ -315,7 +315,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             {isOffline && (
               <span
                 className={cn(
-                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold',
+                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold',
                   isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
                 )}
               >
@@ -329,7 +329,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                 onClick={handleRetryQueue}
                 disabled={retryingQueue || isOffline}
                 className={cn(
-                  'min-h-[28px] inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-60 tabular-nums',
+                  'min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-60 tabular-nums',
                   isDark
                     ? 'bg-white/10 border-white/15 text-slate-200 hover:bg-white/15'
                     : 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200'
@@ -376,7 +376,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             type="button"
             onClick={() => setReloadNonce((n) => n + 1)}
             className={cn(
-              'min-h-[32px] px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer',
+              'min-h-[40px] px-3 py-1 rounded-xl font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer',
               isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-white hover:bg-rose-100 text-rose-900 border border-rose-200'
             )}
           >

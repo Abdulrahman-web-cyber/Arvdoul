@@ -1085,7 +1085,7 @@ export default function ReelsScreen() {
         </div>
 
         {/* Bottom Editorial Metadata Overlay (Unboxed over Gradient Scrim) */}
-        <div className="relative z-30 px-4 sm:px-5 pb-[102px] lg:pb-5 pr-16 space-y-2.5 text-white">
+        <div className="relative z-30 px-4 sm:px-5 pb-[96px] lg:pb-5 pr-16 space-y-2 text-white">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1115,7 +1115,7 @@ export default function ReelsScreen() {
                 type="button"
                 onClick={() => handleFollow(currentReel.creator)}
                 className={cn(
-                  "min-h-[44px] px-3.5 rounded-full text-xs font-bold transition-all shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  "min-h-[44px] px-3.5 rounded-full text-xs font-bold transition-all whitespace-nowrap shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   currentReel.creator.isFollowing
                     ? (blurEnabled ? "bg-white/15 backdrop-blur-md border-white/20 text-white" : "bg-[#0B1435]/90 border-white/20 text-white")
                     : currentReel.creator.requestStatus === 'pending'
@@ -1132,10 +1132,7 @@ export default function ReelsScreen() {
           </div>
 
           {currentReel.commercialDisclosure && (
-            <span className={cn(
-              "inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-white/90",
-              blurEnabled ? "bg-white/15 backdrop-blur-md" : "bg-[#0B1435]/90 border border-white/15"
-            )}>
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-300 drop-shadow">
               Paid partnership
             </span>
           )}
@@ -1164,10 +1161,10 @@ export default function ReelsScreen() {
             </div>
           )}
 
-          {/* Hashtags */}
+          {/* Hashtags (clean inline links, zero pill bloat) */}
           {currentReel.hashtags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {currentReel.hashtags.map((tag) => {
+            <div className="flex flex-wrap gap-x-2.5 gap-y-1">
+              {currentReel.hashtags.slice(0, 4).map((tag) => {
                 const cleanTag = String(tag || '').replace(/^#/, '').trim();
                 if (!cleanTag) return null;
                 return (
@@ -1175,10 +1172,7 @@ export default function ReelsScreen() {
                     key={tag}
                     type="button"
                     onClick={() => navigate(`/search?q=${encodeURIComponent(`#${cleanTag}`)}`)}
-                    className={cn(
-                      "min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold text-white/90 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                      blurEnabled ? "bg-white/10 hover:bg-white/20 backdrop-blur-md" : "bg-[#0B1435]/85 hover:bg-[#0B1435] border border-white/15"
-                    )}
+                    className="text-xs font-semibold text-sky-300 hover:text-sky-200 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                   >
                     #{cleanTag}
                   </button>
@@ -1187,18 +1181,15 @@ export default function ReelsScreen() {
             </div>
           )}
 
-          {/* Music Track Pill */}
+          {/* Music Track Inline */}
           {currentReel.music && (
-            <div className={cn(
-              "inline-flex items-center gap-2 max-w-full px-3 py-1.5 rounded-full border border-white/15 text-xs",
-              blurEnabled ? "bg-white/[0.12] backdrop-blur-xl" : "bg-[#0B1435]/90"
-            )}>
-              <Music className="w-3.5 h-3.5 text-arvdoul-purple flex-shrink-0" aria-hidden="true" />
-              <span className="truncate text-[11px] font-semibold text-white/95">{currentReel.music}</span>
-              <div className="flex items-center gap-0.5 flex-shrink-0 pl-1" aria-hidden="true">
-                <span className="w-0.5 h-2.5 bg-arvdoul-purple rounded-full" />
-                <span className="w-0.5 h-3.5 bg-arvdoul-glow-magenta rounded-full" />
-                <span className="w-0.5 h-2 bg-arvdoul-indigo rounded-full" />
+            <div className="inline-flex items-center gap-2 max-w-full text-xs text-white/90">
+              <Music className="w-3.5 h-3.5 text-purple-300 flex-shrink-0" aria-hidden="true" />
+              <span className="truncate text-[11px] font-semibold drop-shadow">{currentReel.music}</span>
+              <div className="flex items-end gap-0.5 h-3 flex-shrink-0 pl-0.5" aria-hidden="true">
+                <span className="w-0.5 h-2 bg-purple-300 rounded-full" />
+                <span className="w-0.5 h-3 bg-cyan-300 rounded-full" />
+                <span className="w-0.5 h-1.5 bg-sky-400 rounded-full" />
               </div>
             </div>
           )}

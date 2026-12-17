@@ -1,0 +1,543 @@
+// server/mediaRoutes.mjs
+//
+// Express routes bridging Firebase Authentication + Firestore authorization
+// with Supabase Storage signed uploads, short-lived private media URLs,
+// safe link previews (Spark fallback), and media deletion/cleanup.
+
+import dns from 'node:dns/promises';
+import net from 'node:net';
+import express from 'express';
+import {
+  authorizeDeleteRequest,
+  authorizeReadRequest,
+  authorizeUploadRequest,
+  createFirestoreReader,
+  makeHttpError,
+} from './mediaAuth.mjs';
+import { createSupabaseStorageClient } from './supabaseStorage.mjs';
+
+const MEDIA_RATE_WINDOW_MS = 60_000;
+const MEDIA_RATE_MAX = 180;
+
+function isPrivateIpAddress(ip) {
+  if (!ip) return true;
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts[0] === 0 || parts[0] === 10 || parts[0] === 127) return true;
+    if (parts[0] === 169 && parts[1] === 254) return true;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    if (lower === '::1' || lower === '::' || lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) {
+      return true;
+    }
+    if (lower.startsWith('::ffff:')) {
+      return isPrivateIpAddress(lower.slice(7));
+    }
+    return false;
+  }
+  return true;
+}
+
+async function assertSafeExternalUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw makeHttpError(400, 'invalid-argument', 'Invalid URL.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw makeHttpError(400, 'invalid-argument', 'Only HTTP and HTTPS URLs are allowed.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw makeHttpError(403, 'forbidden', 'Local or internal hostnames are blocked.');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateIpAddress(host)) {
+      throw makeHttpError(403, 'forbidden', 'Private IP addresses are blocked.');
+    }
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (!records.length || records.some((r) => isPrivateIpAddress(r.address))) {
+    throw makeHttpError(403, 'forbidden', 'Resolved IP address is private or unreachable.');
+  }
+  return parsed;
+}
+
+export function createMediaRouter({
+  verifyTokenClaims,
+  getAdminFirestore = async () => null,
+  projectId = '',
+  databaseId = '(default)',
+  storageClient = createSupabaseStorageClient(),
+}) {
+  const router = express.Router();
+  const rateWindows = new Map();
+
+  function checkRateLimit(uid) {
+    const key = uid || '__anon__';
+    const now = Date.now();
+    if (rateWindows.size > 5000) {
+      for (const [k, v] of rateWindows.entries()) {
+        if (now > v.resetAt) rateWindows.delete(k);
+      }
+    }
+    const entry = rateWindows.get(key);
+    if (!entry || now > entry.resetAt) {
+      rateWindows.set(key, { count: 1, resetAt: now + MEDIA_RATE_WINDOW_MS });
+      return true;
+    }
+    if (entry.count >= MEDIA_RATE_MAX) return false;
+    entry.count += 1;
+    return true;
+  }
+
+  async function resolveCaller(req) {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) return null;
+    const claims = await verifyTokenClaims(token);
+    if (!claims?.uid) {
+      throw makeHttpError(401, 'storage/unauthenticated', 'Invalid or expired Firebase ID token.');
+    }
+    return { uid: claims.uid, claims, token };
+  }
+
+  function handleError(res, err, fallbackMsg = 'Media operation failed') {
+    const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+    const code = err?.code || (status === 401 ? 'storage/unauthenticated' : status === 403 ? 'storage/unauthorized' : 'storage/unknown');
+    res.status(status).json({
+      success: false,
+      error: err?.message || fallbackMsg,
+      code,
+    });
+  }
+
+  // POST /api/media/upload-url
+  router.post('/upload-url', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      if (!caller) {
+        return res.status(401).json({ success: false, error: 'Authentication required.', code: 'storage/unauthenticated' });
+      }
+      if (!checkRateLimit(caller.uid)) {
+        return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
+      }
+
+      const { path: rawPath, bucket: bucketHint, mimeType, fileSize, fileName, visibility, replace } = req.body || {};
+      const adminFirestore = await getAdminFirestore().catch(() => null);
+      const fsReader = createFirestoreReader({
+        adminFirestore,
+        callerIdToken: caller.token,
+        projectId,
+        databaseId,
+      });
+
+      const authz = await authorizeUploadRequest({
+        caller,
+        fsReader,
+        storageClient,
+        rawPath,
+        bucketHint,
+        mimeType,
+        fileSize,
+        fileName,
+        visibility,
+        replace,
+      });
+
+      const signed = await storageClient.createSignedUploadUrl({
+        bucket: authz.targetBucket,
+        objectKey: authz.objectKey,
+        upsert: authz.upsert,
+      });
+
+      let readSignedUrl = signed.publicUrl;
+      let expiresAt = null;
+      if (!signed.isPublic) {
+        // Note: initial signed preview URL is returned after client completes PUT via POST /signed-url
+        readSignedUrl = null;
+      }
+
+      return res.json({
+        success: true,
+        signedUploadUrl: signed.signedUploadUrl,
+        token: signed.token,
+        bucket: signed.bucket,
+        objectKey: signed.objectKey,
+        path: signed.path,
+        isPublic: signed.isPublic,
+        publicUrl: signed.publicUrl,
+        signedUrl: readSignedUrl,
+        expiresAt,
+      });
+    } catch (err) {
+      return handleError(res, err, 'Failed to authorize media upload');
+    }
+  });
+
+  // POST /api/media/signed-url
+  router.post('/signed-url', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      const rateKey = caller?.uid || req.ip || 'anon';
+      if (!checkRateLimit(rateKey)) {
+        return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
+      }
+
+      const {
+        path: rawPath,
+        bucket: bucketHint,
+        postId,
+        communityId,
+        expiresIn = 1800,
+        download = false,
+      } = req.body || {};
+
+      const adminFirestore = await getAdminFirestore().catch(() => null);
+      const fsReader = createFirestoreReader({
+        adminFirestore,
+        callerIdToken: caller?.token || '',
+        projectId,
+        databaseId,
+      });
+
+      const authz = await authorizeReadRequest({
+        caller,
+        fsReader,
+        rawPath,
+        bucketHint,
+        postId,
+        communityId,
+      });
+
+      if (authz.isPublic && !download) {
+        const publicUrl = storageClient.getPublicUrl(authz.bucket, authz.objectKey);
+        return res.json({
+          success: true,
+          url: publicUrl,
+          isPublic: true,
+          bucket: authz.bucket,
+          objectKey: authz.objectKey,
+          path: authz.storagePath,
+          expiresAt: null,
+        });
+      }
+
+      const signed = await storageClient.createSignedUrl({
+        bucket: authz.bucket,
+        objectKey: authz.objectKey,
+        expiresIn,
+        download: Boolean(download),
+      });
+
+      return res.json({
+        success: true,
+        url: signed.signedUrl,
+        isPublic: authz.isPublic,
+        bucket: signed.bucket,
+        objectKey: signed.objectKey,
+        path: signed.path,
+        expiresIn: signed.expiresIn,
+        expiresAt: signed.expiresAt,
+      });
+    } catch (err) {
+      return handleError(res, err, 'Failed to resolve media URL');
+    }
+  });
+
+  // POST /api/media/signed-urls (batch resolve up to 50 paths)
+  router.post('/signed-urls', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      const rateKey = caller?.uid || req.ip || 'anon';
+      if (!checkRateLimit(rateKey)) {
+        return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
+      }
+
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      if (items.length === 0) {
+        return res.status(400).json({ success: false, error: 'items array is required.', code: 'storage/invalid-argument' });
+      }
+      if (items.length > 50) {
+        return res.status(400).json({ success: false, error: 'Maximum batch size is 50 items.', code: 'storage/invalid-argument' });
+      }
+
+      const defaultExpiresIn = req.body?.expiresIn || 1800;
+      const adminFirestore = await getAdminFirestore().catch(() => null);
+      const fsReader = createFirestoreReader({
+        adminFirestore,
+        callerIdToken: caller?.token || '',
+        projectId,
+        databaseId,
+      });
+
+      const results = await Promise.all(
+        items.map(async (item) => {
+          const rawPath = typeof item === 'string' ? item : item?.path || item?.url;
+          const bucketHint = typeof item === 'object' ? item?.bucket || '' : '';
+          const postId = typeof item === 'object' ? item?.postId || '' : '';
+          const communityId = typeof item === 'object' ? item?.communityId || '' : '';
+          const expiresIn = typeof item === 'object' && item?.expiresIn ? item.expiresIn : defaultExpiresIn;
+          try {
+            const authz = await authorizeReadRequest({
+              caller,
+              fsReader,
+              rawPath,
+              bucketHint,
+              postId,
+              communityId,
+            });
+            if (authz.isPublic) {
+              return {
+                path: authz.storagePath,
+                input: rawPath,
+                url: storageClient.getPublicUrl(authz.bucket, authz.objectKey),
+                isPublic: true,
+                expiresAt: null,
+              };
+            }
+            const signed = await storageClient.createSignedUrl({
+              bucket: authz.bucket,
+              objectKey: authz.objectKey,
+              expiresIn,
+            });
+            return {
+              path: signed.path,
+              input: rawPath,
+              url: signed.signedUrl,
+              isPublic: false,
+              expiresAt: signed.expiresAt,
+            };
+          } catch (itemErr) {
+            return {
+              path: typeof rawPath === 'string' ? rawPath : '',
+              input: rawPath,
+              url: null,
+              error: itemErr?.message || 'Access denied',
+              code: itemErr?.code || 'storage/unauthorized',
+            };
+          }
+        })
+      );
+
+      return res.json({ success: true, results });
+    } catch (err) {
+      return handleError(res, err, 'Failed to resolve media batch URLs');
+    }
+  });
+
+  // GET /api/media/metadata?path=...
+  router.get('/metadata', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      const rawPath = String(req.query.path || '');
+      const adminFirestore = await getAdminFirestore().catch(() => null);
+      const fsReader = createFirestoreReader({
+        adminFirestore,
+        callerIdToken: caller?.token || '',
+        projectId,
+        databaseId,
+      });
+
+      const authz = await authorizeReadRequest({
+        caller,
+        fsReader,
+        rawPath,
+        postId: String(req.query.postId || ''),
+        communityId: String(req.query.communityId || ''),
+      });
+
+      const info = await storageClient.getObjectMetadata(authz.bucket, authz.objectKey);
+      return res.json({
+        success: true,
+        path: authz.storagePath,
+        metadata: {
+          name: authz.objectKey.split('/').pop() || authz.objectKey,
+          fullPath: authz.storagePath,
+          size: Number(info?.metadata?.size ?? info?.size ?? 0),
+          contentType: info?.metadata?.mimetype || info?.contentType || 'application/octet-stream',
+          timeCreated: info?.created_at || null,
+          updated: info?.updated_at || null,
+        },
+      });
+    } catch (err) {
+      return handleError(res, err, 'Failed to fetch object metadata');
+    }
+  });
+
+  // DELETE /api/media/object
+  router.delete('/object', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      if (!caller) {
+        return res.status(401).json({ success: false, error: 'Authentication required.', code: 'storage/unauthenticated' });
+      }
+      if (!checkRateLimit(caller.uid)) {
+        return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
+      }
+
+      const rawPath = req.body?.path || req.query?.path;
+      const bucketHint = req.body?.bucket || req.query?.bucket || '';
+      const adminFirestore = await getAdminFirestore().catch(() => null);
+      const fsReader = createFirestoreReader({
+        adminFirestore,
+        callerIdToken: caller.token,
+        projectId,
+        databaseId,
+      });
+
+      const authz = await authorizeDeleteRequest({ caller, fsReader, rawPath, bucketHint });
+      const result = await storageClient.deleteObject(authz.bucket, authz.objectKey);
+      return res.json({ success: true, ...result });
+    } catch (err) {
+      return handleError(res, err, 'Failed to delete object');
+    }
+  });
+
+  // POST /api/media/batch-delete
+  router.post('/batch-delete', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      if (!caller) {
+        return res.status(401).json({ success: false, error: 'Authentication required.', code: 'storage/unauthenticated' });
+      }
+      if (!checkRateLimit(caller.uid)) {
+        return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
+      }
+
+      const paths = Array.isArray(req.body?.paths) ? req.body.paths : [];
+      if (paths.length === 0) {
+        return res.status(400).json({ success: false, error: 'paths array is required.', code: 'storage/invalid-argument' });
+      }
+      if (paths.length > 100) {
+        return res.status(400).json({ success: false, error: 'Maximum batch delete size is 100.', code: 'storage/invalid-argument' });
+      }
+
+      const adminFirestore = await getAdminFirestore().catch(() => null);
+      const fsReader = createFirestoreReader({
+        adminFirestore,
+        callerIdToken: caller.token,
+        projectId,
+        databaseId,
+      });
+
+      const results = [];
+      const errors = [];
+      for (const rawPath of paths) {
+        try {
+          const authz = await authorizeDeleteRequest({ caller, fsReader, rawPath });
+          await storageClient.deleteObject(authz.bucket, authz.objectKey);
+          results.push({ path: authz.storagePath, success: true });
+        } catch (err) {
+          errors.push({ path: String(rawPath || ''), error: err?.message || 'Delete failed', code: err?.code });
+        }
+      }
+
+      return res.json({
+        success: errors.length === 0,
+        results,
+        errors,
+        successful: results.length,
+        failed: errors.length,
+      });
+    } catch (err) {
+      return handleError(res, err, 'Failed to batch delete objects');
+    }
+  });
+
+  // POST /api/media/cleanup-temp (removes caller's own abandoned/expired temp uploads)
+  router.post('/cleanup-temp', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      if (!caller) {
+        return res.status(401).json({ success: false, error: 'Authentication required.', code: 'storage/unauthenticated' });
+      }
+
+      const maxAgeMs = Math.max(60_000, Number(req.body?.maxAgeMs) || 24 * 60 * 60 * 1000);
+      const cutoff = Date.now() - maxAgeMs;
+      const items = await storageClient.listObjects('temp', caller.uid, { limit: 100 });
+      const deleted = [];
+      for (const obj of items) {
+        if (!obj?.name) continue;
+        const createdMs = Date.parse(obj.created_at || '');
+        if (!Number.isFinite(createdMs) || createdMs < cutoff) {
+          await storageClient.deleteObject('temp', `${caller.uid}/${obj.name}`).catch(() => null);
+          deleted.push(`temp/${caller.uid}/${obj.name}`);
+        }
+      }
+      return res.json({ success: true, deletedCount: deleted.length, deleted });
+    } catch (err) {
+      return handleError(res, err, 'Failed to clean temporary media');
+    }
+  });
+
+  return router;
+}
+
+// Express handler for /api/link-preview (Spark-plan fallback for scrapeLink callable)
+export async function handleLinkPreviewRequest(req, res, verifyTokenClaims) {
+  try {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const claims = await verifyTokenClaims(token);
+    if (!claims?.uid) {
+      return res.status(401).json({ error: 'Invalid Firebase ID token.' });
+    }
+
+    const parsed = await assertSafeExternalUrl(req.body?.url);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const response = await fetch(parsed.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'ArvdoulLinkPreview/1.0',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+    }).finally(() => clearTimeout(timer));
+
+    if (!response.ok || response.status >= 300) {
+      return res.json({
+        url: parsed.toString(),
+        title: parsed.hostname,
+        description: '',
+        image: '',
+        siteName: parsed.hostname,
+      });
+    }
+
+    const rawHtml = (await response.text()).slice(0, 120_000);
+    const pickMeta = (prop) => {
+      const re = new RegExp(
+        `<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']{1,500})["']` +
+          `|<meta[^>]+content=["']([^"']{1,500})["'][^>]+(?:property|name)=["']${prop}["']`,
+        'i'
+      );
+      const m = rawHtml.match(re);
+      return (m?.[1] || m?.[2] || '').trim();
+    };
+    const titleMatch = rawHtml.match(/<title[^>]*>([^<]{1,200})<\/title>/i);
+
+    return res.json({
+      url: parsed.toString(),
+      title: pickMeta('og:title') || pickMeta('twitter:title') || titleMatch?.[1]?.trim() || parsed.hostname,
+      description: pickMeta('og:description') || pickMeta('description') || '',
+      image: pickMeta('og:image') || pickMeta('twitter:image') || '',
+      siteName: pickMeta('og:site_name') || parsed.hostname,
+    });
+  } catch (err) {
+    const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 400;
+    return res.status(status).json({ error: err?.message || 'Link preview failed' });
+  }
+}

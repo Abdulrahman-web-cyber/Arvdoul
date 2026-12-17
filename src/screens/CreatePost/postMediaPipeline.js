@@ -1,6 +1,7 @@
 // src/screens/CreatePost/postMediaPipeline.js
 import { logger as __log } from '../../utils/Logger.js';
 import { getStorageService } from '../../services/storageService.js';
+import { extractSupabaseStoragePath } from '../../services/supabaseMediaClient.js';
 
 const _inFlightUploads = new Map();
 
@@ -134,6 +135,8 @@ export async function generateVideoThumbnailBlob(file) {
 
 export function extractStoragePathFromUrl(url) {
   if (!url || typeof url !== 'string') return null;
+  const supabasePath = extractSupabaseStoragePath(url);
+  if (supabasePath) return supabasePath;
   try {
     const parsed = new URL(url);
     const marker = '/o/';
@@ -168,6 +171,7 @@ export async function uploadSingleMediaAsset({
   signal,
   onProgress,
   maxSize,
+  visibility = 'public',
   storageService,
 }) {
   if (!uid) throw new Error('You must be signed in to upload media');
@@ -179,6 +183,7 @@ export async function uploadSingleMediaAsset({
     userId: uid,
     signal,
     maxSize,
+    visibility,
     onProgress: (p) => {
       const percent = Math.round(typeof p?.progress === 'number' ? p.progress : p?.percent ?? 0);
       onProgress?.(percent, p);
@@ -194,7 +199,7 @@ export async function uploadSingleMediaAsset({
 
 export async function uploadComposerMedia(
   mediaItems,
-  { uid, storageService, signal, onItemProgress, onBatchProgress, onItemUploaded } = {}
+  { uid, storageService, signal, visibility = 'public', onItemProgress, onBatchProgress, onItemUploaded } = {}
 ) {
   if (!uid) throw new Error('You must be signed in to upload media');
   const service = storageService || getStorageService();
@@ -291,6 +296,7 @@ export async function uploadComposerMedia(
               folder: 'posts',
               uid,
               signal,
+              visibility,
               storageService: service,
             });
             thumbUrl = uploadedThumb.downloadURL;
@@ -328,6 +334,7 @@ export async function uploadComposerMedia(
         folder: inferredType === 'video' ? 'videos' : 'posts',
         uid,
         signal,
+        visibility,
         storageService: service,
         onProgress: (percent) => onItemProgress?.(item.id, percent),
       });
@@ -373,6 +380,7 @@ export async function uploadComposerMedia(
               folder: 'posts',
               uid,
               signal,
+              visibility,
               storageService: service,
             });
             thumbUrl = uploadedThumb.downloadURL;

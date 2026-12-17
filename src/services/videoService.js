@@ -2,7 +2,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 import { removeWarmSaved } from '../utils/localContentCache.js';
 // src/services/videoService.js
 
-import { getFirestoreInstance, getStorageInstance, getAuthInstance } from '../firebase/firebase.js';
+import { getFirestoreInstance, getAuthInstance } from '../firebase/firebase.js';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, startAfter, serverTimestamp, runTransaction, onSnapshot, documentId } from "firebase/firestore";
 import { openDB } from 'idb';
 import { cacheManager } from '../utils/CacheManager.js';
@@ -15,6 +15,14 @@ import { featureFlagService } from './featureFlagService.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { evaluateContentSafety, isSafeFeedItem } from '../utils/contentSafety.js';
+import { storageService } from './storageService.js';
+import {
+  resolveMediaUrl,
+  resolveMediaUrls,
+  extractSupabaseStoragePath,
+  isSignedUrlExpiringSoon,
+} from './supabaseMediaClient.js';
+import { isCallableUnavailableError } from './callableService.js';
 import videoConfig from '../shared/videoConfig.cjs';
 
 const {
@@ -368,7 +376,7 @@ class UltimateVideoService {
     this.initPromise = (async () => {
       try {
         this.firestore = await getFirestoreInstance();
-        this.storage = await getStorageInstance();
+        this.storage = storageService;
         this.auth = await getAuthInstance();
 
         // All callables go through the canonical callableService. `cf` re-wraps
@@ -454,102 +462,250 @@ class UltimateVideoService {
 
     const normalizedVisibility = normalizeSparkVisibility(metadata.visibility || VIDEO_CONFIG.VISIBILITY.PUBLIC);
 
-    // Server creates BOTH canonical `posts/{postId}` and media telemetry `videos/{postId}` atomically.
-    const { data: uploadData } = await this.fns.createMuxUpload({
-      fileName: file.name,
-      fileSize: file.size,
-      mimeType: file.type,
-      duration: metadata.duration ?? null,
-      visibility: normalizedVisibility,
-      isReel: subType === 'reel',
-      subType,
-      title: metadata.title || '',
-      description: metadata.description || metadata.content || '',
-      tags: Array.isArray(metadata.tags) ? metadata.tags : [],
-      allowDownload: metadata.allowDownload ?? true,
-      duetEnabled: metadata.duetEnabled ?? true,
-      stitchEnabled: metadata.stitchEnabled ?? true,
-      monetization: metadata.monetization || null,
-      communityId: metadata.communityId || null,
-      chapters: Array.isArray(metadata.chapters) ? metadata.chapters : [],
-      music: metadata.music || null,
-      effects: metadata.effects || null,
-      identityMeta: metadata.identityMeta || null,
-      distributionSettings: metadata.distributionSettings || null,
-      engagementControls: metadata.engagementControls || null,
-      commercialDisclosure: metadata.commercialDisclosure || null,
-      partnership: metadata.partnership || null,
-      creatorPrograms: metadata.creatorPrograms || null,
-      safetyAccessibility: metadata.safetyAccessibility || null,
-      lifecycleSettings: metadata.lifecycleSettings || null,
-      enableComments: metadata.enableComments ?? true,
-      enableGifts: metadata.enableGifts ?? true,
-      expiresAt: metadata.expiresAt || null,
-    });
-    const { uploadUrl, assetId, playbackId } = uploadData;
-    const postId = uploadData.postId || assetId;
-    const mediaAssetId = uploadData.mediaAssetId || assetId || postId;
-
-    // Upload raw media directly to Mux Direct Upload URL (no duplicate Firebase Storage copy).
-    await this._chunkedUpload(uploadUrl, file, options.onProgress);
-
-    // Optional instant poster preview upload into owner-scoped Storage path (updates non-protected field only).
-    let previewThumbUrl = typeof metadata.thumbnailUrl === 'string' && metadata.thumbnailUrl.startsWith('http')
-      ? metadata.thumbnailUrl
-      : null;
-    if (!previewThumbUrl && metadata.thumbnailFile && this.storage) {
-      try {
-        const { ref: storageRefFn, uploadBytes, getDownloadURL } = await import('firebase/storage');
-        const thumbRef = storageRefFn(this.storage, `thumbnails/${currentUser.uid}/${postId}_${Date.now()}.jpg`);
-        await uploadBytes(thumbRef, metadata.thumbnailFile, { contentType: metadata.thumbnailFile.type || 'image/jpeg' });
-        previewThumbUrl = await getDownloadURL(thumbRef);
-      } catch (thumbErr) {
-        logger.warn('[Video] Preview thumbnail upload skipped:', thumbErr?.message);
+    const uploadThumbnail = async (postId) => {
+      let previewThumbUrl = typeof metadata.thumbnailUrl === 'string' && metadata.thumbnailUrl.startsWith('http')
+        ? metadata.thumbnailUrl
+        : null;
+      if (!previewThumbUrl && metadata.thumbnailFile) {
+        try {
+          const thumbPath = `thumbnails/${currentUser.uid}/${postId}_${Date.now()}.jpg`;
+          const thumbUpload = await storageService.uploadFile(metadata.thumbnailFile, thumbPath, {
+            userId: currentUser.uid,
+            visibility: normalizedVisibility,
+            contentType: metadata.thumbnailFile.type || 'image/jpeg',
+          });
+          previewThumbUrl = thumbUpload?.downloadURL || null;
+        } catch (thumbErr) {
+          logger.warn('[Video] Preview thumbnail upload skipped:', thumbErr?.message);
+        }
       }
-    }
-
-    const extraNonProtectedPatch = {};
-    if (previewThumbUrl) extraNonProtectedPatch.thumbnailUrl = previewThumbUrl;
-    if (metadata.aspectRatio) extraNonProtectedPatch.aspectRatio = metadata.aspectRatio;
-    if (Array.isArray(metadata.hashtags) && metadata.hashtags.length > 0) extraNonProtectedPatch.hashtags = metadata.hashtags;
-    if (Array.isArray(metadata.mentions) && metadata.mentions.length > 0) extraNonProtectedPatch.mentions = metadata.mentions.slice(0, 20);
-    if (Array.isArray(metadata.taggedUsers) && metadata.taggedUsers.length > 0) extraNonProtectedPatch.taggedUsers = metadata.taggedUsers.slice(0, 20);
-    if (metadata.location) extraNonProtectedPatch.location = metadata.location;
-    if (Object.keys(extraNonProtectedPatch).length > 0) {
-      extraNonProtectedPatch.updatedAt = serverTimestamp();
-      await updateDoc(doc(this.firestore, 'posts', postId), extraNonProtectedPatch).catch((err) => {
-        logger.warn('[Video] Post metadata patch skipped:', err?.message);
-      });
-    }
-
-    // Best-effort post-upload pipeline hooks (never overwrite protected Mux/state fields from client).
-    const videoId = postId;
-    this.fns.processVideoEvent({ eventType: 'video.created', videoId }).catch((err) =>
-      logger.warn('[Video] processVideoEvent note:', err?.message)
-    );
-    this.fns.moderateVideo({ videoId }).catch((err) =>
-      logger.warn('[Video] moderateVideo note:', err?.message)
-    );
-    if (VIDEO_CONFIG.WATERMARK.ENABLED && !metadata.watermarkDisabled) {
-      this.fns.watermarkVideo({ videoId }).catch((err) =>
-        logger.warn('[Video] watermarkVideo note:', err?.message)
-      );
-    }
-
-    this.cache.invalidateVideo(postId);
-    auditLogger.log('content.video_upload', {
-      userId: currentUser.uid,
-      meta: { videoId: postId, postId, title: metadata.title || 'Untitled', subType, fileSize: file.size, visibility: normalizedVisibility },
-    });
-    return {
-      success: true,
-      videoId: postId,
-      postId,
-      mediaAssetId,
-      playbackId: playbackId || null,
-      thumbnailUrl: previewThumbUrl,
-      processingState: uploadData.processingState || SPARK_PROCESSING_STATES.UPLOAD_RESERVED,
+      return previewThumbUrl;
     };
+
+    try {
+      // Server creates BOTH canonical `posts/{postId}` and media telemetry `videos/{postId}` atomically.
+      const { data: uploadData } = await this.fns.createMuxUpload({
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type,
+        duration: metadata.duration ?? null,
+        visibility: normalizedVisibility,
+        isReel: subType === 'reel',
+        subType,
+        title: metadata.title || '',
+        description: metadata.description || metadata.content || '',
+        tags: Array.isArray(metadata.tags) ? metadata.tags : [],
+        allowDownload: metadata.allowDownload ?? true,
+        duetEnabled: metadata.duetEnabled ?? true,
+        stitchEnabled: metadata.stitchEnabled ?? true,
+        monetization: metadata.monetization || null,
+        communityId: metadata.communityId || null,
+        chapters: Array.isArray(metadata.chapters) ? metadata.chapters : [],
+        music: metadata.music || null,
+        effects: metadata.effects || null,
+        identityMeta: metadata.identityMeta || null,
+        distributionSettings: metadata.distributionSettings || null,
+        engagementControls: metadata.engagementControls || null,
+        commercialDisclosure: metadata.commercialDisclosure || null,
+        partnership: metadata.partnership || null,
+        creatorPrograms: metadata.creatorPrograms || null,
+        safetyAccessibility: metadata.safetyAccessibility || null,
+        lifecycleSettings: metadata.lifecycleSettings || null,
+        enableComments: metadata.enableComments ?? true,
+        enableGifts: metadata.enableGifts ?? true,
+        expiresAt: metadata.expiresAt || null,
+      });
+      const { uploadUrl, assetId, playbackId } = uploadData;
+      const postId = uploadData.postId || assetId;
+      const mediaAssetId = uploadData.mediaAssetId || assetId || postId;
+
+      // Upload raw media directly to Mux Direct Upload URL (no duplicate Firebase Storage copy).
+      await this._chunkedUpload(uploadUrl, file, options.onProgress);
+
+      const previewThumbUrl = await uploadThumbnail(postId);
+
+      const extraNonProtectedPatch = {};
+      if (previewThumbUrl) extraNonProtectedPatch.thumbnailUrl = previewThumbUrl;
+      if (metadata.aspectRatio) extraNonProtectedPatch.aspectRatio = metadata.aspectRatio;
+      if (Array.isArray(metadata.hashtags) && metadata.hashtags.length > 0) extraNonProtectedPatch.hashtags = metadata.hashtags;
+      if (Array.isArray(metadata.mentions) && metadata.mentions.length > 0) extraNonProtectedPatch.mentions = metadata.mentions.slice(0, 20);
+      if (Array.isArray(metadata.taggedUsers) && metadata.taggedUsers.length > 0) extraNonProtectedPatch.taggedUsers = metadata.taggedUsers.slice(0, 20);
+      if (metadata.location) extraNonProtectedPatch.location = metadata.location;
+      if (Object.keys(extraNonProtectedPatch).length > 0) {
+        extraNonProtectedPatch.updatedAt = serverTimestamp();
+        await updateDoc(doc(this.firestore, 'posts', postId), extraNonProtectedPatch).catch((err) => {
+          logger.warn('[Video] Post metadata patch skipped:', err?.message);
+        });
+      }
+
+      // Best-effort post-upload pipeline hooks (never overwrite protected Mux/state fields from client).
+      const videoId = postId;
+      this.fns.processVideoEvent({ eventType: 'video.created', videoId }).catch((err) =>
+        logger.warn('[Video] processVideoEvent note:', err?.message)
+      );
+      this.fns.moderateVideo({ videoId }).catch((err) =>
+        logger.warn('[Video] moderateVideo note:', err?.message)
+      );
+      if (VIDEO_CONFIG.WATERMARK.ENABLED && !metadata.watermarkDisabled) {
+        this.fns.watermarkVideo({ videoId }).catch((err) =>
+          logger.warn('[Video] watermarkVideo note:', err?.message)
+        );
+      }
+
+      this.cache.invalidateVideo(postId);
+      auditLogger.log('content.video_upload', {
+        userId: currentUser.uid,
+        meta: { videoId: postId, postId, title: metadata.title || 'Untitled', subType, fileSize: file.size, visibility: normalizedVisibility },
+      });
+      return {
+        success: true,
+        videoId: postId,
+        postId,
+        mediaAssetId,
+        playbackId: playbackId || null,
+        thumbnailUrl: previewThumbUrl,
+        processingState: uploadData.processingState || SPARK_PROCESSING_STATES.UPLOAD_RESERVED,
+      };
+    } catch (muxErr) {
+      if (!this._shouldUseSparkMediaFallback(muxErr)) {
+        throw muxErr;
+      }
+
+      logger.warn('[Video] Mux callable unavailable on Spark plan; using Supabase direct Spark upload', {
+        code: muxErr?.code || null,
+        error: muxErr?.message,
+      });
+
+      const postRef = doc(collection(this.firestore, 'posts'));
+      const postId = postRef.id;
+      const extMatch = String(file.name || '').match(/\.([a-z0-9]+)$/i);
+      const ext = extMatch ? extMatch[1].toLowerCase() : (String(file.type || '').split('/')[1]?.split(';')[0] || 'mp4');
+      const videoStoragePath = `videos/${currentUser.uid}/${postId}_${Date.now()}.${ext}`;
+
+      const uploadedVideo = await storageService.uploadFileWithProgress(file, videoStoragePath, {
+        userId: currentUser.uid,
+        visibility: normalizedVisibility,
+        contentType: file.type || 'video/mp4',
+        maxSize: MAX_FILE_SIZE_BYTES,
+        signal: options.signal,
+        onProgress: (p) => {
+          const pct = typeof p === 'number' ? p : Math.round(p?.progress ?? p?.percent ?? 0);
+          options.onProgress?.(Math.min(1, Math.max(0, pct / 100)));
+        },
+      });
+
+      const previewThumbUrl = await uploadThumbnail(postId);
+
+      // Read users/{uid}.isPrivate so authorIsPrivate matches firestore.rules allow create check exactly.
+      let userData = {};
+      try {
+        const userSnap = await getDoc(doc(this.firestore, 'users', currentUser.uid));
+        if (userSnap.exists()) userData = userSnap.data() || {};
+      } catch {
+        userData = {};
+      }
+
+      const authorIsPrivate = userData.isPrivate === true;
+      const authorName = pickDisplayName([userData.displayName, currentUser.displayName]) || 'Member';
+      const authorPhoto = getSafeAvatarUrl(userData.photoURL || currentUser.photoURL, authorName, currentUser.uid);
+      const safeContent = String(metadata.description || metadata.content || metadata.title || '').slice(0, 2200);
+      const safeTitle = String(metadata.title || '').slice(0, 200);
+
+      const sparkDoc = {
+        id: postId,
+        authorId: currentUser.uid,
+        authorName,
+        authorPhoto,
+        authorUsername: deriveHandle(userData.username) || null,
+        authorIsPrivate,
+        type: 'video',
+        subType,
+        isReel: subType === 'reel',
+        title: safeTitle,
+        description: safeContent,
+        content: safeContent,
+        visibility: normalizedVisibility,
+        status: 'published',
+        isDeleted: false,
+        storageProvider: 'supabase',
+        storagePath: uploadedVideo.path || videoStoragePath,
+        videoUrl: uploadedVideo.downloadURL,
+        mediaUrl: uploadedVideo.downloadURL,
+        thumbnailUrl: previewThumbUrl || null,
+        media: [{
+          type: 'video',
+          url: uploadedVideo.downloadURL,
+          storagePath: uploadedVideo.path || videoStoragePath,
+          thumbnail: previewThumbUrl || '',
+          thumbnailUrl: previewThumbUrl || '',
+          storageProvider: 'supabase',
+          duration: metadata.duration ?? null,
+        }],
+        tags: Array.isArray(metadata.tags) ? metadata.tags.slice(0, 20) : [],
+        hashtags: Array.isArray(metadata.hashtags) ? metadata.hashtags.slice(0, 20) : [],
+        mentions: Array.isArray(metadata.mentions) ? metadata.mentions.slice(0, 20) : [],
+        taggedUsers: Array.isArray(metadata.taggedUsers) ? metadata.taggedUsers.slice(0, 20) : [],
+        allowDownload: metadata.allowDownload ?? true,
+        duetEnabled: metadata.duetEnabled ?? true,
+        stitchEnabled: metadata.stitchEnabled ?? true,
+        enableComments: metadata.enableComments ?? true,
+        enableGifts: metadata.enableGifts ?? true,
+        chapters: Array.isArray(metadata.chapters) ? metadata.chapters : [],
+        music: metadata.music || null,
+        effects: metadata.effects || null,
+        aspectRatio: metadata.aspectRatio || null,
+        location: metadata.location || null,
+        communityId: metadata.communityId || null,
+        processingState: SPARK_PROCESSING_STATES.READY || 'READY',
+        rankingScore: 0,
+        viralScore: 0,
+        stats: {
+          likes: 0,
+          comments: 0,
+          shares: 0,
+          saves: 0,
+          views: 0,
+          gifts: 0,
+          giftValue: 0,
+          reactions: {},
+        },
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      await setDoc(postRef, sparkDoc);
+
+      this.cache.invalidateVideo(postId);
+      auditLogger.log('content.video_upload', {
+        userId: currentUser.uid,
+        meta: { videoId: postId, postId, title: safeTitle || 'Untitled', subType, fileSize: file.size, visibility: normalizedVisibility, provider: 'supabase' },
+      });
+
+      return {
+        success: true,
+        videoId: postId,
+        postId,
+        mediaAssetId: postId,
+        playbackId: null,
+        videoUrl: uploadedVideo.downloadURL,
+        thumbnailUrl: previewThumbUrl,
+        processingState: SPARK_PROCESSING_STATES.READY || 'READY',
+      };
+    }
+  }
+
+  _shouldUseSparkMediaFallback(err) {
+    if (!err) return false;
+    if (isCallableUnavailableError(err)) return true;
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      code.includes('failed-precondition') ||
+      code.includes('unimplemented') ||
+      msg.includes('mux') ||
+      msg.includes('cors') ||
+      msg.includes('not configured')
+    );
   }
 
   async _chunkedUpload(uploadUrl, file, onProgress) {
@@ -587,13 +743,38 @@ class UltimateVideoService {
     await this.ensureInitialized();
     const targetId = postId || videoId;
     if (!targetId) throw new VideoError('invalid-argument', 'postId or videoId is required');
-    const { data } = await this.fns.getMuxPlaybackUrl({
-      playbackId,
-      videoId: targetId,
-      postId: postId || targetId,
-      watermarked,
-    });
-    return data;
+    try {
+      const { data } = await this.fns.getMuxPlaybackUrl({
+        playbackId,
+        videoId: targetId,
+        postId: postId || targetId,
+        watermarked,
+      });
+      return data;
+    } catch (err) {
+      if (!this._shouldUseSparkMediaFallback(err)) {
+        throw err;
+      }
+      const rawDoc = await this._resolvePostOrVideoDoc(targetId);
+      const formatted = this._formatVideoItem(rawDoc);
+      const candidate = formatted?.signedUrl || formatted?.videoUrl || formatted?.storagePath;
+      if (!candidate || /stream\.mux\.com\//i.test(candidate)) {
+        throw err;
+      }
+      const resolvedUrl = (String(candidate).startsWith('supabase://') || isSignedUrlExpiringSoon(candidate) || !String(candidate).startsWith('http'))
+        ? await resolveMediaUrl(candidate, { expiresIn: 1800 })
+        : candidate;
+      const thumbCandidate = formatted?.thumbnailUrl || null;
+      const resolvedThumb = thumbCandidate && (String(thumbCandidate).startsWith('supabase://') || isSignedUrlExpiringSoon(thumbCandidate))
+        ? await resolveMediaUrl(thumbCandidate, { expiresIn: 1800 }).catch(() => thumbCandidate)
+        : thumbCandidate;
+      return {
+        url: resolvedUrl,
+        thumbnailUrl: resolvedThumb,
+        playbackPolicy: 'direct',
+        storageProvider: 'supabase',
+      };
+    }
   }
 
   async deleteVideo(videoId) {
@@ -835,6 +1016,7 @@ class UltimateVideoService {
     }
 
     video.signedUrl = signedUrl;
+    await this._hydrateVideoMediaUrls([video]).catch(() => {});
     video.availableQualities = ['auto', '1080p', '720p', '480p'];
     this.cache.set(cacheKey, video);
 
@@ -991,6 +1173,8 @@ class UltimateVideoService {
       });
     }
 
+    await this._hydrateVideoMediaUrls(merged).catch(() => {});
+
     return {
       success: true,
       videos: merged.slice(0, pageLimit),
@@ -1045,33 +1229,42 @@ class UltimateVideoService {
     let videoCursorSnapshot = null;
     const safeUserId = userId || 'anonymous_user';
 
-    const decodedCursor = decodeVideoCursor(cursor);
-    if (decodedCursor) {
-      try {
-        if (decodedCursor.postId) {
-          const postCursorSnap = await getDoc(doc(this.firestore, 'posts', decodedCursor.postId));
-          if (postCursorSnap.exists()) lastDocSnapshot = postCursorSnap;
+    const decodedCursor = (!lastDocSnapshot && cursor) ? decodeVideoCursor(cursor) : null;
+
+    const [cursorResolveResult, hiddenAuthors] = await Promise.all([
+      (async () => {
+        let resolvedLastDoc = lastDocSnapshot;
+        let resolvedVideoCursor = null;
+        if (decodedCursor) {
+          try {
+            const [postCursorSnap, videoCursorSnap] = await Promise.all([
+              decodedCursor.postId ? getDoc(doc(this.firestore, 'posts', decodedCursor.postId)) : Promise.resolve(null),
+              decodedCursor.videoId ? getDoc(doc(this.firestore, 'videos', decodedCursor.videoId)) : Promise.resolve(null),
+            ]);
+            if (postCursorSnap?.exists?.()) resolvedLastDoc = postCursorSnap;
+            if (videoCursorSnap?.exists?.()) resolvedVideoCursor = videoCursorSnap;
+          } catch (err) {
+            logger.warn('[Video] Could not resolve composite feed cursor:', err?.message);
+          }
+        } else if (!lastDocSnapshot && cursor) {
+          try {
+            const postCursorSnap = await getDoc(doc(this.firestore, 'posts', String(cursor)));
+            if (postCursorSnap.exists()) {
+              resolvedLastDoc = postCursorSnap;
+            } else {
+              const videoCursorSnap = await getDoc(doc(this.firestore, 'videos', String(cursor)));
+              if (videoCursorSnap.exists()) resolvedVideoCursor = videoCursorSnap;
+            }
+          } catch (err) {
+            logger.warn('[Video] Could not resolve feed cursor:', err?.message);
+          }
         }
-        if (decodedCursor.videoId) {
-          const videoCursorSnap = await getDoc(doc(this.firestore, 'videos', decodedCursor.videoId));
-          if (videoCursorSnap.exists()) videoCursorSnapshot = videoCursorSnap;
-        }
-      } catch (err) {
-        logger.warn('[Video] Could not resolve composite feed cursor:', err?.message);
-      }
-    } else if (!lastDocSnapshot && cursor) {
-      try {
-        const postCursorSnap = await getDoc(doc(this.firestore, 'posts', String(cursor)));
-        if (postCursorSnap.exists()) {
-          lastDocSnapshot = postCursorSnap;
-        } else {
-          const videoCursorSnap = await getDoc(doc(this.firestore, 'videos', String(cursor)));
-          if (videoCursorSnap.exists()) videoCursorSnapshot = videoCursorSnap;
-        }
-      } catch (err) {
-        logger.warn('[Video] Could not resolve feed cursor:', err?.message);
-      }
-    }
+        return { resolvedLastDoc, resolvedVideoCursor };
+      })(),
+      this._getHiddenAuthors(safeUserId),
+    ]);
+    lastDocSnapshot = cursorResolveResult.resolvedLastDoc;
+    videoCursorSnapshot = cursorResolveResult.resolvedVideoCursor;
 
     if (this.activeAbortControllers.has(safeUserId)) {
       this.activeAbortControllers.get(safeUserId).abort();
@@ -1082,18 +1275,20 @@ class UltimateVideoService {
       signal.addEventListener('abort', () => controller.abort());
     }
 
-    const hiddenAuthors = await this._getHiddenAuthors(safeUserId);
-
     // Following & Friends feeds filter canonical video posts authored by followed / mutual-friend accounts
     if ((feedType === 'following' || feedType === 'friends') && safeUserId !== 'anonymous_user') {
       try {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const graph = getSocialGraphService();
-        const followResult = await graph.listEdges(safeUserId, 'following', { limit: 300 });
+        const [followResult, followerResult] = await Promise.all([
+          graph.listEdges(safeUserId, 'following', { limit: 300 }),
+          feedType === 'friends'
+            ? graph.listEdges(safeUserId, 'followers', { limit: 300 })
+            : Promise.resolve(null),
+        ]);
         let targetAuthorIds = Array.isArray(followResult?.ids) ? followResult.ids : [];
 
         if (feedType === 'friends' && targetAuthorIds.length > 0) {
-          const followerResult = await graph.listEdges(safeUserId, 'followers', { limit: 300 });
           const followerSet = new Set(Array.isArray(followerResult?.ids) ? followerResult.ids : []);
           targetAuthorIds = targetAuthorIds.filter((id) => followerSet.has(id));
         }
@@ -1181,6 +1376,7 @@ class UltimateVideoService {
             item.gifts = item.stats?.gifts ?? item.gifts ?? null;
           });
         }
+        await this._hydrateVideoMediaUrls(pageItems).catch(() => {});
         const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
         const nextCursor = hydrated.length ? hydrated[hydrated.length - 1].id : null;
         const hasMoreChunks = combined.length > pageLimit || snaps.some((s) => s.docs.length >= pageLimit);
@@ -1377,6 +1573,7 @@ class UltimateVideoService {
       }
 
       const pageItems = rankedList.slice(0, pageLimit);
+      await this._hydrateVideoMediaUrls(pageItems).catch(() => {});
       const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
       // The cursor must anchor on the last document actually SERVED in fetch
       // order. Ranking reorders `pageItems`, so slicing `postDocs` by count
@@ -1725,41 +1922,61 @@ class UltimateVideoService {
     const ids = videos.map((v) => v?.id).filter(Boolean);
     if (ids.length === 0) return videos;
 
+    const lookupIdsAll = Array.from(new Set(videos.flatMap((v) => [v?.id, v?.canonicalPostId, v?.postId]).filter(Boolean)));
+    const chunks = [];
+    for (let i = 0; i < lookupIdsAll.length; i += IN_CHUNK) {
+      chunks.push(lookupIdsAll.slice(i, i + IN_CHUNK));
+    }
+
     const savedIds = new Set();
-    try {
-      const col = collection(this.firestore, 'users', userId, 'saved_videos');
-      const savedLookupIds = Array.from(new Set(videos.flatMap((v) => [v?.id, v?.canonicalPostId, v?.postId]).filter(Boolean)));
-      for (let i = 0; i < savedLookupIds.length; i += IN_CHUNK) {
-        const chunk = savedLookupIds.slice(i, i + IN_CHUNK);
-        const snap = await getDocs(query(col, where(documentId(), 'in', chunk), limit(chunk.length)));
-        snap.forEach((d) => savedIds.add(d.id));
-      }
-    } catch {
-      // A denied/absent read leaves the saved state unresolved (treated unsaved).
-    }
-
     const likedIds = new Set();
-    const likedLookupIds = Array.from(new Set(videos.flatMap((v) => [v?.id, v?.canonicalPostId, v?.postId]).filter(Boolean)));
-    try {
-      const likedCol = collection(this.firestore, 'users', userId, 'liked_posts');
-      for (let i = 0; i < likedLookupIds.length; i += IN_CHUNK) {
-        const chunk = likedLookupIds.slice(i, i + IN_CHUNK);
-        const snap = await getDocs(query(likedCol, where(documentId(), 'in', chunk), limit(chunk.length)));
-        snap.forEach((d) => likedIds.add(d.id));
-      }
-    } catch {
-      // Fall through to subcollection point reads
-    }
+    let likedPostsQuerySucceeded = false;
 
-    const missingVideos = videos.filter((v) => v?.id
-      && ![v.id, v.canonicalPostId, v.postId].filter(Boolean).some((id) => likedIds.has(id)));
+    const savedCol = collection(this.firestore, 'users', userId, 'saved_videos');
+    const likedCol = collection(this.firestore, 'users', userId, 'liked_posts');
+
+    await Promise.all([
+      Promise.all(
+        chunks.map((chunk) =>
+          getDocs(query(savedCol, where(documentId(), 'in', chunk), limit(chunk.length)))
+            .then((snap) => snap.forEach((d) => savedIds.add(d.id)))
+        )
+      ).catch(() => {
+        // Denied/absent read leaves saved state unresolved.
+      }),
+      Promise.all(
+        chunks.map((chunk) =>
+          getDocs(query(likedCol, where(documentId(), 'in', chunk), limit(chunk.length)))
+            .then((snap) => snap.forEach((d) => likedIds.add(d.id)))
+        )
+      )
+        .then(() => {
+          likedPostsQuerySucceeded = true;
+        })
+        .catch(() => {
+          likedPostsQuerySucceeded = false;
+        }),
+    ]);
+
+    // Canonical `posts` likes always write `users/{uid}/liked_posts/{primaryId}`
+    // atomically. Only probe per-item subcollections when `liked_posts` failed
+    // or the item originates from legacy `videos`.
+    const missingVideos = videos.filter((v) => {
+      if (!v?.id) return false;
+      const itemKeys = [v.id, v.canonicalPostId, v.postId].filter(Boolean);
+      if (itemKeys.some((id) => likedIds.has(id))) return false;
+      return !likedPostsQuerySucceeded || v._sourceCollection === 'videos';
+    });
+
     if (missingVideos.length > 0) {
       await Promise.all(missingVideos.map(async (v) => {
         const lookupIds = Array.from(new Set([v.id, v.canonicalPostId, v.postId].filter(Boolean)));
         try {
           const snaps = await Promise.all(lookupIds.flatMap((id) => [
             getDoc(doc(this.firestore, 'posts', id, 'likes', userId)).catch(() => null),
-            getDoc(doc(this.firestore, 'videos', id, 'likes', userId)).catch(() => null),
+            ...(v._sourceCollection === 'videos' || !likedPostsQuerySucceeded
+              ? [getDoc(doc(this.firestore, 'videos', id, 'likes', userId)).catch(() => null)]
+              : []),
           ]));
           if (snaps.some((snap) => snap?.exists?.())) lookupIds.forEach((id) => likedIds.add(id));
         } catch {
@@ -1926,6 +2143,38 @@ class UltimateVideoService {
       limit(ids.length),
     ));
     return !snap.empty;
+  }
+
+  async _hydrateVideoMediaUrls(videos = []) {
+    if (!Array.isArray(videos) || videos.length === 0) return videos;
+    const targets = [];
+    for (const v of videos) {
+      if (!v || typeof v !== 'object') continue;
+      const vidUrl = v.signedUrl || v.videoUrl || v.mediaUrl || '';
+      const vidPath = (vidUrl ? extractSupabaseStoragePath(vidUrl) : null) || v.storagePath || null;
+      if (vidPath && (!vidUrl || String(vidUrl).startsWith('supabase://') || isSignedUrlExpiringSoon(vidUrl))) {
+        targets.push({ video: v, field: 'video', candidate: vidPath });
+      }
+      const thumbUrl = v.thumbnailUrl || '';
+      const thumbPath = thumbUrl ? extractSupabaseStoragePath(thumbUrl) : null;
+      if (thumbPath && (String(thumbUrl).startsWith('supabase://') || isSignedUrlExpiringSoon(thumbUrl))) {
+        targets.push({ video: v, field: 'thumb', candidate: thumbPath });
+      }
+    }
+    if (targets.length === 0) return videos;
+    const resolved = await resolveMediaUrls(targets.map((t) => t.candidate), { expiresIn: 1800 }).catch(() => []);
+    targets.forEach((t, idx) => {
+      const fresh = resolved[idx];
+      if (!fresh) return;
+      if (t.field === 'video') {
+        t.video.videoUrl = fresh;
+        t.video.mediaUrl = fresh;
+        if (t.video.signedUrl !== undefined) t.video.signedUrl = fresh;
+      } else {
+        t.video.thumbnailUrl = fresh;
+      }
+    });
+    return videos;
   }
 
   getStats() {

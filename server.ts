@@ -5,11 +5,39 @@ import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { verifyFirebaseIdTokenViaGoogleCerts } from './server/mediaAuth.mjs';
+import { createMediaRouter, handleLinkPreviewRequest } from './server/mediaRoutes.mjs';
+import { createSupabaseStorageClient, getSupabaseConfig } from './server/supabaseStorage.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
+
+// Load gitignored .env.local / .env files in dev/local hosts without overwriting explicit process.env vars
+for (const envName of ['.env.local', '.env']) {
+  try {
+    const envPath = path.resolve(__dirname, envName);
+    if (!fs.existsSync(envPath)) continue;
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // Ignore unreadable local env files
+  }
+}
 
 function resolveFirebaseProjectId(): string | undefined {
   try {
@@ -29,6 +57,21 @@ function resolveFirebaseProjectId(): string | undefined {
     process.env.FIREBASE_PROJECT_ID ||
     undefined
   );
+}
+
+function resolveFirestoreDatabaseId(): string {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (typeof parsed?.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()) {
+        return parsed.firestoreDatabaseId.trim();
+      }
+    }
+  } catch {
+    // Fall back to default
+  }
+  return process.env.FIREBASE_DATABASE_ID || '(default)';
 }
 
 type AdminServices = {
@@ -60,16 +103,25 @@ async function getAdminServices(): Promise<AdminServices | null> {
   return cachedAdminServices;
 }
 
-async function verifyFirebaseIdToken(token: string): Promise<string | null> {
+async function verifyFirebaseIdTokenClaims(token: string): Promise<Record<string, unknown> | null> {
   if (!token) return null;
+  const projectId = resolveFirebaseProjectId();
   const services = await getAdminServices();
-  if (!services) return null;
-  try {
-    const decoded = await services.auth.verifyIdToken(token);
-    return decoded?.uid || null;
-  } catch {
-    return null;
+  if (services) {
+    try {
+      const decoded = await services.auth.verifyIdToken(token);
+      if (decoded?.uid) return decoded as unknown as Record<string, unknown>;
+    } catch {
+      return null;
+    }
   }
+  if (!projectId) return null;
+  return verifyFirebaseIdTokenViaGoogleCerts(token, projectId);
+}
+
+async function verifyFirebaseIdToken(token: string): Promise<string | null> {
+  const claims = await verifyFirebaseIdTokenClaims(token);
+  return typeof claims?.uid === 'string' ? claims.uid : null;
 }
 
 const aiRateWindows = new Map<string, { count: number; resetAt: number }>();
@@ -226,10 +278,12 @@ async function startServer() {
   // Health & runtime status
   // -------------------------------------------------------------------------
   app.get('/api/health', (_req: Request, res: Response) => {
+    const supabaseCfg = getSupabaseConfig();
     res.json({
       status: 'ok',
       uptimeSeconds: Math.round(process.uptime()),
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      supabaseMediaConfigured: supabaseCfg.configured,
       wsRooms: rooms.size,
       timestamp: new Date().toISOString(),
     });
@@ -493,6 +547,25 @@ async function startServer() {
       res.status(parsed.status).json({ error: parsed.message });
     }
   });
+
+  // -------------------------------------------------------------------------
+  // Supabase Hybrid Media Authorization & Spark Fallbacks
+  // -------------------------------------------------------------------------
+  const supabaseMediaClient = createSupabaseStorageClient();
+  app.use(
+    '/api/media',
+    createMediaRouter({
+      verifyTokenClaims: verifyFirebaseIdTokenClaims,
+      getAdminFirestore: async () => (await getAdminServices())?.firestore || null,
+      projectId: resolveFirebaseProjectId() || '',
+      databaseId: resolveFirestoreDatabaseId(),
+      storageClient: supabaseMediaClient,
+    }),
+  );
+
+  app.post('/api/link-preview', (req: Request, res: Response) =>
+    handleLinkPreviewRequest(req, res, verifyFirebaseIdTokenClaims),
+  );
 
   // -------------------------------------------------------------------------
   // Dev metrics endpoint (Prometheus text exposition) + Vite / static serving

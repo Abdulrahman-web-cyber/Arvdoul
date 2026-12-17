@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useCallback, useMemo, memo, useRef } from "react";
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film, Lock, Coins, Layers } from "lucide-react";
+import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film, Lock, Coins } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -320,39 +320,44 @@ const GridView = memo(({
           )}
         </div>
 
-        {/* Tab Filters */}
-        <div className={`flex items-center gap-1.5 p-1 rounded-2xl w-fit max-w-full overflow-x-auto border ${
-          blurEnabled
-            ? 'bg-slate-200/80 dark:bg-white/5 border-slate-200 dark:border-white/10 backdrop-blur-xl'
-            : isDark
-            ? 'bg-[#0B1435] border-white/[0.12]'
-            : 'bg-slate-100 border-slate-200'
-        }`}>
-          {[
-            { id: 'sparks', label: 'Sparks', icon: Sparkles },
-            { id: 'friends', label: 'Friends' },
-            { id: 'for_you', label: 'For You' },
-            { id: 'trending', label: 'Trending' },
-            { id: 'following', label: 'Following' },
-          ].map(tab => {
-            const TabIcon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onFeedTypeChange?.(tab.id)}
-                className={`min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                  feedType === tab.id
-                    ? 'bg-arvdoul-gradient text-white shadow-md'
-                    : isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {TabIcon && <TabIcon className="w-3.5 h-3.5" aria-hidden="true" />}
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Tab Filters (shown only when TopAppBar is absent to avoid duplicate navigation bars) */}
+        {!hasTopAppBar && (
+          <div className={`flex items-center gap-1 border-b overflow-x-auto no-scrollbar ${
+            isDark ? 'border-white/10' : 'border-slate-200'
+          }`}>
+            {[
+              { id: 'sparks', label: 'Sparks', icon: Sparkles },
+              { id: 'friends', label: 'Friends' },
+              { id: 'for_you', label: 'For You' },
+              { id: 'trending', label: 'Trending' },
+              { id: 'following', label: 'Following' },
+            ].map(tab => {
+              const TabIcon = tab.icon;
+              const active = feedType === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onFeedTypeChange?.(tab.id)}
+                  className={`relative min-h-[44px] px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                    active
+                      ? isDark ? 'text-white' : 'text-slate-950'
+                      : isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {TabIcon && <TabIcon className="w-3.5 h-3.5" aria-hidden="true" />}
+                  <span>{tab.label}</span>
+                  {active && (
+                    <span
+                      className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full"
+                      style={{ background: BRAND_GRADIENT }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {/* Format Filter Strip (Multi-Format Sparks Architecture) */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {[{ id: 'all', label: 'All Formats' }, ...SPARK_FORMAT_LIST].map((fmt) => {
@@ -362,11 +367,11 @@ const GridView = memo(({
                 key={fmt.id}
                 type="button"
                 onClick={() => setFormatFilter(fmt.id)}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   active
                     ? isDark
-                      ? 'bg-purple-500/20 border-purple-400/50 text-purple-200'
-                      : 'bg-purple-50 border-purple-300 text-purple-700'
+                      ? 'bg-purple-500/20 border-purple-400/50 text-white'
+                      : 'bg-purple-50 border-purple-300 text-purple-800'
                     : isDark
                       ? 'bg-white/[0.04] border-white/10 text-slate-400 hover:text-white'
                       : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
@@ -465,27 +470,12 @@ const GridView = memo(({
                 {/* Gradient Vignette */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
 
-                {/* Format, Chapters, Quality, PPV & Duration Badges */}
-                {(sparkFormat?.label || chapterCount > 0 || video.quality || video.duration || isPpv) && (
-                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
-                    <div className="flex items-center flex-wrap gap-1.5 min-w-0">
-                      {sparkFormat?.id !== 'short' && (
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold text-white border border-white/15 inline-flex items-center gap-1 ${
-                          blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'
-                        }`}>
-                          {chapterCount > 0 && <Layers className="w-2.5 h-2.5 text-purple-300" aria-hidden="true" />}
-                          <span>{chapterCount > 0 ? `${sparkFormat.label} · ${chapterCount}` : sparkFormat.label}</span>
-                        </span>
-                      )}
-                      {video.quality ? (
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black text-cyan-300 border border-white/10 uppercase ${
-                          blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'
-                        }`}>
-                          {video.quality}
-                        </span>
-                      ) : null}
+                {/* Minimal Corner Telemetry: PPV lock (left) + Duration (right) */}
+                {(video.duration || isPpv) && (
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10 pointer-events-none">
+                    <div>
                       {isPpv && (
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold text-amber-200 border border-amber-400/35 inline-flex items-center gap-1 tabular-nums ${
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-200 border border-amber-400/35 inline-flex items-center gap-1 tabular-nums ${
                           blurEnabled ? 'bg-amber-500/25 backdrop-blur-md' : 'bg-[#1D1506]/90'
                         }`}>
                           <Lock className="w-2.5 h-2.5" aria-hidden="true" />
@@ -495,7 +485,7 @@ const GridView = memo(({
                       )}
                     </div>
                     {video.duration ? (
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold text-white/90 border border-white/10 font-mono tabular-nums shrink-0 ${
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-white/95 border border-white/10 font-mono tabular-nums shrink-0 ${
                         blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'
                       }`}>
                         {formatDuration(Number(video.duration))}
@@ -539,15 +529,21 @@ const GridView = memo(({
                   </div>
 
                   {(video.title || video.description) && (
-                    <p className="text-white/90 text-xs font-semibold line-clamp-1 drop-shadow-md">
+                    <p className="text-white/95 text-xs font-semibold line-clamp-1 drop-shadow-md">
                       {video.title || video.description}
                     </p>
                   )}
 
-                  <div className="flex items-center gap-2 text-[11px] text-white/75 font-medium tabular-nums">
-                    <span>{video.likesFormatted || (video.likes == null ? '—' : video.likes.toLocaleString())} likes</span>
-                    <span aria-hidden="true">·</span>
+                  <div className="flex items-center gap-1.5 text-[11px] text-white/75 font-medium tabular-nums truncate">
                     <span>{video.views == null ? '—' : video.views.toLocaleString()} views</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{video.likesFormatted || (video.likes == null ? '—' : video.likes.toLocaleString())} likes</span>
+                    {sparkFormat?.id !== 'short' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-white/85">{chapterCount > 0 ? `${sparkFormat.label} (${chapterCount})` : sparkFormat.label}</span>
+                      </>
+                    )}
                   </div>
                 </div>
               </motion.button>

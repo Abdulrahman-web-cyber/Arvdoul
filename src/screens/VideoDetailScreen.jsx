@@ -16,10 +16,11 @@ import videoService from '../services/videoService';
 import useHlsVideo from '../hooks/useHlsVideo.js';
 import VideoCreatorInfo from '../components/Videos/VideoCreatorInfo';
 import VideoActionRail from '../components/Videos/VideoActionRail';
+import VideoProgressBar from '../components/Videos/VideoProgressBar';
 import SparkModals from '../components/Videos/SparkModals.jsx';
 import { cn } from '../lib/utils';
 import { formatDuration } from '../utils/videoUtils';
-import { Volume2, VolumeX, Loader2, Play, Trash2, Clock, Lock } from 'lucide-react';
+import { Volume2, VolumeX, Loader2, Play, Pause, Maximize, Trash2, Clock, Lock } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
 import RichText from '../components/Shared/RichText.jsx';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
@@ -62,7 +63,12 @@ export default function VideoDetailScreen() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [watchNext, setWatchNext] = useState({ loading: false, items: [], error: null });
   const [retryNonce, setRetryNonce] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const videoRef = useRef(null);
+  const playerContainerRef = useRef(null);
 
   const canonicalId = video?.canonicalPostId || video?.id;
   const ownerId = video?.authorId || video?.userId || video?.creator?.id || null;
@@ -354,9 +360,32 @@ export default function VideoDetailScreen() {
   const jumpToChapter = (seconds) => {
     const el = videoRef.current;
     if (!el || !Number.isFinite(Number(seconds))) return;
-    el.currentTime = Math.max(0, Number(seconds));
+    const nextTime = Math.max(0, Number(seconds));
+    el.currentTime = nextTime;
+    setCurrentTime(nextTime);
+    if (duration > 0) setProgress((nextTime / duration) * 100);
     if (el.paused) {
       el.play().then(() => setIsPlaying(true)).catch(() => { /* playback deferred until ready */ });
+    }
+  };
+
+  const handleSeekPercent = (percent) => {
+    const el = videoRef.current;
+    const total = el?.duration || duration || Number(video?.duration) || 0;
+    if (!el || !total) return;
+    const nextTime = (Math.max(0, Math.min(100, Number(percent) || 0)) / 100) * total;
+    el.currentTime = nextTime;
+    setCurrentTime(nextTime);
+    setProgress((nextTime / total) * 100);
+  };
+
+  const handleFullscreen = () => {
+    const target = playerContainerRef.current;
+    if (!target) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.();
+    } else {
+      target.requestFullscreen?.();
     }
   };
 
@@ -387,7 +416,7 @@ export default function VideoDetailScreen() {
         />
       )}
 
-      <main className="max-w-4xl mx-auto px-4 py-5">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5">
         {hasTopAppBar && isOwner && video?.processingState && video.processingState !== 'PUBLISHED' && (
           <div className="mb-3 flex items-center justify-end">
             <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-500 dark:text-amber-300 border border-amber-500/30 text-xs font-bold inline-flex items-center gap-1">
@@ -455,230 +484,294 @@ export default function VideoDetailScreen() {
             </div>
           </div>
         ) : (
-          <div className="space-y-5">
-            {/* Player */}
-            <div className={cn('relative rounded-2xl overflow-hidden border aspect-video bg-black', colors.card)}>
-              <video
-                ref={videoRef}
-                poster={hls.thumbnailUrl || video.thumbnails?.[0] || video.thumbnailUrl || undefined}
-                autoPlay
-                loop
-                muted={muted}
-                playsInline
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
-                className="w-full h-full object-contain"
-              />
-              <button
-                type="button"
-                onClick={togglePlay}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="absolute inset-0"
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5 lg:gap-6 items-start">
+            <div className="space-y-5 min-w-0">
+              {/* Player */}
+              <div
+                ref={playerContainerRef}
+                className={cn('relative rounded-2xl overflow-hidden border aspect-video bg-black group', colors.card)}
               >
-                {!isPlaying && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className={cn('w-16 h-16 rounded-full bg-black/55 flex items-center justify-center', blurEnabled && 'backdrop-blur')}>
-                      <Play className="w-8 h-8 text-white ml-1" />
+                <video
+                  ref={videoRef}
+                  poster={hls.thumbnailUrl || video.thumbnails?.[0] || video.thumbnailUrl || undefined}
+                  autoPlay
+                  loop
+                  muted={muted}
+                  playsInline
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onLoadedMetadata={(e) => {
+                    const d = e.currentTarget.duration || Number(video?.duration) || 0;
+                    setDuration(d);
+                  }}
+                  onTimeUpdate={(e) => {
+                    const el = e.currentTarget;
+                    const ct = el.currentTime || 0;
+                    const d = el.duration || Number(video?.duration) || 0;
+                    setCurrentTime(ct);
+                    setDuration(d);
+                    if (d > 0) {
+                      setProgress((ct / d) * 100);
+                      if (el.buffered?.length > 0) {
+                        const bufEnd = el.buffered.end(el.buffered.length - 1);
+                        setBuffered(Math.min(100, (bufEnd / d) * 100));
+                      }
+                    }
+                  }}
+                  className="w-full h-full object-contain"
+                />
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  className="absolute inset-0 cursor-pointer"
+                >
+                  {!isPlaying && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                      <div className={cn('w-16 h-16 rounded-full bg-black/60 border border-white/20 flex items-center justify-center shadow-2xl', blurEnabled && 'backdrop-blur-md')}>
+                        <Play className="w-8 h-8 text-white ml-1 fill-white" />
+                      </div>
                     </div>
-                  </div>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? 'Unmute' : 'Mute'}
-                className={cn(
-                  'absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  blurEnabled && 'backdrop-blur'
-                )}
-              >
-                {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-              </button>
-              {hls.error && (
-                /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
-                /payment required|access denied|unlock/i.test(String(hls.error || ''))
-              ) && (
-                <div className={cn('absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 p-6 text-center text-white', blurEnabled && 'backdrop-blur-md')}>
-                  <Lock className="w-9 h-9 text-amber-300 mb-2" aria-hidden="true" />
-                  <p className="text-sm font-bold mb-1">Paid Spark</p>
-                  <p className="text-xs text-white/75 mb-4 max-w-xs">Unlock this Spark to access playback.</p>
+                  )}
+                </button>
+
+                {/* Bottom Player Scrubber & Utility Bar */}
+                <div
+                  className="absolute inset-x-0 bottom-0 z-10 px-3 sm:px-4 pt-8 pb-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center gap-2.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
                     type="button"
-                    disabled={unlocking}
-                    onClick={async () => {
-                      const targetId = canonicalId || videoId;
-                      if (!targetId || unlocking) return;
-                      setUnlocking(true);
-                      try {
-                        const info = await videoService.getVideoPaywallInfo(targetId);
-                        if (info) {
-                          setPaywall(info);
-                          return;
+                    onClick={togglePlay}
+                    aria-label={isPlaying ? 'Pause' : 'Play'}
+                    className="min-w-[36px] min-h-[36px] rounded-full text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                  </button>
+                  <span className="text-[11px] font-mono font-bold text-white/90 tabular-nums shrink-0">
+                    {formatDuration(currentTime)}
+                  </span>
+                  <div className="flex-1">
+                    <VideoProgressBar
+                      progress={progress}
+                      buffered={buffered}
+                      duration={duration || Number(video?.duration) || 0}
+                      chapters={chapters}
+                      onSeek={handleSeekPercent}
+                    />
+                  </div>
+                  <span className="text-[11px] font-mono font-bold text-white/90 tabular-nums shrink-0">
+                    {formatDuration(duration || Number(video?.duration) || 0)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMuted((m) => !m)}
+                    aria-label={muted ? 'Unmute' : 'Mute'}
+                    className="min-w-[36px] min-h-[36px] rounded-full text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFullscreen}
+                    aria-label="Toggle fullscreen"
+                    className="min-w-[36px] min-h-[36px] rounded-full text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    <Maximize className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {hls.error && (
+                  /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
+                  /payment required|access denied|unlock/i.test(String(hls.error || ''))
+                ) && (
+                  <div className={cn('absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 p-6 text-center text-white', blurEnabled && 'backdrop-blur-md')}>
+                    <Lock className="w-9 h-9 text-amber-300 mb-2" aria-hidden="true" />
+                    <p className="text-sm font-bold mb-1">Paid Spark</p>
+                    <p className="text-xs text-white/75 mb-4 max-w-xs">Unlock this Spark to access playback.</p>
+                    <button
+                      type="button"
+                      disabled={unlocking}
+                      onClick={async () => {
+                        const targetId = canonicalId || videoId;
+                        if (!targetId || unlocking) return;
+                        setUnlocking(true);
+                        try {
+                          const info = await videoService.getVideoPaywallInfo(targetId);
+                          if (info) {
+                            setPaywall(info);
+                            return;
+                          }
+                          await videoService.purchaseVideoAccess(targetId);
+                          toast.success('Spark unlocked');
+                          await hls.refreshPlaybackUrl();
+                        } catch (err) {
+                          toast.error(err?.message || 'Could not unlock this Spark');
+                        } finally {
+                          setUnlocking(false);
                         }
-                        await videoService.purchaseVideoAccess(targetId);
-                        toast.success('Spark unlocked');
-                        await hls.refreshPlaybackUrl();
-                      } catch (err) {
-                        toast.error(err?.message || 'Could not unlock this Spark');
-                      } finally {
-                        setUnlocking(false);
-                      }
-                    }}
-                    className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                      }}
+                      className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                      style={{ background: BRAND_GRADIENT }}
+                    >
+                      {unlocking && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                      <span>{unlocking ? 'Checking…' : 'Unlock Spark'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {hls.error && (
+                <div className={cn('rounded-xl p-3 border text-xs flex items-center justify-between gap-3', colors.card)}>
+                  <span className="text-red-400 font-medium">{hls.error}</span>
+                  <button
+                    type="button"
+                    onClick={() => hls.refreshPlaybackUrl()}
+                    className="min-h-[44px] px-4 py-2 rounded-xl text-white font-semibold hover:opacity-90 transition shrink-0"
                     style={{ background: BRAND_GRADIENT }}
                   >
-                    {unlocking && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                    <span>{unlocking ? 'Checking…' : 'Unlock Spark'}</span>
+                    Retry Stream
                   </button>
                 </div>
               )}
-            </div>
 
-            {hls.error && (
-              <div className={cn('rounded-xl p-3 border text-xs flex items-center justify-between gap-3', colors.card)}>
-                <span className="text-red-400 font-medium">{hls.error}</span>
-                <button
-                  type="button"
-                  onClick={() => hls.refreshPlaybackUrl()}
-                  className="min-h-[44px] px-4 py-2 rounded-xl text-white font-semibold hover:opacity-90 transition shrink-0"
-                  style={{ background: BRAND_GRADIENT }}
-                >
-                  Retry Stream
-                </button>
-              </div>
-            )}
-
-            {/* Chapters */}
-            {chapters.length > 0 && (
-              <div className={cn('rounded-2xl p-3.5 border', colors.card)}>
-                <p className={cn('text-xs font-bold uppercase tracking-wider mb-2', colors.secondary)}>Chapters</p>
-                <div className="flex flex-wrap gap-2">
-                  {chapters.map((ch, idx) => {
-                    const sec = Number(ch?.time ?? ch?.startTime ?? 0);
-                    return (
-                      <button
-                        key={`${sec}-${idx}`}
-                        type="button"
-                        onClick={() => jumpToChapter(sec)}
-                        className={cn(
-                          'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors',
-                          isDark
-                            ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
-                            : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-900'
-                        )}
-                      >
-                        {formatDuration(sec)} · {ch?.title || `Chapter ${idx + 1}`}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Creator */}
-            {creator && (
-              <VideoCreatorInfo
-                creator={creator}
-                isFollowing={followState.isFollowing}
-                requested={followState.requestStatus === 'pending'}
-                followBusy={followBusy}
-                onFollow={ownerId && ownerId !== user?.uid ? handleFollowToggle : undefined}
-                onProfileClick={() => navigate(`/profile/${creator.id}`)}
-              />
-            )}
-
-            {/* Title + stats + owner actions */}
-            <div className={cn('rounded-2xl p-4 border', colors.card)}>
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div className="min-w-0 flex-1">
-                  {video.commercialDisclosure && (
-                    <span className={cn(
-                      'inline-block mb-1.5 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md',
-                      isDark ? 'bg-white/10 text-white/80' : 'bg-slate-200 text-slate-700'
-                    )}>
-                      Paid partnership
-                    </span>
-                  )}
-                  <h2 className={cn('font-bold text-lg', colors.text)}>{video.title || 'Untitled Spark'}</h2>
-                  {video.description && (
-                    <p className={cn('text-sm mt-1 leading-relaxed', colors.secondary)}>
-                      <RichText
-                        text={video.description}
-                        onNavigate={navigate}
-                        mentionClassName={isDark ? 'font-semibold text-sky-400 hover:underline' : 'font-semibold text-sky-600 hover:underline'}
-                        hashtagClassName={isDark ? 'font-semibold text-purple-400 hover:underline' : 'font-semibold text-purple-600 hover:underline'}
-                        linkClassName={isDark ? 'underline text-blue-400 break-all' : 'underline text-blue-600 break-all'}
-                      />
-                    </p>
-                  )}
-                  <p className={cn('text-xs mt-1.5', colors.secondary)}>
-                    {typeof (video.stats?.views ?? video.views) === 'number'
-                      ? `${(video.stats?.views ?? video.views).toLocaleString()} views`
-                      : 'Views unavailable'}
-                    {' · '}
-                    {video.subType || video.category || 'spark'}
-                  </p>
-                </div>
-                {isOwner && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => navigate('/video-analytics')}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 transition"
-                      style={{ background: BRAND_GRADIENT }}
-                    >
-                      Analytics
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDeleteSpark}
-                      disabled={deleting}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>{deleting ? 'Deleting...' : 'Delete'}</span>
-                    </button>
+              {/* Chapters */}
+              {chapters.length > 0 && (
+                <div className={cn('rounded-2xl p-3.5 border', colors.card)}>
+                  <p className={cn('text-xs font-bold uppercase tracking-wider mb-2', colors.secondary)}>Chapters</p>
+                  <div className="flex flex-wrap gap-2">
+                    {chapters.map((ch, idx) => {
+                      const sec = Number(ch?.time ?? ch?.startTime ?? 0);
+                      return (
+                        <button
+                          key={`${sec}-${idx}`}
+                          type="button"
+                          onClick={() => jumpToChapter(sec)}
+                          className={cn(
+                            'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors tabular-nums cursor-pointer',
+                            isDark
+                              ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-900'
+                          )}
+                        >
+                          {formatDuration(sec)} · {ch?.title || `Chapter ${idx + 1}`}
+                        </button>
+                      );
+                    })}
                   </div>
-                )}
+                </div>
+              )}
+
+              {/* Creator */}
+              {creator && (
+                <VideoCreatorInfo
+                  creator={creator}
+                  isFollowing={followState.isFollowing}
+                  requested={followState.requestStatus === 'pending'}
+                  followBusy={followBusy}
+                  onFollow={ownerId && ownerId !== user?.uid ? handleFollowToggle : undefined}
+                  onProfileClick={() => navigate(`/profile/${creator.id}`)}
+                  className="max-w-full"
+                />
+              )}
+
+              {/* Title + stats + owner actions */}
+              <div className={cn('rounded-2xl p-4 sm:p-5 border', colors.card)}>
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0 flex-1">
+                    {video.commercialDisclosure && (
+                      <span className={cn(
+                        'inline-block mb-1.5 text-[11px] font-bold uppercase tracking-wider',
+                        isDark ? 'text-amber-300' : 'text-amber-700'
+                      )}>
+                        Paid partnership
+                      </span>
+                    )}
+                    <h2 className={cn('font-bold text-lg sm:text-xl leading-snug', colors.text)}>{video.title || 'Untitled Spark'}</h2>
+                    {video.description && (
+                      <p className={cn('text-sm mt-1.5 leading-relaxed', colors.secondary)}>
+                        <RichText
+                          text={video.description}
+                          onNavigate={navigate}
+                          mentionClassName={isDark ? 'font-semibold text-sky-400 hover:underline' : 'font-semibold text-sky-600 hover:underline'}
+                          hashtagClassName={isDark ? 'font-semibold text-purple-400 hover:underline' : 'font-semibold text-purple-600 hover:underline'}
+                          linkClassName={isDark ? 'underline text-blue-400 break-all' : 'underline text-blue-600 break-all'}
+                        />
+                      </p>
+                    )}
+                    <p className={cn('text-xs mt-2 tabular-nums', colors.secondary)}>
+                      {typeof (video.stats?.views ?? video.views) === 'number'
+                        ? `${(video.stats?.views ?? video.views).toLocaleString()} views`
+                        : 'Views unavailable'}
+                      {' · '}
+                      {video.subType || video.category || 'spark'}
+                    </p>
+                  </div>
+                  {isOwner && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/video-analytics')}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 transition cursor-pointer"
+                        style={{ background: BRAND_GRADIENT }}
+                      >
+                        Analytics
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDeleteSpark}
+                        disabled={deleting}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{deleting ? 'Deleting...' : 'Delete'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Engagement rail */}
+              <div className={cn('rounded-2xl p-3 sm:p-4 border flex items-center justify-around', colors.card)}>
+                <VideoActionRail
+                  likes={likeCount}
+                  comments={video.stats?.comments ?? video.comments ?? null}
+                  shares={video.stats?.shares ?? video.shares ?? null}
+                  saves={video.stats?.saves ?? video.saves ?? null}
+                  gifts={video.stats?.gifts ?? video.gifts ?? null}
+                  isLiked={liked}
+                  isSaved={saved}
+                  onLike={handleLike}
+                  onComment={() => setShowComments(true)}
+                  onShare={handleShare}
+                  onSave={handleSave}
+                  onGift={ownerId && video?.enableGifts !== false && video?.engagementControls?.gifts !== false ? () => setShowGiftModal(true) : undefined}
+                  onMore={handleMore}
+                />
               </div>
             </div>
 
-            {/* Engagement rail */}
-            <div className={cn('rounded-2xl p-4 border flex items-center justify-around', colors.card)}>
-              <VideoActionRail
-                likes={likeCount}
-                comments={video.stats?.comments ?? video.comments ?? null}
-                shares={video.stats?.shares ?? video.shares ?? null}
-                saves={video.stats?.saves ?? video.saves ?? null}
-                gifts={video.stats?.gifts ?? video.gifts ?? null}
-                isLiked={liked}
-                isSaved={saved}
-                onLike={handleLike}
-                onComment={() => setShowComments(true)}
-                onShare={handleShare}
-                onSave={handleSave}
-                onGift={ownerId && video?.enableGifts !== false && video?.engagementControls?.gifts !== false ? () => setShowGiftModal(true) : undefined}
-                onMore={handleMore}
-              />
-            </div>
-
-            {/* Watch next */}
+            {/* Watch next (Desktop side rail / Mobile stacked) */}
             {(watchNext.loading || watchNext.items.length > 0 || watchNext.error) && (
-              <div className={cn('rounded-2xl p-4 border', colors.card)}>
-                <h3 className={cn('font-bold mb-3', colors.text)}>More videos</h3>
+              <aside className={cn('rounded-2xl p-4 border lg:sticky lg:top-20', colors.card)}>
+                <h3 className={cn('font-bold mb-3 text-sm uppercase tracking-wider', colors.secondary)}>More videos</h3>
                 {watchNext.loading ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {[0, 1, 2].map((i) => (
-                      <div key={i} className="animate-pulse space-y-2">
-                        <div className="aspect-video rounded-xl bg-gray-500/20" />
-                        <div className="h-3 rounded bg-gray-500/20 w-3/4" />
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-3">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="animate-pulse flex flex-col lg:flex-row gap-2.5">
+                        <div className="aspect-video lg:w-32 rounded-xl bg-gray-500/20 shrink-0" />
+                        <div className="flex-1 space-y-2 py-1">
+                          <div className="h-3 rounded bg-gray-500/20 w-4/5" />
+                          <div className="h-2.5 rounded bg-gray-500/20 w-1/2" />
+                        </div>
                       </div>
                     ))}
                   </div>
                 ) : watchNext.error ? (
                   <p className={cn('text-sm', colors.secondary)}>{watchNext.error}</p>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-3">
                     {watchNext.items.slice(0, 9).map((item) => {
                       const thumb = item.thumbnails?.[0] || item.thumbnailUrl || null;
                       return (
@@ -686,9 +779,9 @@ export default function VideoDetailScreen() {
                           key={item.id}
                           type="button"
                           onClick={() => navigate(`/sparks/${item.canonicalPostId || item.id}`)}
-                          className="text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+                          className="text-left group flex flex-col lg:flex-row gap-2.5 items-start focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl p-1 -m-1 hover:bg-white/[0.03] transition-colors cursor-pointer"
                         >
-                          <div className={cn('aspect-video rounded-xl overflow-hidden border', isDark ? 'bg-black/40 border-white/10' : 'bg-slate-100 border-slate-200')}>
+                          <div className={cn('w-full lg:w-32 aspect-video rounded-xl overflow-hidden border shrink-0', isDark ? 'bg-black/40 border-white/10' : 'bg-slate-100 border-slate-200')}>
                             {thumb ? (
                               <LazyImage src={thumb} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                             ) : (
@@ -697,19 +790,22 @@ export default function VideoDetailScreen() {
                               </div>
                             )}
                           </div>
-                          <p className={cn('mt-1.5 text-xs font-semibold line-clamp-2', colors.text)}>{item.title || 'Untitled'}</p>
-                          <p className={cn('text-[11px]', colors.secondary)}>
-                            {typeof (item.stats?.views ?? item.views) === 'number'
-                              ? `${(item.stats?.views ?? item.views).toLocaleString()} views`
-                              : 'Views unavailable'}
-                          </p>
+                          <div className="min-w-0 flex-1">
+                            <p className={cn('mt-1 lg:mt-0 text-xs font-semibold line-clamp-2', colors.text)}>{item.title || 'Untitled'}</p>
+                            <p className={cn('text-[11px] mt-1 tabular-nums', colors.secondary)}>
+                              {typeof (item.stats?.views ?? item.views) === 'number'
+                                ? `${(item.stats?.views ?? item.views).toLocaleString()} views`
+                                : 'Views unavailable'}
+                            </p>
+                          </div>
                         </button>
                       );
                     })}
                   </div>
                 )}
-              </div>
+              </aside>
             )}
+          </div>
 
             <SparkModals
               video={video}
@@ -731,7 +827,7 @@ export default function VideoDetailScreen() {
               onSaveStateChange={(_id, nextSaved) => setSaved(Boolean(nextSaved))}
               onDeleted={() => navigate('/sparks')}
             />
-          </div>
+          </>
         )}
       </main>
     </div>

@@ -5,14 +5,15 @@ import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { auditLogger } from '../utils/AuditLogger.js';
-import { getFirestoreInstance, getStorageInstance, getAuthInstance } from '../firebase/firebase.js';
+import { getFirestoreInstance, getAuthInstance } from '../firebase/firebase.js';
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
   query, where, orderBy, limit, startAfter, serverTimestamp,
   increment, writeBatch, runTransaction, Timestamp, onSnapshot, addDoc,
   documentId
 } from 'firebase/firestore';
-import { ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
+import { storageService } from './storageService.js';
+import { resolveMediaUrls, isSignedUrlExpiringSoon, extractSupabaseStoragePath } from './supabaseMediaClient.js';
 import {
   extractHashtags,
   extractMentions,
@@ -352,6 +353,7 @@ class UltimateStoryService {
     this.activeUploads = new Map();
     this._inflightRequests = new Map();
     this._vibeRingCache = new Map();
+    this._perUserVibeRingCache = new Map();
 
     // Cross‑tab invalidation (with cleanup)
     try {
@@ -442,16 +444,15 @@ class UltimateStoryService {
     this.initPromise = (async () => {
       logger.warn('// Initializing...');
       const firestore = await getFirestoreInstance();
-      const storage = await getStorageInstance();
       const auth = await getAuthInstance();
-      this.firestore = firestore; this.storage = storage; this.auth = auth;
+      this.firestore = firestore; this.storage = storageService; this.auth = auth;
       this.fs = {
         collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
         query, where, orderBy, limit, startAfter, serverTimestamp,
         increment, writeBatch, runTransaction, Timestamp, onSnapshot, addDoc,
         documentId,
       };
-      this.st = { ref: storageRef, uploadBytesResumable, getDownloadURL, deleteObject };
+      this.st = null;
       this.initialized = true;
       if (!this._queueAuthHooked) {
         this._queueAuthHooked = true;
@@ -1247,10 +1248,12 @@ class UltimateStoryService {
         stories.push(s);
       }
 
+      await this._hydrateStoriesMediaUrls(stories).catch(() => {});
+      const seenStatusPromise = this._getSeenStatus(effectiveUid, stories.map((s) => s.id));
       const scored = await this._applyFeedScoring(stories, effectiveUid);
       const withAds = await this._insertSponsoredStories(scored, effectiveUid);
       const grouped = this._groupStoriesByUser(withAds);
-      const seenStatus = await this._getSeenStatus(effectiveUid, withAds.map(s => s.id));
+      const seenStatus = await seenStatusPromise;
       const groupsWithSeen = grouped.map(g => ({
         userId: g.userId,
         stories: g.stories.map(s => ({ ...s, seen: seenStatus[s.id] || false })),
@@ -1318,6 +1321,42 @@ class UltimateStoryService {
   }
 
   /**
+   * Short-lived cached friend_pairs participant resolution so repeated Vibes ring
+   * lookups across Home, Notifications, and Connections avoid rescanning edges.
+   */
+  async _getFriendPairDocs(viewerId) {
+    if (!viewerId) return [];
+    const cacheKey = `fpairs_${viewerId}`;
+    const cached = this.feedCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < 30000) {
+      return cached.data;
+    }
+    const inflight = this._inflightRequests.get(cacheKey);
+    if (inflight) return inflight;
+
+    const req = this.fs.getDocs(
+      this.fs.query(
+        this.fs.collection(this.firestore, 'friend_pairs'),
+        this.fs.where('participants', 'array-contains', viewerId),
+        this.fs.limit(300)
+      )
+    )
+      .then((snap) => {
+        const list = (snap?.docs || []).map((d) => d.data()?.participants).filter(Array.isArray);
+        this.feedCache.set(cacheKey, { data: list, timestamp: Date.now() });
+        return list;
+      })
+      .catch(() => [])
+      .finally(() => {
+        if (this._inflightRequests.get(cacheKey) === req) {
+          this._inflightRequests.delete(cacheKey);
+        }
+      });
+    this._inflightRequests.set(cacheKey, req);
+    return req;
+  }
+
+  /**
    * Bounded peer-audience Vibes query (connections / followers / selected) used so
    * mutual friends & followed creators' Vibes load reliably even when the feed
    * fan-out lags or a friendship formed after publish. Every query shape is
@@ -1349,17 +1388,11 @@ class UltimateStoryService {
       // must therefore resolve the whole viewer graph itself. Reading only the
       // 60 most recent follows hid every friend beyond that window; use the
       // bounded edge lists (300) and intersect them for mutual follows.
-      const [hiddenSet, friendPairsRes, followingRes, followersRes, targetedEdges] = await Promise.all([
+      const [hiddenSet, friendPairParticipants, followingRes, followersRes, targetedEdges] = await Promise.all([
         hiddenAuthors instanceof Set
           ? Promise.resolve(hiddenAuthors)
           : this._getHiddenAuthors(viewerId),
-        this.fs.getDocs(
-          this.fs.query(
-            this.fs.collection(this.firestore, 'friend_pairs'),
-            this.fs.where('participants', 'array-contains', viewerId),
-            this.fs.limit(300)
-          )
-        ).catch(() => ({ docs: [] })),
+        this._getFriendPairDocs(viewerId),
         isTargeted
           ? Promise.resolve({ ids: [] })
           : sg.listEdges(viewerId, 'following', { limit: 300 }).catch(() => ({ ids: [] })),
@@ -1375,8 +1408,7 @@ class UltimateStoryService {
       const targetFilter = isTargeted ? new Set(targetUserIds.filter((id) => id && id !== viewerId && !hidden.has(id))) : null;
 
       const friendPairIds = new Set();
-      (friendPairsRes?.docs || []).forEach((d) => {
-        const parts = d.data()?.participants;
+      (friendPairParticipants || []).forEach((parts) => {
         if (!Array.isArray(parts)) return;
         parts.forEach((peerId) => {
           if (!peerId || peerId === viewerId || hidden.has(peerId)) return;
@@ -1729,6 +1761,7 @@ class UltimateStoryService {
       (peerVibes || []).forEach((s) => { if (s?.id && !mergedById.has(s.id)) mergedById.set(s.id, s); });
       const stories = Array.from(mergedById.values());
       if (!active || seq !== snapshotSeq) return;
+      await this._hydrateStoriesMediaUrls(stories).catch(() => {});
       const scored = await this._applyFeedScoring(stories, userId);
       if (!active || seq !== snapshotSeq) return;
       const grouped = this._groupStoriesByUser(scored);
@@ -1778,6 +1811,7 @@ class UltimateStoryService {
     if (!(await this._canViewStory(story, currentUserId))) {
       return { success: false, error: 'Access denied' };
     }
+    await this._hydrateStoriesMediaUrls([story]).catch(() => {});
 
     // Only record views when explicitly requested (viewer mount), NEVER during
     // passive feed / directory hydration reads.
@@ -2031,7 +2065,7 @@ class UltimateStoryService {
 
       if (!keepArchivedMedia && snap.data().media?.path) {
         try {
-          await this.st.deleteObject(this.st.ref(this.storage, snap.data().media.path));
+          await storageService.deleteFile(snap.data().media.path);
         } catch (e) {
           logger.warn('Story media object delete failed; orphan may remain', { storyId, path: snap.data().media.path, error: e?.message });
         }
@@ -2078,7 +2112,7 @@ class UltimateStoryService {
       const activeNeedsMedia = Boolean(activeSnap && activeSnap.exists() && !activeSnap.data()?.isDeleted && !this._isStoryExpired(activeSnap.data()));
       if (!activeNeedsMedia) {
         try {
-          await this.st.deleteObject(this.st.ref(this.storage, archivedData.media.path));
+          await storageService.deleteFile(archivedData.media.path);
         } catch (e) {
           logger.warn('Archived Vibe media delete failed', { storyId, path: archivedData.media.path, error: e?.message });
         }
@@ -2200,9 +2234,9 @@ class UltimateStoryService {
   }
 
   async deleteAbandonedMedia(storagePath) {
-    if (!storagePath || !this.storage || !this.st?.deleteObject) return false;
+    if (!storagePath) return false;
     try {
-      await this.st.deleteObject(this.st.ref(this.storage, storagePath));
+      await storageService.deleteFile(storagePath);
       return true;
     } catch (err) {
       logger.debug('[StoryService] deleteAbandonedMedia skipped', { storagePath, error: err?.message });
@@ -2587,6 +2621,7 @@ class UltimateStoryService {
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => toMs(b.archivedAt || b.createdAt) - toMs(a.archivedAt || a.createdAt));
     }
+    await this._hydrateStoriesMediaUrls(stories).catch(() => {});
     this.archivedStoriesCache.set(cacheKey, { data: stories, timestamp: Date.now() });
     return { success: true, stories };
   }
@@ -3006,6 +3041,7 @@ class UltimateStoryService {
             return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
           })
           .slice(0, limitCount);
+        await this._hydrateStoriesMediaUrls(sorted).catch(() => {});
         const seenMap = sorted.length > 0 && viewerUid
           ? await this._getSeenStatus(viewerUid, sorted.map((s) => s.id)).catch(() => ({}))
           : {};
@@ -3048,6 +3084,7 @@ class UltimateStoryService {
           return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
         })
         .slice(0, limitCount);
+      await this._hydrateStoriesMediaUrls(ownSorted).catch(() => {});
       const ownViewerUid = viewerUid || userId;
       const ownSeenMap = ownSorted.length > 0 && ownViewerUid
         ? await this._getSeenStatus(ownViewerUid, ownSorted.map((s) => s.id)).catch(() => ({}))
@@ -3071,28 +3108,52 @@ class UltimateStoryService {
     const ringMap = new Map();
     if (requested.length === 0 || !uid) return ringMap;
 
-    const requestedSet = new Set(requested);
-    const ringCacheKey = `${uid}:${[...requested].sort().join(',')}`;
+    const now = Date.now();
+    const uncachedIds = [];
+    for (const id of requested) {
+      const perCached = this._perUserVibeRingCache.get(`${uid}:${id}`);
+      if (perCached && now - perCached.ts < 20000) {
+        if (perCached.entry?.hasStory) {
+          ringMap.set(id, { ...perCached.entry });
+        }
+      } else {
+        uncachedIds.push(id);
+      }
+    }
+    if (uncachedIds.length === 0) {
+      return ringMap;
+    }
+
+    const uncachedSet = new Set(uncachedIds);
+    const ringCacheKey = `${uid}:${[...uncachedIds].sort().join(',')}`;
     const cachedRing = this._vibeRingCache.get(ringCacheKey);
     if (cachedRing && Date.now() - cachedRing.ts < 20000) {
-      return new Map(cachedRing.map);
+      cachedRing.map.forEach((v, k) => {
+        if (v?.hasStory) ringMap.set(k, { ...v });
+      });
+      return ringMap;
     }
     const inflightRing = this._inflightRequests.get(`ring_${ringCacheKey}`);
     if (inflightRing) {
-      return inflightRing.then((m) => new Map(m));
+      return inflightRing.then((m) => {
+        const merged = new Map(ringMap);
+        m.forEach((v, k) => merged.set(k, { ...v }));
+        return merged;
+      });
     }
 
     const resolveRings = async () => {
+    const resolvedMap = new Map();
     try {
       const feedData = await this.getStoriesFeed(uid, { cacheFirst: true, limit: 30 }).catch(() => null);
       const groups = Array.isArray(feedData?.groups) ? feedData.groups : [];
       for (const g of groups) {
-        if (!g?.userId || !requestedSet.has(g.userId)) continue;
+        if (!g?.userId || !uncachedSet.has(g.userId)) continue;
         const active = (Array.isArray(g.stories) ? g.stories : []).filter(
           (s) => s && !s.isDeleted && s.status !== 'expired' && s.status !== 'removed' && s.moderationStatus !== 'rejected' && !this._isStoryExpired(s)
         );
         if (active.length === 0) continue;
-        ringMap.set(g.userId, {
+        resolvedMap.set(g.userId, {
           hasStory: true,
           hasUnseen: active.some((s) => s.seen !== true && s.viewed !== true),
           count: active.length,
@@ -3102,7 +3163,8 @@ class UltimateStoryService {
 
       // Check any remaining requested peers via BOTH viewer's feed fan-out entries
       // and active public Vibes so peer rings light up across Profiles, Search, and Connections.
-      const remaining = requested.filter((id) => id !== uid && !ringMap.has(id)).slice(0, 120);
+      const remaining = uncachedIds.filter((id) => id !== uid && !resolvedMap.has(id)).slice(0, 120);
+      let safetyResolved = remaining.length === 0;
       if (remaining.length > 0) {
         const feedCol = this.fs.collection(this.firestore, 'users', uid, 'feeds');
         const storiesCol = this.fs.collection(this.firestore, 'stories');
@@ -3155,18 +3217,19 @@ class UltimateStoryService {
         ]);
         const combinedById = new Map();
         batchVisible.forEach((s) => {
-          if (s?.id && requestedSet.has(s.userId) && !this._isStoryExpired(s)) {
+          if (s?.id && uncachedSet.has(s.userId) && !this._isStoryExpired(s)) {
             combinedById.set(s.id, s);
           }
         });
         const hiddenSet = hiddenAuthors instanceof Set ? hiddenAuthors : null;
+        safetyResolved = Boolean(hiddenSet);
         peerRingStories.forEach((s) => {
-          if (s?.id && hiddenSet && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenSet.has(s.userId)) {
+          if (s?.id && hiddenSet && !combinedById.has(s.id) && uncachedSet.has(s.userId) && !hiddenSet.has(s.userId)) {
             combinedById.set(s.id, s);
           }
         });
         publicFallbackStories.forEach((s) => {
-          if (s?.id && hiddenSet && !combinedById.has(s.id) && requestedSet.has(s.userId) && !hiddenSet.has(s.userId)) {
+          if (s?.id && hiddenSet && !combinedById.has(s.id) && uncachedSet.has(s.userId) && !hiddenSet.has(s.userId)) {
             combinedById.set(s.id, s);
           }
         });
@@ -3179,7 +3242,7 @@ class UltimateStoryService {
             groupedExtra.get(s.userId).push({ ...s, seen: Boolean(seenMap[s.id]) });
           }
           for (const [ownerId, list] of groupedExtra.entries()) {
-            ringMap.set(ownerId, {
+            resolvedMap.set(ownerId, {
               hasStory: true,
               hasUnseen: list.some((s) => s.seen !== true),
               count: list.length,
@@ -3188,14 +3251,24 @@ class UltimateStoryService {
           }
         }
       }
-      this._vibeRingCache.set(ringCacheKey, { map: new Map(ringMap), ts: Date.now() });
+      const cacheTs = Date.now();
+      this._vibeRingCache.set(ringCacheKey, { map: new Map(resolvedMap), ts: cacheTs });
       while (this._vibeRingCache.size > 40) {
         this._vibeRingCache.delete(this._vibeRingCache.keys().next().value);
+      }
+      if (safetyResolved) {
+        for (const id of uncachedIds) {
+          const entry = resolvedMap.get(id) || { hasStory: false, hasUnseen: false, count: 0, latestStoryId: null };
+          this._perUserVibeRingCache.set(`${uid}:${id}`, { entry, ts: cacheTs });
+        }
+        while (this._perUserVibeRingCache.size > 300) {
+          this._perUserVibeRingCache.delete(this._perUserVibeRingCache.keys().next().value);
+        }
       }
     } catch (err) {
       logger.warn('[StoryService] getUserVibeRingStates error', { error: err?.message });
     }
-    return ringMap;
+    return resolvedMap;
     };
 
     const ringPromise = resolveRings().finally(() => {
@@ -3204,7 +3277,11 @@ class UltimateStoryService {
       }
     });
     this._inflightRequests.set(`ring_${ringCacheKey}`, ringPromise);
-    return ringPromise.then((m) => new Map(m));
+    return ringPromise.then((m) => {
+      const merged = new Map(ringMap);
+      m.forEach((v, k) => merged.set(k, { ...v }));
+      return merged;
+    });
   }
 
   _isStoryExpired(story, now = Date.now()) {
@@ -3697,26 +3774,28 @@ class UltimateStoryService {
     for (let i = 0; i < storyIds.length; i += STORY_CONFIG.BATCH_SIZE.SEEN_STORIES) {
       chunks.push(storyIds.slice(i, i + STORY_CONFIG.BATCH_SIZE.SEEN_STORIES));
     }
-    for (const chunk of chunks) {
-      try {
-        const snap = await this.fs.getDocs(
-          this.fs.query(
-            this.fs.collection(this.firestore, 'users', userId, 'storySeen'),
-            this.fs.where('storyId', 'in', chunk),
-            this.fs.limit(STORY_CONFIG.BATCH_SIZE.SEEN_STORIES)
-          )
-        );
-        snap.docs.forEach(d => { seen[d.data().storyId] = true; });
-      } catch (err) {
-        // Seen state is presentation only. A denied/failed chunk must not take
-        // down the whole Vibe feed; those stories stay unseen until the next
-        // refresh, which is safer than an empty strip.
-        logger.warn('[StoryService] seen-status chunk unavailable', {
-          chunkSize: chunk.length,
-          error: err?.message,
-        });
-      }
-    }
+    await Promise.all(
+      chunks.map(async (chunk) => {
+        try {
+          const snap = await this.fs.getDocs(
+            this.fs.query(
+              this.fs.collection(this.firestore, 'users', userId, 'storySeen'),
+              this.fs.where('storyId', 'in', chunk),
+              this.fs.limit(STORY_CONFIG.BATCH_SIZE.SEEN_STORIES)
+            )
+          );
+          snap.docs.forEach(d => { seen[d.data().storyId] = true; });
+        } catch (err) {
+          // Seen state is presentation only. A denied/failed chunk must not take
+          // down the whole Vibe feed; those stories stay unseen until the next
+          // refresh, which is safer than an empty strip.
+          logger.warn('[StoryService] seen-status chunk unavailable', {
+            chunkSize: chunk.length,
+            error: err?.message,
+          });
+        }
+      })
+    );
     return seen;
   }
 
@@ -3940,6 +4019,47 @@ class UltimateStoryService {
     return { passed: true };
   }
 
+  async _hydrateStoriesMediaUrls(stories = []) {
+    if (!Array.isArray(stories) || stories.length === 0) return stories;
+    const targets = [];
+    for (const story of stories) {
+      if (!story || typeof story !== 'object') continue;
+      const primaryUrl = story.media?.url || story.mediaUrl || '';
+      const primaryPath = story.media?.path || (primaryUrl ? extractSupabaseStoragePath(primaryUrl) : null);
+      if (
+        primaryPath &&
+        (!primaryUrl || String(primaryUrl).startsWith('supabase://') || isSignedUrlExpiringSoon(primaryUrl))
+      ) {
+        targets.push({ story, field: 'media', candidate: primaryPath });
+      }
+      const thumbUrl = story.media?.thumbnailUrl || story.thumbnailUrl || '';
+      const thumbPath = thumbUrl ? extractSupabaseStoragePath(thumbUrl) : null;
+      if (
+        thumbPath &&
+        (String(thumbUrl).startsWith('supabase://') || isSignedUrlExpiringSoon(thumbUrl))
+      ) {
+        targets.push({ story, field: 'thumb', candidate: thumbPath });
+      }
+    }
+    if (targets.length === 0) return stories;
+
+    const resolved = await resolveMediaUrls(targets.map((t) => t.candidate), { expiresIn: 1800 }).catch(() => []);
+    targets.forEach((target, idx) => {
+      const freshUrl = resolved[idx];
+      if (!freshUrl) return;
+      if (target.field === 'media') {
+        target.story.media = { ...(target.story.media || {}), url: freshUrl };
+        if (target.story.mediaUrl !== undefined) target.story.mediaUrl = freshUrl;
+      } else {
+        if (target.story.media && target.story.media.thumbnailUrl !== undefined) {
+          target.story.media = { ...target.story.media, thumbnailUrl: freshUrl };
+        }
+        target.story.thumbnailUrl = freshUrl;
+      }
+    });
+    return stories;
+  }
+
   async _uploadStoryMedia(file, userId, type, onProgress, uploadOptions = {}) {
     const maxSize = type === 'image' ? STORY_CONFIG.MAX_IMAGE_SIZE_MB * 1024 * 1024
                   : type === 'video' ? STORY_CONFIG.MAX_VIDEO_SIZE_MB * 1024 * 1024
@@ -3959,13 +4079,15 @@ class UltimateStoryService {
     const path = vis === STORY_CONFIG.VISIBILITY.PRIVATE
       ? `stories/${userId}/private/${storyId}/${stampName}`
       : `stories/${userId}/audience/${storyId}/${stampName}`;
-    const fileRef = this.st.ref(this.storage, path);
-    const uploadTask = this.st.uploadBytesResumable(fileRef, file, {
-      contentType: resolvedContentType,
-      customMetadata: { userId, storyType: type, visibility: vis },
-    });
+
     const uploadId = uploadOptions.uploadId || stampName;
-    const handle = { task: uploadTask, path, cancelled: false, cancel: () => this.cancelUpload(uploadId) };
+    const controller = new AbortController();
+    const handle = {
+      task: { cancel: () => controller.abort() },
+      path,
+      cancelled: false,
+      cancel: () => this.cancelUpload(uploadId),
+    };
     this.activeUploads.set(uploadId, handle);
     try { uploadOptions.onUploadHandle?.(handle); } catch (e) { logger.debug('[Vibes] onUploadHandle failed', { error: e?.message }); }
 
@@ -3978,35 +4100,39 @@ class UltimateStoryService {
       uploadOptions.abortSignal.addEventListener('abort', abortHandler, { once: true });
     }
 
-    return new Promise((resolve, reject) => {
-      uploadTask.on('state_changed',
-        (snapshot) => {
-          const total = snapshot.totalBytes || file.size || 1;
-          const progress = Math.min(100, Math.round((snapshot.bytesTransferred / total) * 100));
-          onProgress?.(progress, snapshot);
+    try {
+      const uploaded = await storageService.uploadFileWithProgress(file, path, {
+        userId,
+        maxSize,
+        visibility: vis,
+        contentType: resolvedContentType,
+        metadata: { userId, storyType: type, visibility: vis },
+        signal: controller.signal,
+        onProgress: (p) => {
+          const pct = typeof p === 'number' ? p : Math.round(p?.progress ?? p?.percent ?? 0);
+          onProgress?.(Math.min(100, Math.max(0, pct)), p);
         },
-        (error) => {
-          this.activeUploads.delete(uploadId);
-          uploadOptions.abortSignal?.removeEventListener?.('abort', abortHandler);
-          reject(enhanceError(error, handle.cancelled ? 'Upload cancelled' : 'Upload failed'));
-        },
-        async () => {
-          this.activeUploads.delete(uploadId);
-          uploadOptions.abortSignal?.removeEventListener?.('abort', abortHandler);
-          if (handle.cancelled) {
-            await this.deleteAbandonedMedia(path);
-            reject(enhanceError({ code: 'cancelled' }, 'Upload cancelled'));
-            return;
-          }
-          try {
-            const url = await this.st.getDownloadURL(uploadTask.snapshot.ref);
-            resolve({ url, path, size: file.size, type: resolvedContentType, name: file.name });
-          } catch (urlErr) {
-            reject(enhanceError(urlErr, 'Upload completed but URL retrieval failed'));
-          }
-        }
-      );
-    });
+      });
+      if (handle.cancelled) {
+        await this.deleteAbandonedMedia(path);
+        throw enhanceError({ code: 'cancelled' }, 'Upload cancelled');
+      }
+      return {
+        url: uploaded.downloadURL,
+        path: uploaded.path || path,
+        size: file.size,
+        type: resolvedContentType,
+        name: file.name,
+      };
+    } catch (error) {
+      if (handle.cancelled || error?.code === 'storage/canceled' || error?.name === 'AbortError') {
+        throw enhanceError(error, 'Upload cancelled');
+      }
+      throw enhanceError(error, error?.message || 'Upload failed');
+    } finally {
+      this.activeUploads.delete(uploadId);
+      uploadOptions.abortSignal?.removeEventListener?.('abort', abortHandler);
+    }
   }
 
   async _safeCompressImage(file) {
@@ -4262,13 +4388,19 @@ class UltimateStoryService {
       if (key.startsWith(`feed_${userId}`)
         || key.startsWith(`pull_${userId}`)
         || key.startsWith(`peer_${userId}`)
-        || key.startsWith(`public_${userId}`)) {
+        || key.startsWith(`public_${userId}`)
+        || key.startsWith(`fpairs_${userId}`)) {
         this.feedCache.delete(key);
       }
     }
     for (const key of this._vibeRingCache.keys()) {
       if (key.startsWith(`${userId}:`)) {
         this._vibeRingCache.delete(key);
+      }
+    }
+    for (const key of this._perUserVibeRingCache.keys()) {
+      if (key.startsWith(`${userId}:`)) {
+        this._perUserVibeRingCache.delete(key);
       }
     }
     cacheManager.invalidateUser(userId);
@@ -4342,6 +4474,7 @@ class UltimateStoryService {
     this.archivedStoriesCache.clear();
     this.highlightsCache.clear();
     this._vibeRingCache.clear();
+    this._perUserVibeRingCache.clear();
     if (this.crossTabChannel) this.crossTabChannel.postMessage({ action: 'clearAll' });
   }
 

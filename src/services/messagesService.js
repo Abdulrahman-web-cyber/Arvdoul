@@ -25,9 +25,10 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import { getDatabase, ref, onValue, set, remove, onDisconnect, push as rtdbPush } from 'firebase/database';
-import { ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject, getStorage } from 'firebase/storage';
 import { getFirestoreInstance, getAuthInstance } from '../firebase/firebase';
 import { openDB } from 'idb';
+import storageService from './storageService.js';
+import { resolveMediaUrls, extractSupabaseStoragePath, isSignedUrlExpiringSoon } from './supabaseMediaClient.js';
 import { featureFlagService } from './featureFlagService.js';
 import {
   MESSAGING_PART1_LIMITS,
@@ -685,7 +686,7 @@ class UltimateMessagingService {
     this.initPromise = (async () => {
       try {
         this.firestore = await getFirestoreInstance();
-        this.storage = getStorage();
+        this.storage = storageService;
         this.auth = await getAuthInstance();
         this.rtdb = getDatabase();
 
@@ -695,7 +696,6 @@ class UltimateMessagingService {
           arrayUnion, arrayRemove, writeBatch, runTransaction, onSnapshot, getCountFromServer,
           Timestamp,
         };
-        this.st = { ref: storageRef, uploadBytesResumable, getDownloadURL, deleteObject };
         this.rt = { ref, onValue, set, remove, onDisconnect, push: rtdbPush };
 
         this.activeUserId = this.auth?.currentUser?.uid || null;
@@ -2270,6 +2270,7 @@ class UltimateMessagingService {
       const liveMessages = filterLiveMessages(messages);
       liveMessages.sort((a, b) => this._messageTime(a) - this._messageTime(b));
 
+      await this._hydrateMessagesMediaUrls(liveMessages);
       await this.loadMessagePollVotes(conversationId, liveMessages);
 
       if (options.deferReactions) {
@@ -2578,12 +2579,18 @@ class UltimateMessagingService {
         if (prepared.encrypted && prepared.encryptedData && this.unlockedPrivateKeys.get(userId)) {
           await this._decryptMessageIfUnlocked(prepared, userId);
         }
+        await this._hydrateMessagesMediaUrls([prepared]);
         if (prepared.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL) {
           await this.loadMessagePollVotes(conversationId, [prepared]);
         }
         if (!tornDown) {
           callback({ type: eventType, message: prepared, conversationId });
         }
+      };
+
+      const needsMediaSign = (m) => {
+        const target = m?.media?.path || m?.media?.url;
+        return Boolean(target && extractSupabaseStoragePath(target) && (!m?.media?.url || isSignedUrlExpiringSoon(m.media.url) || String(m.media.url).startsWith('supabase://')));
       };
 
       let activeConversation = conv.conversation;
@@ -2613,7 +2620,8 @@ class UltimateMessagingService {
           if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
             if (!hiddenForViewer && !msg.isDeleted) {
               const needsAsyncHydrate = (msg.encrypted && msg.encryptedData && this.unlockedPrivateKeys.get(userId))
-                || msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL;
+                || msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL
+                || needsMediaSign(msg);
               if (needsAsyncHydrate) {
                 emitPreparedMessage('new_message', change.doc, msg).catch((err) =>
                   logger.debug('[messagesService] live message hydrate skipped', { error: err?.message })
@@ -2627,7 +2635,8 @@ class UltimateMessagingService {
               callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
             } else {
               const needsAsyncHydrate = (msg.encrypted && msg.encryptedData && this.unlockedPrivateKeys.get(userId))
-                || msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL;
+                || msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL
+                || needsMediaSign(msg);
               if (needsAsyncHydrate) {
                 emitPreparedMessage('message_updated', change.doc, msg).catch((err) =>
                   logger.debug('[messagesService] live message update hydrate skipped', { error: err?.message })
@@ -3088,6 +3097,11 @@ class UltimateMessagingService {
           transaction.set(lastMessageRef, lastMessagePatch);
         }
       });
+      if (msg.media?.path) {
+        storageService.deleteFile(msg.media.path, { userId }).catch((delErr) => {
+          logger.debug('[messagesService] attachment cleanup skipped', { messageId, error: delErr?.message });
+        });
+      }
     } else {
       await this.fs.updateDoc(msgRef, {
         deletedFor: this.fs.arrayUnion(userId),
@@ -4839,6 +4853,32 @@ class UltimateMessagingService {
     return 'Message';
   }
 
+  async _hydrateMessagesMediaUrls(messages = []) {
+    if (!Array.isArray(messages) || messages.length === 0) return messages;
+    const targets = [];
+    messages.forEach((msg, idx) => {
+      if (!msg?.media || typeof msg.media !== 'object') return;
+      const candidate = msg.media.path || msg.media.url;
+      if (!candidate || !extractSupabaseStoragePath(candidate)) return;
+      const needsRefresh =
+        !msg.media.url ||
+        String(msg.media.url).startsWith('supabase://') ||
+        isSignedUrlExpiringSoon(msg.media.url);
+      if (needsRefresh) {
+        targets.push({ idx, candidate });
+      }
+    });
+    if (targets.length === 0) return messages;
+    const resolved = await resolveMediaUrls(targets.map((t) => t.candidate), { expiresIn: 1800 }).catch(() => []);
+    targets.forEach((t, i) => {
+      const freshUrl = resolved[i];
+      if (freshUrl && messages[t.idx]?.media) {
+        messages[t.idx].media = { ...messages[t.idx].media, url: freshUrl };
+      }
+    });
+    return messages;
+  }
+
   async _uploadMessageMedia(messageId, file, userId, options = {}, conversationId) {
     const check = validateAttachmentFile(file);
     if (!check.valid) {
@@ -4865,52 +4905,61 @@ class UltimateMessagingService {
 
     const ext = (processedFile.name || 'jpg').split('.').pop() || 'jpg';
     const path = `messages/${conversationId}/${messageId}.${ext}`;
-    const fileRef = this.st.ref(this.storage, path);
-
-    const uploadTask = this.st.uploadBytesResumable(fileRef, processedFile, {
-      contentType: processedFile.type || (isImage ? 'image/jpeg' : 'application/octet-stream'),
-      customMetadata: { messageId, userId, originalName: processedFile.name || 'attachment' },
-    });
+    const controller = new AbortController();
+    const uploadTask = { cancel: () => controller.abort() };
     options.onUploadTask?.(uploadTask);
 
-    return new Promise((resolve, reject) => {
-      uploadTask.on(
-        'state_changed',
-        (snap) => {
-          const pct = snap.totalBytes > 0 ? snap.bytesTransferred / snap.totalBytes : 0;
+    if (options.signal) {
+      if (options.signal.aborted) controller.abort();
+      else options.signal.addEventListener?.('abort', () => controller.abort(), { once: true });
+    }
+
+    const allowedTypes = check.kind === 'image'
+      ? 'IMAGES'
+      : check.kind === 'video'
+      ? 'VIDEO'
+      : check.kind === 'audio'
+      ? 'AUDIO'
+      : ['IMAGES', 'VIDEO', 'AUDIO', 'DOCUMENTS', 'ARCHIVES'];
+
+    try {
+      const uploaded = await storageService.uploadFileWithProgress(processedFile, path, {
+        userId,
+        signal: controller.signal,
+        maxSize: 25 * 1024 * 1024,
+        allowedTypes,
+        compressImages: false,
+        metadata: {
+          messageId,
+          userId,
+          originalName: processedFile.name || 'attachment',
+          contentType: processedFile.type || (isImage ? 'image/jpeg' : 'application/octet-stream'),
+        },
+        onProgress: (p) => {
+          const pct = Math.min(1, Math.max(0, Number(p?.progress || 0) / 100));
           options.onProgress?.(pct);
         },
-        (err) => {
-          if (err?.code === 'storage/canceled') {
-            const cancelErr = new Error('Upload canceled');
-            cancelErr.code = 'storage/canceled';
-            reject(cancelErr);
-            return;
-          }
-          reject(enhanceError(err, 'Upload failed'));
-        },
-        async () => {
-          try {
-            const url = await this.st.getDownloadURL(uploadTask.snapshot.ref);
-            const metadata = await this.st.getMetadata(uploadTask.snapshot.ref);
-            resolve({
-              url,
-              path,
-              name: processedFile.name || file.name,
-              size: metadata.size || processedFile.size,
-              type: metadata.contentType || processedFile.type,
-              mediaKind: check.kind,
-              viewOnce: Boolean(options.viewOnce),
-              width: dimensions?.width || null,
-              height: dimensions?.height || null,
-              duration: duration,
-            });
-          } catch (completeErr) {
-            reject(enhanceError(completeErr, 'Upload finished but URL retrieval failed'));
-          }
-        }
-      );
-    });
+      });
+      return {
+        url: uploaded.downloadURL,
+        path: uploaded.path || path,
+        name: processedFile.name || file.name,
+        size: uploaded.size || processedFile.size,
+        type: uploaded.type || processedFile.type,
+        mediaKind: check.kind,
+        viewOnce: Boolean(options.viewOnce),
+        width: dimensions?.width || null,
+        height: dimensions?.height || null,
+        duration: duration,
+      };
+    } catch (err) {
+      if (err?.code === 'storage/canceled') {
+        const cancelErr = new Error('Upload canceled');
+        cancelErr.code = 'storage/canceled';
+        throw cancelErr;
+      }
+      throw enhanceError(err, 'Upload failed');
+    }
   }
 
   async _compressImage(file, maxWidth, quality = 0.8) {

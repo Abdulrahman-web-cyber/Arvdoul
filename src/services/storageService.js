@@ -14,15 +14,25 @@ import {
   inspectUploadMagicBytes,
 } from '../utils/imageUploadUtils.js';
 import { getDeviceCapabilities, isLiteModeEnabled } from '../utils/deviceCapabilities.js';
+import {
+  uploadMediaToSupabase,
+  resolveMediaUrlWithMeta,
+  resolveMediaUrls,
+  deleteMediaFromSupabase,
+  batchDeleteMediaFromSupabase,
+  getMediaMetadataFromSupabase,
+  isLegacyFirebaseStorageUrl,
+  extractSupabaseStoragePath,
+  enqueueOfflineMediaUpload,
+  invalidateCachedMediaUrl,
+} from './supabaseMediaClient.js';
 
-// Lazy loading for optimal bundle splitting
+// Lazy loading for legacy Firebase Storage compatibility & listing fallback
 let storageModule = null;
 let ref = null;
-let uploadBytes = null;
 let getDownloadURL = null;
-let uploadBytesResumable = null;
 let deleteObject = null;
-let getStorageMetadata = null; // FIXED: Renamed to avoid conflict
+let getStorageMetadata = null;
 let updateMetadata = null;
 let list = null;
 let listAll = null;
@@ -449,15 +459,46 @@ class StorageSecurityService {
     if (allowedGroup === 'IMAGES' || isSupportedImageFile(file)) {
       return normalizeImageFile(file);
     }
-    if (!(file instanceof File) || !file.name) {
-      const cleanMime = String(file.type || 'application/octet-stream').toLowerCase().split(';')[0].trim();
-      const subExt = cleanMime.includes('/') ? cleanMime.split('/')[1].replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
-      const ext = subExt || 'bin';
-      const generatedName = `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
-      return new File([file], generatedName, {
-        type: cleanMime,
-        lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
-      });
+    const rawMime = String(file.type || '').toLowerCase().split(';')[0].trim();
+    const extMatch = String(file.name || '').match(/\.([a-z0-9]+)$/i);
+    const extLower = extMatch ? extMatch[1].toLowerCase() : '';
+    const EXT_MIME_MAP = {
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      m4a: 'audio/mp4',
+      aac: 'audio/aac',
+      flac: 'audio/flac',
+      opus: 'audio/opus',
+      mp4: 'video/mp4',
+      mov: 'video/quicktime',
+      avi: 'video/x-msvideo',
+      webm: allowedGroup === 'AUDIO' ? 'audio/webm' : 'video/webm',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      webp: 'image/webp',
+      gif: 'image/gif',
+      heic: 'image/heic',
+      pdf: 'application/pdf',
+      txt: 'text/plain',
+    };
+    const inferredMime =
+      (!rawMime || rawMime === 'application/octet-stream') && extLower && EXT_MIME_MAP[extLower]
+        ? EXT_MIME_MAP[extLower]
+        : (rawMime || 'application/octet-stream');
+
+    if (!(file instanceof File) || !file.name || inferredMime !== rawMime) {
+      const subExt = inferredMime.includes('/') ? inferredMime.split('/')[1].replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
+      const ext = extLower || subExt || 'bin';
+      const generatedName = file.name || `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      if (typeof Blob !== 'undefined' && file instanceof Blob) {
+        return new File([file], generatedName, {
+          type: inferredMime,
+          lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
+        });
+      }
+      return { ...file, name: generatedName, type: inferredMime };
     }
     return file;
   }
@@ -961,9 +1002,7 @@ class EnterpriseStorageService {
       
       // Assign functions
       ref = storage.ref;
-      uploadBytes = storage.uploadBytes;
       getDownloadURL = storage.getDownloadURL;
-      uploadBytesResumable = storage.uploadBytesResumable;
       deleteObject = storage.deleteObject;
       getStorageMetadata = storage.getMetadata; // FIXED: Correct variable name
       updateMetadata = storage.updateMetadata;
@@ -1133,8 +1172,27 @@ class EnterpriseStorageService {
 
       const firebase = await this.getFirebaseInfrastructure();
       await this.ensureAuthSessionForUpload(firebase, options.userId);
-      const storage = await this.getStorageInstance();
-      const storageRef = ref(storage, finalPath);
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false && options.queueWhenOffline) {
+        const queued = await enqueueOfflineMediaUpload({
+          file: fileToUpload,
+          path: finalPath,
+          options,
+          ownerUid: options.userId || null,
+        });
+        return {
+          success: true,
+          queued: true,
+          queueId: queued.id,
+          operationId,
+          uploadId,
+          path: finalPath,
+          downloadURL: '',
+          size: fileToUpload.size,
+          name: validation.safeFileName,
+          type: fileToUpload.type,
+        };
+      }
 
       const extraMetadata = Object.fromEntries(
         Object.entries(options.metadata || {})
@@ -1142,105 +1200,99 @@ class EnterpriseStorageService {
           .map(([k, v]) => [k, String(v)])
       );
 
-      // Prepare metadata (never send application/octet-stream for recognized images)
-      const fileMetadata = {
-        contentType: fileToUpload.type || validation.fileType || 'application/octet-stream',
-        customMetadata: {
-          originalName: String(validation.originalName || 'upload'),
-          safeName: String(validation.safeFileName || 'upload'),
-          uploadedAt: new Date().toISOString(),
-          size: String(fileToUpload.size),
-          operationId: String(operationId),
-          userId: String(options.userId || 'anonymous'),
-          sessionId: String(this.logger.sessionId),
-          ...extraMetadata
-        }
+      const contentType = fileToUpload.type || validation.fileType || 'application/octet-stream';
+      const customMeta = {
+        originalName: String(validation.originalName || 'upload'),
+        safeName: String(validation.safeFileName || 'upload'),
+        uploadedAt: new Date().toISOString(),
+        size: String(fileToUpload.size),
+        operationId: String(operationId),
+        userId: String(options.userId || 'anonymous'),
+        sessionId: String(this.logger.sessionId),
+        ...extraMetadata,
       };
-      
+
+      const abortController = new AbortController();
+      const parentSignal = options.signal;
+      const forwardAbort = () => abortController.abort();
+      if (parentSignal) {
+        if (parentSignal.aborted) abortController.abort();
+        else parentSignal.addEventListener?.('abort', forwardAbort, { once: true });
+      }
+
       // Start upload log
       this.logger.startUploadLog(uploadId, fileToUpload, options.userId);
-      this.activeUploads.set(uploadId, { startTime, path: finalPath });
-      
-      // Perform upload with bounded retry for transient network drops
-      const maxAttempts = Math.max(1, Number(STORAGE_CONFIG.PERFORMANCE.MAX_UPLOAD_RETRIES) || 1);
-      const nonRetryableCodes = new Set([
-        'storage/unauthorized',
-        'storage/unauthenticated',
-        'storage/canceled',
-        'storage/quota-exceeded',
-        'storage/invalid-argument',
-      ]);
-      let snapshot = null;
-      let lastUploadErr = null;
-      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-        try {
-          snapshot = await this.withTimeout(
-            uploadBytes(storageRef, fileToUpload, fileMetadata),
-            STORAGE_CONFIG.PERFORMANCE.TIMEOUT
-          );
-          lastUploadErr = null;
-          break;
-        } catch (uploadErr) {
-          lastUploadErr = uploadErr;
-          if (attempt >= maxAttempts || nonRetryableCodes.has(uploadErr?.code) || options.signal?.aborted) {
-            throw uploadErr;
-          }
-          await new Promise((r) => setTimeout(r, 400 * attempt));
-        }
-      }
-      if (!snapshot && lastUploadErr) {
-        throw lastUploadErr;
-      }
-      
-      const downloadURL = await getDownloadURL(snapshot.ref);
+      this.activeUploads.set(uploadId, {
+        startTime,
+        path: finalPath,
+        task: { cancel: () => abortController.abort() },
+      });
 
-      auditLogger.log('storage.upload', { userId: options.userId || null, meta: { path: finalPath, size: fileToUpload.size, operationId } });
+      const uploaded = await uploadMediaToSupabase(fileToUpload, finalPath, {
+        contentType,
+        visibility: options.visibility || 'public',
+        replace: Boolean(options.replace),
+        postId: options.postId || '',
+        communityId: options.communityId || '',
+        expiresIn: options.expiresIn || 1800,
+        maxRetries: STORAGE_CONFIG.PERFORMANCE.MAX_UPLOAD_RETRIES,
+        timeoutMs: STORAGE_CONFIG.PERFORMANCE.TIMEOUT,
+        signal: abortController.signal,
+        skipMagicCheck: true,
+        metadata: customMeta,
+      }).finally(() => {
+        parentSignal?.removeEventListener?.('abort', forwardAbort);
+      });
+
+      const actualPath = uploaded.path || finalPath;
+      const downloadURL = uploaded.downloadURL;
+
+      auditLogger.log('storage.upload', { userId: options.userId || null, meta: { path: actualPath, size: fileToUpload.size, operationId } });
 
       // Update metrics
       this.metrics.uploads.count++;
       this.metrics.uploads.totalSize += fileToUpload.size;
       this.metrics.uploads.totalDuration += (Date.now() - startTime);
-      
-      // Cache the URL
-      this.cacheManager.setFileMetadata(finalPath, snapshot.metadata);
-      
-      // Complete upload log and clean activeUploads once
+
+      this.cacheManager.setFileMetadata(actualPath, uploaded.metadata);
+
       const elapsedMs = Math.max(1, Date.now() - startTime);
       this.logger.completeUploadLog(uploadId, {
-        path: finalPath,
+        path: actualPath,
         downloadURL,
         size: fileToUpload.size,
-        duration: elapsedMs
+        duration: elapsedMs,
       });
-      
+
       this.activeUploads.delete(uploadId);
-      
+
       const result = {
         success: true,
         operationId,
         uploadId,
-        path: finalPath,
+        path: actualPath,
+        bucket: uploaded.bucket,
+        isPublic: uploaded.isPublic,
         downloadURL,
-        metadata: snapshot.metadata,
+        metadata: uploaded.metadata,
         size: fileToUpload.size,
         name: validation.safeFileName,
-        type: fileToUpload.type,
+        type: contentType,
         originalName: validation.originalName,
         duration: elapsedMs,
-        transferRate: (fileToUpload.size / elapsedMs * 1000).toFixed(2) // Bytes per second
+        transferRate: (fileToUpload.size / elapsedMs * 1000).toFixed(2),
       };
-      
-      // Cache upload result
+
       this.cacheManager.cacheUpload(uploadId, result);
-      
-      this.logger.info('File uploaded successfully', { 
+
+      this.logger.info('File uploaded successfully', {
         operationId,
-        path: finalPath,
+        path: actualPath,
         fileName: validation.safeFileName,
         size: fileToUpload.size,
-        duration: Date.now() - startTime 
+        duration: Date.now() - startTime,
       });
-      
+
       return result;
       
     } catch (error) {
@@ -1331,8 +1383,6 @@ class EnterpriseStorageService {
         
         const firebase = await this.getFirebaseInfrastructure();
         await this.ensureAuthSessionForUpload(firebase, options.userId);
-        const storage = await this.getStorageInstance();
-        const storageRef = ref(storage, finalPath);
 
         const extraMetadata = Object.fromEntries(
           Object.entries(options.metadata || {})
@@ -1340,25 +1390,21 @@ class EnterpriseStorageService {
             .map(([k, v]) => [k, String(v)])
         );
 
-        // Prepare metadata
-        const fileMetadata = {
-          contentType: fileToUpload.type || validation.fileType || 'application/octet-stream',
-          customMetadata: {
-            originalName: String(validation.originalName || 'upload'),
-            safeName: String(validation.safeFileName || 'upload'),
-            uploadedAt: new Date().toISOString(),
-            size: String(fileToUpload.size),
-            operationId: String(operationId),
-            userId: String(options.userId || 'anonymous'),
-            sessionId: String(this.logger.sessionId),
-            ...extraMetadata
-          }
+        const contentType = fileToUpload.type || validation.fileType || 'application/octet-stream';
+        const customMeta = {
+          originalName: String(validation.originalName || 'upload'),
+          safeName: String(validation.safeFileName || 'upload'),
+          uploadedAt: new Date().toISOString(),
+          size: String(fileToUpload.size),
+          operationId: String(operationId),
+          userId: String(options.userId || 'anonymous'),
+          sessionId: String(this.logger.sessionId),
+          ...extraMetadata,
         };
-        
+
         // Start upload log
         this.logger.startUploadLog(uploadId, fileToUpload, options.userId);
-        this.activeUploads.set(uploadId, { startTime, path: finalPath });
-        
+
         const signal = options.signal;
         if (signal?.aborted) {
           this.activeUploads.delete(uploadId);
@@ -1370,16 +1416,8 @@ class EnterpriseStorageService {
           return;
         }
 
-        const uploadTask = uploadBytesResumable(storageRef, fileToUpload, fileMetadata);
-        this.activeUploads.set(uploadId, { startTime, task: uploadTask, path: finalPath });
-        let settled = false;
-        const onAbort = () => {
-          try {
-            uploadTask.cancel();
-          } catch (cancelErr) {
-            this.logger.warn('Upload cancel failed', { uploadId, error: cancelErr?.message });
-          }
-        };
+        const abortController = new AbortController();
+        const onAbort = () => abortController.abort();
         if (signal && typeof signal.addEventListener === 'function') {
           signal.addEventListener('abort', onAbort, { once: true });
         }
@@ -1388,141 +1426,118 @@ class EnterpriseStorageService {
             signal.removeEventListener('abort', onAbort);
           }
         };
+
+        this.activeUploads.set(uploadId, {
+          startTime,
+          path: finalPath,
+          task: { cancel: () => abortController.abort() },
+        });
+
         let lastProgress = 0;
         let lastUpdate = Date.now();
-        
-        // Setup progress tracking
-        uploadTask.on('state_changed',
-          (snapshot) => {
-            const totalBytes = Number(snapshot.totalBytes || 0);
-            const progress = totalBytes > 0 ? (snapshot.bytesTransferred / totalBytes) * 100 : 0;
-            const currentTime = Date.now();
-            
-            // Throttle progress updates (max 10 per second)
-            if (currentTime - lastUpdate > 100 || Math.abs(progress - lastProgress) > 5 || progress === 100) {
-              this.logger.updateUploadProgress(uploadId, progress, snapshot.bytesTransferred);
-              
-              // Call progress callback if provided
-              if (options.onProgress) {
-                const progressData = {
-                  progress: Math.min(100, Math.max(0, Math.round(progress))),
-                  bytesTransferred: snapshot.bytesTransferred,
-                  totalBytes,
-                  state: snapshot.state,
-                  operationId,
-                  uploadId
-                };
-                
-                options.onProgress(progressData);
+
+        try {
+          const uploaded = await uploadMediaToSupabase(fileToUpload, finalPath, {
+            contentType,
+            visibility: options.visibility || 'public',
+            replace: Boolean(options.replace),
+            postId: options.postId || '',
+            communityId: options.communityId || '',
+            expiresIn: options.expiresIn || 1800,
+            maxRetries: STORAGE_CONFIG.PERFORMANCE.MAX_UPLOAD_RETRIES,
+            timeoutMs: STORAGE_CONFIG.PERFORMANCE.TIMEOUT,
+            signal: abortController.signal,
+            skipMagicCheck: true,
+            metadata: customMeta,
+            onProgress: (snap) => {
+              const progress = Number(snap.progress || 0);
+              const currentTime = Date.now();
+              if (currentTime - lastUpdate > 100 || Math.abs(progress - lastProgress) > 5 || progress === 100) {
+                this.logger.updateUploadProgress(uploadId, progress, snap.bytesTransferred);
+                if (options.onProgress) {
+                  options.onProgress({
+                    progress: Math.min(100, Math.max(0, Math.round(progress))),
+                    bytesTransferred: snap.bytesTransferred,
+                    totalBytes: snap.totalBytes,
+                    state: snap.state || 'running',
+                    operationId,
+                    uploadId,
+                  });
+                }
+                lastProgress = progress;
+                lastUpdate = currentTime;
               }
-              
-              lastProgress = progress;
-              lastUpdate = currentTime;
-            }
-          },
-          (error) => {
-            if (settled) return;
-            settled = true;
-            cleanupSignal();
-            this.metrics.errors.count++;
-            this.metrics.errors.byType[error.code || 'unknown'] = 
-              (this.metrics.errors.byType[error.code || 'unknown'] || 0) + 1;
-            
-            // Fail upload log
-            this.logger.failUploadLog(uploadId, error);
-            this.activeUploads.delete(uploadId);
-            
-            if (error?.code === 'storage/canceled' || signal?.aborted) {
-              const abortErr = new Error('Upload cancelled');
-              abortErr.name = 'AbortError';
-              abortErr.code = 'storage/canceled';
-              reject(abortErr);
-              return;
-            }
-            
-            this.logger.error('Upload with progress failed', {
-              operationId,
-              fileName: file?.name || 'blob',
-              error: error?.message
-            });
+            },
+          });
 
-            reject(this.enhanceError(error, `Upload failed: ${error?.message || 'Unknown error'}`));
-          },
-          async () => {
-            if (settled) return;
-            try {
-              const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
-              settled = true;
-              cleanupSignal();
+          cleanupSignal();
+          const actualPath = uploaded.path || finalPath;
+          const downloadURL = uploaded.downloadURL;
 
-              auditLogger.log('storage.upload', {
-                userId: options.userId || null,
-                meta: { path: finalPath, size: fileToUpload.size, operationId },
-              });
-              
-              // Update metrics
-              this.metrics.uploads.count++;
-              this.metrics.uploads.totalSize += fileToUpload.size;
-              this.metrics.uploads.totalDuration += (Date.now() - startTime);
-              
-              // Cache the URL and metadata
-              this.cacheManager.setFileMetadata(finalPath, uploadTask.snapshot.metadata);
-              
-              // Complete upload log
-              const elapsedMs = Math.max(1, Date.now() - startTime);
-              this.logger.completeUploadLog(uploadId, {
-                path: finalPath,
-                downloadURL,
-                size: fileToUpload.size,
-                duration: elapsedMs
-              });
-              
-              this.activeUploads.delete(uploadId);
-              
-              const result = {
-                success: true,
-                operationId,
-                uploadId,
-                path: finalPath,
-                downloadURL,
-                metadata: uploadTask.snapshot.metadata,
-                size: fileToUpload.size,
-                name: validation.safeFileName,
-                type: fileToUpload.type,
-                originalName: validation.originalName,
-                duration: elapsedMs,
-                transferRate: (fileToUpload.size / elapsedMs * 1000).toFixed(2)
-              };
-              
-              // Cache upload result
-              this.cacheManager.cacheUpload(uploadId, result);
-              
-              this.logger.info('File uploaded successfully with progress', { 
-                operationId,
-                path: finalPath,
-                fileName: validation.safeFileName,
-                size: fileToUpload.size,
-                duration: Date.now() - startTime 
-              });
-              
-              resolve(result);
-              
-            } catch (urlError) {
-              settled = true;
-              cleanupSignal();
-              this.metrics.errors.count++;
-              this.logger.failUploadLog(uploadId, urlError);
-              this.activeUploads.delete(uploadId);
-              
-              this.logger.error('Failed to get download URL after upload', { 
-                operationId,
-                error: urlError?.message 
-              });
-              
-              reject(this.enhanceError(urlError, 'Upload complete but failed to get download URL'));
-            }
+          auditLogger.log('storage.upload', {
+            userId: options.userId || null,
+            meta: { path: actualPath, size: fileToUpload.size, operationId },
+          });
+
+          this.metrics.uploads.count++;
+          this.metrics.uploads.totalSize += fileToUpload.size;
+          this.metrics.uploads.totalDuration += (Date.now() - startTime);
+
+          this.cacheManager.setFileMetadata(actualPath, uploaded.metadata);
+
+          const elapsedMs = Math.max(1, Date.now() - startTime);
+          this.logger.completeUploadLog(uploadId, {
+            path: actualPath,
+            downloadURL,
+            size: fileToUpload.size,
+            duration: elapsedMs,
+          });
+
+          this.activeUploads.delete(uploadId);
+
+          const result = {
+            success: true,
+            operationId,
+            uploadId,
+            path: actualPath,
+            bucket: uploaded.bucket,
+            isPublic: uploaded.isPublic,
+            downloadURL,
+            metadata: uploaded.metadata,
+            size: fileToUpload.size,
+            name: validation.safeFileName,
+            type: contentType,
+            originalName: validation.originalName,
+            duration: elapsedMs,
+            transferRate: (fileToUpload.size / elapsedMs * 1000).toFixed(2),
+          };
+
+          this.cacheManager.cacheUpload(uploadId, result);
+          this.logger.info('File uploaded successfully with progress', {
+            operationId,
+            path: actualPath,
+            fileName: validation.safeFileName,
+            size: fileToUpload.size,
+            duration: Date.now() - startTime,
+          });
+          resolve(result);
+        } catch (error) {
+          cleanupSignal();
+          this.metrics.errors.count++;
+          this.metrics.errors.byType[error?.code || 'unknown'] =
+            (this.metrics.errors.byType[error?.code || 'unknown'] || 0) + 1;
+          this.logger.failUploadLog(uploadId, error);
+          this.activeUploads.delete(uploadId);
+
+          if (error?.code === 'storage/canceled' || signal?.aborted || abortController.signal.aborted) {
+            const abortErr = new Error('Upload cancelled');
+            abortErr.name = 'AbortError';
+            abortErr.code = 'storage/canceled';
+            reject(abortErr);
+            return;
           }
-        );
+          reject(this.enhanceError(error, `Upload failed: ${error?.message || 'Unknown error'}`));
+        }
         
       } catch (error) {
         this.metrics.errors.count++;
@@ -1544,97 +1559,87 @@ class EnterpriseStorageService {
   async getFileURL(path, options = {}) {
     const startTime = Date.now();
     const operationId = this.generateOperationId();
-    
+
     try {
-      this.logger.audit('get_file_url', { 
-        operationId, 
-        path 
-      });
-      
-      if (!path) {
-        throw new Error('File path is required');
-      }
-      
-      // Check cache first
-      if (!options.forceRefresh) {
-        const cachedURL = await this.cacheManager.getFileURL(
-          path,
-          async () => {
-            const storage = await this.getStorageInstance();
-            const storageRef = ref(storage, path);
-            return await getDownloadURL(storageRef);
-          }
-        );
-        
-        if (cachedURL) {
-          this.metrics.cache.hits++;
-          
-          this.logger.info('File URL retrieved from cache', { 
-            operationId,
-            path,
-            duration: Date.now() - startTime 
-          });
-          
+      this.logger.audit('get_file_url', { operationId, path });
+      if (!path) throw new Error('File path is required');
+
+      if (isLegacyFirebaseStorageUrl(path)) {
+        if (/^https?:\/\//i.test(path)) {
           return {
             success: true,
-            url: cachedURL,
+            url: path,
             path,
             cached: true,
             operationId,
-            duration: Date.now() - startTime
+            duration: Date.now() - startTime,
           };
         }
+        const storage = await this.getStorageInstance();
+        const storageRef = ref(storage, path);
+        const url = await this.withTimeout(getDownloadURL(storageRef), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
+        return { success: true, url, path, cached: false, operationId, duration: Date.now() - startTime };
       }
-      
-      this.metrics.cache.misses++;
-      
-      // Fetch from storage
+
+      const supabasePath = extractSupabaseStoragePath(path);
+      if (supabasePath) {
+        const resolved = await this.withTimeout(
+          resolveMediaUrlWithMeta(path, options),
+          STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+        );
+        if (!resolved?.url) {
+          return {
+            success: false,
+            error: 'File not found',
+            url: null,
+            path: supabasePath,
+            operationId,
+          };
+        }
+        this.metrics.downloads.count++;
+        this.metrics.downloads.totalDuration += (Date.now() - startTime);
+        return {
+          success: true,
+          url: resolved.url,
+          path: resolved.path || supabasePath,
+          isPublic: Boolean(resolved.isPublic),
+          expiresAt: resolved.expiresAt || null,
+          cached: false,
+          operationId,
+          duration: Date.now() - startTime,
+        };
+      }
+
+      // Legacy relative Firebase Storage paths fallback
+      if (!options.forceRefresh) {
+        const cachedURL = await this.cacheManager.getFileURL(path, async () => {
+          const storage = await this.getStorageInstance();
+          const storageRef = ref(storage, path);
+          return await getDownloadURL(storageRef);
+        });
+        if (cachedURL) {
+          this.metrics.cache.hits++;
+          return { success: true, url: cachedURL, path, cached: true, operationId, duration: Date.now() - startTime };
+        }
+      }
+
       const storage = await this.getStorageInstance();
       const storageRef = ref(storage, path);
-      const url = await this.withTimeout(
-        getDownloadURL(storageRef),
-        STORAGE_CONFIG.PERFORMANCE.TIMEOUT
-      );
-      
-      // Update metrics
+      const url = await this.withTimeout(getDownloadURL(storageRef), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
       this.metrics.downloads.count++;
       this.metrics.downloads.totalDuration += (Date.now() - startTime);
-      
-      this.logger.info('File URL retrieved from storage', { 
-        operationId,
-        path,
-        duration: Date.now() - startTime 
-      });
-      
-      return {
-        success: true,
-        url,
-        path,
-        cached: false,
-        operationId,
-        duration: Date.now() - startTime
-      };
-      
+      return { success: true, url, path, cached: false, operationId, duration: Date.now() - startTime };
     } catch (error) {
       this.metrics.errors.count++;
-      
-      this.logger.error('Get file URL failed', { 
+      this.logger.error('Get file URL failed', {
         operationId,
         path,
         error: error.message,
-        duration: Date.now() - startTime 
+        duration: Date.now() - startTime,
       });
-      
       if (error.code === 'storage/object-not-found') {
-        return {
-          success: false,
-          error: 'File not found',
-          url: null,
-          path,
-          operationId
-        };
+        return { success: false, error: 'File not found', url: null, path, operationId };
       }
-      
       throw this.enhanceError(error, `Failed to get file URL: ${error.message}`);
     }
   }
@@ -1642,73 +1647,60 @@ class EnterpriseStorageService {
   async deleteFile(path, options = {}) {
     const startTime = Date.now();
     const operationId = this.generateOperationId();
-    
+
     try {
-      this.logger.audit('delete_file', { 
-        operationId, 
-        path,
-        options 
-      });
-      
-      if (!path) {
-        throw new Error('File path is required');
+      this.logger.audit('delete_file', { operationId, path, options });
+      if (!path) throw new Error('File path is required');
+
+      if (isLegacyFirebaseStorageUrl(path)) {
+        const storage = await this.getStorageInstance();
+        const storageRef = ref(storage, path);
+        await this.withTimeout(deleteObject(storageRef), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
+      } else if (extractSupabaseStoragePath(path)) {
+        await this.withTimeout(deleteMediaFromSupabase(path), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
+      } else {
+        const storage = await this.getStorageInstance();
+        const storageRef = ref(storage, path);
+        await this.withTimeout(deleteObject(storageRef), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
       }
-      
-      const storage = await this.getStorageInstance();
-      const storageRef = ref(storage, path);
-      
-      await this.withTimeout(
-        deleteObject(storageRef),
-        STORAGE_CONFIG.PERFORMANCE.TIMEOUT
-      );
-      
-      // Invalidate cache (local + centralized CacheManager user scoping)
+
       this.cacheManager.invalidatePath(path);
+      invalidateCachedMediaUrl(path);
       if (options.userId) cacheManager.invalidateUser(options.userId);
       auditLogger.log('storage.delete', { userId: options.userId || null, meta: { path, operationId } });
-      
-      // Log activity
+
       if (options.userId) {
         await this.logStorageActivity(options.userId, 'FILE_DELETED', {
           operationId,
           path,
-          deletedBy: options.deletedBy || 'user'
+          deletedBy: options.deletedBy || 'user',
         });
       }
-      
-      this.logger.info('File deleted successfully', { 
+
+      this.logger.info('File deleted successfully', {
         operationId,
         path,
-        duration: Date.now() - startTime 
+        duration: Date.now() - startTime,
       });
-      
+
       return {
         success: true,
         operationId,
         path,
         message: 'File deleted successfully',
-        duration: Date.now() - startTime
+        duration: Date.now() - startTime,
       };
-      
     } catch (error) {
       this.metrics.errors.count++;
-      
-      this.logger.error('Delete file failed', { 
+      this.logger.error('Delete file failed', {
         operationId,
         path,
         error: error.message,
-        duration: Date.now() - startTime 
+        duration: Date.now() - startTime,
       });
-      
       if (error.code === 'storage/object-not-found') {
-        return {
-          success: false,
-          error: 'File not found',
-          path,
-          operationId
-        };
+        return { success: false, error: 'File not found', path, operationId };
       }
-      
       throw this.enhanceError(error, `Failed to delete file: ${error.message}`);
     }
   }
@@ -1716,88 +1708,57 @@ class EnterpriseStorageService {
   async getFileMetadata(path, options = {}) {
     const startTime = Date.now();
     const operationId = this.generateOperationId();
-    
+
     try {
-      this.logger.audit('get_file_metadata', { 
-        operationId, 
-        path 
-      });
-      
-      if (!path) {
-        throw new Error('File path is required');
-      }
-      
-      // Check cache first
+      this.logger.audit('get_file_metadata', { operationId, path });
+      if (!path) throw new Error('File path is required');
+
       if (!options.forceRefresh) {
         const cachedMetadata = this.cacheManager.getFileMetadata(path);
         if (cachedMetadata) {
           this.metrics.cache.hits++;
-          
-          this.logger.info('File metadata retrieved from cache', { 
-            operationId,
-            path,
-            duration: Date.now() - startTime 
-          });
-          
           return {
             success: true,
             metadata: cachedMetadata,
             path,
             cached: true,
             operationId,
-            duration: Date.now() - startTime
+            duration: Date.now() - startTime,
           };
         }
       }
-      
+
       this.metrics.cache.misses++;
-      
-      // Fetch from storage
-      const storage = await this.getStorageInstance();
-      const storageRef = ref(storage, path);
-      const metadata = await this.withTimeout(
-        getStorageMetadata(storageRef), // FIXED: Using correct function
-        STORAGE_CONFIG.PERFORMANCE.TIMEOUT
-      );
-      
-      // Cache the metadata
+
+      let metadata = null;
+      if (!isLegacyFirebaseStorageUrl(path) && extractSupabaseStoragePath(path)) {
+        metadata = await this.withTimeout(
+          getMediaMetadataFromSupabase(path),
+          STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+        );
+      } else {
+        const storage = await this.getStorageInstance();
+        const storageRef = ref(storage, path);
+        metadata = await this.withTimeout(
+          getStorageMetadata(storageRef),
+          STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+        );
+      }
+
       this.cacheManager.setFileMetadata(path, metadata);
-      
-      this.logger.info('File metadata retrieved from storage', { 
-        operationId,
-        path,
-        duration: Date.now() - startTime 
-      });
-      
       return {
         success: true,
         metadata,
         path,
         cached: false,
         operationId,
-        duration: Date.now() - startTime
+        duration: Date.now() - startTime,
       };
-      
     } catch (error) {
       this.metrics.errors.count++;
-      
-      this.logger.error('Get file metadata failed', { 
-        operationId,
-        path,
-        error: error.message,
-        duration: Date.now() - startTime 
-      });
-      
       if (error.code === 'storage/object-not-found') {
-        return {
-          success: false,
-          error: 'File not found',
-          metadata: null,
-          path,
-          operationId
-        };
+        return { success: false, error: 'File not found', metadata: null, path, operationId };
       }
-      
       throw this.enhanceError(error, `Failed to get file metadata: ${error.message}`);
     }
   }
@@ -1868,65 +1829,61 @@ class EnterpriseStorageService {
   async batchDeleteFiles(paths, options = {}) {
     const startTime = Date.now();
     const operationId = this.generateOperationId();
-    
+
     try {
-      this.logger.audit('batch_delete_files', { 
-        operationId, 
-        fileCount: paths.length 
-      });
-      
-      if (!Array.isArray(paths) || paths.length === 0) {
-        throw new Error('File paths array is required');
+      this.logger.audit('batch_delete_files', { operationId, fileCount: paths.length });
+      if (!Array.isArray(paths) || paths.length === 0) throw new Error('File paths array is required');
+      if (paths.length > 100) throw new Error('Batch size exceeds maximum of 100 files');
+
+      const supabasePaths = [];
+      const legacyPaths = [];
+      for (const p of paths) {
+        if (!isLegacyFirebaseStorageUrl(p) && extractSupabaseStoragePath(p)) {
+          supabasePaths.push(p);
+        } else {
+          legacyPaths.push(p);
+        }
       }
-      
-      if (paths.length > 100) {
-        throw new Error('Batch size exceeds maximum of 100 files');
-      }
-      
-      const storage = await this.getStorageInstance();
+
       const results = [];
       const errors = [];
-      
-      // Delete files in parallel with concurrency limit
-      const chunks = this.chunkArray(paths, 10); // Process 10 files at a time
-      
-      for (const chunk of chunks) {
-        const chunkPromises = chunk.map(async (path) => {
-          try {
-            const storageRef = ref(storage, path);
-            await deleteObject(storageRef);
-            
-            // Invalidate cache
-            this.cacheManager.invalidatePath(path);
-            
-            results.push({ path, success: true });
-            
-          } catch (error) {
-            errors.push({ path, error: error.message });
-          }
-        });
-        
-        await Promise.all(chunkPromises);
+
+      if (supabasePaths.length > 0) {
+        const res = await batchDeleteMediaFromSupabase(supabasePaths);
+        for (const r of res?.results || []) {
+          this.cacheManager.invalidatePath(r.path);
+          results.push(r);
+        }
+        for (const e of res?.errors || []) errors.push(e);
       }
-      
-      // Log activity
+
+      if (legacyPaths.length > 0) {
+        const storage = await this.getStorageInstance();
+        const chunks = this.chunkArray(legacyPaths, 10);
+        for (const chunk of chunks) {
+          await Promise.all(
+            chunk.map(async (p) => {
+              try {
+                await deleteObject(ref(storage, p));
+                this.cacheManager.invalidatePath(p);
+                results.push({ path: p, success: true });
+              } catch (err) {
+                errors.push({ path: p, error: err.message });
+              }
+            })
+          );
+        }
+      }
+
       if (options.userId) {
         await this.logStorageActivity(options.userId, 'BATCH_DELETED', {
           operationId,
           fileCount: paths.length,
           successful: results.length,
-          failed: errors.length
+          failed: errors.length,
         });
       }
-      
-      this.logger.info('Batch delete completed', { 
-        operationId,
-        total: paths.length,
-        successful: results.length,
-        failed: errors.length,
-        duration: Date.now() - startTime 
-      });
-      
+
       return {
         success: true,
         operationId,
@@ -1935,18 +1892,10 @@ class EnterpriseStorageService {
         total: paths.length,
         successful: results.length,
         failed: errors.length,
-        duration: Date.now() - startTime
+        duration: Date.now() - startTime,
       };
-      
     } catch (error) {
       this.metrics.errors.count++;
-      
-      this.logger.error('Batch delete failed', { 
-        operationId,
-        error: error.message,
-        duration: Date.now() - startTime 
-      });
-      
       throw this.enhanceError(error, `Failed to batch delete files: ${error.message}`);
     }
   }
@@ -1954,48 +1903,24 @@ class EnterpriseStorageService {
   async batchGetFileURLs(paths, options = {}) {
     const startTime = Date.now();
     const operationId = this.generateOperationId();
-    
+
     try {
-      this.logger.audit('batch_get_file_urls', { 
-        operationId, 
-        fileCount: paths.length 
-      });
-      
-      if (!Array.isArray(paths) || paths.length === 0) {
-        throw new Error('File paths array is required');
-      }
-      
-      if (paths.length > 50) {
-        throw new Error('Batch size exceeds maximum of 50 files');
-      }
-      
+      this.logger.audit('batch_get_file_urls', { operationId, fileCount: paths.length });
+      if (!Array.isArray(paths) || paths.length === 0) throw new Error('File paths array is required');
+      if (paths.length > 50) throw new Error('Batch size exceeds maximum of 50 files');
+
+      const resolved = await resolveMediaUrls(paths, options);
       const results = [];
       const errors = [];
-      
-      // Get URLs in parallel with concurrency limit
-      const chunks = this.chunkArray(paths, 5); // Process 5 files at a time
-      
-      for (const chunk of chunks) {
-        const chunkPromises = chunk.map(async (path) => {
-          try {
-            const result = await this.getFileURL(path, options);
-            results.push({ path, ...result });
-          } catch (error) {
-            errors.push({ path, error: error.message });
-          }
-        });
-        
-        await Promise.all(chunkPromises);
-      }
-      
-      this.logger.info('Batch get URLs completed', { 
-        operationId,
-        total: paths.length,
-        successful: results.length,
-        failed: errors.length,
-        duration: Date.now() - startTime 
+
+      paths.forEach((p, idx) => {
+        if (resolved[idx]) {
+          results.push({ path: p, success: true, url: resolved[idx] });
+        } else {
+          errors.push({ path: p, error: 'Failed to resolve URL' });
+        }
       });
-      
+
       return {
         success: true,
         operationId,
@@ -2004,18 +1929,10 @@ class EnterpriseStorageService {
         total: paths.length,
         successful: results.length,
         failed: errors.length,
-        duration: Date.now() - startTime
+        duration: Date.now() - startTime,
       };
-      
     } catch (error) {
       this.metrics.errors.count++;
-      
-      this.logger.error('Batch get URLs failed', { 
-        operationId,
-        error: error.message,
-        duration: Date.now() - startTime 
-      });
-      
       throw this.enhanceError(error, `Failed to batch get file URLs: ${error.message}`);
     }
   }
@@ -2297,6 +2214,12 @@ const STORAGE_OPTION_KEYS = [
   'compressImages',
   'idempotent',
   'forceRefresh',
+  'visibility',
+  'replace',
+  'postId',
+  'communityId',
+  'expiresIn',
+  'queueWhenOffline',
 ];
 
 function normalizeUploadOptions(optionsOrMetadata) {
@@ -2426,7 +2349,8 @@ export {
   getFileMetadata as getMetadata,
   
   // Service Instance
-  getStorageService
+  getStorageService,
+  storageService,
 };
 
 // Auto-initialize in production (optional-chained: never crash when

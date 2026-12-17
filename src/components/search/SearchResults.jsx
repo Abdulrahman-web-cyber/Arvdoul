@@ -24,10 +24,11 @@ import {
   Clock,
   Loader2,
   CheckCircle2,
+  Play,
 } from "lucide-react";
 import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { resolveActorName, pickHandle, resolveVerifiedFlag } from '../../services/profileReadModel.js';
 import { cn, formatCount } from "../../lib/searchUtils";
 import ProfileAvatar from '../profile/ProfileAvatar';
@@ -186,168 +187,211 @@ const SearchResults = memo(({
     [filteredResults]
   );
 
+  const layoutMode = selectedTab === 'images'
+    ? 'gallery'
+    : selectedTab === 'videos'
+      ? 'videos'
+      : selectedTab === 'people'
+        ? 'directory'
+        : 'editorial';
+
   return (
-    <div className="space-y-4 pb-8" aria-busy={loading}>
-      {/* Sticky Category Tabs & Summary */}
+    <div className="space-y-4 pb-10" aria-busy={loading}>
+      {/* Sticky Underline Category Rail & Summary */}
       <div
         className={cn(
-          'sticky top-0 z-10 -mx-4 px-4 pt-2 pb-2.5 border-b space-y-2',
-          blurEnabled && 'backdrop-blur-xl',
+          'sticky top-0 z-10 -mx-4 px-4 pt-1 border-b',
+          blurEnabled && 'backdrop-blur-2xl',
           isDark
-            ? blurEnabled ? 'bg-[#03071B]/88 border-white/10' : 'bg-[#03071B] border-white/10'
+            ? blurEnabled ? 'bg-[#03071B]/90 border-white/10' : 'bg-[#03071B] border-white/10'
             : blurEnabled ? 'bg-[#F6F8FC]/92 border-slate-200/80' : 'bg-[#F6F8FC] border-slate-200'
         )}
       >
-        <div className="flex gap-2 overflow-x-auto scrollbar-hide">
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isSelected = selectedTab === tab.id;
+        <div className="max-w-5xl mx-auto">
+          <nav aria-label="Result categories" className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isSelected = selectedTab === tab.id;
+              const count = tabCounts[tab.id] || 0;
+              const isMutedEmpty = !loading && normalizedResults.length > 0 && count === 0 && !isSelected && tab.id !== 'all';
 
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onTabChange?.(tab.id)}
-                style={isSelected ? { background: BRAND_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.45)}` } : undefined}
-                className={cn(
-                  'min-h-[44px] flex items-center gap-1.5 px-4 py-2 rounded-full',
-                  'whitespace-nowrap font-semibold text-xs border cursor-pointer',
-                  'transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-                  isSelected
-                    ? 'text-white border-transparent'
-                    : isDark
-                      ? 'bg-white/[0.06] border-white/10 text-slate-300 hover:bg-white/[0.12] hover:text-white'
-                      : 'bg-white border-slate-200/90 text-slate-600 hover:bg-slate-100 hover:text-slate-900 shadow-sm'
-                )}
-              >
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{tab.label}</span>
-                {tabCounts[tab.id] > 0 && (
-                  <span
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onTabChange?.(tab.id)}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    'relative min-h-[44px] flex items-center gap-1.5 px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors',
+                    'focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-t-xl',
+                    isSelected
+                      ? (isDark ? 'text-white' : 'text-slate-950')
+                      : isMutedEmpty
+                        ? (isDark ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-700')
+                        : (isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900')
+                  )}
+                >
+                  <Icon
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={isSelected ? { color: tokens.color.brand.violet } : undefined}
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
+                  {count > 0 && (
+                    <span
+                      className={cn(
+                        'text-[11px] font-semibold tabular-nums',
+                        isSelected
+                          ? (isDark ? 'text-purple-300' : 'text-arvdoul-indigo')
+                          : (isDark ? 'text-slate-400' : 'text-slate-500')
+                      )}
+                    >
+                      {count > 99 ? '99+' : count}
+                    </span>
+                  )}
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-2.5 right-2.5 h-[2px] rounded-full"
+                      style={{ background: BRAND_GRADIENT }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {(query || selectedTab !== 'all' || activeFilterCount > 0) && (
+            <div className={cn(
+              'flex items-center justify-between gap-2 py-2 border-t text-xs',
+              isDark ? 'border-white/[0.06]' : 'border-slate-200/70'
+            )}>
+              <span className={cn('truncate font-medium tabular-nums', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                {loading && results.length === 0
+                  ? 'Searching across Arvdoul...'
+                  : `${nonSponsoredCount}${hasMore ? '+' : ''} ${nonSponsoredCount === 1 && !hasMore ? 'result' : 'results'}${query ? ` for "${query}"` : ''}`}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {activeFilterCount > 0 && onOpenFilters && (
+                  <button
+                    type="button"
+                    onClick={onOpenFilters}
                     className={cn(
-                      'min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center justify-center',
-                      isSelected ? 'bg-white/25 text-white' : isDark ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-600'
+                      'min-h-[36px] px-3 py-1 rounded-xl inline-flex items-center gap-1.5 font-semibold cursor-pointer transition-colors',
+                      isDark ? 'bg-white/[0.08] text-purple-300 hover:bg-white/[0.14]' : 'bg-white border border-slate-200 text-arvdoul-indigo hover:bg-slate-50'
                     )}
                   >
-                    {tabCounts[tab.id] > 99 ? '99+' : tabCounts[tab.id]}
-                  </span>
+                    <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{activeFilterCount} filter{activeFilterCount > 1 ? 's' : ''}</span>
+                  </button>
                 )}
-              </button>
-            );
-          })}
-        </div>
-
-        {(query || selectedTab !== 'all' || activeFilterCount > 0) && (
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className={cn('truncate font-medium tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
-              {loading && results.length === 0
-                ? 'Searching...'
-                : `${nonSponsoredCount}${hasMore ? '+' : ''} ${nonSponsoredCount === 1 && !hasMore ? 'result' : 'results'}${query ? ` for "${query}"` : ''}`}
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              {activeFilterCount > 0 && onOpenFilters && (
-                <button
-                  type="button"
-                  onClick={onOpenFilters}
-                  className={cn(
-                    'min-h-[44px] px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 font-semibold cursor-pointer',
-                    isDark ? 'bg-white/10 text-purple-300 hover:bg-white/15' : 'bg-white border border-slate-200 text-purple-700 hover:bg-slate-50'
-                  )}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{activeFilterCount} filter{activeFilterCount > 1 ? 's' : ''}</span>
-                </button>
-              )}
-              {onClearSearch && (
-                <button
-                  type="button"
-                  onClick={onClearSearch}
-                  className={cn(
-                    'min-h-[44px] px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 font-semibold whitespace-nowrap cursor-pointer',
-                    isDark ? 'bg-white/[0.06] text-slate-300 hover:bg-white/10 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                  )}
-                >
-                  <X className="w-3 h-3" aria-hidden="true" />
-                  <span>Reset</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Results */}
-      {loading && results.length === 0 ? (
-        <LoadingState isDark={isDark} blurEnabled={blurEnabled} />
-      ) : filteredResults.length === 0 ? (
-        <EmptyState
-          icon={Search}
-          title="No results found"
-          description={
-            activeFilterCount > 0
-              ? 'Your filters are hiding every match. Adjust them or reset the search.'
-              : query
-                ? `No results for "${query}"`
-                : 'Try a different search term or browse another category'
-          }
-          actionLabel={activeFilterCount > 0 && onOpenFilters ? 'Adjust filters' : onExploreClick ? 'Open Explore Hub' : undefined}
-          onAction={activeFilterCount > 0 && onOpenFilters ? onOpenFilters : (onExploreClick || undefined)}
-        />
-      ) : (
-        <div className="space-y-3">
-          {filteredResults.map((result, index) => {
-            const isSponsored = Boolean(result._isSponsored || result.source === 'sponsored' || result.metadata?.isSponsored);
-            if (isSponsored) {
-              return (
-                <SponsoredPostCard
-                  key={result.id || result.campaignId || `sponsored-${index}`}
-                  adData={result}
-                  placement="search"
-                />
-              );
-            }
-            const uidTarget = result.id || result.uid || result.objectID;
-            return (
-              <ResultCard
-                key={uidTarget || index}
-                result={result}
-                index={index}
-                onClick={() => onResultClick?.(result)}
-                isDark={isDark}
-                blurEnabled={blurEnabled}
-                motionEnabled={motionEnabled}
-                currentUserId={currentUserId}
-                followState={uidTarget ? followStateByUserId?.[uidTarget] : null}
-                isFollowBusy={Boolean(followBusyIds && typeof followBusyIds.has === 'function' && uidTarget && followBusyIds.has(uidTarget))}
-                onFollowUser={onFollowUser}
-                vibeRingMap={vibeRingMap}
-                onStoryPress={onStoryPress}
-              />
-            );
-          })}
-
-          {hasMore && (
-            <div ref={loadMoreRef} className="py-4 flex flex-col items-center gap-2">
-              {loading ? (
-                <LoadingSpinner size={32} color="primary" />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onLoadMore?.()}
-                  className={cn(
-                    'min-h-[44px] px-5 py-2.5 rounded-full text-xs font-semibold border transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-                    isDark
-                      ? 'bg-white/[0.07] border-white/15 text-white hover:bg-white/[0.12]'
-                      : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
-                  )}
-                >
-                  Load more results
-                </button>
-              )}
+                {onClearSearch && (
+                  <button
+                    type="button"
+                    onClick={onClearSearch}
+                    className={cn(
+                      'min-h-[36px] px-3 py-1 rounded-xl inline-flex items-center gap-1.5 font-semibold whitespace-nowrap cursor-pointer transition-colors',
+                      isDark ? 'bg-white/[0.06] text-slate-300 hover:bg-white/10 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                    )}
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
-      )}
+      </div>
+
+      {/* Results Body */}
+      <div className={cn('mx-auto', layoutMode === 'editorial' ? 'max-w-3xl' : 'max-w-5xl')}>
+        {loading && results.length === 0 ? (
+          <LoadingState layoutMode={layoutMode} isDark={isDark} blurEnabled={blurEnabled} />
+        ) : filteredResults.length === 0 ? (
+          <EmptyState
+            icon={Search}
+            title="No results found"
+            description={
+              activeFilterCount > 0
+                ? 'Your filters are hiding every match. Adjust them or reset the search.'
+                : query
+                  ? `No results for "${query}"`
+                  : 'Try a different search term or browse another category'
+            }
+            actionLabel={activeFilterCount > 0 && onOpenFilters ? 'Adjust filters' : onExploreClick ? 'Open Explore Hub' : undefined}
+            onAction={activeFilterCount > 0 && onOpenFilters ? onOpenFilters : (onExploreClick || undefined)}
+          />
+        ) : (
+          <div className="space-y-4">
+            <div
+              className={cn(
+                layoutMode === 'gallery'
+                  ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+                  : layoutMode === 'videos'
+                    ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5'
+                    : layoutMode === 'directory'
+                      ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+                      : 'space-y-3'
+              )}
+            >
+              {filteredResults.map((result, index) => {
+                const isSponsored = Boolean(result._isSponsored || result.source === 'sponsored' || result.metadata?.isSponsored);
+                if (isSponsored) {
+                  return (
+                    <div
+                      key={result.id || result.campaignId || `sponsored-${index}`}
+                      className={layoutMode !== 'editorial' ? 'col-span-full' : undefined}
+                    >
+                      <SponsoredPostCard adData={result} placement="search" />
+                    </div>
+                  );
+                }
+                const uidTarget = result.id || result.uid || result.objectID;
+                return (
+                  <ResultCard
+                    key={uidTarget || index}
+                    result={result}
+                    index={index}
+                    layoutMode={layoutMode}
+                    onClick={() => onResultClick?.(result)}
+                    isDark={isDark}
+                    blurEnabled={blurEnabled}
+                    motionEnabled={motionEnabled}
+                    currentUserId={currentUserId}
+                    followState={uidTarget ? followStateByUserId?.[uidTarget] : null}
+                    isFollowBusy={Boolean(followBusyIds && typeof followBusyIds.has === 'function' && uidTarget && followBusyIds.has(uidTarget))}
+                    onFollowUser={onFollowUser}
+                    vibeRingMap={vibeRingMap}
+                    onStoryPress={onStoryPress}
+                  />
+                );
+              })}
+            </div>
+
+            {hasMore && (
+              <div ref={loadMoreRef} className="py-4 flex flex-col items-center gap-2">
+                {loading ? (
+                  <LoadingSpinner size={30} color="primary" />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onLoadMore?.()}
+                    className={cn(
+                      'min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      isDark
+                        ? 'bg-white/[0.06] border-white/12 text-white hover:bg-white/[0.12]'
+                        : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
+                    )}
+                  >
+                    Load more results
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 });
@@ -357,6 +401,7 @@ SearchResults.displayName = 'SearchResults';
 const ResultCard = memo(({
   result,
   index,
+  layoutMode = 'editorial',
   onClick,
   isDark,
   blurEnabled,
@@ -394,7 +439,7 @@ const ResultCard = memo(({
       case 'videos':
       case 'spark':
       case 'reel':
-        return <VideoResult result={result} isDark={isDark} />;
+        return <VideoResult result={result} isDark={isDark} cardLayout={layoutMode === 'videos'} />;
       case 'post':
       case 'posts':
       case 'poll':
@@ -407,7 +452,7 @@ const ResultCard = memo(({
         return <PostResult result={result} isDark={isDark} vibeRingMap={vibeRingMap} onStoryPress={onStoryPress} onPress={onClick} />;
       case 'image':
       case 'images':
-        return <ImageResult result={result} isDark={isDark} />;
+        return <ImageResult result={result} isDark={isDark} galleryLayout={layoutMode === 'gallery'} />;
       default:
         return <DefaultResult result={result} isDark={isDark} />;
     }
@@ -417,9 +462,9 @@ const ResultCard = memo(({
     <motion.div
       role="button"
       tabIndex={0}
-      initial={motionEnabled ? { opacity: 0, y: 10 } : false}
+      initial={motionEnabled ? { opacity: 0, y: 8 } : false}
       animate={{ opacity: 1, y: 0 }}
-      transition={motionEnabled ? { delay: Math.min(index, 12) * 0.025 } : { duration: 0 }}
+      transition={motionEnabled ? { delay: Math.min(index, 10) * 0.02 } : { duration: 0 }}
       whileHover={motionEnabled ? { y: -1 } : undefined}
       whileTap={motionEnabled ? { scale: 0.99 } : undefined}
       onClick={(e) => {
@@ -433,13 +478,13 @@ const ResultCard = memo(({
         }
       }}
       className={cn(
-        'rounded-3xl overflow-hidden border cursor-pointer transition-shadow duration-200 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+        'rounded-2xl overflow-hidden border cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
         blurEnabled && 'backdrop-blur-2xl',
         isDark
-          ? blurEnabled ? 'bg-white/[0.06] border-white/12 hover:border-white/20' : 'bg-[#09102E] border-white/12'
+          ? blurEnabled ? 'bg-white/[0.04] border-white/10 hover:bg-white/[0.07] hover:border-white/18' : 'bg-[#080F2D] border-white/10'
           : 'bg-white border-slate-200/90 shadow-sm hover:shadow-md'
       )}
-      style={isDark ? { boxShadow: `0 18px 48px -18px ${brandRgba(0.16)}` } : undefined}
+      style={isDark ? { boxShadow: `0 18px 44px -22px ${brandRgba(0.18)}` } : undefined}
     >
       {renderContent()}
     </motion.div>
@@ -476,12 +521,12 @@ const UserResult = memo(({
   const hasStory = Boolean(vibeRing?.hasStory);
 
   return (
-    <div className="flex items-center gap-3.5 p-4">
+    <div className="flex items-center gap-3.5 p-4 h-full">
       <ProfileAvatar
         src={result.photoURL || result.avatar}
         name={displayName}
         userId={userId}
-        size={54}
+        size={52}
         isVerified={isVerified}
         hasStory={hasStory}
         hasUnseen={Boolean(vibeRing?.hasUnseen)}
@@ -512,22 +557,25 @@ const UserResult = memo(({
         )}
         {result.bio && (
           <p className={cn(
-            'text-xs sm:text-sm truncate mt-1',
+            'text-xs truncate mt-1',
             isDark ? 'text-slate-300/80' : 'text-slate-600'
           )}>
             {result.bio}
           </p>
         )}
         <div className={cn(
-          'flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-xs mt-1 tabular-nums',
+          'flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs mt-1 tabular-nums',
           isDark ? 'text-slate-400' : 'text-slate-500'
         )}>
           <span>{formatCount(result.followers ?? result.followerCount)} followers</span>
           {result.location && (
-            <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
-              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{result.location}</span>
-            </span>
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 truncate max-w-[180px]">
+                <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{result.location}</span>
+              </span>
+            </>
           )}
         </div>
       </div>
@@ -541,7 +589,7 @@ const UserResult = memo(({
           }}
           aria-label={`${followLabel} ${displayName}`}
           className={cn(
-            'min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+            'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
             resolvedState === 'following' || resolvedState === 'requested'
               ? isDark
                 ? 'bg-white/10 border border-white/15 text-white hover:bg-white/15'
@@ -555,7 +603,7 @@ const UserResult = memo(({
           }
         >
           {isFollowBusy ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
           ) : resolvedState === 'following' ? (
             <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
           ) : resolvedState === 'requested' ? (
@@ -580,15 +628,68 @@ function formatDuration(sec) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-const VideoResult = memo(({ result, isDark }) => {
-  const thumb = result.thumbnail || result.thumbnailUrl || result.mediaThumbnail || result.mediaUrl || result.media?.[0]?.thumbnail || result.media?.[0]?.url || (result.muxPlaybackId ? `https://image.mux.com/${result.muxPlaybackId}/thumbnail.jpg?width=320` : null);
+const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
+  const thumb = result.thumbnail || result.thumbnailUrl || result.mediaThumbnail || result.mediaUrl || result.media?.[0]?.thumbnail || result.media?.[0]?.url || (result.muxPlaybackId ? `https://image.mux.com/${result.muxPlaybackId}/thumbnail.jpg?width=640` : null);
+  const durationLabel = typeof result.duration === 'string' ? result.duration : formatDuration(result.duration);
+  const titleText = result.title || result.description || result.content || 'Spark Video';
+  const creatorText = result.displayName || result.authorName || '';
+
+  if (cardLayout) {
+    return (
+      <div className="flex flex-col h-full">
+        <div className="relative aspect-video w-full overflow-hidden bg-slate-900">
+          {thumb ? (
+            <LazyImage
+              src={thumb}
+              alt={titleText}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className={cn(
+              'w-full h-full flex items-center justify-center',
+              isDark ? 'bg-white/[0.06]' : 'bg-slate-200'
+            )}>
+              <Video className="w-10 h-10 text-slate-400" aria-hidden="true" />
+            </div>
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center text-white">
+              <Play className="w-4 h-4 fill-white ml-0.5" aria-hidden="true" />
+            </div>
+          </div>
+          <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 text-white text-[11px] font-semibold tabular-nums">
+            {durationLabel}
+          </span>
+        </div>
+        <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+          <div>
+            <h3 className={cn('font-semibold text-sm line-clamp-2 leading-snug', isDark ? 'text-white' : 'text-slate-900')}>
+              {titleText}
+            </h3>
+            {creatorText && (
+              <p className={cn('text-xs mt-1 truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                {creatorText}
+              </p>
+            )}
+          </div>
+          <div className={cn('flex items-center gap-2 text-xs tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            <span>{formatCount(result.views ?? result.viewCount ?? result.stats?.views)} views</span>
+            <span aria-hidden="true">·</span>
+            <span>{formatCount(result.likes ?? result.likeCount ?? result.stats?.likes)} likes</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex gap-4 p-4">
-      <div className="relative w-32 h-24 rounded-2xl overflow-hidden flex-shrink-0">
+    <div className="flex gap-3.5 p-3.5 sm:p-4">
+      <div className="relative w-36 sm:w-44 aspect-video rounded-xl overflow-hidden flex-shrink-0 bg-slate-900">
         {thumb ? (
           <LazyImage
             src={thumb}
-            alt={result.title || 'Video'}
+            alt={titleText}
             className="w-full h-full object-cover"
           />
         ) : (
@@ -596,34 +697,36 @@ const VideoResult = memo(({ result, isDark }) => {
             'w-full h-full flex items-center justify-center',
             isDark ? 'bg-white/10' : 'bg-slate-200'
           )}>
-            <Video className="w-8 h-8 text-slate-400" />
+            <Video className="w-7 h-7 text-slate-400" aria-hidden="true" />
           </div>
         )}
-        <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[11px] font-medium tabular-nums">
-          {typeof result.duration === 'string' ? result.duration : formatDuration(result.duration)}
+        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[11px] font-semibold tabular-nums">
+          {durationLabel}
         </div>
       </div>
-      <div className="flex-1 min-w-0">
-        <h3 className={cn(
-          'font-semibold line-clamp-2',
-          isDark ? 'text-white' : 'text-slate-900'
-        )}>
-          {result.title || result.description || result.content || 'Spark Video'}
-        </h3>
-        {(result.displayName || result.authorName) && (
-          <p className={cn(
-            'text-sm mt-1 truncate',
-            isDark ? 'text-slate-400' : 'text-slate-500'
+      <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+        <div>
+          <h3 className={cn(
+            'font-semibold text-sm sm:text-base line-clamp-2 leading-snug',
+            isDark ? 'text-white' : 'text-slate-900'
           )}>
-            {result.displayName || result.authorName}
-          </p>
-        )}
+            {titleText}
+          </h3>
+          {creatorText && (
+            <p className={cn(
+              'text-xs sm:text-sm mt-1 truncate',
+              isDark ? 'text-slate-400' : 'text-slate-500'
+            )}>
+              {creatorText}
+            </p>
+          )}
+        </div>
         <div className={cn(
-          'flex items-center gap-3 text-xs mt-1 tabular-nums',
+          'flex items-center gap-2 text-xs mt-2 tabular-nums',
           isDark ? 'text-slate-400' : 'text-slate-500'
         )}>
           <span>{formatCount(result.views ?? result.viewCount ?? result.stats?.views)} views</span>
-          <span>•</span>
+          <span aria-hidden="true">·</span>
           <span>{formatCount(result.likes ?? result.likeCount ?? result.stats?.likes)} likes</span>
         </div>
       </div>
@@ -646,7 +749,7 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
   const hasStory = Boolean(vibeRing?.hasStory);
   return (
     <div className="p-4">
-      <div className="flex items-center gap-3 mb-3">
+      <div className="flex items-center gap-3 mb-2.5">
         <ProfileAvatar
           src={result.authorPhotoURL || result.authorPhoto || result.photoURL}
           name={authorName}
@@ -657,21 +760,23 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
           onStoryPress={hasStory && onStoryPress && authorId ? () => onStoryPress(authorId) : undefined}
           onPress={onPress}
         />
-        <div className="min-w-0">
-          <p className={cn(
-            'font-semibold text-sm truncate',
-            isDark ? 'text-white' : 'text-slate-900'
-          )}>
-            {authorName}
-          </p>
-          {authorHandle && (
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
             <p className={cn(
-              'text-xs truncate',
-              isDark ? 'text-slate-400' : 'text-slate-500'
+              'font-semibold text-sm truncate',
+              isDark ? 'text-white' : 'text-slate-900'
             )}>
-              @{authorHandle}
+              {authorName}
             </p>
-          )}
+            {authorHandle && (
+              <span className={cn(
+                'text-xs truncate',
+                isDark ? 'text-slate-400' : 'text-slate-500'
+              )}>
+                @{authorHandle}
+              </span>
+            )}
+          </div>
         </div>
       </div>
       {textBody && (
@@ -683,16 +788,18 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
         </p>
       )}
       {mediaSrc && (
-        <div className="mt-3 rounded-2xl overflow-hidden">
-          <LazyImage src={mediaSrc} alt="Post media" className="w-full h-48 object-cover" />
+        <div className="mt-3 rounded-xl overflow-hidden">
+          <LazyImage src={mediaSrc} alt="Post media" className="w-full max-h-64 object-cover" />
         </div>
       )}
       <div className={cn(
-        'flex items-center gap-4 text-xs mt-3 tabular-nums',
+        'flex items-center gap-2 text-xs mt-3 tabular-nums',
         isDark ? 'text-slate-400' : 'text-slate-500'
       )}>
         <span>{formatCount(result.likes ?? result.likeCount ?? result.stats?.likes)} likes</span>
+        <span aria-hidden="true">·</span>
         <span>{formatCount(result.comments ?? result.commentCount ?? result.stats?.comments)} comments</span>
+        <span aria-hidden="true">·</span>
         <span>{formatCount(result.shares ?? result.shareCount ?? result.stats?.shares)} shares</span>
       </div>
     </div>
@@ -701,30 +808,68 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
 
 PostResult.displayName = 'PostResult';
 
-const ImageResult = memo(({ result, isDark }) => {
+const ImageResult = memo(({ result, isDark, galleryLayout = false }) => {
   const imgSrc = result.mediaUrl || result.imageUrl || result.thumbnailUrl || result.media?.[0]?.url || null;
+  const caption = result.title || result.content || '';
+  const authorName = result.authorName || result.displayName || '';
+
+  if (galleryLayout) {
+    return (
+      <div className="relative aspect-[4/5] w-full overflow-hidden">
+        {imgSrc ? (
+          <LazyImage
+            src={imgSrc}
+            alt={caption || 'Image'}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <div className={cn(
+            'w-full h-full flex items-center justify-center',
+            isDark ? 'bg-white/[0.06]' : 'bg-slate-200'
+          )}>
+            <Image className="w-10 h-10 text-slate-400" aria-hidden="true" />
+          </div>
+        )}
+        {(caption || authorName) && (
+          <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/85 via-black/45 to-transparent">
+            {caption && (
+              <p className="text-xs font-medium text-white line-clamp-2 leading-snug">
+                {caption}
+              </p>
+            )}
+            {authorName && (
+              <p className="text-[11px] text-white/75 truncate mt-0.5">
+                {authorName}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="p-4">
       {imgSrc ? (
         <LazyImage
           src={imgSrc}
-          alt={result.title || result.content || 'Image'}
-          className="w-full rounded-2xl object-cover max-h-64"
+          alt={caption || 'Image'}
+          className="w-full rounded-xl object-cover max-h-72"
         />
       ) : (
         <div className={cn(
-          'w-full h-48 rounded-2xl flex items-center justify-center',
+          'w-full h-48 rounded-xl flex items-center justify-center',
           isDark ? 'bg-white/10' : 'bg-slate-200'
         )}>
-          <Image className="w-12 h-12 text-slate-400" />
+          <Image className="w-12 h-12 text-slate-400" aria-hidden="true" />
         </div>
       )}
-      {(result.title || result.content) && (
+      {caption && (
         <p className={cn(
           'text-sm mt-3 font-medium line-clamp-2',
           isDark ? 'text-white' : 'text-slate-900'
         )}>
-          {result.title || result.content}
+          {caption}
         </p>
       )}
     </div>
@@ -747,17 +892,17 @@ const DefaultResult = memo(({ result, isDark }) => {
   const subtitle = result.description || result.content || result.location?.displayName || (typeof result.location === 'string' ? result.location : '');
 
   return (
-    <div className="flex items-center gap-4 p-4">
+    <div className="flex items-center gap-3.5 p-4">
       {thumb ? (
         <LazyImage
           src={thumb}
           alt={title}
-          className="w-14 h-14 rounded-2xl object-cover shrink-0"
+          className="w-14 h-14 rounded-xl object-cover shrink-0"
         />
       ) : (
         <div
           className={cn(
-            'w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-sm',
+            'w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-white shadow-sm',
             !isLive && !isHashtag && !isEvent && !isCommunity && 'bg-slate-700'
           )}
           style={
@@ -790,16 +935,16 @@ const DefaultResult = memo(({ result, isDark }) => {
             {title}
           </h3>
           {isLive ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-500 shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
               LIVE
             </span>
           ) : result.type ? (
             <span className={cn(
-              'text-[11px] font-semibold uppercase tracking-wide shrink-0',
+              'text-xs font-medium capitalize shrink-0',
               isDark ? 'text-slate-400' : 'text-slate-500'
             )}>
-              {result.type}
+              · {result.type}
             </span>
           ) : null}
         </div>
@@ -829,37 +974,68 @@ const DefaultResult = memo(({ result, isDark }) => {
 
 DefaultResult.displayName = 'DefaultResult';
 
-const LoadingState = memo(({ isDark, blurEnabled }) => (
-  <div className="space-y-3">
-    {[...Array(5)].map((_, i) => (
-      <div
-        key={i}
-        className={cn(
-          'rounded-3xl p-4 border animate-pulse',
-          blurEnabled && 'backdrop-blur-2xl',
-          isDark ? 'bg-white/[0.06] border-white/10' : 'bg-white border-slate-200 shadow-sm'
-        )}
-      >
-        <div className="flex items-center gap-4">
-          <div className={cn(
-            'w-14 h-14 rounded-full',
-            isDark ? 'bg-white/10' : 'bg-slate-200'
-          )} />
-          <div className="flex-1">
-            <div className={cn(
-              'h-4 w-32 rounded mb-2',
-              isDark ? 'bg-white/10' : 'bg-slate-200'
-            )} />
-            <div className={cn(
-              'h-3 w-24 rounded',
-              isDark ? 'bg-white/5' : 'bg-slate-100'
-            )} />
+const LoadingState = memo(({ layoutMode = 'editorial', isDark, blurEnabled }) => {
+  if (layoutMode === 'gallery') {
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {[...Array(6)].map((_, i) => (
+          <div
+            key={i}
+            className={cn(
+              'aspect-[4/5] rounded-2xl border animate-pulse',
+              isDark ? 'bg-white/[0.05] border-white/10' : 'bg-white border-slate-200'
+            )}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (layoutMode === 'videos') {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        {[...Array(4)].map((_, i) => (
+          <div
+            key={i}
+            className={cn(
+              'rounded-2xl overflow-hidden border animate-pulse',
+              isDark ? 'bg-white/[0.05] border-white/10' : 'bg-white border-slate-200'
+            )}
+          >
+            <div className={cn('aspect-video w-full', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+            <div className="p-3.5 space-y-2">
+              <div className={cn('h-4 w-3/4 rounded', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+              <div className={cn('h-3 w-1/2 rounded', isDark ? 'bg-white/5' : 'bg-slate-100')} />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className={layoutMode === 'directory' ? 'grid grid-cols-1 md:grid-cols-2 gap-3' : 'space-y-3'}>
+      {[...Array(layoutMode === 'directory' ? 6 : 4)].map((_, i) => (
+        <div
+          key={i}
+          className={cn(
+            'rounded-2xl p-4 border animate-pulse',
+            blurEnabled && 'backdrop-blur-2xl',
+            isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200 shadow-sm'
+          )}
+        >
+          <div className="flex items-center gap-3.5">
+            <div className={cn('w-12 h-12 rounded-full shrink-0', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+            <div className="flex-1 space-y-2">
+              <div className={cn('h-3.5 w-36 rounded', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+              <div className={cn('h-3 w-24 rounded', isDark ? 'bg-white/5' : 'bg-slate-100')} />
+            </div>
           </div>
         </div>
-      </div>
-    ))}
-  </div>
-));
+      ))}
+    </div>
+  );
+});
 
 LoadingState.displayName = 'LoadingState';
 

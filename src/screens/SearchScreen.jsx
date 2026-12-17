@@ -6,8 +6,8 @@ import { motion } from 'framer-motion';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Video, Users, FileText, Image, Radio, Calendar, BarChart2,
-  HelpCircle, Hash, Music, MapPin, Sparkles, Clock, X, Search, SlidersHorizontal, Mic,
-  Film, Flame, MessageSquare, Compass
+  HelpCircle, Hash, Music, MapPin, Clock, X, Search, SlidersHorizontal, Mic,
+  Film, Flame, MessageSquare, Compass, ArrowUpRight
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -25,7 +25,7 @@ import TrendingSection from '../components/search/TrendingSection';
 import CreatorCarousel from '../components/search/CreatorCarousel';
 import SearchFilters from '../components/search/SearchFilters';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
-import { BRAND_GRADIENT, tokens, brandRgba } from '../design-system/tokens.js';
+import { BRAND_GRADIENT, brandRgba } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 
@@ -47,14 +47,14 @@ const CATEGORIES = [
 ];
 
 const DISCOVERY_ITEMS = [
-  { id: 'reels', title: 'Reels', subtitle: 'Short-form video', key: 'videos' },
-  { id: 'creators', title: 'Creators', subtitle: 'Find people to follow', key: 'people' },
-  { id: 'posts', title: 'Posts', subtitle: 'Browse public posts', key: 'posts' },
-  { id: 'communities', title: 'Communities', subtitle: 'Join a community', key: 'communities' },
+  { id: 'reels', title: 'Sparks & Reels', subtitle: 'Short-form video', key: 'videos' },
+  { id: 'creators', title: 'People', subtitle: 'Global citizens & creators', key: 'people' },
+  { id: 'posts', title: 'Public Posts', subtitle: 'Discussions & moments', key: 'posts' },
+  { id: 'communities', title: 'Communities', subtitle: 'Shared interest hubs', key: 'communities' },
 ];
 
 /**
- * Search Screen Component - Pixel Perfect ARVDOUL Design
+ * Search Screen Component - Spotlight & Liquid Glass Discovery
  */
 const SearchScreen = memo(() => {
   const navigate = useNavigate();
@@ -145,6 +145,10 @@ const SearchScreen = memo(() => {
   updateQueryRef.current = updateQuery;
   const userIdRef = useRef(user?.uid || null);
   userIdRef.current = user?.uid || null;
+  const handleFocusRef = useRef(handleFocus);
+  handleFocusRef.current = handleFocus;
+  const handleBlurRef = useRef(handleBlur);
+  handleBlurRef.current = handleBlur;
 
   useEffect(() => {
     const handleQueryChange = (e) => {
@@ -174,14 +178,21 @@ const SearchScreen = memo(() => {
       setShowFilters((prev) => !prev);
     };
 
+    const onTopBarFocus = () => handleFocusRef.current?.();
+    const onTopBarBlur = () => handleBlurRef.current?.();
+
     window.addEventListener('arvdoul:search_query', handleQueryChange);
     window.addEventListener('arvdoul:search_submit', handleSearchSubmit);
     window.addEventListener('arvdoul:toggle_search_filters', handleToggleFilters);
+    window.addEventListener('arvdoul:search_input_focus', onTopBarFocus);
+    window.addEventListener('arvdoul:search_input_blur', onTopBarBlur);
 
     return () => {
       window.removeEventListener('arvdoul:search_query', handleQueryChange);
       window.removeEventListener('arvdoul:search_submit', handleSearchSubmit);
       window.removeEventListener('arvdoul:toggle_search_filters', handleToggleFilters);
+      window.removeEventListener('arvdoul:search_input_focus', onTopBarFocus);
+      window.removeEventListener('arvdoul:search_input_blur', onTopBarBlur);
     };
   }, []);
 
@@ -343,9 +354,6 @@ const SearchScreen = memo(() => {
             creators: prev.creators.filter((c) => (c.id || c.uid) !== hiddenId),
           };
         });
-        // The loaded result page and suggestions are separate state. Filtering
-        // only the trending rail left the blocked/muted author visible in the
-        // main results until the next search.
         const store = useSearchStore.getState();
         const belongsToHidden = (item) => {
           if (!item) return false;
@@ -399,7 +407,7 @@ const SearchScreen = memo(() => {
       if (event.key !== '/') return;
       const tag = String(event.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || event.target?.isContentEditable) return;
-      const input = searchInputRef.current;
+      const input = searchInputRef.current || document.getElementById('arvdoul-topbar-search-input');
       if (!input) return;
       event.preventDefault();
       input.focus();
@@ -602,11 +610,13 @@ const SearchScreen = memo(() => {
     if (showingResults) {
       if (searchError) {
         return (
-          <ErrorState
-            title="Search unavailable"
-            message={searchError}
-            onRetry={() => search(query, { immediate: true, userId: user?.uid })}
-          />
+          <div className="max-w-3xl mx-auto">
+            <ErrorState
+              title="Search unavailable"
+              message={searchError}
+              onRetry={() => search(query, { immediate: true, userId: user?.uid })}
+            />
+          </div>
         );
       }
       return (
@@ -637,8 +647,8 @@ const SearchScreen = memo(() => {
       <motion.div
         initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
-        transition={motionEnabled ? { duration: 0.25 } : { duration: 0 }}
-        className="space-y-6"
+        transition={motionEnabled ? { duration: 0.2 } : { duration: 0 }}
+        className="max-w-5xl mx-auto space-y-6 pb-8"
       >
         {recent.length > 0 && (
           <RecentSearches
@@ -651,17 +661,10 @@ const SearchScreen = memo(() => {
           />
         )}
 
-        <ForYouSection isDark={isDark} onSelect={handleCategoryClick} />
-
-        <ExploreCategories
-          onCategoryClick={handleCategoryClick}
-          isDark={isDark}
-          blurEnabled={blurEnabled}
-          motionEnabled={motionEnabled}
-        />
+        <SpotlightHubs isDark={isDark} onSelect={handleCategoryClick} blurEnabled={blurEnabled} motionEnabled={motionEnabled} />
 
         {searchAdsEnabled && adDeliveryEnabled && (
-          <div className="my-3">
+          <div>
             <SponsoredPostCard placement="search" />
           </div>
         )}
@@ -688,8 +691,6 @@ const SearchScreen = memo(() => {
           vibeRingMap={vibeRingMap}
           onStoryPress={handleOpenVibe}
         />
-
-        <div className="h-8" />
       </motion.div>
     );
   };
@@ -697,28 +698,34 @@ const SearchScreen = memo(() => {
   return (
     <div
       className={cn(
-        'relative min-h-screen overflow-hidden',
+        'relative min-h-screen overflow-x-hidden',
         isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
       )}
     >
       {/* Ambient liquid-glass wash. Decorative only. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
-          className="absolute -top-24 -right-16 h-64 w-64 rounded-full blur-3xl opacity-40"
+          className="absolute -top-24 -right-16 h-64 w-64 rounded-full blur-3xl opacity-35"
           style={{ background: `radial-gradient(circle, ${brandRgba(0.34)} 0%, transparent 70%)` }}
         />
         <div
-          className="absolute top-1/3 -left-24 h-72 w-72 rounded-full blur-3xl opacity-25"
+          className="absolute top-1/3 -left-24 h-72 w-72 rounded-full blur-3xl opacity-20"
           style={{ background: `radial-gradient(circle, ${brandRgba(0.22)} 0%, transparent 72%)` }}
         />
       </div>
 
-      {/* Search Header Bar */}
-      <div className="relative z-10 px-4 pt-2 pb-2 space-y-3">
-        <div className={cn('relative flex items-center gap-2', hasTopAppBar && 'justify-end')}>
-          {!hasTopAppBar && (
+      {/* Search Header Controls & Browse Strip */}
+      <div className="relative z-10 max-w-5xl mx-auto px-4 pt-2 pb-2 space-y-2.5">
+        <div className={cn('relative flex items-center gap-2', hasTopAppBar && 'justify-between')}>
+          {hasTopAppBar ? (
+            <div className="hidden sm:flex items-center gap-2 text-xs font-medium min-w-0">
+              <span className={cn(isDark ? 'text-slate-400' : 'text-slate-500')}>
+                Global discovery across citizens, posts, and Sparks
+              </span>
+            </div>
+          ) : (
             <div className="relative flex-1 flex items-center">
-              <Search className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" />
+              <Search className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 aria-label="Search people globally, cities, countries, tags, videos..."
@@ -760,66 +767,75 @@ const SearchScreen = memo(() => {
               )}
             </div>
           )}
-          <button
-            type="button"
-            onClick={handleVoiceSearch}
-            disabled={isListening}
-            className={cn(
-              'min-h-[44px] min-w-[44px] px-3 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-              isListening
-                ? 'bg-arvdoul-gradient text-white border-transparent animate-pulse'
-                : isDark
-                  ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.10]'
-                  : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
+
+          <div className={cn('flex items-center gap-2 shrink-0', hasTopAppBar && 'ml-auto')}>
+            <button
+              type="button"
+              onClick={handleVoiceSearch}
+              disabled={isListening}
+              className={cn(
+                'min-h-[44px] min-w-[44px] px-3.5 rounded-xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isListening
+                  ? 'text-white border-transparent animate-pulse'
+                  : isDark
+                    ? 'bg-white/[0.05] border-white/10 text-slate-200 hover:bg-white/[0.10]'
+                    : 'bg-white border-slate-200/90 text-slate-700 shadow-sm hover:bg-slate-50'
+              )}
+              style={isListening ? { background: ARVDOUL_GRADIENT } : undefined}
+              title={isListening ? 'Listening…' : 'Voice search'}
+              aria-label="Search by voice"
+            >
+              <Mic className="w-4 h-4" aria-hidden="true" />
+              <span className="text-xs font-semibold">Voice</span>
+            </button>
+
+            {!hasTopAppBar && (
+              <button
+                type="button"
+                onClick={() => setShowFilters((prev) => !prev)}
+                className={cn(
+                  'min-h-[44px] min-w-[44px] px-3.5 rounded-xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  showFilters || activeFilterCount > 0
+                    ? 'text-white border-transparent shadow-sm'
+                    : isDark
+                      ? 'bg-white/[0.05] border-white/10 text-slate-200 hover:bg-white/[0.10]'
+                      : 'bg-white border-slate-200/90 text-slate-700 shadow-sm hover:bg-slate-50'
+                )}
+                style={showFilters || activeFilterCount > 0 ? { background: ARVDOUL_GRADIENT } : undefined}
+                title="Search Filters"
+                aria-label="Search Filters"
+              >
+                <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                <span className="text-xs font-semibold hidden sm:inline">Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="text-[11px] font-bold tabular-nums opacity-90">
+                    ({activeFilterCount})
+                  </span>
+                )}
+              </button>
             )}
-            title={isListening ? 'Listening…' : 'Voice search'}
-            aria-label="Search by voice"
-          >
-            <Mic className="w-4 h-4" />
-            {hasTopAppBar && <span className="text-xs font-semibold hidden sm:inline">Voice</span>}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowFilters((prev) => !prev)}
-            className={cn(
-              'min-h-[44px] min-w-[44px] px-3 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-              showFilters || activeFilterCount > 0
-                ? 'bg-arvdoul-gradient text-white border-transparent shadow-md'
-                : isDark
-                  ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.10]'
-                  : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
-            )}
-            title="Search Filters"
-            aria-label="Search Filters"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-            {hasTopAppBar && <span className="text-xs font-semibold hidden sm:inline">Filters</span>}
-            {activeFilterCount > 0 && (
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-white/25 text-[11px] font-bold tabular-nums">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/explore')}
-            className={cn(
-              'min-h-[44px] min-w-[44px] px-3.5 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 whitespace-nowrap cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-              isDark
-                ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.12]'
-                : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
-            )}
-            title="Open Explore Hub"
-            aria-label="Open Explore Hub"
-          >
-            <Compass className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
-            <span className="text-xs font-semibold hidden sm:inline">Explore</span>
-          </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/explore')}
+              className={cn(
+                'min-h-[44px] px-3.5 rounded-xl border transition-all flex items-center gap-1.5 justify-center shrink-0 whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isDark
+                  ? 'bg-white/[0.05] border-white/10 text-slate-200 hover:bg-white/[0.10]'
+                  : 'bg-white border-slate-200/90 text-slate-700 shadow-sm hover:bg-slate-50'
+              )}
+              title="Open Explore Hub"
+              aria-label="Open Explore Hub"
+            >
+              <Compass className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
+              <span className="text-xs font-semibold">Explore</span>
+            </button>
+          </div>
         </div>
 
-        {/* Discovery Category Strip (hidden once SearchResults takes over with its sticky TABS bar) */}
+        {/* Discovery Browse Strip */}
         {!showingResults && (
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+          <nav aria-label="Browse categories" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             {CATEGORIES.map((cat) => {
               const Icon = cat.icon;
               const isSelected = selectedTab === cat.id;
@@ -828,35 +844,36 @@ const SearchScreen = memo(() => {
                   type="button"
                   key={cat.id}
                   onClick={() => handleCategoryClick(cat.id)}
+                  aria-pressed={isSelected}
                   style={isSelected ? { background: ARVDOUL_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.45)}` } : undefined}
                   className={cn(
-                    "min-h-[44px] flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                    "min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isSelected
                       ? "text-white border-transparent"
                       : isDark
-                        ? "bg-white/[0.06] border-white/[0.08] text-white/75 hover:bg-white/[0.12] hover:text-white"
-                        : "bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-sm"
+                        ? "bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.09] hover:text-white"
+                        : "bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 hover:text-slate-950 shadow-sm"
                   )}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{cat.label}</span>
                 </button>
               );
             })}
-          </div>
+          </nav>
         )}
 
-        {activeFilterCount > 0 && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-arvdoul-purple/25 bg-arvdoul-purple/[0.08] px-3 py-1.5">
-            <span className={cn('text-[11px] font-semibold', isDark ? 'text-purple-200' : 'text-arvdoul-purple')}>
+        {activeFilterCount > 0 && !showingResults && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-arvdoul-purple/25 bg-arvdoul-purple/[0.08] px-3 py-1.5">
+            <span className={cn('text-xs font-semibold', isDark ? 'text-purple-200' : 'text-arvdoul-purple')}>
               {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active
             </span>
             <button
               type="button"
               onClick={handleClearFilters}
               className={cn(
-                'min-h-[36px] px-3 rounded-xl text-[11px] font-bold cursor-pointer',
-                isDark ? 'text-white/80 hover:bg-white/10' : 'text-slate-700 hover:bg-white/70'
+                'min-h-[36px] px-3 rounded-lg text-xs font-semibold cursor-pointer',
+                isDark ? 'text-white/85 hover:bg-white/10' : 'text-slate-700 hover:bg-white/70'
               )}
             >
               Clear filters
@@ -866,7 +883,7 @@ const SearchScreen = memo(() => {
 
         {/* Suggestions Dropdown */}
         {query && showSuggestions && !hasSearched && (
-          <div className="relative mt-2">
+          <div className="relative mt-1">
             <SearchSuggestions
               query={query}
               suggestions={suggestions}
@@ -907,28 +924,20 @@ const SearchScreen = memo(() => {
 SearchScreen.displayName = 'SearchScreen';
 
 const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark, blurEnabled }) => (
-  <div className="mb-6">
-    <div className="flex items-center justify-between mb-3">
+  <section aria-label="Recent searches" className="mb-4">
+    <div className="flex items-center justify-between mb-2.5">
       <div className="flex items-center gap-2">
-        <div
-          className="w-8 h-8 rounded-xl flex items-center justify-center text-white"
-          style={{ background: ARVDOUL_GRADIENT }}
-        >
-          <Clock className="w-4 h-4" />
-        </div>
-        <span className={cn(
-          'font-bold text-sm',
-          isDark ? 'text-white' : 'text-slate-900'
-        )}>
-          Recent Searches
+        <Clock className={cn('w-4 h-4', isDark ? 'text-slate-400' : 'text-slate-500')} aria-hidden="true" />
+        <span className={cn('font-semibold text-sm', isDark ? 'text-white' : 'text-slate-900')}>
+          Recent searches
         </span>
       </div>
       <button
         type="button"
         onClick={onClear}
         className={cn(
-          'min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer transition-colors',
-          isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-purple-300' : 'bg-white border border-slate-200 hover:bg-slate-100 text-arvdoul-indigo shadow-sm'
+          'min-h-[44px] text-xs font-semibold px-3 rounded-xl cursor-pointer transition-colors',
+          isDark ? 'text-purple-300 hover:bg-white/[0.06]' : 'text-arvdoul-indigo hover:bg-slate-200/60'
         )}
       >
         Clear all
@@ -939,17 +948,17 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark, blur
         <div
           key={item}
           className={cn(
-            'min-h-[44px] rounded-2xl inline-flex items-center overflow-hidden border transition-all duration-200',
+            'min-h-[44px] rounded-xl inline-flex items-center overflow-hidden border transition-colors',
             blurEnabled && 'backdrop-blur-xl',
             isDark
-              ? 'bg-white/[0.05] border-white/10 text-slate-200 hover:bg-white/[0.09]'
-              : 'bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-sm'
+              ? 'bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/[0.08]'
+              : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50 shadow-sm'
           )}
         >
           <button
             type="button"
             onClick={() => onSelect(item)}
-            className="min-h-[44px] pl-3.5 pr-1.5 flex items-center gap-2 text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] pl-3 pr-1.5 flex items-center gap-2 text-xs sm:text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
             <span className="truncate max-w-[180px]">{item}</span>
@@ -958,139 +967,100 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark, blur
             type="button"
             onClick={() => onRemove(item)}
             aria-label={`Remove recent search ${item}`}
-            className="min-w-[44px] min-h-[44px] pr-1.5 flex items-center justify-center text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       ))}
     </div>
-  </div>
+  </section>
 ));
 
 RecentSearches.displayName = 'RecentSearches';
 
-const ForYouSection = memo(({ isDark, onSelect }) => {
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+const SpotlightHubs = memo(({ isDark, onSelect, blurEnabled, motionEnabled }) => {
+  const iconForKey = (key) => {
+    if (key === 'videos') return Film;
+    if (key === 'people') return Users;
+    if (key === 'posts') return Flame;
+    return MessageSquare;
+  };
+
   return (
-  <div className="mb-6">
-    <div className="flex items-center gap-2 mb-4">
-      <Sparkles className="w-5 h-5" style={{ color: tokens.color.brand.violet }} />
-      <h2 className={cn(
-        'text-lg font-bold',
-        isDark ? 'text-white' : 'text-slate-900'
-      )}>
-        For You
-      </h2>
-    </div>
-    <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide">
-      {DISCOVERY_ITEMS.map((item, index) => (
-        <motion.button
-          key={item.id}
-          type="button"
-          onClick={() => onSelect?.(item.key)}
-          aria-label={`${item.title} — ${item.subtitle}`}
-          initial={motionEnabled ? { opacity: 0, x: 16 } : false}
-          animate={{ opacity: 1, x: 0 }}
-          transition={motionEnabled ? { delay: index * 0.06 } : { duration: 0 }}
-          whileHover={motionEnabled ? { scale: 1.03, y: -3 } : undefined}
-          whileTap={motionEnabled ? { scale: 0.98 } : undefined}
-          className="flex-shrink-0 w-[180px] h-[150px] rounded-2xl overflow-hidden text-left border border-white/15 cursor-pointer relative group focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
-          style={{
-            boxShadow: isDark
-              ? `0 12px 30px -14px ${brandRgba(0.42)}`
-              : `0 10px 24px -12px ${brandRgba(0.24)}`,
-          }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent z-10" />
-          <div
-            className={cn(
-              "absolute inset-0 transition-transform duration-300 group-hover:scale-105",
-              item.key === 'people' && "bg-gradient-to-br from-cyan-600/85 to-blue-700/85",
-              item.key === 'posts' && "bg-gradient-to-br from-amber-600/85 to-orange-600/85",
-              item.key === 'communities' && "bg-gradient-to-br from-emerald-600/85 to-teal-700/85"
-            )}
-            style={item.key === 'videos' ? { background: ARVDOUL_GRADIENT } : undefined}
-          />
-          <div className="absolute inset-0 flex items-center justify-center z-10">
-            <div className={cn(
-              'w-12 h-12 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center text-white shadow-lg',
-              blurEnabled && 'backdrop-blur-md'
-            )}>
-              {item.key === 'videos' ? (
-                <Film className="w-6 h-6" aria-hidden="true" />
-              ) : item.key === 'people' ? (
-                <Users className="w-6 h-6" aria-hidden="true" />
-              ) : item.key === 'posts' ? (
-                <Flame className="w-6 h-6" aria-hidden="true" />
-              ) : (
-                <MessageSquare className="w-6 h-6" aria-hidden="true" />
+    <section aria-label="Discover hubs">
+      <div className="flex items-center justify-between mb-3 px-0.5">
+        <h2 className={cn('text-base sm:text-lg font-bold tracking-tight', isDark ? 'text-white' : 'text-slate-900')}>
+          Browse Arvdoul
+        </h2>
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {DISCOVERY_ITEMS.map((item, index) => {
+          const Icon = iconForKey(item.key);
+          const isPrimaryTile = index === 0;
+          return (
+            <motion.button
+              key={item.id}
+              type="button"
+              onClick={() => onSelect?.(item.key)}
+              aria-label={`${item.title} — ${item.subtitle}`}
+              initial={motionEnabled ? { opacity: 0, y: 8 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              transition={motionEnabled ? { delay: index * 0.04 } : { duration: 0 }}
+              whileHover={motionEnabled ? { y: -2 } : undefined}
+              whileTap={motionEnabled ? { scale: 0.98 } : undefined}
+              className={cn(
+                'relative overflow-hidden rounded-2xl p-4 text-left border transition-all cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                blurEnabled && 'backdrop-blur-2xl',
+                isPrimaryTile
+                  ? 'text-white border-transparent'
+                  : isDark
+                    ? 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08] hover:border-white/20 text-white'
+                    : 'bg-white border-slate-200/90 hover:border-slate-300 text-slate-900 shadow-sm hover:shadow-md'
               )}
-            </div>
-          </div>
-          <div className="absolute bottom-0 left-0 right-0 p-3 z-20">
-            <h3 className="text-white font-bold text-sm">{item.title}</h3>
-            <p className="text-white/75 text-xs mt-0.5">{item.subtitle}</p>
-          </div>
-        </motion.button>
-      ))}
-    </div>
-  </div>
+              style={
+                isPrimaryTile
+                  ? { background: ARVDOUL_GRADIENT, boxShadow: `0 16px 36px -14px ${brandRgba(0.45)}` }
+                  : isDark
+                    ? { boxShadow: `0 16px 40px -22px ${brandRgba(0.18)}` }
+                    : undefined
+              }
+            >
+              <div className="flex items-start justify-between gap-2 mb-5">
+                <div
+                  className={cn(
+                    'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
+                    isPrimaryTile
+                      ? 'bg-white/20 text-white'
+                      : isDark
+                        ? 'bg-white/[0.08] text-purple-300'
+                        : 'bg-slate-100 text-arvdoul-indigo'
+                  )}
+                >
+                  <Icon className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <ArrowUpRight
+                  className={cn(
+                    'w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5',
+                    isPrimaryTile ? 'text-white/80' : isDark ? 'text-slate-500' : 'text-slate-400'
+                  )}
+                  aria-hidden="true"
+                />
+              </div>
+              <h3 className={cn('font-bold text-sm sm:text-base leading-snug', isPrimaryTile ? 'text-white' : isDark ? 'text-white' : 'text-slate-900')}>
+                {item.title}
+              </h3>
+              <p className={cn('text-xs mt-0.5 truncate', isPrimaryTile ? 'text-white/80' : isDark ? 'text-slate-400' : 'text-slate-500')}>
+                {item.subtitle}
+              </p>
+            </motion.button>
+          );
+        })}
+      </div>
+    </section>
   );
 });
 
-ForYouSection.displayName = 'ForYouSection';
-
-const ExploreCategories = memo(({ onCategoryClick, isDark, blurEnabled, motionEnabled }) => (
-  <div className="mb-6">
-    <h2 className={cn(
-      'text-lg font-bold mb-4',
-      isDark ? 'text-white' : 'text-slate-900'
-    )}>
-      Explore Categories
-    </h2>
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      {CATEGORIES.map((category, index) => {
-        const Icon = category.icon;
-        return (
-          <motion.button
-            type="button"
-            key={category.id}
-            initial={motionEnabled ? { opacity: 0, scale: 0.96 } : false}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={motionEnabled ? { delay: index * 0.03 } : { duration: 0 }}
-            whileTap={motionEnabled ? { scale: 0.96 } : undefined}
-            onClick={() => onCategoryClick(category.id)}
-            className={cn(
-              'min-h-[104px] flex flex-col items-center justify-center p-3.5 rounded-3xl border cursor-pointer transition-all duration-200',
-              blurEnabled && 'backdrop-blur-2xl',
-              'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50',
-              isDark
-                ? (blurEnabled
-                    ? 'bg-white/[0.05] border-white/12 hover:bg-white/[0.09] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
-                    : 'bg-[#09102E] border-white/12 hover:bg-[#0D163E]')
-                : 'bg-white border-slate-200/80 hover:bg-slate-50 shadow-sm hover:shadow-md'
-            )}
-          >
-            <div
-              className="w-11 h-11 rounded-2xl mb-2 flex items-center justify-center shadow-md"
-              style={{ background: ARVDOUL_GRADIENT, boxShadow: `0 8px 18px -6px ${brandRgba(0.45)}` }}
-            >
-              <Icon className="w-5 h-5 text-white" />
-            </div>
-            <span className={cn(
-              'text-xs font-semibold text-center leading-tight',
-              isDark ? 'text-slate-200' : 'text-slate-700'
-            )}>
-              {category.label}
-            </span>
-          </motion.button>
-        );
-      })}
-    </div>
-  </div>
-));
-
-ExploreCategories.displayName = 'ExploreCategories';
+SpotlightHubs.displayName = 'SpotlightHubs';
 
 export default SearchScreen;

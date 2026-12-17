@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Play, Pause, Volume2, VolumeX, PictureInPicture2, Download, Bookmark,
   Flag, Heart, MessageCircle, Share2, Repeat, Maximize, Music, BadgeCheck,
-  Plus, Check, Clock, Sparkles, MoreHorizontal, ChevronRight, Gift, ExternalLink,
+  Clock, Sparkles, MoreHorizontal, ChevronRight, Gift, ExternalLink,
   Lock, BarChart3, Loader2,
 } from 'lucide-react';
 import { logIgnored } from '../../utils/logIgnored.js';
@@ -466,7 +466,8 @@ const VideoCard = memo(({
         />
 
         {/* Subtle Top & Bottom Cinematic Vignette Gradients */}
-        <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/60 via-transparent to-black/80" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 via-black/25 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-80 bg-gradient-to-t from-black/95 via-black/55 to-transparent" />
 
         {/* Owner-only Processing Status Badge */}
         {isOwner && video?.processingState && video.processingState !== 'PUBLISHED' && (
@@ -654,60 +655,15 @@ const VideoCard = memo(({
 
             {/* Right Floating Action Rail */}
             <aside
-              className="absolute right-3 sm:right-4 bottom-[154px] lg:bottom-20 z-30 flex flex-col items-center gap-3.5 sm:gap-4 pointer-events-auto"
+              className="absolute right-3 sm:right-4 bottom-[140px] lg:bottom-20 z-30 flex flex-col items-center gap-3.5 pointer-events-auto"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Creator Avatar & Follow Button */}
-              <div className="relative mb-1 flex flex-col items-center">
-                <motion.button
-                  type="button"
-                  whileTap={motionEnabled ? { scale: 0.92 } : undefined}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (ownerId) navigate(`/profile/${ownerId}`);
-                  }}
-                  aria-label={`Open ${creatorName} profile`}
-                  className="w-13 h-13 rounded-full p-0.5 shadow-xl ring-2 ring-purple-400/80 overflow-hidden flex items-center justify-center text-white font-bold text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                  style={{ background: BRAND_GRADIENT }}
-                >
-                  {creatorAvatar ? (
-                    <LazyImage
-                      src={creatorAvatar}
-                      alt={creatorName}
-                      className="w-full h-full rounded-full object-cover"
-                    />
-                  ) : (
-                    <span>{creatorInitial}</span>
-                  )}
-                </motion.button>
-
-                {!isOwner && (
-                  <motion.button
-                    type="button"
-                    whileTap={motionEnabled ? { scale: 0.85 } : undefined}
-                    onClick={handleFollowClick}
-                    aria-label={isFollowing ? 'Unfollow creator' : (isRequested ? 'Cancel follow request' : 'Follow creator')}
-                    className={`absolute -bottom-2 w-6 h-6 rounded-full flex items-center justify-center shadow-lg transition-all after:content-[''] after:absolute after:-inset-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                      isFollowing
-                        ? 'bg-emerald-500 text-white ring-2 ring-black'
-                        : 'text-white ring-2 ring-black'
-                    }`}
-                    style={isFollowing ? undefined : { background: BRAND_GRADIENT }}
-                    title={isFollowing ? 'Following' : (isRequested ? 'Requested' : 'Follow')}
-                  >
-                    {isFollowing
-                      ? <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      : (isRequested ? <Clock className="w-3.5 h-3.5 stroke-[3]" /> : <Plus className="w-3.5 h-3.5 stroke-[3]" />)}
-                  </motion.button>
-                )}
-              </div>
-
               {/* Like Button */}
               <div className="flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={motionEnabled ? { scale: 0.75 } : undefined}
-                  whileHover={motionEnabled ? { scale: 1.1 } : undefined}
+                  whileTap={motionEnabled ? { scale: 0.78 } : undefined}
+                  whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     onLike?.();
@@ -717,21 +673,21 @@ const VideoCard = memo(({
                     blurEnabled ? 'backdrop-blur-xl' : ''
                   } ${
                     video?.isLiked
-                      ? 'bg-red-500/30 border-red-500/60 shadow-red-500/40'
+                      ? 'bg-rose-500/30 border-rose-400/65 shadow-rose-500/35'
                       : blurEnabled
-                      ? 'bg-white/10 border-white/15 hover:bg-white/20'
-                      : 'bg-[#03071B]/80 border-white/20 hover:bg-[#0B1435]'
+                      ? 'bg-black/40 border-white/15 hover:bg-black/60'
+                      : 'bg-[#03071B]/85 border-white/20 hover:bg-[#0B1435]'
                   }`}
                 >
                   <Heart
                     className={`w-6 h-6 transition-colors ${
                       video?.isLiked
-                        ? 'text-red-500 fill-red-500'
+                        ? 'text-rose-500 fill-rose-500'
                         : 'text-white'
                     }`}
                   />
                 </motion.button>
-                <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight">
+                <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight tabular-nums">
                   {formatViewCount(video?.likes)}
                 </span>
               </div>
@@ -760,7 +716,7 @@ const VideoCard = memo(({
                     </span>
                   )}
                 </motion.button>
-                <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight">
+                  <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight tabular-nums">
                   {formatViewCount(video?.comments ?? video?.commentsCount)}
                 </span>
               </div>
@@ -769,8 +725,8 @@ const VideoCard = memo(({
               <div className="flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={motionEnabled ? { scale: 0.75 } : undefined}
-                  whileHover={motionEnabled ? { scale: 1.1 } : undefined}
+                  whileTap={motionEnabled ? { scale: 0.78 } : undefined}
+                  whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     onShare?.();
@@ -778,13 +734,13 @@ const VideoCard = memo(({
                   aria-label="Share Spark"
                   className={`w-12 h-12 rounded-full border flex items-center justify-center text-white transition-all shadow-lg shadow-black/30 ${
                     blurEnabled
-                      ? 'bg-white/10 backdrop-blur-xl border-white/15 hover:bg-white/20'
-                      : 'bg-[#03071B]/80 border-white/20 hover:bg-[#0B1435]'
+                      ? 'bg-black/40 backdrop-blur-xl border-white/15 hover:bg-black/60'
+                      : 'bg-[#03071B]/85 border-white/20 hover:bg-[#0B1435]'
                   }`}
                 >
                   <Share2 className="w-6 h-6 text-white" />
                 </motion.button>
-                <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight">
+                <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight tabular-nums">
                   {formatViewCount(video?.shares)}
                 </span>
               </div>
@@ -793,8 +749,8 @@ const VideoCard = memo(({
               <div className="flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={motionEnabled ? { scale: 0.75 } : undefined}
-                  whileHover={motionEnabled ? { scale: 1.1 } : undefined}
+                  whileTap={motionEnabled ? { scale: 0.78 } : undefined}
+                  whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSave?.();
@@ -804,10 +760,10 @@ const VideoCard = memo(({
                     blurEnabled ? 'backdrop-blur-xl' : ''
                   } ${
                     video?.isSaved
-                      ? 'bg-amber-500/30 border-amber-500/60 shadow-amber-500/40'
+                      ? 'bg-amber-500/30 border-amber-400/65 shadow-amber-500/35'
                       : blurEnabled
-                      ? 'bg-white/10 border-white/15 hover:bg-white/20'
-                      : 'bg-[#03071B]/80 border-white/20 hover:bg-[#0B1435]'
+                      ? 'bg-black/40 border-white/15 hover:bg-black/60'
+                      : 'bg-[#03071B]/85 border-white/20 hover:bg-[#0B1435]'
                   }`}
                 >
                   <Bookmark
@@ -816,7 +772,7 @@ const VideoCard = memo(({
                     }`}
                   />
                 </motion.button>
-                <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight">
+                <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight tabular-nums">
                   {formatViewCount(video?.saves)}
                 </span>
               </div>
@@ -826,8 +782,8 @@ const VideoCard = memo(({
                 <div className="flex flex-col items-center">
                   <motion.button
                     type="button"
-                    whileTap={motionEnabled ? { scale: 0.75 } : undefined}
-                    whileHover={motionEnabled ? { scale: 1.1 } : undefined}
+                    whileTap={motionEnabled ? { scale: 0.78 } : undefined}
+                    whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
                       onGift?.();
@@ -839,7 +795,7 @@ const VideoCard = memo(({
                   >
                     <Gift className="w-6 h-6 text-white" />
                   </motion.button>
-                  <span className="text-purple-300 text-xs font-bold mt-1 drop-shadow-md tracking-tight">
+                  <span className="text-purple-200 text-xs font-bold mt-1 drop-shadow-md tracking-tight tabular-nums">
                     {formatViewCount(video?.gifts)}
                   </span>
                 </div>
@@ -1027,18 +983,12 @@ const VideoCard = memo(({
               </div>
             </aside>
 
-            {/* Floating Left Creator Card */}
+            {/* Unboxed Editorial Creator & Metadata Overlay */}
             <div
-              className={`absolute bottom-[146px] lg:bottom-16 left-3 sm:left-4 right-20 max-w-[330px] z-20 pointer-events-auto border rounded-3xl p-3.5 flex flex-col gap-2 text-left transition-colors ${
-                blurEnabled ? 'backdrop-blur-2xl' : ''
-              } ${
-                isDark
-                  ? (blurEnabled ? 'bg-black/50 border-white/15 text-white shadow-2xl' : 'bg-[#080F2E]/95 border-white/15 text-white shadow-2xl')
-                  : (blurEnabled ? 'bg-white/90 border-white/80 text-slate-900 shadow-[0_12px_32px_rgba(15,23,42,0.18)]' : 'bg-white border-slate-200 text-slate-900 shadow-[0_12px_32px_rgba(15,23,42,0.18)]')
-              }`}
+              className="absolute bottom-[136px] lg:bottom-16 left-3 sm:left-4 right-20 max-w-[350px] z-20 pointer-events-auto flex flex-col gap-2 text-left text-white"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => ownerId && navigate(`/profile/${ownerId}`)}
@@ -1049,55 +999,49 @@ const VideoCard = memo(({
                       <LazyImage
                         src={creatorAvatar}
                         alt={creatorName}
-                        className="w-10 h-10 rounded-full ring-2 ring-arvdoul-purple/80 object-cover"
+                        className="w-10 h-10 rounded-full ring-2 ring-white/40 object-cover shadow-md"
                       />
                     ) : (
                       <div
-                        className="w-10 h-10 rounded-full ring-2 ring-arvdoul-purple/80 flex items-center justify-center text-white font-bold text-sm"
+                        className="w-10 h-10 rounded-full ring-2 ring-white/40 flex items-center justify-center text-white font-bold text-sm shadow-md"
                         style={{ background: BRAND_GRADIENT }}
                       >
                         {creatorInitial}
-                      </div>
-                    )}
-                    {video?.creator?.isVerified && (
-                      <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-cyan-400 flex items-center justify-center">
-                        <Check className="w-2.5 h-2.5 text-black stroke-[3]" />
                       </div>
                     )}
                   </div>
 
                   <div className="flex flex-col min-w-0">
                     <div className="flex items-center gap-1">
-                      <span className={`font-extrabold text-sm sm:text-base tracking-tight truncate ${
-                        isDark ? 'text-white' : 'text-slate-950'
-                      }`}>
+                      <span className="font-extrabold text-sm sm:text-base tracking-tight truncate text-white drop-shadow">
                         {creatorName}
                       </span>
                       {video?.creator?.isVerified && (
-                        <BadgeCheck className="w-4 h-4 text-cyan-400 fill-cyan-400/20 shrink-0" />
+                        <BadgeCheck className="w-4 h-4 text-sky-400 fill-sky-400/20 shrink-0" />
                       )}
                     </div>
-                    <span className={`text-xs font-semibold tracking-tight truncate ${
-                      isDark ? 'text-purple-300/85' : 'text-arvdoul-purple'
-                    }`}>
-                      {video?.creator?.username ? `@${video.creator.username}` : ''}
-                    </span>
+                    {video?.creator?.username && (
+                      <span className="text-xs font-medium tracking-tight truncate text-white/75 drop-shadow">
+                        @{video.creator.username}
+                      </span>
+                    )}
                   </div>
                 </button>
 
                 {!isOwner && (
                   <motion.button
                     type="button"
-                    whileTap={motionEnabled ? { scale: 0.92 } : undefined}
+                    whileTap={motionEnabled ? { scale: 0.94 } : undefined}
                     onClick={handleFollowClick}
-                    className={`min-h-[44px] px-4 py-1.5 rounded-full text-xs font-bold shadow-md transition-all shrink-0 ${
+                    disabled={followBusy}
+                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-bold shadow-md transition-all whitespace-nowrap shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       isFollowing
-                        ? isDark
-                          ? 'bg-white/20 hover:bg-white/30 text-white'
-                          : 'bg-slate-200 hover:bg-slate-300 text-slate-900'
-                        : 'text-white hover:opacity-90'
+                        ? 'bg-white/15 hover:bg-white/25 border-white/25 text-white backdrop-blur-md'
+                        : isRequested
+                          ? 'bg-white/15 hover:bg-white/25 border-white/25 text-white/90 backdrop-blur-md'
+                          : 'text-white border-transparent hover:opacity-95'
                     }`}
-                    style={isFollowing ? undefined : { background: BRAND_GRADIENT }}
+                    style={isFollowing || isRequested ? undefined : { background: BRAND_GRADIENT }}
                   >
                     {isFollowing ? 'Following' : (isRequested ? 'Requested' : 'Follow')}
                   </motion.button>
@@ -1105,67 +1049,61 @@ const VideoCard = memo(({
               </div>
 
               {video?.commercialDisclosure && (
-                <div className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md w-fit ${
-                  isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-800'
-                }`}>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 drop-shadow">
                   Paid partnership
-                </div>
+                </span>
               )}
 
               {/* Spark Caption & Hashtags */}
-              <div className={`text-xs sm:text-sm font-medium leading-relaxed ${
-                isDark ? 'text-white/95' : 'text-slate-800'
-              }`}>
-                {video?.description ? (
-                  <p>
-                    <RichText
-                      text={isCaptionExpanded
-                        ? video.description
-                        : (video.description.slice(0, 75) + (video.description.length > 75 ? '...' : ''))}
-                      onNavigate={navigate}
-                      mentionClassName={isDark ? 'text-purple-300 font-semibold hover:underline' : 'text-arvdoul-purple font-semibold hover:underline'}
-                      hashtagClassName={isDark ? 'text-sky-300 font-semibold hover:underline' : 'text-arvdoul-blue font-semibold hover:underline'}
-                      linkClassName={isDark ? 'text-sky-300 underline break-all' : 'text-arvdoul-blue underline break-all'}
-                      stopPropagation
-                    />
-                    {video.description.length > 75 && (
-                      <button
-                        type="button"
-                        onClick={() => setIsCaptionExpanded(!isCaptionExpanded)}
-                        className={`font-bold ml-1 px-1 min-h-[28px] text-xs cursor-pointer hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                          isDark ? 'text-purple-300' : 'text-arvdoul-purple'
-                        }`}
-                      >
-                        {isCaptionExpanded ? 'less' : 'more'}
-                      </button>
-                    )}
-                  </p>
-                ) : null}
-
-                {video?.hashtags?.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {video.hashtags.map((tag) => {
-                      const clean = String(tag).startsWith('#') ? String(tag) : `#${tag}`;
-                      return (
+              {(video?.description || video?.hashtags?.length > 0) && (
+                <div className="text-xs sm:text-sm font-medium leading-snug text-white/95 drop-shadow-sm space-y-1">
+                  {video?.description ? (
+                    <p>
+                      <RichText
+                        text={isCaptionExpanded
+                          ? video.description
+                          : (video.description.slice(0, 88) + (video.description.length > 88 ? '...' : ''))}
+                        onNavigate={navigate}
+                        mentionClassName="text-purple-300 font-semibold hover:underline"
+                        hashtagClassName="text-sky-300 font-semibold hover:underline"
+                        linkClassName="text-sky-300 underline break-all"
+                        stopPropagation
+                      />
+                      {video.description.length > 88 && (
                         <button
-                          key={clean}
                           type="button"
-                          onClick={() => navigate(`/search?q=${encodeURIComponent(clean.replace(/^#/, ''))}`)}
-                          className={`font-bold text-xs min-h-[28px] cursor-pointer transition-colors rounded px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                            isDark ? 'text-purple-300 hover:text-purple-200' : 'text-arvdoul-blue hover:text-arvdoul-purple'
-                          }`}
+                          onClick={() => setIsCaptionExpanded(!isCaptionExpanded)}
+                          className="font-bold ml-1.5 text-xs text-white/75 hover:text-white cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
-                          {clean}
+                          {isCaptionExpanded ? 'less' : 'more'}
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                      )}
+                    </p>
+                  ) : null}
+
+                  {video?.hashtags?.length > 0 && (
+                    <div className="flex flex-wrap gap-x-2.5 gap-y-1">
+                      {video.hashtags.slice(0, 4).map((tag) => {
+                        const clean = String(tag).startsWith('#') ? String(tag) : `#${tag}`;
+                        return (
+                          <button
+                            key={clean}
+                            type="button"
+                            onClick={() => navigate(`/search?q=${encodeURIComponent(clean.replace(/^#/, ''))}`)}
+                            className="font-semibold text-xs text-sky-300 hover:text-sky-200 cursor-pointer transition-colors rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
+                            {clean}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Chapter Quick Jump Chips */}
               {chapters.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
                   {chapters.slice(0, 5).map((ch, idx) => {
                     const sec = Number(ch?.time ?? ch?.startTime ?? 0);
                     return (
@@ -1173,59 +1111,44 @@ const VideoCard = memo(({
                         key={`${sec}-${idx}`}
                         type="button"
                         onClick={(e) => handleChapterJump(sec, e)}
-                        className={`min-h-[36px] px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                          isDark
-                            ? 'bg-white/10 hover:bg-white/20 border-white/15 text-white/90'
-                            : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
-                        }`}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-black/45 hover:bg-black/65 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-white/95 whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
-                        {formatDuration(sec)} {ch?.title || `Ch ${idx + 1}`}
+                        {formatDuration(sec)} · {ch?.title || `Ch ${idx + 1}`}
                       </button>
                     );
                   })}
                 </div>
               )}
 
-              {/* Audio Track with Equalizer */}
+              {/* Audio Track Line */}
               {video?.audio?.title ? (
-                <div className={`flex items-center justify-between gap-2 pt-1 border-t ${
-                  isDark ? 'border-white/10' : 'border-slate-200/80'
-                }`}>
+                <div className="flex items-center gap-2.5 pt-0.5">
                   <button
                     type="button"
                     onClick={() => navigate(`/search?q=${encodeURIComponent(video.audio.title)}`)}
-                    className="flex items-center gap-2 cursor-pointer group min-w-0 min-h-[36px] rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="flex items-center gap-2 cursor-pointer group min-w-0 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
-                    <Music className="w-3.5 h-3.5 text-arvdoul-purple group-hover:rotate-12 transition-transform shrink-0" />
-                    <span className={`text-xs font-semibold truncate max-w-[200px] sm:max-w-[240px] ${
-                      isDark ? 'text-white/90' : 'text-slate-800'
-                    }`}>
+                    <Music className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                    <span className="text-xs font-semibold truncate max-w-[200px] sm:max-w-[240px] text-white/90 drop-shadow">
                       {video.audio.title}
                     </span>
                   </button>
 
-                  <div className={`flex items-end gap-0.5 px-2 py-1 rounded-lg border h-5 shrink-0 ${
-                    isDark ? 'bg-slate-900/70 border-white/15' : 'bg-slate-100 border-slate-200'
-                  }`}>
+                  <div className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
                     <motion.div
-                      animate={{ height: motionEnabled && isPlaying ? ['25%', '100%', '40%'] : '30%' }}
+                      animate={{ height: motionEnabled && isPlaying ? ['30%', '100%', '40%'] : '35%' }}
                       transition={{ duration: 0.5, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut' }}
-                      className="w-1 bg-cyan-400 rounded-full"
+                      className="w-0.5 bg-cyan-300 rounded-full"
                     />
                     <motion.div
-                      animate={{ height: motionEnabled && isPlaying ? ['85%', '20%', '95%'] : '50%' }}
+                      animate={{ height: motionEnabled && isPlaying ? ['85%', '25%', '95%'] : '55%' }}
                       transition={{ duration: 0.45, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut', delay: 0.1 }}
-                      className="w-1 bg-arvdoul-purple rounded-full"
+                      className="w-0.5 bg-purple-300 rounded-full"
                     />
                     <motion.div
-                      animate={{ height: motionEnabled && isPlaying ? ['40%', '90%', '30%'] : '25%' }}
+                      animate={{ height: motionEnabled && isPlaying ? ['40%', '90%', '30%'] : '30%' }}
                       transition={{ duration: 0.6, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut', delay: 0.2 }}
-                      className="w-1 bg-arvdoul-blue rounded-full"
-                    />
-                    <motion.div
-                      animate={{ height: motionEnabled && isPlaying ? ['70%', '30%', '80%'] : '45%' }}
-                      transition={{ duration: 0.55, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut', delay: 0.15 }}
-                      className="w-1 bg-arvdoul-indigo rounded-full"
+                      className="w-0.5 bg-sky-400 rounded-full"
                     />
                   </div>
                 </div>
@@ -1234,10 +1157,19 @@ const VideoCard = memo(({
 
             {/* Scrubber / Timeline Bar */}
             <div
-              className="absolute bottom-[98px] lg:bottom-4 left-3 right-3 sm:left-4 sm:right-4 z-20 pointer-events-auto flex items-center gap-3 select-none"
+              className="absolute bottom-[86px] lg:bottom-3.5 left-3 right-3 sm:left-4 sm:right-4 z-20 pointer-events-auto flex items-center gap-2 select-none"
               onClick={(e) => e.stopPropagation()}
             >
-              <span className="text-white/90 text-xs font-mono font-bold tabular-nums shrink-0">
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="min-w-[36px] min-h-[36px] rounded-full text-white/90 hover:text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+              </button>
+
+              <span className="text-white/90 text-[11px] font-mono font-bold tabular-nums shrink-0 drop-shadow">
                 {formatDuration(currentTime)}
               </span>
 
@@ -1262,7 +1194,7 @@ const VideoCard = memo(({
                 className="relative flex-1 min-h-[36px] flex items-center cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-full"
                 onClick={handleProgressClick}
               >
-                <div className="relative w-full h-1.5 group-hover:h-2.5 transition-all bg-white/25 rounded-full overflow-visible">
+                <div className="relative w-full h-1.5 group-hover:h-2 transition-all bg-white/25 rounded-full overflow-visible">
                   <div
                     className="absolute top-0 bottom-0 left-0 bg-white/35 rounded-full transition-all"
                     style={{ width: `${buffered}%` }}
@@ -1287,26 +1219,26 @@ const VideoCard = memo(({
                     );
                   })}
                   <div
-                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white ring-2 ring-arvdoul-purple shadow-md transition-transform group-hover:scale-125"
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white ring-2 ring-arvdoul-purple shadow-md opacity-0 group-hover:opacity-100 transition-opacity"
                     style={{ left: `${progress}%` }}
                   />
                 </div>
               </div>
 
-              <span className="text-white/90 text-xs font-mono font-bold tabular-nums shrink-0">
+              <span className="text-white/90 text-[11px] font-mono font-bold tabular-nums shrink-0 drop-shadow">
                 {duration > 0 ? formatDuration(duration) : '—'}
               </span>
 
               <button
                 type="button"
                 onClick={toggleMute}
-                className={`min-w-[44px] min-h-[44px] rounded-full border border-white/20 text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                className={`min-w-[40px] min-h-[40px] rounded-full border border-white/20 text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   blurEnabled ? 'bg-black/45 backdrop-blur-md' : 'bg-[#03071B]/80'
                 }`}
                 title={isMuted ? 'Unmute' : 'Mute'}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
               >
-                {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-white" />}
+                {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-white" />}
               </button>
             </div>
           </>

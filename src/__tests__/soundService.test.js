@@ -18,12 +18,25 @@ jest.unstable_mockModule('../firebase/firebase.js', () => ({
   getAuthInstance: jest.fn(async () => ({ currentUser: null })),
 }));
 
-// ---- Mock firebase/storage (real upload path: ref → uploadBytes → URL) ----
+// ---- Mock storageService & firebase/storage ----
 jest.unstable_mockModule('firebase/storage', () => ({
   ref: jest.fn((storage, path) => ({ storage, fullPath: path })),
   uploadBytes: jest.fn(async () => ({ metadata: { name: 'uploaded.bin' } })),
   getDownloadURL: jest.fn(async (storageRef) => `https://storage.mock/${storageRef.fullPath}`),
 }));
+
+jest.unstable_mockModule('../services/storageService.js', () => {
+  const uploadFile = jest.fn(async (_file, path) => ({
+    downloadURL: `https://storage.mock/${path}`,
+    path,
+  }));
+  const mockSvc = { uploadFile };
+  return {
+    default: mockSvc,
+    storageService: mockSvc,
+    uploadFile,
+  };
+});
 
 // ---- In-memory fake Firestore ----
 const soundsCollection = new Map();

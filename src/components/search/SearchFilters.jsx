@@ -6,7 +6,7 @@ import { X, Check, RotateCcw } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { cn } from '../../lib/utils';
-import { brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
 
 const DEFAULT_FILTER_STATE = {
   contentType: 'all',
@@ -16,7 +16,7 @@ const DEFAULT_FILTER_STATE = {
 };
 
 /**
- * Search Filters Modal Component
+ * Search Filters Dialog (Bottom sheet on mobile, centered modal on tablet/desktop)
  */
 const SearchFilters = memo(({
   visible,
@@ -86,51 +86,56 @@ const SearchFilters = memo(({
             role="dialog"
             aria-modal="true"
             aria-label="Search Filters"
-            initial={motionEnabled ? { y: '100%' } : false}
-            animate={{ y: 0 }}
-            exit={motionEnabled ? { y: '100%' } : { y: 0 }}
+            initial={motionEnabled ? { opacity: 0, y: 24 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={motionEnabled ? { opacity: 0, y: 24 } : { opacity: 0 }}
             transition={motionEnabled ? spring.bottomSheet : { duration: 0 }}
             className={cn(
-              'fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-50',
-              'rounded-t-[32px] overflow-hidden border',
+              'fixed bottom-0 left-0 right-0 sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-xl z-50',
+              'rounded-t-[28px] sm:rounded-3xl overflow-hidden border',
               blurEnabled && 'backdrop-blur-2xl',
               isDark
-                ? blurEnabled ? 'bg-[#09102E]/95 border-white/15' : 'bg-[#09102E] border-white/15'
+                ? blurEnabled ? 'bg-[#080F2D]/95 border-white/12' : 'bg-[#080F2D] border-white/12'
                 : blurEnabled ? 'bg-white/95 border-slate-200 shadow-2xl' : 'bg-white border-slate-200 shadow-2xl'
             )}
             style={{
               maxHeight: '85dvh',
-              boxShadow: isDark ? `0 -25px 80px ${brandRgba(0.16)}` : undefined,
+              boxShadow: isDark ? `0 25px 80px -15px ${brandRgba(0.28)}` : undefined,
             }}
           >
+            {/* Mobile grab bar */}
+            <div className="sm:hidden pt-2.5 flex justify-center" aria-hidden="true">
+              <div className={cn('w-10 h-1 rounded-full', isDark ? 'bg-white/20' : 'bg-slate-300')} />
+            </div>
+
             {/* Header */}
             <div className={cn(
-              'flex items-center justify-between px-5 py-4 border-b',
+              'flex items-center justify-between px-5 py-3.5 sm:py-4 border-b',
               isDark ? 'border-white/10' : 'border-slate-200/80'
             )}>
               <h2 className={cn(
-                'text-lg font-bold',
+                'text-base sm:text-lg font-bold tracking-tight',
                 isDark ? 'text-white' : 'text-slate-900'
               )}>
-                Search Filters
+                Filter results
               </h2>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={handleReset}
                   className={cn(
-                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark ? 'hover:bg-white/10 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
                   )}
                   aria-label="Reset filters"
                 >
-                  <RotateCcw className="w-5 h-5" />
+                  <RotateCcw className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   className={cn(
-                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark ? 'hover:bg-white/10 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
                   )}
                   aria-label="Close filters"
@@ -143,9 +148,9 @@ const SearchFilters = memo(({
             {/* Content */}
             <div
               className="overflow-y-auto p-5 space-y-6"
-              style={{ maxHeight: 'calc(85dvh - 165px)' }}
+              style={{ maxHeight: 'calc(85dvh - 156px)' }}
             >
-              <FilterSection title="Content Type" isDark={isDark}>
+              <FilterSection title="Content type" isDark={isDark}>
                 <div className="flex flex-wrap gap-2">
                   {[
                     { value: 'all', label: 'All' },
@@ -160,7 +165,7 @@ const SearchFilters = memo(({
                     { value: 'questions', label: 'Questions' },
                     { value: 'hashtags', label: 'Hashtags' },
                   ].map((option) => (
-                    <FilterChip
+                    <FilterOption
                       key={option.value}
                       label={option.label}
                       selected={draftFilters.contentType === option.value}
@@ -171,16 +176,16 @@ const SearchFilters = memo(({
                 </div>
               </FilterSection>
 
-              <FilterSection title="Date" isDark={isDark}>
+              <FilterSection title="Time range" isDark={isDark}>
                 <div className="flex flex-wrap gap-2">
                   {[
-                    { value: 'any', label: 'Any Time' },
+                    { value: 'any', label: 'Any time' },
                     { value: 'today', label: 'Today' },
-                    { value: 'week', label: 'This Week' },
-                    { value: 'month', label: 'This Month' },
-                    { value: 'year', label: 'This Year' },
+                    { value: 'week', label: 'This week' },
+                    { value: 'month', label: 'This month' },
+                    { value: 'year', label: 'This year' },
                   ].map((option) => (
-                    <FilterChip
+                    <FilterOption
                       key={option.value}
                       label={option.label}
                       selected={draftFilters.date === option.value}
@@ -191,17 +196,17 @@ const SearchFilters = memo(({
                 </div>
               </FilterSection>
 
-              <FilterSection title="Sort By" isDark={isDark}>
+              <FilterSection title="Sort order" isDark={isDark}>
                 <div className="flex flex-wrap gap-2">
                   {[
                     { value: 'relevance', label: 'Relevance' },
                     { value: 'newest', label: 'Newest' },
                     { value: 'oldest', label: 'Oldest' },
-                    { value: 'popular', label: 'Most Liked' },
-                    { value: 'viewed', label: 'Most Viewed' },
-                    { value: 'commented', label: 'Most Comments' },
+                    { value: 'popular', label: 'Most liked' },
+                    { value: 'viewed', label: 'Most viewed' },
+                    { value: 'commented', label: 'Most commented' },
                   ].map((option) => (
-                    <FilterChip
+                    <FilterOption
                       key={option.value}
                       label={option.label}
                       selected={draftFilters.sortBy === option.value}
@@ -212,16 +217,16 @@ const SearchFilters = memo(({
                 </div>
               </FilterSection>
 
-              <FilterSection title="Account Standing" isDark={isDark}>
-                <div className="flex gap-3">
-                  <FilterChip
-                    label="All Users"
+              <FilterSection title="Account standing" isDark={isDark}>
+                <div className="flex gap-2">
+                  <FilterOption
+                    label="All accounts"
                     selected={!draftFilters.verifiedOnly}
                     onClick={() => setDraftFilters((prev) => ({ ...prev, verifiedOnly: false }))}
                     isDark={isDark}
                   />
-                  <FilterChip
-                    label="Verified Only"
+                  <FilterOption
+                    label="Verified only"
                     selected={Boolean(draftFilters.verifiedOnly)}
                     onClick={() => setDraftFilters((prev) => ({ ...prev, verifiedOnly: true }))}
                     isDark={isDark}
@@ -239,9 +244,9 @@ const SearchFilters = memo(({
                 type="button"
                 onClick={handleReset}
                 className={cn(
-                  'flex-1 min-h-[44px] py-3 rounded-full font-semibold text-sm transition-colors border cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+                  'flex-1 min-h-[44px] px-4 py-2.5 rounded-xl font-semibold text-sm transition-colors border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark
-                    ? 'border-white/20 bg-white/10 text-white hover:bg-white/15'
+                    ? 'border-white/15 bg-white/[0.06] text-white hover:bg-white/10'
                     : 'border-slate-200 bg-slate-100 text-slate-900 hover:bg-slate-200'
                 )}
               >
@@ -250,13 +255,10 @@ const SearchFilters = memo(({
               <button
                 type="button"
                 onClick={handleApply}
-                className={cn(
-                  'flex-1 min-h-[44px] py-3 rounded-full font-semibold text-sm',
-                  'bg-arvdoul-gradient text-white shadow-lg',
-                  'hover:brightness-105 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple'
-                )}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl font-semibold text-sm text-white shadow-lg hover:brightness-105 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                style={{ background: BRAND_GRADIENT, boxShadow: `0 8px 20px -6px ${brandRgba(0.45)}` }}
               >
-                Apply Filters
+                Apply filters
               </button>
             </div>
           </motion.div>
@@ -271,7 +273,7 @@ SearchFilters.displayName = 'SearchFilters';
 const FilterSection = memo(({ title, children, isDark }) => (
   <div>
     <h3 className={cn(
-      'text-xs uppercase tracking-wider font-semibold mb-3',
+      'text-xs font-semibold mb-2.5',
       isDark ? 'text-slate-400' : 'text-slate-500'
     )}>
       {title}
@@ -282,25 +284,27 @@ const FilterSection = memo(({ title, children, isDark }) => (
 
 FilterSection.displayName = 'FilterSection';
 
-const FilterChip = memo(({ label, selected, onClick, isDark }) => (
+const FilterOption = memo(({ label, selected, onClick, isDark }) => (
   <button
     type="button"
     onClick={onClick}
+    aria-pressed={selected}
     className={cn(
-      'min-h-[44px] px-4 rounded-full font-medium text-sm',
-      'inline-flex items-center gap-2 transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+      'min-h-[44px] px-4 rounded-xl font-medium text-sm border whitespace-nowrap shrink-0',
+      'inline-flex items-center gap-1.5 transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
       selected
-        ? 'bg-arvdoul-gradient text-white shadow-md'
+        ? 'text-white border-transparent shadow-sm'
         : isDark
-          ? 'border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
-          : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+          ? 'border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10'
+          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
     )}
+    style={selected ? { background: BRAND_GRADIENT } : undefined}
   >
-    {selected && <Check className="w-4 h-4" />}
-    {label}
+    {selected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+    <span>{label}</span>
   </button>
 ));
 
-FilterChip.displayName = 'FilterChip';
+FilterOption.displayName = 'FilterOption';
 
 export default SearchFilters;

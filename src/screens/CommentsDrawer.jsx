@@ -2011,19 +2011,16 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     let cancelled = false;
     (async () => {
       try {
-        // Both block directions: a user who blocked the viewer must not have
-        // their comments rendered to the viewer (reading only the outgoing
-        // direction leaked the blocker's comments — N226).
-        const res = await userService.getBlockedUserIds(currentUser.uid);
+        // Shares socialGraphService's warm bounded cache with commentService and
+        // drops both blocked directions + muted authors consistently.
+        const res = await getSocialGraphService().getHiddenAuthorIds(currentUser.uid);
         if (cancelled) return;
         const ids = res instanceof Set
           ? res
           : new Set(Array.isArray(res) ? res : (res?.ids || []));
         setBlockedUserIds(ids);
       } catch (err) {
-        // Without the block list, blocked users' comments would render; log so
-        // the degraded state is diagnosable.
-        __log.warn('[Comments] blocked-users load failed', err);
+        __log.warn('[Comments] hidden-authors load failed', err);
       }
     })();
     return () => { cancelled = true; };
@@ -2031,7 +2028,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
   // ── Load Comments ────────────────────────────────────
   const pendingSortRef = useRef(null);
-  const loadComments = useCallback(async (reset = false, { silent = false, sortBy: sortByOverride = null } = {}) => {
+  const loadComments = useCallback(async (reset = false, { silent = false, sortBy: sortByOverride = null, forceFresh = false } = {}) => {
     if (!postId || !isOpen) return;
     if (!reset && fetchLockRef.current) {
       return;
@@ -2058,6 +2055,9 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       post?.pinnedCommentId ??
       useCommentsStore.getState().getPostState(postId).pinnedId ??
       null;
+    const knownPinnedHint = post?.pinnedCommentId !== undefined
+      ? (post.pinnedCommentId || null)
+      : undefined;
     try {
       const result = await commentService.getCommentsByPost(postId, {
         parentId: null,
@@ -2065,8 +2065,9 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         sortBy: effectiveRanking,
         startAfter: reset ? null : postState.nextCursor,
         viewerId: currentUser?.uid,
-        cacheFirst: false,
+        cacheFirst: reset && !forceFresh && !sortByOverride,
         expectedCount: post?.stats?.comments,
+        knownPinnedCommentId: knownPinnedHint,
       });
       if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
       if (result.success) {
@@ -2158,7 +2159,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         );
         initialLoadLockRef.current = true;
         revalidatedOnOpenRef.current = true;
-        loadComments(true, { silent: true });
+        // Realtime subscription mounted right below reconciles the live page
+        // immediately without firing a redundant parallel getCommentsByPost call.
         return;
       }
       initialLoadLockRef.current = true;
@@ -2166,7 +2168,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       loadComments(true);
     } else if (postState.ids.length > 0 && !revalidatedOnOpenRef.current) {
       revalidatedOnOpenRef.current = true;
-      loadComments(true, { silent: true });
     }
   }, [isOpen, postId, postState.loadingInitial, postState.ids.length, loadComments, currentUser?.uid, post?.pinnedCommentId, ranking, setComments]);
 
@@ -2915,13 +2916,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
             {/* Header */}
             <div className="px-4 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex justify-between items-center gap-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="p-2 rounded-full bg-arvdoul-gradient shadow-sm shrink-0">
-                  <MessageCircle className="w-5 h-5 text-white" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-2xl flex items-center justify-center shadow-sm shrink-0" style={{ background: BRAND_GRADIENT }}>
+                  <MessageCircle className="w-4 h-4 text-white" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-lg text-slate-900 dark:text-white truncate">Comments</h3>
+                    <h3 className="font-bold text-base sm:text-lg tracking-tight text-slate-900 dark:text-white truncate">Comments</h3>
                     {isSyncing && displayComments.length > 0 && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-white/55">
                         <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -2929,7 +2930,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {(() => {
                       const rawStat = post?.stats?.comments;
                       const loadedLen = rootIds.length;
@@ -2941,18 +2942,46 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowSearch(!showSearch)}
-                  aria-label="Toggle comment search"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                <div
+                  role="group"
+                  aria-label="Sort comments"
+                  className={`hidden sm:flex items-center p-0.5 rounded-xl border ${
+                    isDark ? 'bg-white/[0.06] border-white/10' : 'bg-white border-slate-200/90 shadow-2xs'
+                  }`}
                 >
-                  <Search className="w-5 h-5" />
-                </button>
-                <select aria-label="Sort comments"
+                  {[
+                    { id: 'best', label: 'Best' },
+                    { id: 'newest', label: 'Newest' },
+                    { id: 'top', label: 'Top' },
+                  ].map((mode) => {
+                    const active = ranking === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setRanking(mode.id)}
+                        aria-pressed={active}
+                        className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                          active
+                            ? 'text-white shadow-xs'
+                            : isDark
+                              ? 'text-slate-300 hover:text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                        style={active ? { background: BRAND_GRADIENT } : undefined}
+                      >
+                        {mode.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <select
+                  aria-label="Sort comments"
                   value={ranking}
                   onChange={(e) => setRanking(e.target.value)}
-                  className="min-h-[44px] text-xs bg-white dark:bg-white/10 rounded-full px-3 py-1 border border-slate-200/70 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                  className={`sm:hidden min-h-[44px] text-xs font-semibold rounded-xl px-2.5 py-1 border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                    isDark ? 'bg-white/[0.08] border-white/15 text-white' : 'bg-white border-slate-200 text-slate-900'
+                  }`}
                 >
                   <option value="best">Best</option>
                   <option value="newest">Newest</option>
@@ -2960,9 +2989,22 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                 </select>
                 <button
                   type="button"
+                  onClick={() => setShowSearch(!showSearch)}
+                  aria-label="Toggle comment search"
+                  aria-pressed={showSearch}
+                  className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                    showSearch
+                      ? (isDark ? 'bg-purple-500/20 text-purple-200' : 'bg-purple-50 text-purple-700')
+                      : 'hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={onClose}
                   aria-label="Close comments"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -3033,7 +3075,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   <ErrorState
                     title="Couldn't load comments"
                     message="Check your connection and try again."
-                    onRetry={() => { initialLoadLockRef.current = false; loadComments(true); }}
+                    onRetry={() => { initialLoadLockRef.current = false; loadComments(true, { forceFresh: true }); }}
                   />
                 </div>
               ) : isEmpty ? (
@@ -3050,7 +3092,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                       Number(post?.stats?.comments) > 0 ? (
                         <button
                           type="button"
-                          onClick={() => { initialLoadLockRef.current = false; loadComments(true); }}
+                          onClick={() => { initialLoadLockRef.current = false; loadComments(true, { forceFresh: true }); }}
                           className="min-h-[44px] px-5 py-2 rounded-full bg-arvdoul-gradient text-white text-xs font-semibold shadow-sm cursor-pointer hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                         >
                           Refresh comments
