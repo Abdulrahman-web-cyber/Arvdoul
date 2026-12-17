@@ -56,6 +56,17 @@ export const LazyImage = forwardRef(function LazyImage({
   }, [src]);
 
   useEffect(() => {
+    if (!failed || !src || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+      return undefined;
+    }
+    const handleOnline = () => {
+      setFailed(false);
+    };
+    window.addEventListener('online', handleOnline, { once: true });
+    return () => window.removeEventListener('online', handleOnline);
+  }, [failed, src]);
+
+  useEffect(() => {
     if (!src || !priority || isImageCached(src)) return;
     let uid = null;
     try {

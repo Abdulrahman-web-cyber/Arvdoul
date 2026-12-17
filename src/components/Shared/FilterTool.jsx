@@ -140,7 +140,7 @@ const FilterThumbnail = memo(({
           onToggleFavorite(filter.id);
         }}
         className={`
-          absolute top-1.5 left-1.5 min-w-[30px] min-h-[30px] flex items-center justify-center rounded-full transition-all duration-200 after:content-[''] after:absolute after:-inset-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:opacity-100
+          absolute top-1 left-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:opacity-100
           ${isFavorite 
             ? 'bg-yellow-500/90 text-yellow-100 opacity-100' 
             : 'bg-black/45 text-white/75 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/65'
@@ -149,7 +149,7 @@ const FilterThumbnail = memo(({
         aria-pressed={isFavorite}
         aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
       >
-        <Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
+        <Star className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
       </button>
     </motion.div>
   );
@@ -182,10 +182,11 @@ const FilterTool = memo(({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
   const [favorites, setFavoritesInternal] = useState(() => {
-    // Try to load from localStorage
     try {
       const stored = localStorage.getItem('arvdoul_filter_favorites');
-      return stored ? JSON.parse(stored) : [];
+      if (!stored) return [];
+      const parsed = JSON.parse(stored);
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
     } catch {
       return [];
     }
@@ -372,7 +373,7 @@ const FilterTool = memo(({
               <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>{filterIntensity}%</span>
             </div>
             
-            <div className="relative h-8 flex items-center rounded-full focus-within:ring-2 focus-within:ring-arvdoul-purple">
+            <div className="relative min-h-[44px] flex items-center rounded-full focus-within:ring-2 focus-within:ring-arvdoul-purple">
               <div className={`absolute inset-x-0 h-1.5 rounded-full ${isDark ? 'bg-white/10' : 'bg-black/5'} overflow-hidden`}>
                 <motion.div
                   className="h-full rounded-full"

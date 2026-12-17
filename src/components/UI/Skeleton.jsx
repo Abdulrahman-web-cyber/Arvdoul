@@ -24,7 +24,7 @@ export const Skeleton = ({ className, height, width, style, isDark, ...props }) 
   return (
     <div
       className={cn(
-        'animate-pulse rounded',
+        'motion-safe:animate-pulse rounded',
         dark ? 'bg-white/[0.08]' : 'bg-slate-200/85',
         className
       )}
@@ -561,13 +561,101 @@ export function CommentsSkeleton({
   );
 }
 
+export function DiscoverySkeleton({ isDark }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-[#080E2B]/90 border-white/[0.08]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  return (
+    <div
+      className="max-w-5xl mx-auto px-4 pt-4 pb-24 space-y-4 motion-safe:animate-pulse"
+      aria-busy="true"
+      aria-label="Loading discovery"
+    >
+      <div className={cn('h-12 rounded-2xl border p-2.5 flex items-center gap-3', surface)}>
+        <div className={cn('w-5 h-5 rounded-full shrink-0', block)} />
+        <div className={cn('h-4 flex-1 rounded-md', blockSoft)} />
+      </div>
+      <div className="flex gap-2 overflow-hidden">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className={cn('h-9 w-24 rounded-xl border shrink-0', surface)} />
+        ))}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+          <div key={i} className={cn('aspect-[4/5] rounded-2xl border p-3 flex flex-col justify-end gap-2', surface)}>
+            <div className={cn('h-3.5 w-3/4 rounded-md', block)} />
+            <div className={cn('h-3 w-1/2 rounded-md', blockSoft)} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function EditorSkeleton({ isDark }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-[#080E2B] border-white/[0.08]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  return (
+    <div
+      className={cn(
+        'h-[100dvh] w-full flex flex-col motion-safe:animate-pulse',
+        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+      )}
+      aria-busy="true"
+      aria-label="Loading studio"
+    >
+      <div className={cn('h-14 px-4 border-b flex items-center justify-between', surface)}>
+        <div className="flex items-center gap-2">
+          <div className={cn('w-10 h-10 rounded-full', blockSoft)} />
+          <div className={cn('h-4 w-32 rounded-md', block)} />
+        </div>
+        <div className={cn('h-9 w-24 rounded-full', block)} />
+      </div>
+      <div className="flex-1 p-4 flex items-center justify-center">
+        <div className={cn('w-full max-w-3xl aspect-video rounded-3xl border', surface)} />
+      </div>
+      <div className={cn('h-32 px-4 py-3 border-t space-y-2', surface)}>
+        <div className={cn('h-8 w-full rounded-xl', blockSoft)} />
+        <div className={cn('h-14 w-full rounded-xl', blockSoft)} />
+      </div>
+    </div>
+  );
+}
+
 export function RouteSkeletonFallback({ pathname = '', isDark }) {
   const dark = resolveIsDark(isDark);
   const path = String(pathname || '').toLowerCase();
 
-  if (path.startsWith('/home')) return <FeedSkeleton isDark={dark} />;
-  if (path.startsWith('/stories')) return <StoriesSkeleton isDark={dark} standalone />;
-  if (path.startsWith('/videos') || path.startsWith('/reels')) return <SparksSkeleton isDark={dark} />;
+  if (path === '/' || path.startsWith('/home')) return <FeedSkeleton isDark={dark} />;
+  if (path.startsWith('/stories') || path.startsWith('/vibes') || path.startsWith('/story/')) {
+    return <StoriesSkeleton isDark={dark} standalone />;
+  }
+  if (path.startsWith('/sparks') || path.startsWith('/videos') || path.startsWith('/reels')) {
+    return <SparksSkeleton isDark={dark} />;
+  }
+  if (path.startsWith('/explore') || path.startsWith('/search')) {
+    return <DiscoverySkeleton isDark={dark} />;
+  }
+  if (
+    path.startsWith('/video-editor') ||
+    path.startsWith('/audio-editor') ||
+    path.startsWith('/thumbnail-designer') ||
+    path.startsWith('/create-story')
+  ) {
+    return <EditorSkeleton isDark={dark} />;
+  }
+  if (path.startsWith('/create-post') || path.startsWith('/edit/')) {
+    return <FeedSkeleton isDark={dark} count={1} />;
+  }
   if (path.startsWith('/messages/')) return <ChatSkeleton isDark={dark} />;
   if (path.startsWith('/messages')) {
     return (

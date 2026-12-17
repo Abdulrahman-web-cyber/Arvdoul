@@ -308,9 +308,9 @@ const AdjustmentSlider = memo(({
                 onPointerUp?.();
               }}
               aria-label={`Reset ${label}`}
-              className={`relative min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg transition-colors after:content-[''] after:absolute after:-inset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-white/60 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70'}`}
+              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-white/60 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70'}`}
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -362,7 +362,7 @@ const Section = memo(({
       <button
         type="button"
         onClick={onToggle}
-        className={`w-full flex items-center justify-between p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+        className={`min-h-[44px] w-full flex items-center justify-between p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
           isDark ? 'hover:bg-white/5' : 'hover:bg-slate-100/80'
         }`}
         aria-expanded={expanded}

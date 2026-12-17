@@ -211,7 +211,7 @@ const CropTool = memo(({
             <ZoomOut className={`w-4 h-4 ${isDark ? 'text-white/70' : 'text-gray-600'}`} />
           </button>
           
-          <div className="relative flex-1 h-8 flex items-center rounded-full focus-within:ring-2 focus-within:ring-arvdoul-purple">
+          <div className="relative flex-1 min-h-[44px] flex items-center rounded-full focus-within:ring-2 focus-within:ring-arvdoul-purple">
             <div className={`absolute inset-x-0 h-1.5 rounded-full ${isDark ? 'bg-white/10' : 'bg-black/5'} overflow-hidden`}>
               <motion.div
                 className="h-full rounded-full"

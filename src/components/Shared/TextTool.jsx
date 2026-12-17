@@ -72,8 +72,8 @@ const IconButton = memo(({
 }) => {
   const { isDark } = useTheme();
   const sizeClasses = {
-    sm: 'w-9 h-9 relative after:content-[\'\'] after:absolute after:-inset-1',
-    md: 'w-10 h-10 relative after:content-[\'\'] after:absolute after:-inset-1',
+    sm: 'min-w-[44px] min-h-[44px]',
+    md: 'min-w-[44px] min-h-[44px]',
     lg: 'w-11 h-11',
   };
 
@@ -539,7 +539,7 @@ const TextTool = memo(({
                   type="color"
                   value={selectedText.color || '#FFFFFF'}
                   onChange={(e) => handleUpdate({ color: e.target.value }, true)}
-                  className="w-10 h-10 rounded-xl cursor-pointer"
+                  className="w-11 h-11 rounded-xl cursor-pointer"
                 />
                 {COLOR_PRESETS.slice(0, 8).map((color) => (
                   <button
@@ -548,7 +548,7 @@ const TextTool = memo(({
                     onClick={() => handleUpdate({ color }, true)}
                     aria-pressed={selectedText.color === color}
                     className={`
-                      relative w-8 h-8 rounded-lg transition-transform hover:scale-110 border border-black/15 dark:border-white/15 after:content-[''] after:absolute after:-inset-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
+                      min-w-[44px] min-h-[44px] rounded-xl transition-transform hover:scale-105 border border-black/15 dark:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                       ${selectedText.color === color ? `ring-2 ring-arvdoul-purple ring-offset-2 ${isDark ? 'ring-offset-gray-900' : 'ring-offset-white'}` : ''}
                     `}
                     style={{ backgroundColor: color }}
@@ -667,7 +667,7 @@ const TextTool = memo(({
                         type="number"
                         value={selectedText.shadowX ?? 2}
                         onChange={(e) => handleUpdate({ shadowX: Number(e.target.value) })}
-                        className={`min-h-[36px] w-full px-2 py-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
                       />
                     </div>
                     <div>
@@ -676,7 +676,7 @@ const TextTool = memo(({
                         type="number"
                         value={selectedText.shadowY ?? 2}
                         onChange={(e) => handleUpdate({ shadowY: Number(e.target.value) })}
-                        className={`min-h-[36px] w-full px-2 py-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
                       />
                     </div>
                     <div>
@@ -685,7 +685,7 @@ const TextTool = memo(({
                         type="number"
                         value={selectedText.shadowBlur ?? 4}
                         onChange={(e) => handleUpdate({ shadowBlur: Number(e.target.value) })}
-                        className={`min-h-[36px] w-full px-2 py-1 rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
                       />
                     </div>
                   </div>
@@ -695,7 +695,7 @@ const TextTool = memo(({
                       type="color"
                       value={selectedText.shadowColor?.replace(/rgba?\([^)]+\)/, '#000000') || '#000000'}
                       onChange={(e) => handleUpdate({ shadowColor: e.target.value }, true)}
-                      className="w-full h-9 rounded cursor-pointer"
+                      className="w-full min-h-[44px] rounded-lg cursor-pointer"
                     />
                   </div>
                 </>
@@ -733,7 +733,7 @@ const TextTool = memo(({
                       max={20}
                       value={selectedText.strokeWidth ?? 2}
                       onChange={(e) => handleUpdate({ strokeWidth: Number(e.target.value) })}
-                      className={`w-full px-2 py-1 rounded text-xs ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                      className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
                     />
                   </div>
                   <div>
@@ -742,7 +742,7 @@ const TextTool = memo(({
                       type="color"
                       value={selectedText.strokeColor || '#000000'}
                       onChange={(e) => handleUpdate({ strokeColor: e.target.value }, true)}
-                      className="w-full h-7 rounded cursor-pointer"
+                      className="w-full min-h-[44px] rounded-lg cursor-pointer"
                     />
                   </div>
                 </div>

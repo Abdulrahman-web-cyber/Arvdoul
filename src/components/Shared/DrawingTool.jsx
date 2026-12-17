@@ -45,8 +45,8 @@ export default function DrawingTool({
 
   return (
     <div className={cn(
-      'flex flex-col gap-3 p-3 rounded-xl backdrop-blur-md border',
-      dark ? 'bg-black/80 border-white/15' : 'bg-white/90 border-gray-200'
+      'flex flex-col gap-3 p-3 rounded-xl border',
+      dark ? 'bg-[#080F2E]/95 border-white/15' : 'bg-white/95 border-slate-200'
     )}>
       {/* Mode toggle */}
       <div className="flex items-center gap-2">
@@ -84,8 +84,8 @@ export default function DrawingTool({
             aria-pressed={color === c}
             aria-label={`Brush color ${c}`}
             className={cn(
-              "relative w-9 h-9 rounded-full border border-black/15 dark:border-white/15 transition-transform hover:scale-110 after:content-[''] after:absolute after:-inset-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              color === c && (dark ? 'ring-2 ring-offset-1 ring-arvdoul-purple ring-offset-black' : 'ring-2 ring-offset-1 ring-arvdoul-purple ring-offset-white')
+              "w-11 h-11 rounded-full border border-black/15 dark:border-white/15 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+              color === c && (dark ? 'ring-2 ring-offset-2 ring-arvdoul-purple ring-offset-[#080F2E]' : 'ring-2 ring-offset-2 ring-arvdoul-purple ring-offset-white')
             )}
             style={{ backgroundColor: c }}
           />
@@ -100,7 +100,7 @@ export default function DrawingTool({
           max={40}
           value={size}
           onChange={(e) => applySize(+e.target.value)}
-          className="flex-1 accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="flex-1 min-h-[44px] accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Brush size"
         />
         <span className={cn('text-xs font-semibold w-9 text-right tabular-nums', dark ? 'text-gray-300' : 'text-gray-600')}>
