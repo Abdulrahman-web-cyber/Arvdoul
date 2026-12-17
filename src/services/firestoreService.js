@@ -448,6 +448,10 @@ class EnterpriseFirestoreService {
           authorUsername: deriveHandle(postData.authorUsername) || '',
           hashtags: mergedHashtags,
           tags: postData.tags || [],
+          location: postData.location || null,
+          country: postData.country || null,
+          state: postData.state || null,
+          city: postData.city || null,
           event: postData.event,
           audio: postData.audio,
           question: postData.question,
@@ -541,6 +545,9 @@ class EnterpriseFirestoreService {
       await setDoc(postRef, cleanPostDoc);
       this.cache.set(postId, { ...cleanPostDoc, id: postId, _cachedAt: Date.now() });
       this.invalidateCachePattern(`user_posts_${postData.authorId}*`);
+      import('./searchService.js')
+        .then(({ getSearchService }) => getSearchService?.().invalidateSearchCache?.(postData.authorId))
+        .catch(() => {});
 
       // Level system: award post_created (and audio_track_created for audio posts) XP (best-effort, never breaks publish).
       try {

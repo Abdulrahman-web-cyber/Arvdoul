@@ -1882,7 +1882,7 @@ const LauncherGrid = React.memo(() => {
                             <button
                               type="button"
                               onClick={() => loadVersions(draft.id)}
-                              className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/[0.08] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                              className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-[#162761] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                             >
                               History
                             </button>
@@ -2138,7 +2138,7 @@ function CreatorShell({ children }) {
               type="button"
               onClick={goBackToLauncher}
               aria-label="Back to post formats"
-              className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#162761] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -2235,7 +2235,7 @@ function CreatePostShell({ children }) {
                 <button
                   type="button"
                   onClick={saveDraft}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#0F1B44] text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#162761] transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Save Draft</span>

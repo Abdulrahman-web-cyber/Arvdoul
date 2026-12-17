@@ -58,7 +58,7 @@ export function useFeedCardHydration(posts, viewerUid) {
         seenPostIds.add(post.id);
         if (pendingPostIds.length < MAX_BATCH_IDS) pendingPostIds.push(post.id);
       }
-      const authorId = post.authorId || post.userId;
+      const authorId = post.authorId || post.userId || post.author?.id || post.creatorId;
       if (
         authorId &&
         authorId !== viewerUid &&

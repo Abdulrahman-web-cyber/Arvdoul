@@ -117,6 +117,17 @@ export function buildUserSearchTokens(profile = {}, { includeIdentity = true, in
 
 export function buildPostSearchTokens(post = {}) {
   if (!post || typeof post !== 'object') return [];
+  const loc = post.location;
+  const locValues = typeof loc === 'string'
+    ? [loc]
+    : loc && typeof loc === 'object'
+      ? [loc.displayName, loc.name, loc.label, loc.address, loc.city, loc.state, loc.country]
+      : [];
+  const evLoc = post.event?.locationData;
+  const evLocValues = evLoc && typeof evLoc === 'object'
+    ? [evLoc.displayName, evLoc.name, evLoc.city, evLoc.state, evLoc.country]
+    : [];
+
   return buildSearchTokens([
     post.title,
     post.content,
@@ -125,11 +136,16 @@ export function buildPostSearchTokens(post = {}) {
     post.authorUsername,
     post.hashtags,
     post.tags,
+    post.country,
+    post.state,
+    post.city,
+    ...locValues,
     post.question?.title,
     post.question?.body,
     post.poll?.question,
     post.event?.title,
     post.event?.location,
+    ...evLocValues,
     post.audio?.title,
     post.audio?.artist,
     post.link?.title,

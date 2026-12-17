@@ -1,63 +1,63 @@
-// src/utils/notificationText.js
-//
-// Inbox copy for aggregated notifications. The server collapses repeated social
-// activity on one target into a single row (`functions/notificationWriter.js`:
-// `actors[]`, `actorCount`), so the sentence "Alice and 3 others liked your post"
-// is composed here from the stored actor names — never by writing a name into
-// the document at fan-out time (names change; a stored sentence goes stale).
+/**
+ * src/utils/notificationText.js
+ *
+ * Composes aggregated notification strings from the stored actor list
+ * (`actors`, `actorCount`, `lastActorName`) so multi-actor notifications
+ * ("Alice and 3 others liked your post") stay accurate even as more people
+ * interact with the same item.
+ */
 
-const AGGREGATED_ACTIONS = Object.freeze({
-  like: 'liked your post',
+const AGGREGATED_ACTION_BY_TYPE = {
   post_like: 'liked your post',
-  story_like: 'liked your Vibe',
-  vibe_like: 'liked your Vibe',
+  like: 'liked your post',
+  post_reaction: 'reacted to your post',
   reaction: 'reacted to your post',
   comment: 'commented on your post',
   post_comment: 'commented on your post',
-  mention: 'mentioned you',
-  tag: 'tagged you',
+  reply: 'replied to your comment',
+  comment_reply: 'replied to your comment',
   follow: 'started following you',
-});
+  follow_request: 'requested to follow you',
+  vibe_reaction: 'reacted to your vibe',
+  story_reply: 'replied to your vibe',
+  vibe_reply: 'replied to your vibe',
+  repost: 'shared your post',
+  share: 'shared your post',
+  coin_gift: 'sent you a gift',
+  mention: 'mentioned you',
+};
 
-const MAX_NAMED_ACTORS = 2;
-
-/**
- * The action phrase for an aggregatable notification type, or null.
- *
- * @param {string} type
- * @returns {string|null}
- */
-export function aggregatedAction(type) {
-  return AGGREGATED_ACTIONS[type] || null;
-}
-
-/**
- * Compose "Alice and 3 others liked your post" for an aggregated row.
- * Returns null when the row is not aggregated (the server's own `message` is
- * then the correct copy) or when the type has no known verb.
- *
- * @param {object} notification raw notification document
- * @returns {string|null}
- */
 export function formatNotificationActors(notification) {
-  if (!notification) return null;
-  const actorCount = Number(notification.actorCount);
-  if (!Number.isFinite(actorCount) || actorCount <= 1) return null;
-  const action = aggregatedAction(notification.type);
-  if (!action) return null;
+  if (!notification || typeof notification !== 'object') return '';
+  const actors = Array.isArray(notification.actors)
+    ? notification.actors.filter((a) => a && (a.name || a.displayName || a.username))
+    : [];
+  const totalCount = Math.max(Number(notification.actorCount) || 0, actors.length);
+  if (totalCount <= 1) return '';
 
-  const others = Math.max(1, Math.floor(actorCount) - 1);
-  const named = [];
-  if (notification.lastActorName) named.push(String(notification.lastActorName).trim());
-  const actors = Array.isArray(notification.actors) ? notification.actors : [];
-  for (let i = actors.length - 1; i >= 0 && named.length < MAX_NAMED_ACTORS; i -= 1) {
-    const name = actors[i]?.name;
-    if (typeof name === 'string' && name.trim() && !named.includes(name.trim())) {
-      named.push(name.trim());
+  const latestActor = actors.length > 0 ? actors[actors.length - 1] : null;
+  const leadName =
+    notification.lastActorName ||
+    latestActor?.name ||
+    latestActor?.displayName ||
+    latestActor?.username ||
+    notification.senderName ||
+    notification.metadata?.senderName ||
+    'Someone';
+
+  const type = String(notification.type || '').toLowerCase();
+  const verb = AGGREGATED_ACTION_BY_TYPE[type] || '';
+  const othersCount = totalCount - 1;
+  const othersText = othersCount === 1 ? '1 other' : `${othersCount.toLocaleString()} others`;
+
+  if (othersCount === 1 && actors.length >= 2) {
+    const prevName = actors[actors.length - 2]?.name || actors[actors.length - 2]?.displayName;
+    if (prevName && prevName !== leadName) {
+      return verb ? `${leadName} and ${prevName} ${verb}` : `${leadName} and ${prevName}`;
     }
   }
 
-  const who = named.length > 0 ? named[0] : 'Someone';
-  const suffix = others === 1 ? '1 other' : `${others} others`;
-  return `${who} and ${suffix} ${action}`;
+  return verb ? `${leadName} and ${othersText} ${verb}` : `${leadName} and ${othersText}`;
 }
+
+export default formatNotificationActors;

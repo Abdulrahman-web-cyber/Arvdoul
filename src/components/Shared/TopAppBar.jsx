@@ -156,13 +156,14 @@ function useScrollState(scrollContainerRef, resetKey) {
 /* ========================================================================== */
 
 const CircularButton = memo(
-  ({ icon: Icon, onClick, label, theme = "dark", active = false, badge = 0, prefetchPath = null }) => {
+  ({ icon: Icon, onClick, label, theme = "dark", active = false, badge = 0, prefetchPath = null, solid = false }) => {
     const { playSound } = useSound();
     const reducedMotion = useReducedMotion();
     const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
     const effectiveReducedMotion = Boolean(reducedMotion || !motionEnabled);
     const isDark = theme === "dark";
     const tokens = isDark ? TOKENS.dark : TOKENS.light;
+    const useGlassButton = blurEnabled && !(solid && isDark);
 
     const handlePrefetch = useCallback(() => {
       if (prefetchPath) prefetchRoute(prefetchPath);
@@ -195,13 +196,13 @@ const CircularButton = memo(
         )}
         style={{
           background: active
-            ? brandRgba(isDark ? 0.25 : 0.15)
-            : (blurEnabled ? tokens.iconBg : (isDark ? "#0D1536" : "#FFFFFF")),
+            ? (solid && isDark ? "#1D285E" : brandRgba(isDark ? 0.25 : 0.15))
+            : (useGlassButton ? tokens.iconBg : (isDark ? (solid ? "#0F1B44" : "#0D1536") : "#FFFFFF")),
           border: `1px solid ${active ? tokens.iconRing : tokens.iconBorder}`,
           boxShadow: isDark
-            ? "inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 8px rgba(0,0,0,0.2)"
+            ? (solid ? "0 2px 8px rgba(2,4,18,0.35)" : "inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 8px rgba(0,0,0,0.2)")
             : "inset 0 1px 0 rgba(255,255,255,0.8), 0 2px 8px rgba(0,0,0,0.05)",
-          ...(blurEnabled
+          ...(useGlassButton
             ? {
                 backdropFilter: "blur(10px)",
                 WebkitBackdropFilter: "blur(10px)",
@@ -711,20 +712,24 @@ export const TopAppBar = ({
                 : "max-w-4xl"
           )}
         >
-          {/* Glass pill with optical layers */}
+          {/* Bar shell (solid midnight navy for dark composer, optical glass elsewhere) */}
+          {(() => {
+            const isSolidDarkComposer = currentMode === "composer" && isDark;
+            const useGlassSurface = blurEnabled && !isSolidDarkComposer;
+            return (
           <div
-            data-material-tier={tier}
+            data-material-tier={isSolidDarkComposer ? "solid" : tier}
             className={cn(
               "w-full rounded-[22px] sm:rounded-[24px] px-2.5 sm:px-5 transition-all duration-300 relative overflow-hidden border",
               isCompact ? "py-1.5 sm:py-2" : "py-2 sm:py-2.5"
             )}
             style={{
-              background: blurEnabled ? tokens.glassBg : (isDark ? "#080F2E" : "#FFFFFF"),
-              borderColor: blurEnabled ? tokens.border : (isDark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.10)"),
-              boxShadow: blurEnabled
+              background: useGlassSurface ? tokens.glassBg : (isDark ? "#070E2A" : "#FFFFFF"),
+              borderColor: useGlassSurface ? tokens.border : (isDark ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.10)"),
+              boxShadow: useGlassSurface
                 ? tokens.shadow
-                : (isDark ? "0 6px 18px rgba(0,0,0,0.4)" : "0 4px 14px rgba(15,23,42,0.08)"),
-              ...(blurEnabled
+                : (isDark ? "0 10px 28px rgba(2,4,18,0.45)" : "0 4px 14px rgba(15,23,42,0.08)"),
+              ...(useGlassSurface
                 ? {
                     backdropFilter: "blur(26px) saturate(180%)",
                     WebkitBackdropFilter: "blur(26px) saturate(180%)",
@@ -733,7 +738,7 @@ export const TopAppBar = ({
             }}
           >
             {/* Subtle glass edge specular highlight */}
-            {blurEnabled && (
+            {useGlassSurface && (
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-x-6 top-0 h-px rounded-full"
@@ -1928,6 +1933,7 @@ export const TopAppBar = ({
                           : "Close"
                       }
                       theme={theme}
+                      solid={isDark}
                       onClick={() => {
                         if (onBack) {
                           onBack();
@@ -1957,8 +1963,8 @@ export const TopAppBar = ({
                         }}
                         className="min-h-[40px] min-w-[40px] px-2.5 sm:px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                         style={{
-                          background: tokens.iconBg,
-                          borderColor: tokens.iconBorder,
+                          background: isDark ? "#0F1B44" : tokens.iconBg,
+                          borderColor: isDark ? "rgba(255,255,255,0.10)" : tokens.iconBorder,
                           color: tokens.textPrimary,
                         }}
                       >
@@ -1987,8 +1993,8 @@ export const TopAppBar = ({
                         }}
                         className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-all active:scale-95 disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
                         style={{
-                          background: tokens.iconBg,
-                          borderColor: tokens.iconBorder,
+                          background: isDark ? "#0F1B44" : tokens.iconBg,
+                          borderColor: isDark ? "rgba(255,255,255,0.10)" : tokens.iconBorder,
                           color: tokens.textPrimary,
                         }}
                       >
@@ -2021,6 +2027,8 @@ export const TopAppBar = ({
               )}
             </div>
           </div>
+            );
+          })()}
 
           <AnimatePresence>
             {showOfflineBanner && (!isOnline || syncPendingCount > 0 || showReconnectedBanner || isSyncing) && (

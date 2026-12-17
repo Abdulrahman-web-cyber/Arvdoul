@@ -141,8 +141,8 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-icon-btn:active{background:var(--pc-surface-press)}
 
 /* follow: Arvdoul DNA pill with none, follow_back, requested, following */
-.pc-follow{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:26px;padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation}
-.pc-follow::after{content:"";position:absolute;inset:-9px -4px}
+.pc-follow{position:relative;z-index:2;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:26px;padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation;pointer-events:auto}
+.pc-follow::after{content:"";position:absolute;inset:-8px 0}
 .pc-follow > span{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:650;letter-spacing:-.01em;line-height:1;white-space:nowrap;
   border:1px solid transparent;transition:transform .14s,opacity .14s,filter .14s,background-color .14s}
 .pc-follow > span svg{width:12px;height:12px;flex:none}
@@ -1055,7 +1055,7 @@ function PostCardContent({
   const osReducedMotion = usePrefersReducedMotion();
   const { motionEnabled, isLiteMode } = useAdaptiveMaterial();
   const prefersReducedMotion = Boolean(osReducedMotion || !motionEnabled);
-  const uid = currentUser?.uid || null;
+  const uid = currentUser?.uid || currentUser?.id || null;
   const postId = post.id;
   const go = useCallback((path) => { if (typeof navigate === 'function') navigate(path); }, [navigate]);
 
@@ -1213,7 +1213,7 @@ function PostCardContent({
     }
   }, [engagement.likeCount, engagement.commentCount]);
 
-  const targetAuthorId = post.authorId || post.userId || null;
+  const targetAuthorId = post.authorId || post.userId || post.author?.id || post.creatorId || null;
   const isAuthor = Boolean(uid && targetAuthorId && uid === targetAuthorId);
 
   // Write-pipeline refs
@@ -2174,11 +2174,9 @@ function PostCardContent({
     try {
       let finalState = optimisticNext;
       if (isFollowing || isRequested) {
-        if (isFollowing) {
-          await callService(userService.unfollowUser, uid, targetAuthorId);
-        } else {
-          await callService(userService.cancelFollowRequest, uid, targetAuthorId);
-        }
+        const res = isFollowing
+          ? await callService(userService.unfollowUser, uid, targetAuthorId)
+          : await callService(userService.cancelFollowRequest, uid, targetAuthorId);
         if (typeof initialIsFollower !== 'boolean' && !isFollowerRef.current) {
           try {
             const rev = await userService.getFollowStatus(uid, targetAuthorId, { includeReverse: true });
@@ -2188,7 +2186,11 @@ function PostCardContent({
         finalState = isFollowerRef.current ? 'follow_back' : 'none';
         recentFollowActionRef.current = { at: Date.now(), state: finalState };
         if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
-        toastIfMounted(toast.info, isFollowing ? 'Unfollowed' : 'Follow request cancelled');
+        if (res?.queued) {
+          toastIfMounted(toast.info, isFollowing ? 'Unfollow queued — will sync when online' : 'Cancellation queued — will sync when online');
+        } else {
+          toastIfMounted(toast.info, isFollowing ? 'Unfollowed' : 'Follow request cancelled');
+        }
       } else {
         const res = await callService(userService.followUser, uid, targetAuthorId);
         // A private account turns a follow into a pending request, not an edge.
@@ -2196,12 +2198,16 @@ function PostCardContent({
           finalState = 'requested';
           recentFollowActionRef.current = { at: Date.now(), state: 'requested' };
           if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'requested' });
-          toastIfMounted(toast.success, 'Follow request sent');
+          toastIfMounted(res?.queued ? toast.info : toast.success, res?.queued ? 'Follow request queued — will sync when online' : 'Follow request sent');
         } else {
           finalState = 'following';
           recentFollowActionRef.current = { at: Date.now(), state: 'following' };
           if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'following' });
-          toastIfMounted(toast.success, res?.alreadyFollowing ? 'Already following' : 'Following');
+          if (res?.queued) {
+            toastIfMounted(toast.info, 'Follow queued — will sync when online');
+          } else {
+            toastIfMounted(toast.success, res?.alreadyFollowing ? 'Already following' : 'Following');
+          }
         }
       }
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
@@ -2495,13 +2501,22 @@ function PostCardContent({
         </button>
         <div className="pc-id">
           <div className="pc-name-row">
-            <button type="button" className="pc-name" onClick={handleAuthorClick}>{authorName}</button>
+            <button
+              type="button"
+              className="pc-name"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={handleAuthorClick}
+            >
+              {authorName}
+            </button>
             {isVerified && <CheckCircle className="pc-verified" role="img" aria-label="Verified" />}
-            {!isAuthor && currentUser && (
+            {!isAuthor && uid && targetAuthorId && (
               <button
                 type="button"
                 className="pc-follow"
                 data-state={followState}
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
                 onClick={handleFollow}
                 disabled={followBusy}
                 aria-busy={followBusy || undefined}
@@ -2563,7 +2578,13 @@ function PostCardContent({
           )}
         </div>
         <div className="pc-head-actions">
-          <button type="button" className="pc-icon-btn" onClick={() => onOpenOptions?.(post)} aria-label="Post options">
+          <button
+            type="button"
+            className="pc-icon-btn"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onOpenOptions?.(post)}
+            aria-label="Post options"
+          >
             <MoreHorizontal aria-hidden="true" />
           </button>
         </div>

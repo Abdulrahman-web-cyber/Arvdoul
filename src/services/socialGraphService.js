@@ -187,11 +187,28 @@ class SocialGraphService {
   invalidate(userId, options = {}) {
     if (!userId) return;
     const preserveSafety = options?.preserveSafety === true;
+    const pair = Array.isArray(options?.preserveRelationshipPair) && options.preserveRelationshipPair.length === 2
+      ? options.preserveRelationshipPair
+      : null;
+    const preservedEdgeKeys = pair
+      ? new Set([`edge_${pair[0]}_${pair[1]}`, `edge_${pair[1]}_${pair[0]}`])
+      : null;
+    const preservedFollowKeys = pair
+      ? new Set([
+          `follow_${pair[0]}_${pair[1]}_req`,
+          `follow_${pair[0]}_${pair[1]}_noreq`,
+          `follow_${pair[1]}_${pair[0]}_req`,
+          `follow_${pair[1]}_${pair[0]}_noreq`,
+        ])
+      : null;
+    const preservedWarmFwd = pair ? (this.edgeCache.get(`edge_${pair[0]}_${pair[1]}`)?.data || null) : null;
+    const preservedWarmRev = pair ? (this.edgeCache.get(`edge_${pair[1]}_${pair[0]}`)?.data || null) : null;
+
     for (const key of [...this.edgeCache.keys()]) {
-      if (key.includes(userId)) this.edgeCache.delete(key);
+      if (key.includes(userId) && !preservedEdgeKeys?.has(key)) this.edgeCache.delete(key);
     }
     for (const key of [...this.followEdgeCache.keys()]) {
-      if (key.includes(userId)) this.followEdgeCache.delete(key);
+      if (key.includes(userId) && !preservedFollowKeys?.has(key)) this.followEdgeCache.delete(key);
     }
     if (!preserveSafety) {
       for (const key of [...this.blockCache.keys()]) {
@@ -222,6 +239,10 @@ class SocialGraphService {
     }
     this.rawProfileCache.delete(userId);
     invalidateWarmRelationshipsForUser(userId);
+    if (pair) {
+      if (preservedWarmFwd) writeWarmRelationship(pair[0], pair[1], preservedWarmFwd);
+      if (preservedWarmRev) writeWarmRelationship(pair[1], pair[0], preservedWarmRev);
+    }
     for (const key of [...this.presenceCache.keys()]) {
       if (key === userId || key.includes(userId)) this.presenceCache.delete(key);
     }

@@ -127,16 +127,18 @@ const THEMES = {
   dark: {
     colorScheme: 'dark',
     '--bg': '#03071B',
+    '--top-bg': '#070E2A',
+    '--dock-bg': '#070E2A',
     '--text': '#F3F5FF',
     '--text-2': '#B4BEDF',
     '--text-3': '#8490B8',
     '--accent-text': '#B8AAFF',
-    '--card-border': 'rgba(174,185,255,0.20)',
+    '--card-border': 'rgba(255,255,255,0.10)',
     '--card-shadow': '0 24px 60px -24px rgba(0,0,0,0.72), 0 10px 28px -18px rgba(65,49,247,0.32)',
-    '--field-bg': 'rgba(13,22,59,0.34)',
-    '--field-bg-focus': 'rgba(20,29,78,0.55)',
-    '--field-bg-solid': '#0A1030',
-    '--field-border': 'rgba(162,176,255,0.22)',
+    '--field-bg': '#0E193F',
+    '--field-bg-focus': '#132252',
+    '--field-bg-solid': '#0A1332',
+    '--field-border': 'rgba(255,255,255,0.10)',
     '--field-border-hover': 'rgba(174,169,255,0.48)',
     '--field-focus': '#9B8BFF',
     '--field-ring': 'rgba(117,99,255,0.23)',
@@ -144,14 +146,14 @@ const THEMES = {
     '--danger-ring': 'rgba(255,90,120,0.18)',
     '--success': '#49E3AC',
     '--warn': '#FFC46B',
-    '--pop-bg': 'rgba(7,12,38,0.96)',
+    '--pop-bg': '#0A1332',
     '--pop-shadow': '0 24px 60px -12px rgba(0,0,0,0.72)',
-    '--pop-active': 'rgba(124,108,255,0.17)',
-    '--pop-selected': 'rgba(124,108,255,0.28)',
-    '--line': 'rgba(165,178,255,0.20)',
-    '--dot': 'rgba(165,178,255,0.10)',
-    '--glow-a': brandRgba(0.16),
-    '--glow-b': 'rgba(5,91,251,0.13)',
+    '--pop-active': '#162457',
+    '--pop-selected': '#1E2F70',
+    '--line': 'rgba(255,255,255,0.09)',
+    '--dot': 'rgba(165,178,255,0.08)',
+    '--glow-a': 'transparent',
+    '--glow-b': 'transparent',
     '--btn-shadow': '0 12px 28px -12px rgba(68,49,247,0.55), inset 0 1px 0 rgba(255,255,255,0.28)',
     '--focus-outline': '#A99BFF',
     '--ie-canvas': '#050A22',
@@ -159,6 +161,8 @@ const THEMES = {
   light: {
     colorScheme: 'light',
     '--bg': '#F6F8FC',
+    '--top-bg': 'color-mix(in srgb, #F6F8FC 86%, transparent)',
+    '--dock-bg': 'color-mix(in srgb, #F6F8FC 90%, transparent)',
     '--text': '#101735',
     '--text-2': '#4D587B',
     '--text-3': '#7783A5',
@@ -209,8 +213,9 @@ const STYLES = `
 /* Top bar */
 .ie-top{position:relative;z-index:5;flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:56px;
   padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left));
-  border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 86%,transparent);
+  border-bottom:1px solid var(--line);background:var(--top-bg);
   -webkit-backdrop-filter:blur(22px) saturate(160%);backdrop-filter:blur(22px) saturate(160%)}
+.ie-root[data-theme="dark"] .ie-top{-webkit-backdrop-filter:none;backdrop-filter:none}
 .ie-top-group{display:flex;align-items:center;gap:6px;min-width:0}
 .ie-titlewrap{display:flex;flex-direction:column;min-width:0;line-height:1.2}
 .ie-title{font-size:14px;font-weight:800;letter-spacing:-.01em;white-space:nowrap}
@@ -249,6 +254,7 @@ const STYLES = `
 .ie-stagewrap{position:absolute;inset:0}
 .ie-float{position:absolute;z-index:6;display:flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--card-border);border-radius:16px;
   background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);box-shadow:var(--card-shadow)}
+.ie-root[data-theme="dark"] .ie-float{background:#0A1332;-webkit-backdrop-filter:none;backdrop-filter:none}
 .ie-float .ie-iconbtn{width:36px;height:36px;border-radius:11px;border-color:transparent;background:transparent}
 .ie-float .ie-iconbtn:hover:not(:disabled){background:var(--pop-active)}
 .ie-float .ie-iconbtn[data-active="true"]{background:${GRADIENT}}
@@ -269,7 +275,7 @@ const STYLES = `
 
 /* Dock */
 .ie-dock{order:3;flex:none;display:flex;gap:6px;overflow-x:auto;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);
-  background:color-mix(in srgb,var(--bg) 90%,transparent);scrollbar-width:none}
+  background:var(--dock-bg);scrollbar-width:none}
 .ie-dock::-webkit-scrollbar{display:none}
 .ie-tool{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:64px;height:56px;border:1px solid transparent;border-radius:14px;
   background:transparent;color:var(--text-3);font-size:10.5px;font-weight:750;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .18s,color .18s,transform .15s}
@@ -280,6 +286,7 @@ const STYLES = `
 /* Panel */
 .ie-panel{order:2;position:relative;flex:none;display:flex;flex-direction:column;min-height:0;height:min(46dvh,400px);border-top:1px solid var(--card-border);
   background:var(--pop-bg);-webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);animation:ie-up .24s cubic-bezier(.22,1,.36,1)}
+.ie-root[data-theme="dark"] .ie-panel{-webkit-backdrop-filter:none;backdrop-filter:none}
 .ie-panel-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 8px 14px;border-bottom:1px solid var(--line)}
 .ie-panel-title{margin:0;font-size:13.5px;font-weight:800;letter-spacing:-.01em}
 .ie-panel-actions{display:flex;align-items:center;gap:6px}
@@ -368,6 +375,7 @@ const STYLES = `
 
 /* Dialogs + busy */
 .ie-overlay{position:fixed;inset:0;z-index:130;display:grid;place-items:center;padding:16px;background:rgba(3,7,27,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.ie-root[data-theme="dark"] .ie-overlay{background:rgba(3,7,27,.88);-webkit-backdrop-filter:none;backdrop-filter:none}
 .ie-dialog{width:min(460px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;padding:20px;border:1px solid var(--card-border);border-radius:24px;background:var(--pop-bg);box-shadow:var(--pop-shadow);outline:none}
 .ie-dialog h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:17px;font-weight:800;letter-spacing:-.02em}
 .ie-dialog-sub{margin:0 0 16px;color:var(--text-2);font-size:12.5px;line-height:1.5}
@@ -375,6 +383,7 @@ const STYLES = `
 .ie-dialog-actions>*{flex:1 1 130px}
 .ie-busy{position:absolute;inset:0;z-index:135;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(3,7,27,.55);
   -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:#fff;font-size:13px;font-weight:700}
+.ie-root[data-theme="dark"] .ie-busy{background:rgba(3,7,27,.86);-webkit-backdrop-filter:none;backdrop-filter:none}
 
 .ie-root button:focus-visible,.ie-root input:focus-visible,.ie-root textarea:focus-visible,.ie-root label:focus-within{outline:2px solid var(--focus-outline);outline-offset:2px}
 .ie-root .ie-textedit:focus-visible,.ie-root .ie-swatch-custom:focus-within{outline:none}

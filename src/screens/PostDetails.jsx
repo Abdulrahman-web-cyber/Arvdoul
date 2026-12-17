@@ -42,7 +42,7 @@ export default function PostDetails() {
   const [vibeRing, setVibeRing] = useState(null);
 
   useEffect(() => {
-    const authorId = post?.authorId || post?.userId;
+    const authorId = post?.authorId || post?.userId || post?.author?.id || post?.creatorId;
     const viewerUid = currentUser?.uid || null;
     if (!authorId || !viewerUid) {
       setVibeRing(null);
@@ -72,7 +72,7 @@ export default function PostDetails() {
       window.removeEventListener('arvdoul:vibes_viewed', loadRing);
       window.removeEventListener('arvdoul:vibes_seen', loadRing);
     };
-  }, [post?.authorId, post?.userId, currentUser?.uid]);
+  }, [post?.authorId, post?.userId, post?.author?.id, post?.creatorId, currentUser?.uid]);
 
   const loadPost = useCallback(async () => {
     setLoading(true);
@@ -242,7 +242,7 @@ export default function PostDetails() {
               onOpenOptions={() => setShowOptions(true)}
               isVisible
               enableRealtimeStats
-              authorStanding={authorStanding[post.authorId || post.userId]}
+              authorStanding={authorStanding[post.authorId || post.userId || post.author?.id || post.creatorId]}
               vibeRing={vibeRing}
             />
           </ErrorBoundary>

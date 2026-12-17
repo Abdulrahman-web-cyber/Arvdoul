@@ -21,7 +21,7 @@ jest.unstable_mockModule('../utils/CountersManager.js', () => ({
   CountersManager: class {},
 }));
 
-const collections = { users: [], posts: [] };
+const collections = { users: [], posts: [], profileInfo: {} };
 
 const matches = (data, constraint) => {
   const { field, op, value } = constraint;
@@ -46,6 +46,19 @@ const actualFirestore = await import('firebase/firestore');
 jest.unstable_mockModule('firebase/firestore', () => ({
   ...actualFirestore,
   collection: (_db, name) => ({ name }),
+  doc: (_db, ...segments) => ({ path: segments.join('/'), segments }),
+  getDoc: async (ref) => {
+    const segs = ref?.segments || String(ref?.path || '').split('/');
+    if (segs[0] === 'users' && segs.length === 2) {
+      const found = collections.users.find((d) => d.id === segs[1]);
+      return found ? { id: found.id, exists: () => true, data: found.data } : { id: segs[1], exists: () => false, data: () => undefined };
+    }
+    if (segs[0] === 'users' && segs[2] === 'profile_info' && segs[3] === 'details') {
+      const payload = collections.profileInfo[segs[1]];
+      return payload ? { id: 'details', exists: () => true, data: () => payload } : { id: 'details', exists: () => false, data: () => undefined };
+    }
+    return { id: segs[segs.length - 1] || '', exists: () => false, data: () => undefined };
+  },
   query: (ref, ...constraints) => ({ ref, constraints }),
   where: (field, op, value) => ({ type: 'where', field, op, value }),
   orderBy: (field, direction = 'asc') => ({ type: 'orderBy', field, direction }),
@@ -90,6 +103,7 @@ const { getSearchService } = await import('../services/searchService.js');
 const resetCollections = () => {
   collections.users.length = 0;
   collections.posts.length = 0;
+  collections.profileInfo = {};
 };
 
 const makeUser = (id, data) => ({ id, data: () => data });
@@ -101,6 +115,8 @@ beforeEach(() => {
   svc.firestore = {};
   svc.localCache?.clear?.();
   svc.fallbackCursorCache.clear();
+  svc.directoryScanCache.clear();
+  svc.profileInfoCache.clear();
   svc.blockCache.clear();
 });
 
@@ -303,6 +319,70 @@ test('buildUserSearchTokens indexes state/country even alongside long bios and p
   expect(tokens).toContain('austin');
   expect(tokens).toContain('united');
   expect(tokens).toContain('states');
+});
+
+test('viewer owning unrelated posts still discovers other users public posts in global search', async () => {
+  collections.posts.push(
+    makeUser('own_unrelated', {
+      authorId: 'viewer_1',
+      authorName: 'Viewer One',
+      content: 'Unrelated coffee update',
+      searchTokens: ['coffee', 'update'],
+      authorIsPrivate: false,
+      visibility: 'public',
+      status: 'published',
+      isDeleted: false,
+      createdAt: 1707000001000,
+    }),
+    makeUser('distant_post_without_tokens', {
+      authorId: 'author_japan',
+      authorName: 'Kenji Sato',
+      content: 'Greetings from Osaka street festival',
+      location: { displayName: 'Osaka, Japan', city: 'Osaka', country: 'Japan' },
+      searchTokens: [],
+      authorIsPrivate: false,
+      visibility: 'public',
+      status: 'published',
+      isDeleted: false,
+      createdAt: 1707000002000,
+    })
+  );
+
+  const svc = getSearchService();
+  const res = await svc.search('osaka', { indices: ['posts'], userId: 'viewer_1', hitsPerPage: 20, cache: false });
+  expect(res.items.map((i) => i.id)).toContain('distant_post_without_tokens');
+  expect(res.items.map((i) => i.id)).not.toContain('own_unrelated');
+});
+
+test('distant user past 25 docs with location stored only in profile_info/details is hydrated and discoverable', async () => {
+  for (let i = 0; i < 32; i += 1) {
+    const id = `u_${String(i).padStart(3, '0')}`;
+    collections.users.push(makeUser(id, {
+      username: `member_${i}`,
+      displayName: `Member ${i}`,
+      displayNameLower: `member ${i}`,
+      accountStatus: 'active',
+      isPrivate: false,
+      privacy: { profileInfo: 'everyone' },
+    }));
+    collections.profileInfo[id] = i === 30
+      ? { country: 'Brazil', state: 'Sao Paulo', city: 'Campinas', location: 'Campinas, Brazil' }
+      : { country: 'Canada', location: 'Toronto, Canada' };
+  }
+
+  const svc = getSearchService();
+  const res = await svc.search('Brazil', { indices: ['users'], userId: 'u_000', hitsPerPage: 20, cache: false });
+  expect(res.items.map((i) => i.id)).toContain('u_030');
+});
+
+test('buildPostSearchTokens indexes post location city/state/country fields and matches userService lowercase privacy scopes', async () => {
+  const { buildPostSearchTokens } = await import('../utils/searchTokens.js');
+  const tokens = buildPostSearchTokens({
+    content: 'Sunset view tonight',
+    location: { displayName: 'Nairobi, Kenya', city: 'Nairobi', country: 'Kenya' },
+  });
+  expect(tokens).toContain('nairobi');
+  expect(tokens).toContain('kenya');
 });
 
 

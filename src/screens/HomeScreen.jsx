@@ -2377,22 +2377,25 @@ export default function HomeScreen() {
                     )}
                     {post?.isGoogleAd ? (
                       <SponsoredPostCard placement="feed" adData={post} />
-                    ) : (
-                      <PostWithTracking
-                        post={post}
-                        currentUser={user}
-                        onOpenComments={openComments}
-                        onOpenOptions={openOptions}
-                        onRetry={handleRetry}
-                        navigate={navigate}
-                        authorStanding={authorStanding[post.authorId || post.userId]}
-                        viewerState={viewerStatesByPostId[post.id]}
-                        initialFollowState={followStateByAuthorId[post.authorId || post.userId]}
-                        initialIsFollower={isFollowerByAuthorId[post.authorId || post.userId]}
-                        vibeRing={vibeRingByAuthorId[post.authorId || post.userId]}
-                        deferViewerHydration={feedHydrationPending}
-                      />
-                    )}
+                    ) : (() => {
+                      const postAuthorId = post.authorId || post.userId || post.author?.id || post.creatorId;
+                      return (
+                        <PostWithTracking
+                          post={post}
+                          currentUser={user}
+                          onOpenComments={openComments}
+                          onOpenOptions={openOptions}
+                          onRetry={handleRetry}
+                          navigate={navigate}
+                          authorStanding={authorStanding[postAuthorId]}
+                          viewerState={viewerStatesByPostId[post.id]}
+                          initialFollowState={followStateByAuthorId[postAuthorId]}
+                          initialIsFollower={isFollowerByAuthorId[postAuthorId]}
+                          vibeRing={vibeRingByAuthorId[postAuthorId]}
+                          deferViewerHydration={feedHydrationPending}
+                        />
+                      );
+                    })()}
                   </div>
                 )}
                 components={HOME_VIRTUOSO_COMPONENTS}

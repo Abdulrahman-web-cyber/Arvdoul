@@ -877,6 +877,20 @@ export function writeWarmSearch(uid, scope = 'trending', data) {
   writeWarmJson(`${LOCAL_SEARCH_WARM_PREFIX}${uid}_${String(scope).slice(0, 120)}`, data);
 }
 
+export function removeWarmSearch(uid) {
+  if (typeof window === 'undefined' || !window.localStorage || !uid) return;
+  try {
+    const storage = window.localStorage;
+    const prefix = `${LOCAL_SEARCH_WARM_PREFIX}${uid}_`;
+    for (let i = storage.length - 1; i >= 0; i -= 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(prefix)) {
+        storage.removeItem(key);
+      }
+    }
+  } catch { /* device-local cache is best-effort */ }
+}
+
 function compactWarmSavedItem(item) {
   if (!item || !item.id) return null;
   return {
@@ -2194,6 +2208,7 @@ export default {
   writeWarmEconomy,
   readWarmSearch,
   writeWarmSearch,
+  removeWarmSearch,
   readWarmSaved,
   writeWarmSaved,
   patchWarmSaved,

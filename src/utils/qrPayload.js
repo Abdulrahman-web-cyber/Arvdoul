@@ -1,126 +1,113 @@
-// src/utils/qrPayload.js
-//
-// One parser for every Arvdoul QR payload. It lived inside the scanner modal as
-// a `useCallback`, so it could not be unit-tested and the generator had no way
-// to prove it produced something the scanner accepts.
+/**
+ * src/utils/qrPayload.js
+ *
+ * Strict parser for scanned QR codes & manual profile lookups so foreign URLs,
+ * unsafe schemes, or malformed payloads cannot trigger unexpected navigation.
+ */
 
-const ARVDOUL_HOSTS = [
+const ALLOWED_SCHEMES = new Set(['http:', 'https:', 'arvdoul:']);
+const ALLOWED_HOSTS = new Set([
   'arvdoul.app',
   'www.arvdoul.app',
   'arvdoul.com',
   'www.arvdoul.com',
-];
+  'localhost',
+  '127.0.0.1',
+]);
 
-const currentHost = () => {
+function getCurrentOriginHost() {
   try {
-    return typeof window !== 'undefined' ? window.location.host.toLowerCase() : '';
+    if (typeof window !== 'undefined' && window.location?.hostname) {
+      return String(window.location.hostname).toLowerCase();
+    }
   } catch {
-    return '';
+    // Ignore window access failures
   }
-};
-
-export const isArvdoulHost = (host) => {
-  const clean = String(host || '').toLowerCase();
-  if (!clean) return false;
-  if (ARVDOUL_HOSTS.includes(clean)) return true;
-  if (clean === currentHost()) return true;
-  // Firebase preview / hosting subdomains of this project.
-  return /(^|\.)arvdoul(-[a-z0-9]+)?\.(web\.app|firebaseapp\.com)$/.test(clean);
-};
-
-const stripHandle = (value) => {
-  let out = String(value || '').trim();
-  try {
-    out = decodeURIComponent(out);
-  } catch {
-    // Malformed percent-encoding: keep the raw value.
-  }
-  return out.replace(/^@/, '').trim();
-};
-
-/**
- * Parse a scanned string into an Arvdoul target.
- *
- * Returns `{ ok: true, target, kind }` when the payload is an Arvdoul
- * reference, and `{ ok: false, reason }` otherwise. A caller must not navigate
- * on `ok: false` — an unrecognised QR is not a username, and a link to another
- * host is not an Arvdoul profile.
- */
-export function parseQRPayload(rawText) {
-  const text = String(rawText || '').trim();
-  if (!text) return { ok: false, reason: 'empty' };
-
-  // 1. Absolute links: only an Arvdoul host may drive in-app navigation.
-  const absolute = text.match(/^https?:\/\//i);
-  if (absolute) {
-    let url;
-    try {
-      url = new URL(text);
-    } catch {
-      return { ok: false, reason: 'malformed_url' };
-    }
-    if (!isArvdoulHost(url.hostname)) return { ok: false, reason: 'foreign_link' };
-
-    const routeMatch = url.pathname.match(/^\/(?:profile(?:\/public)?|passport|u)\/([^/]+)\/?$/i);
-    if (routeMatch && routeMatch[1] && routeMatch[1].toLowerCase() !== 'public') {
-      return { ok: true, target: stripHandle(routeMatch[1]), kind: 'route' };
-    }
-    const uid = url.searchParams.get('uid') || url.searchParams.get('u');
-    if (uid) return { ok: true, target: stripHandle(uid), kind: 'query' };
-    // A same-origin link with a hash route (#/profile/:id).
-    const hashMatch = url.hash.match(/\/(?:profile(?:\/public)?|passport|u)\/([^?&#/]+)/i);
-    if (hashMatch && hashMatch[1]) {
-      return { ok: true, target: stripHandle(hashMatch[1]), kind: 'route' };
-    }
-    return { ok: false, reason: 'no_profile_route' };
-  }
-
-  // 2. App deep links: arvdoul://user|profile|passport/<id>
-  const deepLink = text.match(/^arvdoul:\/\/(?:user|profile|passport)\/([^?&#/]+)/i);
-  if (deepLink && deepLink[1]) {
-    return { ok: true, target: stripHandle(deepLink[1]), kind: 'deeplink' };
-  }
-
-  // 3. Relative route: /profile/:id, /u/:id, /passport/:id
-  const routeMatch = text.match(/^\/(?:profile(?:\/public)?|passport|u)\/([^?&#/]+)\/?$/i);
-  if (routeMatch && routeMatch[1] && routeMatch[1].toLowerCase() !== 'public') {
-    return { ok: true, target: stripHandle(routeMatch[1]), kind: 'route' };
-  }
-
-  // 4. Global ARV identifier: ARV-XYZ123
-  const arvMatch = text.match(/^ARV-([a-zA-Z0-9_-]{3,64})$/i);
-  if (arvMatch && arvMatch[1]) {
-    return { ok: true, target: arvMatch[1], kind: 'code' };
-  }
-
-  // 5. Explicit handle: @name
-  if (/^@[a-zA-Z0-9_.-]{2,64}$/.test(text)) {
-    return { ok: true, target: stripHandle(text), kind: 'handle' };
-  }
-
-  // A bare token is ambiguous: it could be a username, or a random QR (a ticket,
-  // a WiFi password, a URL-less string). Accept it only as a *candidate* and let
-  // the caller resolve it against the directory before navigating.
-  if (/^[a-zA-Z0-9_.-]{3,64}$/.test(text)) {
-    return { ok: true, target: text, kind: 'bare', unverified: true };
-  }
-
-  return { ok: false, reason: 'not_arvdoul' };
+  return '';
 }
 
-/** Human-readable reason for a rejected payload, shown while scanning continues. */
+function cleanTargetIdentifier(raw) {
+  const trimmed = String(raw || '').trim().replace(/^@+/, '');
+  if (!trimmed || trimmed.length > 128) return '';
+  if (!/^[a-zA-Z0-9._-]+$/.test(trimmed)) return '';
+  return trimmed;
+}
+
+export function parseQRPayload(rawValue) {
+  if (typeof rawValue !== 'string') return { ok: false, reason: 'invalid_format' };
+  const trimmed = rawValue.trim();
+  if (!trimmed) return { ok: false, reason: 'empty' };
+
+  if (trimmed.startsWith('ARV-') && trimmed.length > 4) {
+    const idTarget = cleanTargetIdentifier(trimmed.slice(4));
+    return idTarget ? { ok: true, target: idTarget } : { ok: false, reason: 'invalid_format' };
+  }
+
+  if (/^(https?|arvdoul):\/\//i.test(trimmed) || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return { ok: false, reason: 'invalid_url' };
+    }
+    if (!ALLOWED_SCHEMES.has(parsed.protocol.toLowerCase())) {
+      return { ok: false, reason: 'unsafe_scheme' };
+    }
+    const host = parsed.hostname.toLowerCase();
+    const currentHost = getCurrentOriginHost();
+    if (
+      parsed.protocol.toLowerCase() !== 'arvdoul:' &&
+      host &&
+      host !== currentHost &&
+      !ALLOWED_HOSTS.has(host) &&
+      !host.endsWith('.arvdoul.app') &&
+      !host.endsWith('.arvdoul.com')
+    ) {
+      return { ok: false, reason: 'foreign_url' };
+    }
+
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (parsed.protocol.toLowerCase() === 'arvdoul:') {
+      const hostTarget = parsed.hostname && !['profile', 'passport', 'u', 'user'].includes(parsed.hostname.toLowerCase())
+        ? parsed.hostname
+        : segments[0];
+      const target = cleanTargetIdentifier(segments[1] || hostTarget || '');
+      return target ? { ok: true, target } : { ok: false, reason: 'unsupported_path' };
+    }
+
+    if (segments.length >= 2 && ['profile', 'passport', 'u', 'user'].includes(segments[0].toLowerCase())) {
+      const target = cleanTargetIdentifier(decodeURIComponent(segments[1]));
+      return target ? { ok: true, target } : { ok: false, reason: 'unsupported_path' };
+    }
+    if (segments.length === 1 && segments[0].startsWith('@')) {
+      const target = cleanTargetIdentifier(decodeURIComponent(segments[0]));
+      return target ? { ok: true, target } : { ok: false, reason: 'unsupported_path' };
+    }
+    return { ok: false, reason: 'unsupported_path' };
+  }
+
+  const direct = cleanTargetIdentifier(trimmed);
+  if (direct && direct.length >= 2) {
+    return { ok: true, target: direct };
+  }
+  return { ok: false, reason: 'invalid_format' };
+}
+
 export function describeQRRejection(reason) {
   switch (reason) {
-    case 'foreign_link':
-      return 'That QR links to another site — Arvdoul codes only.';
-    case 'not_arvdoul':
-    case 'no_profile_route':
-      return "That's not an Arvdoul code.";
     case 'empty':
-      return 'Nothing was scanned.';
+      return 'Please enter or scan an Arvdoul QR code or @username.';
+    case 'unsafe_scheme':
+      return 'Unsupported link scheme. Only Arvdoul profile links are allowed.';
+    case 'foreign_url':
+      return 'That QR code belongs to an external site, not Arvdoul.';
+    case 'unsupported_path':
+      return 'That Arvdoul link does not point to a citizen profile.';
+    case 'invalid_url':
+      return 'Malformed QR URL.';
     default:
-      return "That QR code couldn't be read.";
+      return 'Unrecognized Arvdoul QR code or @username.';
   }
 }
 
-export default { parseQRPayload, describeQRRejection, isArvdoulHost };
+export default { parseQRPayload, describeQRRejection };

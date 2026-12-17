@@ -136,7 +136,10 @@ class ProfessionalUserService {
     // Every graph mutation (follow/unfollow/block/mute/restrict/accept-request)
     // funnels through here, so this is the single point that keeps the spine's
     // edge + list caches from going stale. Preserve safety caches on follow/profile writes.
-    socialGraphService.invalidate(userId, { preserveSafety });
+    socialGraphService.invalidate(userId, {
+      preserveSafety,
+      preserveRelationshipPair: options?.preserveRelationshipPair,
+    });
     // Centralized cross-service invalidation (CacheManager + local warm stores).
     cacheManager.invalidateUser(userId);
     removeWarmSaved(userId);
@@ -159,10 +162,12 @@ class ProfessionalUserService {
       // so a graph mutation must drop them in the same turn.
       removeWarmCommunities(userId);
       removeWarmEvents(userId);
-      // Search caches fused result pages and the blocked/muted set. Drop both
-      // so a new block is reflected immediately.
+    }
+    if (!skipFeedInvalidation || options?.invalidateSearch) {
+      // Search caches fused result pages, profile_info details, and warm results.
+      // Drop them on safety mutations as well as profile create/update.
       import('./searchService.js')
-        .then(({ getSearchService }) => getSearchService?.().clearCache?.())
+        .then(({ getSearchService }) => getSearchService?.().invalidateSearchCache?.(userId))
         .catch(logIgnored('src/services/userService.js:126'));
     }
     if (emitConnectionsMutated) {
@@ -1104,8 +1109,8 @@ class ProfessionalUserService {
       phoneVerified: Boolean(profileData.phoneVerified)
     };
     profile.searchTokens = buildUserSearchTokens(profile, {
-      includeIdentity: (profile.privacy?.profileInfo || 'EVERYONE') === 'EVERYONE',
-      includeCreatorInfo: (profile.privacy?.creatorInfo || 'EVERYONE') === 'EVERYONE',
+      includeIdentity: ['everyone', 'public'].includes(String(profile.privacy?.profileInfo || 'EVERYONE').toLowerCase()),
+      includeCreatorInfo: ['everyone', 'public'].includes(String(profile.privacy?.creatorInfo || 'EVERYONE').toLowerCase()),
     });
 
     // The users_private rules compare these booleans against ID-token claims,
@@ -1220,8 +1225,8 @@ class ProfessionalUserService {
             ...identityFields,
           };
           userUpdate.searchTokens = buildUserSearchTokens(mergedForTokens, {
-            includeIdentity: (mergedForTokens.privacy?.profileInfo || 'EVERYONE') === 'EVERYONE',
-            includeCreatorInfo: (mergedForTokens.privacy?.creatorInfo || 'EVERYONE') === 'EVERYONE',
+            includeIdentity: ['everyone', 'public'].includes(String(mergedForTokens.privacy?.profileInfo || 'EVERYONE').toLowerCase()),
+            includeCreatorInfo: ['everyone', 'public'].includes(String(mergedForTokens.privacy?.creatorInfo || 'EVERYONE').toLowerCase()),
           });
           if (oldUsernameDoc && existingOldUsernameSnap?.exists() && existingOldUsernameSnap.data()?.userId === userId) {
             transaction.delete(oldUsernameDoc);
@@ -1321,7 +1326,7 @@ class ProfessionalUserService {
     });
 
     this.avatarCache.set(`avatar_${userId}`, profile.photoURL);
-    this._invalidateUserCache(userId, { preserveSafety: true });
+    this._invalidateUserCache(userId, { preserveSafety: true, invalidateSearch: true });
 
     try {
       const { useProfileStore } = await import('../store/profileStore.js');
@@ -1443,8 +1448,8 @@ class ProfessionalUserService {
         ...(resolvedRenamedUsername ? { username: resolvedRenamedUsername } : {}),
       };
       searchTokensUpdate = buildUserSearchTokens(mergedForTokens, {
-        includeIdentity: (mergedForTokens.privacy?.profileInfo || 'EVERYONE') === 'EVERYONE',
-        includeCreatorInfo: (mergedForTokens.privacy?.creatorInfo || 'EVERYONE') === 'EVERYONE',
+        includeIdentity: ['everyone', 'public'].includes(String(mergedForTokens.privacy?.profileInfo || 'EVERYONE').toLowerCase()),
+        includeCreatorInfo: ['everyone', 'public'].includes(String(mergedForTokens.privacy?.creatorInfo || 'EVERYONE').toLowerCase()),
       });
     }
 
@@ -1598,6 +1603,7 @@ class ProfessionalUserService {
       preserveSafety: true,
       skipFeedInvalidation: !touchedPrivacy,
       emitConnectionsMutated: touchedPrivacy,
+      invalidateSearch: true,
     });
 
     // Toggling privacy must rewrite the denormalised flag on the author's
@@ -1814,6 +1820,24 @@ class ProfessionalUserService {
         idempotencyKey: `user.follow:follow:${followerId}:${followingId}`,
         priority: 'high',
       });
+      this.cache.delete(`follow_${followerId}_${followingId}`);
+      this.cache.delete(`follow_${followerId}_${followingId}_rev`);
+      socialGraphService.applyFollowMutation(followerId, followingId, {
+        isFollowing: !cachedTargetIsPrivate,
+        requestStatus: cachedTargetIsPrivate ? 'pending' : null,
+        deltaApplied: cachedTargetIsPrivate ? 0 : 1,
+      });
+      patchWarmConnectionsFollow(followerId, followingId, {
+        isFollowing: !cachedTargetIsPrivate,
+        requestStatus: cachedTargetIsPrivate ? 'pending' : null,
+      });
+      this._invalidateUserCache(followerId, {
+        preserveSafety: true,
+        preserveWarmConnections: true,
+        preserveRelationshipPair: [followerId, followingId],
+        skipFeedInvalidation: true,
+        detail: { actorId: followerId, targetId: followingId, action: cachedTargetIsPrivate ? 'follow_requested' : 'follow' },
+      });
       auditLogger.log('social.follow.queued', { userId: followerId, meta: { followingId, targetIsPrivate: cachedTargetIsPrivate } });
       return cachedTargetIsPrivate
         ? { success: true, queued: true, requested: true, requestStatus: 'pending' }
@@ -1865,6 +1889,23 @@ class ProfessionalUserService {
       const existing = await getDoc(requestRef).catch(() => null);
       const existingStatus = existing?.exists() ? existing.data()?.status : null;
       if (existingStatus === 'pending') {
+        socialGraphService.applyFollowMutation(followerId, followingId, {
+          isFollowing: false,
+          requestStatus: 'pending',
+          deltaApplied: 0,
+        });
+        patchWarmConnectionsFollow(followerId, followingId, {
+          isFollowing: false,
+          isMutualFriend: false,
+          requestStatus: 'pending',
+        });
+        this._invalidateUserCache(followerId, {
+          preserveSafety: true,
+          preserveWarmConnections: true,
+          preserveRelationshipPair: [followerId, followingId],
+          skipFeedInvalidation: true,
+          detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
+        });
         return { success: true, requested: true, requestStatus: 'pending', alreadyRequested: true };
       }
       if (existingStatus === 'blocked') {
@@ -1912,11 +1953,13 @@ class ProfessionalUserService {
       this._invalidateUserCache(followerId, {
         preserveSafety: true,
         preserveWarmConnections: true,
+        preserveRelationshipPair: [followerId, followingId],
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
       });
       this._invalidateUserCache(followingId, {
         preserveSafety: true,
+        preserveRelationshipPair: [followerId, followingId],
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
       });
@@ -1969,6 +2012,22 @@ class ProfessionalUserService {
         countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true });
         countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true });
       }
+      socialGraphService.applyFollowMutation(followerId, followingId, {
+        isFollowing: true,
+        requestStatus: null,
+        deltaApplied: 0,
+      });
+      patchWarmConnectionsFollow(followerId, followingId, {
+        isFollowing: true,
+        requestStatus: null,
+      });
+      this._invalidateUserCache(followerId, {
+        preserveSafety: true,
+        preserveWarmConnections: true,
+        preserveRelationshipPair: [followerId, followingId],
+        skipFeedInvalidation: true,
+        detail: { actorId: followerId, targetId: followingId, action: 'follow' },
+      });
       return { success: true, alreadyFollowing: true };
     }
 
@@ -1988,7 +2047,7 @@ class ProfessionalUserService {
       });
     } catch (txErr) {
       const code = String(txErr?.code || '').toLowerCase();
-      if (usedCachedPrivacy && (code.includes('permission-denied') || String(txErr?.message || '').toLowerCase().includes('permission'))) {
+      if (usedCachedPrivacy && (code.includes('permission') || String(txErr?.message || '').toLowerCase().includes('permission'))) {
         const freshTarget = await getDoc(doc(this.firestore, 'users', followingId)).catch(() => null);
         if (freshTarget?.exists() && freshTarget.data()?.isPrivate === true) {
           socialGraphService.rawProfileCache?.delete?.(followingId);
@@ -2036,10 +2095,12 @@ class ProfessionalUserService {
     this._invalidateUserCache(followerId, {
       preserveSafety: true,
       preserveWarmConnections: true,
+      preserveRelationshipPair: [followerId, followingId],
       detail: { actorId: followerId, targetId: followingId, action: 'follow' },
     });
     this._invalidateUserCache(followingId, {
       preserveSafety: true,
+      preserveRelationshipPair: [followerId, followingId],
       skipFeedInvalidation: true,
       detail: { actorId: followerId, targetId: followingId, action: 'follow' },
     });
@@ -2056,6 +2117,25 @@ class ProfessionalUserService {
         ownerUid: followerId,
         idempotencyKey: `user.unfollow:follow:${followerId}:${followingId}`,
         priority: 'high',
+      });
+      this.cache.delete(`follow_${followerId}_${followingId}`);
+      this.cache.delete(`follow_${followerId}_${followingId}_rev`);
+      socialGraphService.applyFollowMutation(followerId, followingId, {
+        isFollowing: false,
+        requestStatus: null,
+        deltaApplied: -1,
+      });
+      patchWarmConnectionsFollow(followerId, followingId, {
+        isFollowing: false,
+        isMutualFriend: false,
+        requestStatus: null,
+      });
+      this._invalidateUserCache(followerId, {
+        preserveSafety: true,
+        preserveWarmConnections: true,
+        preserveRelationshipPair: [followerId, followingId],
+        skipFeedInvalidation: true,
+        detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
       });
       auditLogger.log('social.unfollow.queued', { userId: followerId, meta: { followingId } });
       return { success: true, queued: true };
@@ -2109,10 +2189,12 @@ class ProfessionalUserService {
     this._invalidateUserCache(followerId, {
       preserveSafety: true,
       preserveWarmConnections: true,
+      preserveRelationshipPair: [followerId, followingId],
       detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
     });
     this._invalidateUserCache(followingId, {
       preserveSafety: true,
+      preserveRelationshipPair: [followerId, followingId],
       skipFeedInvalidation: true,
       detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
     });
@@ -2410,11 +2492,13 @@ class ProfessionalUserService {
     this._invalidateUserCache(fromUserId, {
       preserveSafety: true,
       preserveWarmConnections: true,
+      preserveRelationshipPair: [fromUserId, toUserId],
       skipFeedInvalidation: true,
       detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
     });
     this._invalidateUserCache(toUserId, {
       preserveSafety: true,
+      preserveRelationshipPair: [fromUserId, toUserId],
       skipFeedInvalidation: true,
       detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
     });

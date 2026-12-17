@@ -39,8 +39,18 @@ describe('CreatePost dark-theme surface & contrast refinement', () => {
 
     const editorConstSrc = read('src/screens/CreatePost/editorConstants.js');
     expect(editorConstSrc).toContain('brandRgba(0.25)');
+    expect(editorConstSrc).toContain("glass: '#0A1332'");
     expect(editorConstSrc).not.toContain('rgba(147, 51, 234');
     expect(editorConstSrc).not.toContain('rgba(147,51,234');
+
+    const topBarSrc = read('src/components/Shared/TopAppBar.jsx');
+    expect(topBarSrc).toContain('const isSolidDarkComposer = currentMode === "composer" && isDark;');
+    expect(topBarSrc).toContain('solid={isDark}');
+
+    const imageEditorSrc = read('src/screens/CreatePost/ImageEditor.jsx');
+    expect(imageEditorSrc).toContain("'--field-bg': '#0E193F'");
+    expect(imageEditorSrc).toContain("'--pop-bg': '#0A1332'");
+    expect(imageEditorSrc).toContain('.ie-root[data-theme="dark"] .ie-top{-webkit-backdrop-filter:none;backdrop-filter:none}');
   });
 
   test('styles dark-theme native select options, TipTap placeholders, and React DatePicker', () => {

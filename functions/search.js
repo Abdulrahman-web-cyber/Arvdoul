@@ -337,7 +337,10 @@ exports.batchReindex = functions.pubsub
 // ----------------------------------------------------------------------
 function projectPublicUserHit(userId, data = {}, viewerId = null, score = 0) {
   const infoScope = data?.privacy?.profileInfo || data?.profile?.privacy?.profileInfo || 'EVERYONE';
-  const infoPublic = userId === viewerId || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+  const infoPublic = userId === viewerId || ['everyone', 'public'].includes(String(infoScope).toLowerCase());
+  const locPrivacy = String(data.locationPrivacy || 'public').toLowerCase();
+  const hideLoc = locPrivacy === 'hidden' && userId !== viewerId;
+  const countryOnlyLoc = locPrivacy === 'country_only' && userId !== viewerId;
   return {
     objectID: userId,
     id: userId,
@@ -353,7 +356,10 @@ function projectPublicUserHit(userId, data = {}, viewerId = null, score = 0) {
     isPrivate: data.isPrivate === true,
     creatorCategory: data.creatorCategory || null,
     bio: infoPublic ? (data.bio || '') : '',
-    location: infoPublic ? (data.location || '') : '',
+    location: infoPublic && !hideLoc ? (countryOnlyLoc ? (data.country || '') : (data.location || '')) : '',
+    country: infoPublic && !hideLoc ? (data.country || '') : '',
+    state: infoPublic && !hideLoc && !countryOnlyLoc ? (data.state || '') : '',
+    city: infoPublic && !hideLoc && !countryOnlyLoc ? (data.city || '') : '',
     website: infoPublic ? (data.website || '') : '',
     tagline: infoPublic ? (data.tagline || '') : '',
     profession: infoPublic ? (data.profession || '') : '',
@@ -467,9 +473,9 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
       : scoreUserMatch(docData, cleanQ, tokens, uid, id);
     if (tokens.length > 0 && computedScore <= 0) {
       const infoScope = docData?.privacy?.profileInfo || docData?.profile?.privacy?.profileInfo || 'EVERYONE';
-      const infoPublic = id === uid || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+      const infoPublic = id === uid || ['everyone', 'public'].includes(String(infoScope).toLowerCase());
       const hasInlineInfo = Boolean(docData.country || docData.state || docData.city || docData.location || docData.bio);
-      if (infoPublic && !hasInlineInfo && !pendingInfoCandidates.has(id) && pendingInfoCandidates.size < 40) {
+      if (infoPublic && !hasInlineInfo && !pendingInfoCandidates.has(id) && pendingInfoCandidates.size < 100) {
         pendingInfoCandidates.set(id, docData);
       }
       return;
@@ -577,8 +583,12 @@ exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
   if (tokens.length > 0 && candidateMap.size < limitCount && pendingInfoCandidates.size > 0) {
     try {
       const pendingIds = Array.from(pendingInfoCandidates.keys());
-      const detailRefs = pendingIds.map((id) => usersRef.doc(id).collection('profile_info').doc('details'));
-      const detailSnaps = await db.getAll(...detailRefs);
+      const detailSnaps = [];
+      for (let i = 0; i < pendingIds.length; i += 50) {
+        const chunkRefs = pendingIds.slice(i, i + 50).map((id) => usersRef.doc(id).collection('profile_info').doc('details'));
+        const chunkSnaps = await db.getAll(...chunkRefs);
+        detailSnaps.push(...chunkSnaps);
+      }
       detailSnaps.forEach((snap, idx) => {
         if (!snap.exists) return;
         const targetId = pendingIds[idx];
