@@ -735,7 +735,15 @@ export async function authorizeReadRequest({
       return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
     }
 
-    // Legacy `stories/{ownerUid}/{fileName}` requires verified session + no block
+    // Legacy `stories/{ownerUid}/{fileName}` requires verified session, no block, and approved follow if owner is private
+    const ownerDoc = await fsReader?.getDoc(`users/${ownerUid}`);
+    if (ownerDoc?.isPrivate === true) {
+      const follows = await fsReader?.exists(`follows/${uid}_${ownerUid}`);
+      const isAdmin = await fsReader?.exists(`admins/${uid}`);
+      if (!follows && !isAdmin) {
+        throw makeHttpError(403, 'storage/unauthorized', 'Private account story media requires approved follow.');
+      }
+    }
     return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
   }
 

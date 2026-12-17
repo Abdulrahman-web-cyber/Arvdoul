@@ -10,6 +10,7 @@ export function isDynamicImportError(err) {
     err?.name === 'ChunkLoadError' ||
     msg.includes('Failed to fetch dynamically imported module') ||
     msg.includes('Importing a module script failed') ||
+    msg.includes('Failed to load module script') ||
     msg.includes('error loading dynamically imported module') ||
     msg.includes('Loading chunk')
   );
@@ -48,12 +49,14 @@ export function lazyWithRetry(loader, chunkKey) {
         return await loader();
       } catch (err) {
         lastErr = err;
-        if (!isDynamicImportError(err) || attempt === RETRY_DELAYS_MS.length) break;
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (offline || !isDynamicImportError(err) || attempt === RETRY_DELAYS_MS.length) break;
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
       }
     }
 
-    if (typeof window !== 'undefined' && isDynamicImportError(lastErr)) {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!offline && typeof window !== 'undefined' && isDynamicImportError(lastErr)) {
       try {
         const reloadKey = `arvdoul_chunk_reload:${chunkKey || 'route'}`;
         const purgeKey = `arvdoul_chunk_purge:${chunkKey || 'route'}`;

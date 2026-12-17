@@ -180,4 +180,28 @@ class VibeDraftService {
 }
 
 export const vibeDraftService = new VibeDraftService();
+
+export async function purgeVibeDraftsForOwner(userId) {
+  if (!userId) return 0;
+  let removed = 0;
+  for (const [id, item] of [...vibeDraftService._memoryFallback.entries()]) {
+    if (item?.userId === userId) {
+      vibeDraftService._memoryFallback.delete(id);
+      removed += 1;
+    }
+  }
+  const db = await vibeDraftService._openDB();
+  if (!db) return removed;
+  try {
+    const existing = await vibeDraftService.listDrafts(userId);
+    if (existing.length > 0) {
+      await Promise.all(existing.map((d) => vibeDraftService.deleteDraft(userId, d.id)));
+      removed = Math.max(removed, existing.length);
+    }
+  } catch (err) {
+    logger.warn('[VibeDrafts] owner purge failed', { error: err?.message });
+  }
+  return removed;
+}
+
 export default vibeDraftService;

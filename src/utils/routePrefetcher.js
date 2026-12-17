@@ -24,10 +24,10 @@ const ROUTE_LOADERS = [
   { key: 'create-story', match: (p) => p.startsWith('/create-story'), load: () => import('../screens/CreateStory.jsx') },
   { key: 'vibes', match: (p) => p.startsWith('/vibes') || p.startsWith('/stories'), load: () => import('../screens/StoriesScreen.jsx') },
   { key: 'notifications', match: (p) => p.startsWith('/notifications') || p.startsWith('/alerts'), load: () => import('../screens/NotificationsScreen.jsx') },
+  { key: 'edit-profile', match: (p) => p.startsWith('/edit-profile') || p.startsWith('/profile/edit'), load: () => import('../screens/Profile/EditProfileScreen.jsx') },
   { key: 'profile', match: (p) => p === '/profile' || p === '/profile/me', load: () => import('../screens/Profile/ProfileMyScreen.jsx') },
   { key: 'profile-public', match: (p) => p.startsWith('/profile/') || p.startsWith('/user/'), load: () => import('../screens/Profile/ProfileScreen.jsx') },
   { key: 'connections', match: (p) => p.includes('/connections') || p.includes('/followers') || p.includes('/following') || p.includes('/friends'), load: () => import('../screens/Profile/ConnectionsScreen.jsx') },
-  { key: 'edit-profile', match: (p) => p.startsWith('/edit-profile') || p.startsWith('/profile/edit'), load: () => import('../screens/Profile/EditProfileScreen.jsx') },
   { key: 'saved', match: (p) => p.startsWith('/saved'), load: () => import('../screens/SavedScreen.jsx') },
   { key: 'post', match: (p) => p.startsWith('/post/'), load: () => import('../screens/PostDetails.jsx') },
   { key: 'events', match: (p) => p.startsWith('/events'), load: () => import('../screens/Event/EventDiscoveryScreen.jsx') },
@@ -37,11 +37,15 @@ const ROUTE_LOADERS = [
   { key: 'progress', match: (p) => p.startsWith('/progress'), load: () => import('../screens/Progression/ProgressScreen.jsx') },
   { key: 'passport', match: (p) => p.startsWith('/passport'), load: () => import('../screens/Citizenship/PassportScreen.jsx') },
   { key: 'settings', match: (p) => p.startsWith('/settings'), load: () => import('../screens/SettingsScreen.jsx') },
+  { key: 'explore', match: (p) => p.startsWith('/explore'), load: () => import('../screens/ExploreScreen.jsx') },
   { key: 'search', match: (p) => p.startsWith('/search'), load: () => import('../screens/SearchScreen.jsx') },
   { key: 'community', match: (p) => p.startsWith('/community'), load: () => import('../screens/Community/CommunityDirectoryScreen.jsx') },
   { key: 'spaces', match: (p) => p.startsWith('/spaces'), load: () => import('../screens/Spaces/SpacesScreen.jsx') },
   { key: 'rankings', match: (p) => p.startsWith('/rankings'), load: () => import('../screens/Rankings/RankingsScreen.jsx') },
   { key: 'ai-studio', match: (p) => p.startsWith('/ai-studio'), load: () => import('../screens/AIStudio/AIStudioScreen.jsx') },
+  { key: 'video-editor', match: (p) => p.startsWith('/video-editor'), load: () => import('../screens/VideoEditor/VideoEditorScreen.jsx') },
+  { key: 'audio-editor', match: (p) => p.startsWith('/audio-editor'), load: () => import('../screens/AudioEditor/AudioEditorScreen.jsx') },
+  { key: 'thumbnail-designer', match: (p) => p.startsWith('/thumbnail-designer'), load: () => import('../screens/ThumbnailDesigner/ThumbnailDesignerScreen.jsx') },
   { key: 'create-post', match: (p) => p.startsWith('/create-post') || p.startsWith('/edit/'), load: () => prefetchCreatePost() },
 ];
 
@@ -93,6 +97,9 @@ export const prefetchRoute = (path) => {
   if (typeof window === 'undefined' || typeof path !== 'string' || !path) {
     return Promise.resolve();
   }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Promise.resolve();
+  }
   const cleanPath = path.split('?')[0].split('#')[0].toLowerCase();
   const entry = ROUTE_LOADERS.find((item) => item.match(cleanPath));
   if (!entry) return Promise.resolve();
@@ -112,6 +119,11 @@ export const prefetchRoute = (path) => {
   routePrefetchPromises.set(entry.key, p);
   return p;
 };
+
+export const getPrefetchStats = () => ({
+  prefetchedRoutes: [...prefetchedModules].filter((v) => typeof v === 'string'),
+  pendingCount: routePrefetchPromises.size,
+});
 
 /**
  * Prefetch an array of dynamic import loaders in parallel batches without blocking startup.

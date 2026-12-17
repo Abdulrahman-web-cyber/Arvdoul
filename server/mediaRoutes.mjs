@@ -24,9 +24,14 @@ function isPrivateIpAddress(ip) {
   if (net.isIPv4(ip)) {
     const parts = ip.split('.').map(Number);
     if (parts[0] === 0 || parts[0] === 10 || parts[0] === 127) return true;
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true; // CGNAT (RFC 6598)
     if (parts[0] === 169 && parts[1] === 254) return true;
     if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    if (parts[0] === 192 && parts[1] === 0 && (parts[2] === 0 || parts[2] === 2)) return true; // IETF / TEST-NET-1
     if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) return true; // Benchmarking
+    if (parts[0] === 198 && parts[1] === 51 && parts[2] === 100) return true; // TEST-NET-2
+    if (parts[0] === 203 && parts[1] === 0 && parts[2] === 113) return true; // TEST-NET-3
     if (parts[0] >= 224) return true;
     return false;
   }
@@ -41,6 +46,22 @@ function isPrivateIpAddress(ip) {
     return false;
   }
   return true;
+}
+
+export function safePreviewImage(rawImage, baseOrigin) {
+  const candidate = String(rawImage || '').trim();
+  if (!candidate) return '';
+  try {
+    const resolved = new URL(candidate, baseOrigin);
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return '';
+    if (resolved.username || resolved.password) return '';
+    const host = resolved.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return '';
+    if (net.isIP(host) && isPrivateIpAddress(host)) return '';
+    return resolved.toString();
+  } catch {
+    return '';
+  }
 }
 
 async function assertSafeExternalUrl(rawUrl) {
@@ -533,7 +554,7 @@ export async function handleLinkPreviewRequest(req, res, verifyTokenClaims) {
       url: parsed.toString(),
       title: pickMeta('og:title') || pickMeta('twitter:title') || titleMatch?.[1]?.trim() || parsed.hostname,
       description: pickMeta('og:description') || pickMeta('description') || '',
-      image: pickMeta('og:image') || pickMeta('twitter:image') || '',
+      image: safePreviewImage(pickMeta('og:image') || pickMeta('twitter:image') || '', parsed.origin),
       siteName: pickMeta('og:site_name') || parsed.hostname,
     });
   } catch (err) {

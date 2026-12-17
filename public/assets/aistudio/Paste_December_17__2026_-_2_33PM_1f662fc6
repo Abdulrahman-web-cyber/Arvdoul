@@ -1,0 +1,2937 @@
+# ARVDOUL — COMPLETE DUAL-BACKEND ARCHITECTURE, INFRASTRUCTURE OPTIMIZATION, SECURITY, PRODUCTION HARDENING AND DEPLOYMENT MANDATE
+
+## MISSION AND EXPECTED OUTCOME
+
+Conduct a comprehensive, repository-wide engineering initiative to make Arvdoul's Firebase and Supabase infrastructure secure, integrated, optimized, reliable and genuinely ready for production deployment.
+
+This is a platform-wide assignment. It is not merely a Supabase integration, a notification repair, a media migration, a database redesign or a collection of isolated fixes.
+
+The objective is to ensure that every implemented Arvdoul feature has the backend capabilities, data ownership, authorization, execution environment, reliability, performance, monitoring and recovery mechanisms required to operate correctly.
+
+Arvdoul already contains substantial application architecture and existing integrations. Preserve and improve that architecture. Do not replace working implementations simply because another technology offers an alternative.
+
+**You have access to the actual Arvdoul repository. The repository, its current runtime behavior and its existing infrastructure are your primary sources of truth.** Inspect the code, trace the dependencies, verify the configured projects and understand the existing business rules before implementing changes.
+
+Discover everything that is already implemented, partially implemented, broken, incomplete, duplicated, unused, planned or dependent on unavailable backend capabilities.
+
+The requirements below establish the minimum scope. They do not limit discovery to the named features. Any additional risk, dependency, missing infrastructure or production-readiness requirement discovered in the codebase must also be documented and addressed.
+
+The final result must be a coordinated, maintainable and verifiably deployable Arvdoul platform—not two disconnected backend providers and not a larger codebase containing unnecessary infrastructure.
+
+---
+
+# PART I — PROJECT CONTEXT AND NON-NEGOTIABLE PRINCIPLES
+
+## 1. Establish the current infrastructure baseline
+
+Use the following known starting context, but verify all details against the actual projects before making changes.
+
+- Firebase project: `arvdoul-8057b`.
+- Current Firebase plan: Spark/Free.
+- Supabase project: `pnwyyaqgmghlwkyxrgsu`.
+- Supabase project URL: `https://pnwyyaqgmghlwkyxrgsu.supabase.co`.
+- Supabase region: West EU (Paris).
+- Existing Supabase Storage setup: nine private buckets have previously been created.
+- Existing Firebase services include Authentication, Firestore, Realtime Database, Hosting and associated integrations.
+- Existing application functionality must be preserved unless an approved change is justified.
+
+Inspect the actual project configuration, region selection, schemas, Storage inventory, existing rules, indexes, Edge Functions, deployment configuration and resource consumption.
+
+Do not assume that any previously configured resource is still in its expected state. Verify it.
+
+Do not assume that a dashboard setting, credential, policy or deployment is already configured merely because the corresponding project exists.
+
+## 2. Architecture principles
+
+Apply these principles throughout the assignment:
+
+1. Correctness before convenience.
+2. Security before performance shortcuts.
+3. One authoritative source for every data domain.
+4. Firebase UID remains the universal Arvdoul user identity.
+5. No uncontrolled cross-backend writes.
+6. No competing financial ledgers or balances.
+7. No unnecessary duplicate notification systems.
+8. No unnecessary duplicate database records.
+9. No unnecessary realtime subscriptions.
+10. No privileged secrets in client applications.
+11. No client-only security enforcement.
+12. No unreliable background processing for critical operations.
+13. No destructive migrations without approval.
+14. No breaking changes to established services without justification.
+15. No unnecessary infrastructure introduced merely for architectural appearance.
+16. No production-readiness claims without evidence.
+17. No user-facing regression in the existing premium experience.
+18. No silent dependence on paid services when the current project is on free plans.
+
+Every new table, bucket, Edge Function, trigger, queue, index, listener, cache, provider and scheduled job must have an identifiable purpose, measurable benefit, owner and maintenance strategy.
+
+---
+
+# PART II — COMPLETE REPOSITORY AND ARCHITECTURE DISCOVERY
+
+## 3. Audit the entire application and backend
+
+Perform a repository-wide audit covering every relevant directory, module and application layer.
+
+At minimum inspect:
+
+- Authentication and onboarding.
+- Profiles and profile privacy.
+- Friends and connections.
+- Followers and following.
+- Home feed.
+- Posts and content creation.
+- Comments and replies.
+- Likes and reactions.
+- Search and discovery.
+- Messaging and conversations.
+- Calls and call signaling.
+- Vibes and Stories.
+- Sparks and Reels.
+- Events.
+- Polls and questions.
+- Notifications.
+- Coins and rewards.
+- Gifts and boosts.
+- Creator monetization.
+- Advertising.
+- Marketplace functionality.
+- Verification.
+- Moderation.
+- Administration.
+- Analytics.
+- Media and Storage.
+- Shared application services.
+- Hooks and contexts.
+- Background execution.
+- Scheduled operations.
+- External APIs.
+- Database schemas.
+- Firebase security rules.
+- Supabase RLS policies.
+- Database indexes.
+- Environment configuration.
+- CI/CD workflows.
+- Deployment and release configuration.
+
+Inspect both the user-facing code and the underlying backend implementation.
+
+Do not rely on filenames or comments alone. Trace important operations end to end:
+
+**UI interaction → application service → identity verification → authorization → database operation → event generation → background processing → result delivery → user-visible state.**
+
+For each discovered capability, determine:
+
+- Whether it exists.
+- Whether it works.
+- Whether its implementation is complete.
+- Which backend it uses.
+- Which backend should own it.
+- Whether it requires trusted server-side processing.
+- Whether it depends on Firebase Cloud Functions.
+- Whether it works under current plan restrictions.
+- Whether it has security and privacy enforcement.
+- Whether it has retry and recovery behavior.
+- Whether its usage is efficient.
+- Whether it introduces duplication.
+- Whether it can be safely deployed.
+
+Classify findings as:
+
+- Working and verified.
+- Working but inefficient.
+- Partially implemented.
+- Broken.
+- Missing.
+- Duplicated.
+- Unused.
+- Insecure.
+- Incompatible with current plan.
+- Requires external infrastructure.
+- Requires owner approval.
+
+Deliver a dependency map and risk assessment before making major changes.
+
+---
+
+# PART III — UNIFIED FIREBASE AND SUPABASE ARCHITECTURE
+
+## 4. Establish clear responsibility and data ownership
+
+Firebase and Supabase must operate as coordinated infrastructure providers, not competing application backends.
+
+### Firebase responsibilities
+
+Preserve and use existing Firebase capabilities where appropriate:
+
+- Firebase Authentication.
+- Email/password authentication.
+- Google authentication.
+- Phone authentication and SMS OTP.
+- Email verification.
+- Multi-factor authentication.
+- Firestore.
+- Realtime Database.
+- Firebase Cloud Messaging.
+- Firebase Analytics.
+- Firebase Crashlytics.
+- Firebase Hosting.
+- Existing Firebase services and integrations.
+
+### Supabase responsibilities
+
+Evaluate and use Supabase capabilities where they provide measurable architectural benefits:
+
+- Supabase Storage.
+- PostgreSQL.
+- Supabase Edge Functions.
+- Supabase Realtime.
+- Row Level Security.
+- Database constraints.
+- Database transactions.
+- PostgreSQL functions.
+- Database triggers.
+- Webhooks.
+- Scheduled processing.
+- Queues.
+- Signed URLs.
+- Storage policies.
+- Relational queries.
+- Full-text search where justified.
+- Secure server-side operations.
+- Media lifecycle processing.
+- Operational and financial reporting.
+- Suitable administrative workflows.
+
+### Data ownership matrix
+
+Create an explicit ownership matrix covering every major domain.
+
+For every domain, identify:
+
+| Requirement | Definition |
+|---|---|
+| Data owner | Authoritative backend |
+| Read interface | Service or API used by the application |
+| Write interface | Approved mutation path |
+| Authorization | How access is validated |
+| Event producer | Component that emits relevant events |
+| Event consumers | Systems that process those events |
+| Cache owner | Cache strategy and invalidation authority |
+| Retention | Data lifecycle policy |
+| Recovery | Backup and recovery mechanism |
+| Migration | Approved migration strategy |
+
+Suggested initial ownership, subject to codebase verification:
+
+| Domain | Initial authoritative system |
+|---|---|
+| User identity | Firebase Authentication |
+| Social profiles and relationships | Existing Firestore architecture |
+| Posts and comments | Existing Firestore architecture |
+| Feed data | Existing feed architecture |
+| Messaging metadata | Existing Firestore architecture |
+| Presence | Existing Realtime Database architecture |
+| Push delivery | Firebase Cloud Messaging |
+| Media binaries | Supabase Storage |
+| Media metadata | Existing authoritative application database initially |
+| Server-side orchestration | Appropriate Edge Functions or existing trusted services |
+| Selected relational workloads | Supabase PostgreSQL after approval |
+| Financial ledger | One explicitly designated authoritative transactional system |
+
+Do not implement this matrix mechanically. Inspect the actual architecture and explain justified exceptions.
+
+### Cross-backend interaction
+
+Build modular, reusable backend adapters.
+
+UI components must not become directly coupled to multiple database SDKs for the same business operation.
+
+The application should call stable Arvdoul service interfaces. Backend-specific implementation details should remain behind those interfaces.
+
+Avoid creating a new abstraction layer for every individual database call. Introduce abstractions where they improve ownership, maintainability, testability or provider isolation.
+
+---
+
+# PART IV — FIREBASE SPARK AND SUPABASE FREE COMPATIBILITY
+
+## 5. Eliminate unsupported backend dependencies
+
+Arvdoul currently uses Firebase Spark.
+
+Audit every existing or planned operation that depends on:
+
+- Cloud Functions.
+- Firestore triggers.
+- Scheduled functions.
+- Callable functions.
+- Backend webhooks.
+- Trusted FCM sending.
+- Background workers.
+- Server-side validation.
+- Administrative operations.
+- Media processing.
+- Scheduled cleanup.
+- Search indexing.
+- Payment processing.
+- Financial settlement.
+
+Classify each dependency:
+
+1. Works within current Firebase Spark capabilities.
+2. Requires Firebase Blaze.
+3. Can be implemented through Supabase Edge Functions.
+4. Can use an existing Firebase capability without Cloud Functions.
+5. Requires an external provider or worker.
+6. Requires a different event-processing design.
+7. Should remain in its existing implementation.
+8. Cannot be delivered reliably under the current free-plan constraints.
+
+Verify current official pricing and feature restrictions before making plan-related decisions. Do not rely on outdated quota assumptions.
+
+### Execution architecture
+
+Every backend-dependent operation must define:
+
+- Trusted execution environment.
+- Authentication.
+- Authorization.
+- Input validation.
+- Source of truth.
+- Idempotency.
+- Event or operation identifier.
+- Retry strategy.
+- Timeout behavior.
+- Failure classification.
+- Recovery behavior.
+- Logging.
+- Monitoring.
+- Deployment requirements.
+
+Do not depend on a user's browser or application remaining open to complete critical operations.
+
+Do not trust the client to calculate privileged financial results, determine administrative access or authorize sensitive changes.
+
+### No Cloud Functions on Spark
+
+Supabase Edge Functions can replace suitable Firebase Cloud Function workloads, but they are not automatic replacements for every Firebase trigger.
+
+Firestore document changes do not automatically invoke Supabase Edge Functions.
+
+For every existing trigger-dependent process, identify the real initiating mechanism and design a reliable replacement.
+
+Possible patterns to evaluate include:
+
+- Trusted API orchestration.
+- Durable outbox processing.
+- Explicit event dispatch.
+- Scheduled reconciliation.
+- Server-side Firestore REST operations.
+- Supabase queues.
+- Approved external workers.
+- Existing Firebase capabilities that do not require Cloud Functions.
+
+Choose the design based on the actual operation and its consistency requirements.
+
+Never use client-only dispatch as the sole reliability mechanism for critical financial, security or administrative workflows.
+
+---
+
+# PART V — CROSS-BACKEND CONSISTENCY AND DISTRIBUTED OPERATIONS
+
+## 6. Implement a formal consistency protocol
+
+Firebase and Supabase do not participate in a shared atomic transaction.
+
+A successful write in one provider does not guarantee that a related operation in the other provider succeeds.
+
+Treat cross-backend consistency as a core architectural concern.
+
+### Transactional outbox and inbox
+
+Where applicable, implement:
+
+- Transactional outbox records.
+- Durable inbox records.
+- Stable event IDs.
+- Idempotency keys.
+- Event schema versions.
+- Producer identifiers.
+- Aggregate identifiers.
+- Event occurrence timestamps.
+- Processing timestamps.
+- Consumer acknowledgements.
+- Attempt counters.
+- Retry schedules.
+- Dead-letter handling.
+- Replay support.
+- Reconciliation.
+
+Use at-least-once delivery with idempotent consumers where exactly-once processing cannot be guaranteed.
+
+Do not claim exactly-once delivery merely because duplicate checks exist.
+
+### Define event contracts
+
+Each cross-backend event should have an explicit contract containing the relevant fields, such as:
+
+- Event ID.
+- Event type.
+- Schema version.
+- Actor UID.
+- Aggregate type.
+- Aggregate ID.
+- Recipient or target where applicable.
+- Operation ID.
+- Occurrence time.
+- Correlation ID.
+- Idempotency key.
+- Non-sensitive metadata.
+- Processing state.
+
+Do not put secrets, sensitive personal information or unnecessary private content in event payloads.
+
+### Partial failure handling
+
+For every cross-provider operation, define what happens when:
+
+- The first write succeeds and the second fails.
+- A request times out after the remote write succeeded.
+- An acknowledgement is lost.
+- An event is delivered more than once.
+- Events arrive out of order.
+- An operation is retried after an application restart.
+- The receiving system is temporarily unavailable.
+- A user is deleted during processing.
+- A schema version changes during deployment.
+
+Use durable operation state machines and compensating actions where necessary.
+
+Do not assume distributed transactions exist between Firestore and PostgreSQL.
+
+### Critical event dispatch without Firebase Cloud Functions
+
+Design a genuinely recoverable processing mechanism.
+
+For operations that originate in Firestore, determine how the event will be discovered and processed without a Firebase trigger.
+
+Consider the reliability of:
+
+- Server-orchestrated operations.
+- Durable outbox records.
+- Explicit dispatch.
+- Polling and reconciliation.
+- Scheduled workers.
+- Supabase queue mechanisms.
+- External processing services.
+
+Where an operation spans both databases, define the recovery path for every partial-success state.
+
+An outbox must be discoverable and recoverable even if the originating client closes immediately after submission.
+
+The agent must document which events can tolerate delayed processing and which require stronger execution guarantees.
+
+---
+
+# PART VI — IDENTITY, AUTHENTICATION AND AUTHORIZATION
+
+## 7. Preserve Firebase Authentication
+
+Firebase Authentication remains Arvdoul's sole authentication authority.
+
+Preserve:
+
+- Email/password login.
+- Google login.
+- Phone-number login and verification.
+- SMS OTP.
+- reCAPTCHA.
+- Email verification.
+- Password setup.
+- MFA.
+- Session persistence.
+- Account recovery.
+- Existing onboarding.
+- Existing Firebase UID relationships.
+
+Do not introduce a second account system in Supabase.
+
+### Firebase-to-Supabase integration
+
+Implement and independently test the identity bridge.
+
+Supabase's native Firebase integration has specific JWT claim requirements. Do not assume Firebase tokens satisfy every requirement automatically.
+
+Investigate the currently supported integration and its exact configuration.
+
+Establish:
+
+- Firebase UID mapping.
+- Token issuer validation.
+- Audience validation.
+- Signature verification.
+- Expiration validation.
+- Refresh handling.
+- Account-disabled behavior.
+- Token revocation considerations.
+- Required claims.
+- Administrative role separation.
+- RLS compatibility.
+- Storage authorization.
+- PostgreSQL authorization.
+- Realtime authorization.
+- Edge Function authorization.
+
+Firebase UID remains the universal user identifier.
+
+Do not assume that verifying a Firebase token inside an Edge Function automatically authorizes that identity to use the Supabase client interfaces, Storage, Database or Realtime.
+
+Test each access path separately.
+
+Do not implement undocumented custom JWT signing or a custom claim mechanism that depends on unavailable Firebase capabilities.
+
+If direct RLS authorization cannot be securely established, use a properly authenticated server-side access layer rather than broadening client permissions.
+
+Never trust a client-provided UID field as proof of identity.
+
+### Required identity tests
+
+- Firebase authentication succeeds but Supabase authentication fails.
+- Token expires during an upload.
+- User account is disabled while the application session remains active.
+- User switches accounts on one device.
+- User loses administrative privileges.
+- Attacker modifies a UID field.
+- Forged or modified token is submitted.
+- Expired signed URL is reused.
+- User signs out while a request is in progress.
+- User is deleted while asynchronous operations remain pending.
+
+### Phone OTP
+
+Preserve Firebase Phone Auth and existing reCAPTCHA protection.
+
+Audit production SMS billing restrictions and document the current Firebase Spark limitations.
+
+Do not silently migrate SMS verification to Supabase or introduce a second OTP flow.
+
+Document the requirements for quotas, SMS abuse protection, resend cooldowns, international phone formatting, billing alerts and deployment.
+
+---
+
+# PART VII — SUPABASE STORAGE AND COMPLETE MEDIA INFRASTRUCTURE
+
+## 8. Discover and implement the complete Storage architecture
+
+Inspect every media type, document type, upload service and media consumer in the codebase.
+
+Determine all required buckets yourself.
+
+The existing nine private buckets should be inspected and reused where appropriate:
+
+- `avatars`
+- `post-images`
+- `post-videos`
+- `vibes-media`
+- `sparks-media`
+- `audio-media`
+- `chat-attachments`
+- `verification-documents`
+- `moderation-evidence`
+
+Do not create duplicate buckets merely because a bucket is listed here.
+
+Create additional buckets only when a concrete product or security requirement justifies them.
+
+If the existing buckets are incomplete or incorrectly configured, correct them through version-controlled infrastructure changes.
+
+### Storage security
+
+Implement bucket-specific RLS and least-privilege access.
+
+Enforce:
+
+- Owner-based uploads.
+- UID-based storage ownership.
+- Profile visibility.
+- Post visibility.
+- Friends-only access where applicable.
+- Story audience restrictions.
+- Conversation participant authorization.
+- Moderation permissions.
+- Verification staff permissions.
+- Approved administrative access.
+- File size restrictions.
+- MIME validation.
+- Content-type validation.
+- Secure object naming.
+- Controlled overwriting.
+- Controlled deletion.
+- Signed URL expiration.
+- Private media authorization.
+
+Never make verification documents, moderation evidence or private attachments public to avoid authorization problems.
+
+### Media metadata
+
+Keep binary files separate from application metadata.
+
+Store the binary media in Supabase Storage.
+
+Keep authoritative media metadata in the designated application database.
+
+Metadata may include:
+
+- Creator UID.
+- Bucket.
+- Object path.
+- Media type.
+- MIME type.
+- File size.
+- Dimensions.
+- Duration.
+- Thumbnail references.
+- Processing state.
+- Visibility.
+- Moderation status.
+- Related content ID.
+- Creation time.
+- Deletion state.
+
+Avoid unnecessary metadata duplication between Firebase and PostgreSQL.
+
+### Existing content compatibility
+
+Preserve all existing media and references.
+
+Do not require users to re-upload previously published content.
+
+Support migration through compatible references, controlled migration manifests and recovery procedures.
+
+Reconcile the existing 100 MB video allowance with the current 50 MiB Supabase video bucket limit.
+
+Do not silently reduce supported upload limits.
+
+Account for project-wide Storage and bandwidth limits rather than treating every bucket as having its own independent quota.
+
+---
+
+# PART VIII — MEDIA PROCESSING, DELIVERY AND BANDWIDTH ECONOMICS
+
+## 9. Build a complete media delivery architecture
+
+Storage alone is not a media delivery system.
+
+Arvdoul's Home, Sparks, Vibes, Profiles, Posts and Chats need a media pipeline optimized for responsiveness, quality and bandwidth.
+
+Inspect and implement where justified:
+
+- Original media preservation.
+- Responsive image variants.
+- Thumbnail generation.
+- Image compression.
+- Modern image formats.
+- Video metadata extraction.
+- Video poster generation.
+- Audio metadata extraction.
+- Video transcoding.
+- Adaptive bitrate streaming where justified.
+- Audio processing.
+- Media moderation.
+- Processing queues.
+- Processing status.
+- Failed-processing recovery.
+- CDN strategy.
+- Cache-control.
+- Private media delivery.
+- Signed URL renewal.
+- Range requests.
+- Streaming compatibility.
+- Media expiration.
+- Lifecycle cleanup.
+
+### Processing architecture
+
+Do not assume Supabase Edge Functions are suitable for CPU-intensive or long-running video transcoding.
+
+Evaluate whether media processing should use:
+
+- Existing application services.
+- Supabase Edge Functions for lightweight orchestration.
+- Dedicated workers.
+- An external media-processing provider.
+- A hybrid architecture.
+
+Use a provider-neutral media-processing interface so processing infrastructure can evolve without rewriting the entire application.
+
+### Media performance requirements
+
+- Do not load original images for every feed preview.
+- Do not preload every Sparks video.
+- Do not download every chat attachment automatically.
+- Do not repeatedly regenerate identical thumbnails.
+- Do not serve expired Vibes media.
+- Avoid unnecessary media transformations.
+- Support interrupted uploads.
+- Prevent duplicate processing.
+- Preserve original files where required.
+- Respect Data Saver settings.
+- Respect network conditions.
+- Support lower-end Android devices.
+- Measure delivery cost and latency.
+
+Track storage, processing, egress and CDN costs separately.
+
+---
+
+# PART IX — NOTIFICATIONS AND COMPLETE EVENT COVERAGE
+
+## 10. Discover every notification-producing event
+
+Notifications are a consequence of Arvdoul's product-wide event architecture. They are not merely a standalone feature.
+
+Inspect every existing module, user action, transaction, system event and administrative workflow to discover notification requirements.
+
+Do not assume the list below is exhaustive.
+
+### Social interactions
+
+- Post likes.
+- Post comments.
+- Comment replies.
+- Comment likes.
+- Reactions.
+- Mentions.
+- Tags.
+- Post sharing.
+- Relevant profile interactions.
+- Friend requests.
+- Friend acceptance.
+- New followers.
+- Connection status changes.
+
+### Messaging
+
+- Direct messages.
+- Group messages.
+- Message replies.
+- Mentions.
+- Conversation invitations.
+- Incoming calls.
+- Missed calls.
+- Relevant call state changes.
+- Group conversation activity.
+
+### Vibes and Sparks
+
+- Story replies.
+- Story reactions.
+- Story mentions.
+- Sparks likes.
+- Sparks comments.
+- Sparks replies.
+- Creator interactions.
+- Relevant audience interactions.
+
+### Content and community
+
+- Poll activity where notification is appropriate.
+- Question answers.
+- Event invitations.
+- Event reminders.
+- Event changes.
+- Community activity.
+- Community announcements.
+- Relevant content status changes.
+
+### Financial and monetization activity
+
+- Gifts.
+- Coin purchases.
+- Relevant coin transactions.
+- Reward credits.
+- Boost status.
+- Creator earnings.
+- Withdrawal requests.
+- Withdrawal completion or failure.
+- Marketplace activity.
+- Advertiser deposits.
+- Campaign status.
+- Relevant advertiser activity.
+
+### Trust, safety and account operations
+
+- Verification submission.
+- Verification results.
+- Moderation decisions.
+- Content removal.
+- Account restrictions.
+- Appeals.
+- Security alerts.
+- Administrative announcements.
+- Relevant support updates.
+
+The agent must discover any additional notification-producing features from the actual codebase.
+
+Do not generate notifications for every database write. Apply product rules, preferences, privacy and anti-spam requirements.
+
+### Separate notification responsibilities
+
+Keep these responsibilities distinct:
+
+1. Event creation.
+2. Recipient resolution.
+3. Notification preference evaluation.
+4. Notification record creation.
+5. In-app notification updates.
+6. Push submission.
+7. Device token lifecycle.
+8. Read/unread synchronization.
+9. Navigation and deep linking.
+10. Delivery tracking.
+11. Retry and recovery.
+
+Keep one authoritative notification-record system unless an approved migration is justified.
+
+Use FCM for push delivery.
+
+Use Supabase Edge Functions or another suitable trusted execution environment for server-side notification processing where appropriate.
+
+Use Supabase Realtime selectively for live in-app updates.
+
+### Notification reliability
+
+Implement:
+
+- Durable event processing.
+- Correct recipients.
+- Correct actor identity.
+- Correct content references.
+- Self-notification prevention.
+- Block and mute enforcement.
+- Privacy-aware message previews.
+- Notification preferences.
+- Multi-device support.
+- Invalid-token cleanup.
+- Foreground handling.
+- Background handling.
+- Terminated-app handling.
+- Correct deep links.
+- Grouping.
+- Read/unread synchronization.
+- Duplicate prevention.
+- Retry handling.
+- Failed-event recovery.
+- Delivery-state observability.
+
+Distinguish:
+
+- Event created.
+- Notification record persisted.
+- Push submission attempted.
+- FCM accepted the submission.
+- Device delivery where observable.
+- User interaction where observable.
+
+Do not falsely report that a user saw a notification merely because FCM accepted a message.
+
+A successful like, comment, friend request or message must not depend on the recipient being online for the notification event to be generated.
+
+---
+
+# PART X — REALTIME INFRASTRUCTURE
+
+## 11. Audit every live-update feature
+
+Inspect all features that require immediate or near-immediate updates.
+
+Include:
+
+- Notifications.
+- Direct messaging.
+- Group messaging.
+- Typing indicators.
+- Online status.
+- Offline status.
+- Delivery state.
+- Read receipts.
+- Conversation updates.
+- Live reactions.
+- Engagement counts.
+- Friend request status.
+- Connection status.
+- Vibes interactions.
+- Sparks interactions.
+- Call signaling and status.
+- Administrative updates.
+- Any additional realtime feature discovered.
+
+### Firebase Realtime Database
+
+Preserve and optimize existing RTDB presence.
+
+Inspect:
+
+- Presence initialization.
+- Connection state.
+- Disconnect handling.
+- Multi-device presence.
+- Stale state.
+- Heartbeat frequency.
+- Listener lifecycle.
+- Reconnection.
+- Unnecessary writes.
+- Security rules.
+
+### Supabase Realtime
+
+Evaluate:
+
+- Postgres Changes.
+- Broadcast.
+- Presence.
+- Private channels.
+- Channel authorization.
+- Subscription scope.
+- Connection limits.
+- Message consumption.
+- Event ordering.
+- Reconnection.
+- Duplicate delivery.
+- Listener cleanup.
+
+Assign one realtime authority to each feature.
+
+Do not maintain duplicate listeners to the same source unless there is a documented reason.
+
+Transient events should not automatically become permanent database records.
+
+Measure actual realtime performance and resource usage.
+
+---
+
+# PART XI — COMPLETE PRODUCT-WIDE BACKEND CAPABILITY AUDIT
+
+## 12. Inspect every feature for missing server-side capabilities
+
+Audit every domain discovered in the repository, including at least the following.
+
+### Authentication and account lifecycle
+
+- Account provisioning.
+- Profile initialization.
+- Account recovery.
+- Session management.
+- Device management.
+- Security alerts.
+- Identity verification.
+- Account deletion.
+- Data export.
+- Privacy settings.
+
+### Profiles and relationships
+
+- Profile privacy.
+- Friend requests.
+- Friendship acceptance.
+- Follow relationships.
+- Blocking.
+- Profile visibility.
+- Creator eligibility.
+- XP progression.
+- Levels and ranks.
+- Account restrictions.
+- Profile statistics.
+
+### Feed and content
+
+- Feed ranking.
+- Visibility enforcement.
+- Post creation.
+- Post editing.
+- Deletion.
+- Reactions.
+- Comments.
+- Mentions.
+- Polls.
+- Questions.
+- Events.
+- Link previews.
+- Media processing.
+- Content reporting.
+
+### Messaging
+
+- Message authorization.
+- Conversation membership.
+- Attachments.
+- Read receipts.
+- Delivery states.
+- Retention.
+- Reporting.
+- Blocking.
+- Call signaling dependencies.
+- Notification processing.
+
+### Vibes and Sparks
+
+- Media uploads.
+- Audience enforcement.
+- Expiration.
+- Video publication.
+- Moderation.
+- Engagement.
+- Creator analytics.
+- Reporting.
+- Processing recovery.
+
+### Economy and rewards
+
+- Coin ledger.
+- Reward eligibility.
+- Gifts.
+- Boosts.
+- Creator earnings.
+- Purchase validation.
+- Withdrawal eligibility.
+- Settlement.
+- Reconciliation.
+- Fraud prevention.
+
+### Advertising and monetization
+
+- Campaign creation.
+- Advertiser authorization.
+- Campaign eligibility.
+- Ad delivery.
+- Impression recording.
+- Click recording.
+- Frequency caps.
+- Budget enforcement.
+- Billing.
+- Deposits.
+- Reporting.
+- Fraud detection.
+- Creator collaborations.
+
+### Marketplace and events
+
+Where implemented, inspect:
+
+- Listings.
+- Purchases.
+- Orders.
+- Payments.
+- Refunds.
+- Reservations.
+- Booking workflows.
+- Transaction state.
+- Event participation.
+- Invitations.
+- Ticketing.
+
+### Moderation and administration
+
+- Reports.
+- Review queues.
+- Enforcement.
+- Appeals.
+- Restricted accounts.
+- Audit logs.
+- Administrative actions.
+- Evidence access.
+- Permission management.
+- Operational dashboards.
+
+For every discovered capability, identify whether its current implementation is sufficient or whether trusted backend execution, improved authorization, reliable event processing or another infrastructure capability is needed.
+
+Do not invent features or create infrastructure for hypothetical functionality that has no product or codebase justification.
+
+---
+
+# PART XII — POSTGRESQL AND SUPABASE DATABASE OPTIMIZATION
+
+## 13. Optimize PostgreSQL before expanding database responsibilities
+
+Supabase must not become another inefficient backend.
+
+Inspect existing tables, queries, constraints, indexes, functions, triggers, RLS policies and connection behavior.
+
+Do not migrate Firestore data into PostgreSQL merely because PostgreSQL supports relational queries.
+
+### Schema design
+
+Review:
+
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Check constraints.
+- Appropriate data types.
+- Nullability.
+- Referential integrity.
+- Transaction boundaries.
+- Data lifecycle rules.
+- Migration strategy.
+- Naming consistency.
+
+Avoid redundant records and unnecessary denormalization.
+
+### Indexing
+
+Evaluate:
+
+- B-tree indexes.
+- Composite indexes.
+- Partial indexes.
+- Unique indexes.
+- GIN indexes where appropriate.
+- Foreign-key indexes.
+- Query-specific indexes.
+- Index selectivity.
+- Write overhead.
+
+Use actual query plans to justify indexes.
+
+Do not index every column indiscriminately.
+
+### Query optimization
+
+Inspect:
+
+- Sequential scans.
+- N+1 queries.
+- Repeated queries.
+- Over-fetching.
+- Unnecessary joins.
+- Unbounded result sets.
+- Missing pagination.
+- Inefficient sorting.
+- Expensive aggregates.
+- Repeated round trips.
+- Excessive JSON processing.
+
+Use EXPLAIN and EXPLAIN ANALYZE where appropriate.
+
+Use keyset pagination for large datasets where justified.
+
+Avoid loading entire tables into application memory.
+
+### Transactions and connections
+
+Inspect:
+
+- Connection limits.
+- Pooling.
+- Transaction duration.
+- Lock contention.
+- Deadlocks.
+- Long-running queries.
+- Concurrent writes.
+- Isolation level.
+- Atomic operations.
+- Retry behavior.
+
+Do not hold a database transaction open while making unrelated network calls.
+
+### Database functions and triggers
+
+Use functions and triggers only where they provide a clear advantage.
+
+Potential uses include:
+
+- Atomic operations.
+- Data integrity.
+- Derived-data maintenance.
+- Transactional processing.
+- Restricted database operations.
+
+Avoid hidden business logic and excessive trigger chains.
+
+Review function privileges and secure `search_path` settings.
+
+### RLS optimization
+
+Review every exposed table and Storage bucket.
+
+Implement least-privilege authorization.
+
+Avoid expensive policy subqueries.
+
+Index policy predicates where appropriate.
+
+Avoid broad policies that allow all authenticated users to access every record.
+
+Test unauthorized access.
+
+### Realtime and Edge Function optimization
+
+Avoid unnecessary channel creation, broad subscriptions and repeated queries.
+
+Optimize Edge Functions by:
+
+- Validating input early.
+- Minimizing database round trips.
+- Reusing shared code appropriately.
+- Limiting concurrency.
+- Applying execution timeouts.
+- Using bounded retries.
+- Using idempotency keys.
+- Avoiding unsuitable long-running work.
+- Keeping secrets isolated.
+- Monitoring invocation and execution costs.
+
+Do not create one Edge Function for every trivial action if a reusable, secure service is more appropriate.
+
+---
+
+# PART XIII — FIREBASE PERFORMANCE AND COST OPTIMIZATION
+
+## 14. Optimize existing Firebase services
+
+Do not focus exclusively on Supabase.
+
+### Firestore
+
+Audit:
+
+- Query efficiency.
+- Composite indexes.
+- Security rules.
+- Pagination.
+- Read amplification.
+- Write amplification.
+- Listener count.
+- Repeated document reads.
+- Aggregation patterns.
+- Denormalization.
+- Cache behavior.
+- Offline persistence.
+- Transaction usage.
+- Batch writes.
+- Document size.
+- Hotspots.
+- Unnecessary listeners.
+
+### Realtime Database
+
+Audit:
+
+- Presence writes.
+- Connection state.
+- Listener scope.
+- Data structure.
+- Security rules.
+- Synchronization frequency.
+- Stale-state cleanup.
+- Network consumption.
+
+### Authentication
+
+Audit:
+
+- Token refresh.
+- Session persistence.
+- Account provisioning.
+- Error handling.
+- MFA.
+- OTP restrictions.
+- Rate limits.
+- Abuse prevention.
+
+### FCM
+
+Audit:
+
+- Token lifecycle.
+- Device registration.
+- Token refresh.
+- Invalid-token removal.
+- Payload size.
+- Foreground handling.
+- Background handling.
+- Notification channels.
+- Deep links.
+- Android notification permissions.
+
+### Read/write efficiency
+
+Investigate operations responsible for excessive backend traffic.
+
+Pay particular attention to:
+
+- Feed requests.
+- Profiles and profile statistics.
+- Likes.
+- Comments.
+- Friends and connections.
+- Conversations.
+- Messages.
+- Notifications.
+- Search.
+- Counts.
+- Presence.
+- Queues.
+- Repeated UI subscriptions.
+
+Use caching and aggregation strategically, without compromising data correctness or privacy.
+
+---
+
+# PART XIV — SEARCH, INDEXING AND DISCOVERABILITY
+
+## 15. Treat search as a complete production subsystem
+
+Audit:
+
+- User discovery.
+- Profile search.
+- Post search.
+- Content indexing.
+- Search freshness.
+- Typo tolerance.
+- Name normalization.
+- Nigerian name variations.
+- Location normalization.
+- State and city matching.
+- Pagination.
+- Ranking.
+- Privacy filtering.
+- Blocking.
+- Visibility restrictions.
+- Search indexing failures.
+- Reindexing.
+- Deleted-content removal.
+- Sponsored result separation.
+
+Investigate existing cross-location discoverability defects, including the previously reported inability to discover users across Kaduna and Niger State.
+
+Do not assume the issue is a geographical limitation. Trace actual query filters, indexing, pagination, data visibility and security rules.
+
+Determine whether Firestore, PostgreSQL, a dedicated search provider or a combination is appropriate.
+
+Assign one search-indexing authority.
+
+If a separate search index is used, implement reliable indexing, deletion, retry and reconciliation mechanisms.
+
+Search results must always respect the authoritative access and privacy rules.
+
+Do not allow an index to expose private data simply because the search provider contains a copy.
+
+---
+
+# PART XV — OFFLINE-FIRST, CACHING AND SYNCHRONIZATION
+
+## 16. Establish coherent data synchronization
+
+Prevent Firebase and Supabase from developing competing copies or caches of the same authoritative data.
+
+For each domain, define:
+
+- Source of truth.
+- Local cache.
+- Cache namespace.
+- Cache expiration.
+- Invalidation strategy.
+- Optimistic update behavior.
+- Offline mutation queue.
+- Conflict resolution.
+- Retry behavior.
+- Synchronization state.
+- Account-switch behavior.
+
+### Required behavior
+
+- Preserve existing offline capability.
+- Recover failed writes.
+- Roll back incorrect optimistic updates.
+- Prevent duplicate mutations.
+- Invalidate stale data.
+- Prevent deleted records from reappearing.
+- Prevent cross-account cache leakage.
+- Clear or isolate private cached data during account changes.
+- Handle session expiration.
+- Synchronize metadata with actual Storage objects.
+- Recover interrupted uploads.
+- Avoid unnecessary background traffic.
+
+Implement cache-first or stale-while-revalidate behavior only where the data's privacy and consistency requirements permit it.
+
+Do not apply one simplistic global cache strategy to all Arvdoul features.
+
+### Cache correctness
+
+Distinguish:
+
+- Authoritative data.
+- Derived data.
+- Cached counts.
+- Temporary client state.
+- Realtime state.
+- Pending offline mutations.
+
+Cached values must never authorize financial operations, administrative operations, private access or irreversible changes.
+
+---
+
+# PART XVI — FINANCIAL LEDGER AND ECONOMIC INTEGRITY
+
+## 17. Protect all financial and monetization operations
+
+Financial workflows require stronger guarantees than ordinary social interactions.
+
+Do not move financial records casually between Firestore and PostgreSQL.
+
+Identify one authoritative transactional ledger.
+
+If an architectural migration is justified, require an explicit migration design, reconciliation plan, owner approval and rollback/recovery procedure.
+
+### Required financial controls
+
+- Immutable transaction records.
+- Atomic balance mutations.
+- Double-entry accounting where appropriate.
+- Unique transaction references.
+- Idempotent purchase processing.
+- Payment-provider webhook signature verification.
+- Replay protection.
+- Refunds and reversals.
+- Dispute handling.
+- Withdrawal state machines.
+- Settlement reconciliation.
+- Financial audit logs.
+- Concurrency protection.
+- Fraud detection.
+- Administrative approval.
+- Complete transaction traceability.
+
+### Separate financial categories
+
+Do not conflate:
+
+- Purchased coins.
+- Promotional coins.
+- Earned rewards.
+- Redeemable creator earnings.
+- Creator liabilities.
+- Advertiser prepaid balances.
+- Platform revenue.
+- Refund liabilities.
+- Payment processing fees.
+
+Maintain clear accounting semantics for each category.
+
+### Critical rules
+
+- Client-provided balances are never authoritative.
+- Cached balances cannot authorize withdrawals.
+- Financial retries cannot create duplicate transactions.
+- FCM delivery cannot determine transaction success.
+- Notifications cannot serve as financial evidence.
+- Administrative adjustments require authorization and audit trails.
+- Financial operations must remain recoverable after partial failures.
+
+Do not silently change existing coin rules, withdrawal thresholds, reward values, creator shares, advertising prices or monetization contracts.
+
+---
+
+# PART XVII — API GOVERNANCE, ABUSE PREVENTION AND PLATFORM INTEGRITY
+
+## 18. Harden every exposed interface
+
+A social platform must defend against automated abuse, not merely ordinary programming errors.
+
+Audit:
+
+- Authentication endpoints.
+- Upload endpoints.
+- Search endpoints.
+- Messaging endpoints.
+- Friend and follow operations.
+- Reaction and comment operations.
+- Notification operations.
+- Edge Functions.
+- Payment endpoints.
+- Advertising endpoints.
+- Administrative APIs.
+- External webhooks.
+
+### Security and abuse controls
+
+Implement appropriate:
+
+- Per-user rate limits.
+- Per-IP rate limits.
+- Per-device abuse signals.
+- Request validation.
+- Payload size limits.
+- Upload quotas.
+- Idempotency.
+- Replay protection.
+- Bot and spam protection.
+- Account takeover protection.
+- Suspicious activity detection.
+- Automated abuse escalation.
+- Emergency kill switches.
+
+Rate limits must be enforced in trusted infrastructure, not merely in React components.
+
+Do not use aggressive IP-based restrictions that unfairly block legitimate users sharing networks or using unreliable mobile connections.
+
+Consider unreliable network conditions when designing retry logic.
+
+Prevent automated abuse without making ordinary Nigerian mobile-network usage unnecessarily difficult.
+
+### Platform integrity
+
+Audit:
+
+- Fake accounts.
+- Spam.
+- Repeated content abuse.
+- Scraping.
+- Mass following.
+- Automated likes and comments.
+- Fraudulent gifts.
+- Fake advertising impressions.
+- Manipulated engagement.
+- Unauthorized account enumeration.
+- Invitation abuse.
+- Link abuse.
+- Malicious uploads.
+- Repeated failed verification attempts.
+
+Establish appropriate detection, reporting and enforcement mechanisms.
+
+---
+
+# PART XVIII — DATA GOVERNANCE, PRIVACY AND RETENTION
+
+## 19. Establish a complete data lifecycle policy
+
+Arvdoul handles profiles, private messages, financial records, identity documents, uploaded media and moderation evidence.
+
+Classify data:
+
+- Public.
+- Authenticated-user.
+- Friends-only.
+- Private-user.
+- Sensitive personal.
+- Financial.
+- Verification.
+- Moderation.
+- Administrative.
+- Operational.
+
+For every category, establish:
+
+- Authoritative storage.
+- Authorized readers.
+- Authorized writers.
+- Retention period.
+- Deletion process.
+- Backup policy.
+- Encryption requirements.
+- Audit requirements.
+- Export requirements.
+- Legal retention exceptions.
+
+### Lifecycle operations
+
+Implement:
+
+- Account deletion across both providers.
+- Data export.
+- Media deletion.
+- Record cleanup.
+- Retention enforcement.
+- Consent and privacy preferences where applicable.
+- Blocked-user access restrictions.
+- Data access auditing.
+- Cache invalidation.
+- Search-index deletion.
+- Orphaned object cleanup.
+- Pending job cancellation or safe completion.
+
+Deleting a Firestore profile must not leave Supabase media, PostgreSQL records, search indexes, cached content or private documents accessible indefinitely.
+
+Financial and legally required records may require retention after account deletion. Handle this through explicit retention rules and restricted access rather than indiscriminate deletion.
+
+Document applicable privacy and data-protection obligations for the jurisdictions Arvdoul serves. Obtain qualified legal review where necessary; do not claim legal compliance solely from technical implementation.
+
+---
+
+# PART XIX — MEDIA AND CONTENT SAFETY
+
+## 20. Establish content lifecycle and moderation integrity
+
+Inspect the full content lifecycle for posts, images, video, audio, messages, Vibes, Sparks, links and user-generated documents.
+
+Review:
+
+- Upload validation.
+- Content-type verification.
+- Malicious file handling.
+- File size limits.
+- Duplicate media.
+- Moderation state.
+- Publication eligibility.
+- Visibility.
+- User reporting.
+- Content removal.
+- Appeals.
+- Evidence retention.
+- Private evidence access.
+- Re-upload abuse.
+- Deleted-content behavior.
+- Media expiration.
+- Copyright or rights-related reporting where applicable.
+
+If automated AI moderation exists, audit its model provider, data handling, latency, confidence thresholds, failure behavior, abuse risks and cost.
+
+Automated moderation must not silently become an irreversible decision system without appropriate policy and appeal mechanisms.
+
+Do not send private user content to external AI providers without an approved privacy and data-processing design.
+
+---
+
+# PART XX — DISASTER RECOVERY AND BUSINESS CONTINUITY
+
+## 21. Implement verifiable backup and restoration procedures
+
+Define recovery plans for:
+
+- Firestore.
+- Realtime Database.
+- Supabase PostgreSQL.
+- Supabase Storage.
+- Media metadata.
+- Search indexes.
+- Edge Function configuration.
+- Secrets and environment configuration.
+- Application deployment artifacts.
+
+Evaluate current provider backup capabilities and limitations against the selected plans.
+
+Do not assume free-plan backups are sufficient.
+
+Where provider backups are unavailable or inadequate, identify what additional export, backup or paid infrastructure is required.
+
+### Recovery requirements
+
+- Database backup strategy.
+- Object-storage recovery strategy.
+- Recovery from accidental deletion.
+- Schema migration recovery.
+- Restoration testing.
+- Cross-backend reconciliation.
+- Credential recovery.
+- Environment reconstruction.
+- Incident response documentation.
+- Emergency access procedures.
+
+Define realistic:
+
+- Recovery Point Objective (RPO).
+- Recovery Time Objective (RTO).
+
+Obtain owner approval for the targets.
+
+A backup is not considered verified until a restoration test demonstrates that the data can actually be recovered.
+
+Test recovery of both data and the relationships between records and media objects.
+
+---
+
+# PART XXI — DEPLOYMENT, ENVIRONMENTS AND RELEASE ENGINEERING
+
+## 22. Establish safe development, staging and production environments
+
+Inspect the existing environment configuration.
+
+Establish appropriate isolation between development, testing, staging and production.
+
+Avoid accidental writes to production during development and automated tests.
+
+### Environment requirements
+
+Audit:
+
+- `.env`.
+- `.env.local`.
+- `.env.example`.
+- Firebase configuration.
+- Supabase configuration.
+- Edge Function secrets.
+- Build-time variables.
+- Android configuration.
+- CI/CD secrets.
+- Deployment configuration.
+
+Use safe environment templates.
+
+Never commit actual credentials.
+
+Do not print secrets in terminal logs, CI logs, screenshots, agent reports or generated files.
+
+Check frontend builds and Android packages for exposed privileged credentials.
+
+### Database migration discipline
+
+Version:
+
+- Supabase schemas.
+- Tables.
+- Constraints.
+- Indexes.
+- RLS policies.
+- Functions.
+- Triggers.
+- Storage policies.
+- Required configuration.
+
+Use reviewed, version-controlled migrations.
+
+Use expand-and-contract patterns for incompatible schema changes where appropriate.
+
+Preserve compatibility with existing application versions during rollout.
+
+Do not make undocumented manual production database changes.
+
+### Release strategy
+
+Implement:
+
+- Environment validation.
+- Pre-deployment checks.
+- Migration checks.
+- Configuration validation.
+- Automated smoke tests.
+- Health checks.
+- Backward compatibility.
+- Feature flags.
+- Gradual rollout.
+- Deployment monitoring.
+- Rollback or recovery procedures.
+
+Do not remove an existing Firebase integration merely because a Supabase replacement has been implemented.
+
+Do not deploy irreversible migrations or activate paid infrastructure without explicit owner approval.
+
+---
+
+# PART XXII — FEATURE FLAGS AND SAFE MIGRATION
+
+## 23. Prevent infrastructure migrations from breaking the platform
+
+Use feature flags and controlled rollout for major backend-dependent changes.
+
+Where appropriate:
+
+1. Introduce the compatible backend implementation.
+2. Deploy and verify the infrastructure.
+3. Integrate the existing service interface.
+4. Test using controlled accounts.
+5. Gradually enable the new path.
+6. Compare old and new behavior.
+7. Monitor errors, costs and performance.
+8. Retain rollback capability.
+9. Remove obsolete paths only after successful verification.
+
+Implement versioned backend contracts.
+
+Support older application versions where they remain in service.
+
+Avoid a big-bang migration.
+
+Do not perform destructive data migration while the existing application depends on the original structure.
+
+---
+
+# PART XXIII — OBSERVABILITY AND OPERATIONAL MANAGEMENT
+
+## 24. Establish end-to-end monitoring
+
+Arvdoul must be able to discover failures before users repeatedly report them.
+
+Monitor:
+
+- Authentication.
+- Token verification.
+- Database errors.
+- Database latency.
+- Unauthorized access.
+- Storage uploads.
+- Storage downloads.
+- Signed URL failures.
+- Edge Function errors.
+- Event queue failures.
+- Notification processing.
+- FCM submission errors.
+- Realtime disconnections.
+- Search failures.
+- Payment failures.
+- Ledger inconsistencies.
+- Media processing.
+- Scheduled jobs.
+- Quota consumption.
+- Application crashes.
+- Performance regressions.
+
+### Observability architecture
+
+Use:
+
+- Structured logs.
+- Correlation IDs.
+- Request IDs.
+- Event IDs.
+- Trace IDs where appropriate.
+- Error classification.
+- Processing-state tracking.
+- Retry visibility.
+- Health checks.
+- Usage dashboards.
+- Alerts.
+- Incident reports.
+
+Never log passwords, OTPs, access tokens, service keys, private messages or sensitive verification documents.
+
+Separate operational telemetry from user-facing analytics.
+
+Apply appropriate sampling and retention so monitoring does not itself become an uncontrolled cost.
+
+### Incident response
+
+Classify incident severity.
+
+Define escalation and recovery procedures for:
+
+- Authentication outage.
+- Data loss.
+- Unauthorized access.
+- Private media exposure.
+- Notification failure.
+- Payment inconsistency.
+- Backend outage.
+- Quota exhaustion.
+- Credential compromise.
+- Deployment regression.
+
+---
+
+# PART XXIV — THIRD-PARTY PROVIDER RESILIENCE
+
+## 25. Audit all external service dependencies
+
+Inspect all external APIs and integrations already used or planned.
+
+For each provider, identify:
+
+- Business purpose.
+- Data sent.
+- Credentials required.
+- Authentication method.
+- Availability dependency.
+- Rate limits.
+- Pricing.
+- Failure behavior.
+- Retry requirements.
+- Security implications.
+- Data retention.
+- Replacement options.
+
+Implement appropriate:
+
+- Timeouts.
+- Bounded retries.
+- Circuit breakers where justified.
+- Backoff.
+- Idempotency.
+- Error normalization.
+- Provider health monitoring.
+- Graceful degradation.
+- Fallback behavior.
+
+Do not let a failure in a noncritical external provider disable authentication, messaging, feed browsing or content creation.
+
+Do not invent a fallback that changes financial or privacy guarantees.
+
+External providers must be replaceable behind stable service interfaces where practical.
+
+---
+
+# PART XXV — SCHEDULED PROCESSING, QUEUES AND BACKGROUND JOBS
+
+## 26. Establish reliable background execution
+
+Inspect all existing and planned background tasks.
+
+This includes:
+
+- Notification processing.
+- Event delivery.
+- Media processing.
+- Expired Vibes cleanup.
+- Storage cleanup.
+- Search indexing.
+- Reconciliation.
+- Financial settlement.
+- Advertising accounting.
+- Moderation queues.
+- Scheduled reminders.
+- Data retention.
+- Account deletion.
+- Operational maintenance.
+
+For every task, define:
+
+- Trigger.
+- Schedule.
+- Source of work.
+- Queue or durable storage.
+- Execution limits.
+- Concurrency.
+- Idempotency.
+- Retry.
+- Timeout.
+- Failure state.
+- Dead-letter handling.
+- Monitoring.
+- Recovery.
+
+Evaluate Supabase queue capabilities and the current plan's limits before relying on them.
+
+Do not assume an Edge Function execution is an indefinitely running background worker.
+
+Do not use frequent polling where a more efficient event-driven design is available.
+
+Do not use in-memory Edge Function state as durable job storage.
+
+Use scheduled work only where it has a defined operational requirement.
+
+---
+
+# PART XXVI — FINANCIAL REPORTING, ANALYTICS AND DATA WAREHOUSING
+
+## 27. Separate operational records from analytical workloads
+
+Avoid putting every reporting query against production application data.
+
+Evaluate PostgreSQL for:
+
+- Advertising analytics.
+- Financial reconciliation.
+- Creator reporting.
+- Marketplace reporting.
+- Operational dashboards.
+- Aggregated business intelligence.
+
+Consider whether a reporting projection, aggregate table or separate analytical store is justified.
+
+Requirements:
+
+- Clear source records.
+- Reproducible calculations.
+- Correct time boundaries.
+- Timezone awareness.
+- Idempotent aggregation.
+- Reconciliation against authoritative data.
+- Retention and deletion policy.
+- Access restrictions.
+- Query-cost monitoring.
+
+Do not use analytics aggregates to authorize financial operations.
+
+Do not introduce a separate analytics database without a real workload and cost justification.
+
+---
+
+# PART XXVII — LOCALIZATION, TIME, CURRENCIES AND REGIONAL CORRECTNESS
+
+## 28. Audit regional data handling
+
+Arvdoul must handle users, transactions, events, content and phone numbers from different locations correctly.
+
+Inspect:
+
+- Phone number normalization.
+- Country codes.
+- Locale.
+- Language.
+- Timezones.
+- Date formatting.
+- Currency formatting.
+- Currency precision.
+- Decimal handling.
+- Regional search.
+- Location normalization.
+- State and city data.
+- Event timing.
+- Notification scheduling.
+- Expiration timestamps.
+
+Use UTC for stored timestamps where appropriate and perform explicit timezone conversion for display and scheduling.
+
+Do not confuse device timezone, server timezone and the user's preferred timezone.
+
+Use integer minor units or an appropriately precise decimal representation for financial values. Never use floating-point arithmetic for authoritative financial balances.
+
+Support Nigerian phone numbers and other intended international formats correctly.
+
+Test daylight-saving transitions and date-boundary behavior where users or services operate in regions that observe them.
+
+---
+
+# PART XXVIII — MOBILE AND DEVICE LIFECYCLE RELIABILITY
+
+## 29. Validate Android-specific backend behavior
+
+Arvdoul's Android application must continue working when the application is:
+
+- Foregrounded.
+- Backgrounded.
+- Suspended.
+- Terminated.
+- Restarted.
+- Offline.
+- Connected through unreliable mobile networks.
+- Running under battery restrictions.
+- Switching between Wi-Fi and mobile data.
+- Reconnecting after losing connectivity.
+- Using multiple devices for the same account.
+
+Inspect:
+
+- Firebase Android configuration.
+- FCM setup.
+- Notification permissions.
+- Notification channels.
+- Background notification behavior.
+- Deep links.
+- File upload handling.
+- Upload cancellation.
+- Session persistence.
+- Network security.
+- Crash reporting.
+- Device tokens.
+- Application lifecycle handling.
+
+Do not depend on Android background execution remaining alive indefinitely.
+
+Use push notifications for appropriate user-visible delivery and durable backend records for business events.
+
+Test Android-specific foreground and background notification behavior independently.
+
+---
+
+# PART XXIX — PREMIUM USER EXPERIENCE AND PERFORMANCE
+
+## 30. Protect the Arvdoul product experience
+
+Backend changes must improve the application without degrading the existing design, usability or performance.
+
+Preserve Arvdoul's design system:
+
+- Dark background: `#03071B`.
+- Light background: `#F6F8FC`.
+- Dark glass: `rgba(255,255,255,.06)`.
+- Light glass: `rgba(255,255,255,.80)`.
+- Brand gradient: `#8B1EF3 → #4431F7 → #055BFB`.
+- Purple accent: `#C82BFF`.
+- Blue accent: `#0088FF`.
+- Inter.
+- JetBrains Mono.
+
+Maintain the Arvdoul Aether Glass direction:
+
+- Premium liquid glass.
+- Transparent surfaces.
+- Consistent blur.
+- No excessive glow.
+- Low-contrast dark surfaces without sacrificing legibility.
+- Clear visual hierarchy.
+- Lightweight layouts.
+- Smooth transitions.
+- Responsive design.
+- Accessibility.
+- Consistent loading, error and success states.
+
+### Performance requirements
+
+Optimize:
+
+- Initial application loading.
+- Home feed.
+- Profiles.
+- Search.
+- Messaging.
+- Conversation switching.
+- Vibes.
+- Sparks.
+- Notifications.
+- Engagement counts.
+- Friends and connections.
+- Media rendering.
+- Administrative screens.
+
+Implement where appropriate:
+
+- Skeleton states.
+- Optimistic updates.
+- Cache-first rendering.
+- Background synchronization.
+- Pagination.
+- Lazy loading.
+- Image resizing.
+- Request deduplication.
+- Stale-while-revalidate.
+- Retry interfaces.
+- Offline states.
+- Error boundaries.
+- Obsolete request cancellation.
+
+### Low-end Android support
+
+Measure and optimize:
+
+- Startup time.
+- Screen transition latency.
+- Memory usage.
+- Network requests.
+- Rendering.
+- Media decoding.
+- Battery use.
+- Realtime connections.
+- Cache size.
+- Background execution.
+
+Do not assume that more listeners, requests, animations or preload operations improve user experience.
+
+The application must remain responsive under unreliable network conditions and on lower-end Android devices.
+
+### Accessibility
+
+Audit:
+
+- Screen-reader support.
+- Touch target sizes.
+- Contrast.
+- Keyboard navigation.
+- Focus management.
+- Reduced-motion preferences.
+- Input validation.
+- Accessible error messages.
+- Semantic component structure.
+
+Premium design must not come at the expense of accessibility.
+
+---
+
+# PART XXX — PERFORMANCE BUDGETS AND SERVICE LEVEL OBJECTIVES
+
+## 31. Define measurable operational targets
+
+Establish baseline performance before optimization.
+
+Define realistic targets for:
+
+| Area | Required measurements |
+|---|---|
+| Authentication | Login and session-restoration latency |
+| Navigation | Warm screen transition latency |
+| Feed | First useful content latency |
+| Messaging | Message acknowledgement latency |
+| Notifications | Processing and push-submission latency |
+| Uploads | Success rate and completion time |
+| Search | Query latency and index freshness |
+| Realtime | Connection stability and recovery |
+| Database | Query latency and error rate |
+| Storage | Media startup and download latency |
+| Application | Crash-free sessions and memory use |
+
+Use p50, p95 and p99 where meaningful.
+
+Define:
+
+- Service-level indicators.
+- Service-level objectives.
+- Error budgets.
+- Availability objectives.
+- Latency objectives.
+- Alert thresholds.
+- Regression detection.
+- Performance budgets.
+- Load and concurrency tests.
+
+Do not invent impressive targets without baseline measurements.
+
+Establish targets based on real application behavior, expected usage and available infrastructure.
+
+---
+
+# PART XXXI — DISASTER RECOVERY AND BACKUP VERIFICATION
+
+## 32. Establish measurable recovery guarantees
+
+Define recovery strategy for:
+
+- Firestore.
+- Realtime Database.
+- PostgreSQL.
+- Storage objects.
+- Media metadata.
+- Search indexes.
+- Event queues.
+- Edge Function configuration.
+- Application configuration.
+- Secrets and deployment settings.
+
+Verify actual provider backup behavior and limitations under the current plans.
+
+Define RPO and RTO targets with owner approval.
+
+Implement:
+
+- Database backups.
+- Storage object recovery.
+- Migration recovery.
+- Accidental deletion recovery.
+- Cross-backend reconciliation.
+- Environment reconstruction.
+- Emergency access.
+- Incident response procedures.
+
+Run restoration tests.
+
+A backup is not verified merely because an export file exists.
+
+The restored system must be tested for record relationships, permissions, references, media access and application compatibility.
+
+---
+
+# PART XXXII — DATA CONTRACTS, SCHEMA VERSIONING AND API GOVERNANCE
+
+## 33. Prevent schema drift and incompatible deployments
+
+Establish formal contracts for:
+
+- Frontend-to-service communication.
+- Service-to-Firebase operations.
+- Service-to-Supabase operations.
+- Edge Function requests and responses.
+- Event payloads.
+- Webhook payloads.
+- Database records.
+- Media metadata.
+- Notifications.
+- Financial operations.
+
+Use explicit schema versions where required.
+
+Implement:
+
+- Runtime validation.
+- Type validation.
+- Contract tests.
+- Backward compatibility.
+- Deprecation policies.
+- Versioned migrations.
+- Compatibility checks.
+- Clear error responses.
+
+Do not assume TypeScript types guarantee runtime payload correctness.
+
+Detect schema drift between code, Firestore documents, PostgreSQL schemas, Storage metadata and existing production records.
+
+Do not allow a new deployment to silently reinterpret old data.
+
+---
+
+# PART XXXIII — SECURITY ENGINEERING AND SOFTWARE SUPPLY CHAIN
+
+## 34. Apply security throughout the development and deployment lifecycle
+
+Beyond application authorization, inspect the security of the engineering environment.
+
+Audit:
+
+- Package dependencies.
+- Dependency vulnerabilities.
+- Lockfile integrity.
+- Build scripts.
+- CI/CD permissions.
+- GitHub Actions.
+- Repository secrets.
+- Deployment permissions.
+- Third-party SDKs.
+- External scripts.
+- Environment isolation.
+- Secret rotation.
+
+Implement appropriate:
+
+- Dependency vulnerability scanning.
+- Secret scanning.
+- Static analysis.
+- Security linting.
+- Build provenance.
+- Minimal CI permissions.
+- Protected deployment workflows.
+- Secure dependency updates.
+- Artifact inspection.
+
+Do not perform unnecessary dependency upgrades simply to make the dependency tree appear newer.
+
+Use targeted, reviewed updates that preserve existing application compatibility.
+
+Review third-party scripts and packages for unnecessary data access, large bundle costs and security risks.
+
+---
+
+# PART XXXIV — ADMINISTRATION AND OPERATIONAL CONTROL
+
+## 35. Ensure Arvdoul can be operated safely after deployment
+
+Audit the administrative and operational capabilities needed to manage the production platform.
+
+Where applicable, support:
+
+- Backend health visibility.
+- Queue visibility.
+- Failed event inspection.
+- Notification processing status.
+- Storage consumption.
+- Media processing status.
+- User reports.
+- Moderation workflows.
+- Verification workflows.
+- Account restrictions.
+- Financial reconciliation.
+- Advertising operations.
+- Usage and quota monitoring.
+- Feature flags.
+- Emergency controls.
+- Deployment status.
+
+Administrative actions must use secure authorization and generate audit trails.
+
+Do not introduce unnecessary admin functionality. Build only what is required to operate the systems actually present.
+
+Provide safe recovery and support procedures for common operational incidents.
+
+---
+
+# PART XXXV — FEATURE FLAGS, EMERGENCY CONTROLS AND GRACEFUL DEGRADATION
+
+## 36. Protect the platform from partial infrastructure failure
+
+Define controlled feature flags and operational kill switches for backend-dependent features.
+
+Use existing Arvdoul kill-switch infrastructure where available, including existing monetization and advertising controls.
+
+Do not create a second independent feature-flag system unless justified.
+
+Identify which features can degrade gracefully when:
+
+- Supabase Storage is unavailable.
+- Supabase Realtime is unavailable.
+- Edge Functions fail.
+- Firebase Firestore is unavailable.
+- FCM delivery fails.
+- A quota is exhausted.
+- An external provider is unavailable.
+
+Examples of acceptable degradation may include:
+
+- Showing cached content while retrying.
+- Disabling a noncritical upload action temporarily.
+- Retaining notification records while push delivery recovers.
+- Allowing feed browsing when analytics processing is unavailable.
+
+Do not degrade critical authorization, financial integrity, privacy or account security.
+
+Feature flags must never be treated as a substitute for server-side authorization.
+
+---
+
+# PART XXXVI — FREE-PLAN RESOURCE MANAGEMENT AND COST GOVERNANCE
+
+## 37. Optimize for current plans without concealing limitations
+
+Audit current Firebase Spark and Supabase Free allowances using official documentation.
+
+Do not rely on outdated assumptions.
+
+Monitor:
+
+### Firebase
+
+- Firestore reads.
+- Firestore writes.
+- Firestore deletes.
+- Realtime Database storage.
+- Realtime Database bandwidth.
+- Authentication limits.
+- Phone SMS requirements.
+- Hosting usage.
+- FCM behavior.
+- Services requiring Blaze.
+
+### Supabase
+
+- Database storage.
+- File storage.
+- Egress.
+- Realtime connections.
+- Realtime messages.
+- Edge Function invocations.
+- Function execution limits.
+- Database compute.
+- Project inactivity.
+- Backup capabilities.
+
+### Required cost controls
+
+- Usage monitoring.
+- Threshold alerts.
+- Quota forecasting.
+- Storage growth tracking.
+- Egress forecasting.
+- Function invocation tracking.
+- Database usage monitoring.
+- Log retention limits.
+- Media lifecycle management.
+- Graceful degradation.
+
+Distinguish free-plan capacity from paid-plan capacity.
+
+Identify every operation that would require a paid plan or external provider.
+
+Estimate realistic usage based on actual application behavior, not hypothetical unlimited-scale assumptions.
+
+Do not activate billing or paid infrastructure without explicit owner authorization.
+
+Do not claim the dual-free-plan architecture can support unlimited users or production traffic.
+
+Provide a scaling plan that explains when an upgrade becomes necessary and which capabilities would be affected.
+
+---
+
+# PART XXXVII — REGIONAL PERFORMANCE AND INFRASTRUCTURE TOPOLOGY
+
+## 38. Evaluate cross-region latency and data placement
+
+Inspect the actual regions of:
+
+- Firebase Firestore.
+- Firebase Realtime Database.
+- Supabase PostgreSQL.
+- Supabase Storage.
+- Edge Function execution.
+- External media providers.
+
+The known Supabase project is in Paris, while the existing Firebase Realtime Database has been configured in `us-central1`. Verify all actual service locations.
+
+Benchmark requests from relevant user locations, including Nigeria.
+
+Identify unnecessary cross-provider round trips.
+
+Do not move a service to another region without evaluating migration costs, data residency, performance, provider constraints and rollback.
+
+Choose data placement based on access patterns, consistency requirements and regional performance.
+
+Avoid a design where a simple user interaction requires several sequential calls across distant regions.
+
+---
+
+# PART XXXVIII — TESTING AND VERIFICATION
+
+## 39. Require actual end-to-end testing
+
+Do not mark functionality complete because code compiles, a database responds or an Edge Function returns HTTP 200.
+
+Test actual user journeys using multiple accounts and devices where appropriate.
+
+### Core application tests
+
+- Registration.
+- Login.
+- Phone OTP.
+- Email verification.
+- Session refresh.
+- Profile setup.
+- Profile privacy.
+- Friend requests.
+- Following.
+- Post creation.
+- Image uploads.
+- Video uploads.
+- Comments.
+- Likes.
+- Search.
+- Messaging.
+- Attachments.
+- Presence.
+- Vibes.
+- Sparks.
+- Notifications.
+- Calls.
+- Events.
+- Polls.
+- Coins.
+- Gifts.
+- Rewards.
+- Advertising.
+- Moderation.
+- Verification.
+- Administrative operations.
+
+### Cross-backend consistency tests
+
+- Partial Firestore and Supabase failures.
+- Duplicate event delivery.
+- Out-of-order events.
+- Event replay.
+- Acknowledgement loss.
+- Schema-version mismatch.
+- Retry exhaustion.
+- Reconciliation.
+- Account deletion during processing.
+- Media metadata inconsistency.
+
+### Security tests
+
+- Unauthorized reads.
+- Unauthorized writes.
+- Cross-user access.
+- Cross-conversation access.
+- Invalid tokens.
+- Expired tokens.
+- Forged claims.
+- Privilege escalation.
+- Storage path manipulation.
+- Oversized uploads.
+- Invalid MIME types.
+- Duplicate transactions.
+- Replay attacks.
+- Unauthorized administration.
+
+### Reliability tests
+
+- Network loss.
+- Reconnection.
+- Function timeout.
+- Function failure.
+- Duplicate events.
+- Concurrent requests.
+- Expired signed URLs.
+- Invalid FCM tokens.
+- Offline operation.
+- Application restart.
+- Partial migration.
+- Quota exhaustion.
+- Account switching.
+- Restoration.
+- Provider outage.
+
+### Performance tests
+
+Test high-end and lower-end Android devices.
+
+Measure:
+
+- Startup time.
+- Screen latency.
+- Network request volume.
+- Firestore reads and writes.
+- Realtime usage.
+- Edge Function invocations.
+- Database query plans.
+- Media transfer sizes.
+- Memory.
+- Battery.
+- Crash rates.
+
+Retain the existing tests and add meaningful coverage.
+
+Do not weaken assertions or remove tests to make the build pass.
+
+---
+
+# PART XXXIX — INDEPENDENT VERIFICATION AND PRODUCTION GO-LIVE AUTHORIZATION
+
+## 40. Do not allow implementation success to be self-certified
+
+After implementation, conduct an independent verification pass.
+
+Re-examine the actual modified files and deployed infrastructure.
+
+Independently validate:
+
+- Backend ownership.
+- Authentication integration.
+- Firebase-to-Supabase authorization.
+- Storage policies.
+- Database RLS.
+- Database migrations.
+- Rollback procedures.
+- Event delivery.
+- Retry behavior.
+- Duplicate prevention.
+- Financial integrity.
+- Account deletion.
+- Privacy enforcement.
+- Backup restoration.
+- Deployment configuration.
+- Secret exposure.
+- Performance changes.
+- Existing feature regression.
+
+Use this evidence-based status system:
+
+| Status | Meaning |
+|---|---|
+| PASS | Implemented and independently verified |
+| PARTIAL | Implemented but incompletely verified |
+| BLOCKED | External dependency or approval prevents completion |
+| FAIL | Verification or implementation failed |
+| NOT IMPLEMENTED | No implementation exists |
+
+No critical security, privacy, authorization, financial integrity, data consistency or recovery issue may remain unresolved at go-live.
+
+The agent must not silently downgrade a critical issue to a noncritical one.
+
+---
+
+# PART XL — IMPLEMENTATION PHASES AND ACCEPTANCE GATES
+
+## 41. Execute the work in controlled phases
+
+Do not perform an uncontrolled rewrite.
+
+### Phase 0 — Baseline and discovery
+
+- Repository audit.
+- Existing backend inventory.
+- Data ownership mapping.
+- Cloud Functions dependency mapping.
+- Notification dependency mapping.
+- Storage mapping.
+- Security audit.
+- Free-plan compatibility.
+- Performance baseline.
+- Cost baseline.
+- Deployment dependency mapping.
+- Risk assessment.
+
+**Acceptance gate:** Owner receives a complete findings report and understands high-risk changes before implementation.
+
+### Phase 1 — Architecture and identity foundation
+
+- Data ownership contracts.
+- Backend adapters.
+- Firebase/Supabase identity integration.
+- Environment configuration.
+- Secret management.
+- Security model.
+- Storage authorization architecture.
+- Event contracts.
+- Versioning strategy.
+
+**Acceptance gate:** Authentication and authorization tests pass. No privileged credential exposure.
+
+### Phase 2 — Core infrastructure
+
+- Storage implementation.
+- RLS.
+- Media service integration.
+- Edge Function architecture.
+- Durable event processing.
+- Notification processing.
+- Realtime optimization.
+- Background processing.
+- Retry and recovery.
+
+**Acceptance gate:** Cross-backend workflows are tested under partial failure, duplicate delivery and unauthorized access.
+
+### Phase 3 — Product-wide hardening
+
+- Authentication and accounts.
+- Profiles and relationships.
+- Feed and content.
+- Search.
+- Messaging.
+- Vibes.
+- Sparks.
+- Notifications.
+- Coins and rewards.
+- Gifts.
+- Advertising.
+- Marketplace where implemented.
+- Moderation.
+- Verification.
+- Administration.
+
+**Acceptance gate:** Existing user journeys pass and all critical backend dependencies have identified execution and recovery paths.
+
+### Phase 4 — Optimization and resilience
+
+- Firestore.
+- Realtime Database.
+- PostgreSQL.
+- Storage.
+- Realtime.
+- Edge Functions.
+- Caching.
+- Media delivery.
+- Regional latency.
+- Cost optimization.
+- Disaster recovery.
+
+**Acceptance gate:** Performance and resource usage improve or remain within justified budgets, with no correctness regression.
+
+### Phase 5 — Deployment readiness
+
+- Database migrations.
+- Storage policies.
+- Edge Function deployment.
+- Environment validation.
+- CI/CD.
+- Android verification.
+- Staging smoke tests.
+- Load tests.
+- Security tests.
+- Recovery tests.
+- Go-live report.
+
+**Acceptance gate:** Independent verification passes. Owner approves any paid infrastructure activation and production go-live.
+
+Do not proceed past a phase with unresolved critical security or data-integrity failures.
+
+---
+
+# PART XLI — IMPLEMENTATION RULES AND PROTECTED SYSTEMS
+
+## 42. Non-negotiable engineering rules
+
+1. Do not replace working Firebase systems without demonstrated benefits.
+2. Do not create duplicate notification services.
+3. Do not create duplicate authoritative records.
+4. Do not create unnecessary database tables.
+5. Do not create unnecessary Edge Functions.
+6. Do not introduce unnecessary realtime subscriptions.
+7. Do not expose secrets.
+8. Do not weaken Firebase or Supabase rules.
+9. Do not make private buckets public to simplify development.
+10. Do not bypass existing business logic.
+11. Do not silently change financial rules.
+12. Do not delete existing content or media.
+13. Do not break existing authentication.
+14. Do not force users to register again.
+15. Do not create placeholder implementations.
+16. Do not report untested features as complete.
+17. Do not execute destructive production migrations without approval.
+18. Do not remove existing configuration simply to fix an integration problem.
+19. Do not optimize one backend by creating unnecessary load on another.
+20. Do not introduce unnecessary dependencies.
+21. Do not introduce a paid external provider without approval.
+22. Do not create a hidden dependency on Firebase Blaze.
+23. Do not assume Edge Functions replace every background-processing requirement.
+24. Do not allow client-controlled values to authorize privileged actions.
+25. Do not treat cached data as authoritative financial or permission data.
+26. Do not make production changes without understanding their rollback implications.
+27. Do not sacrifice accessibility or low-end-device performance.
+28. Do not change existing UI behavior merely to simplify backend implementation.
+
+Use existing project conventions, service interfaces, test infrastructure and deployment workflows wherever appropriate.
+
+---
+
+# PART XLII — REQUIRED DELIVERABLES
+
+## 43. Final architecture and implementation report
+
+After completing the work, produce a detailed report.
+
+### A. Architecture
+
+- Final Firebase responsibilities.
+- Final Supabase responsibilities.
+- Data ownership matrix.
+- Authentication architecture.
+- Cross-backend event architecture.
+- Realtime ownership.
+- Media architecture.
+- Financial authority.
+- Search architecture.
+- Background-processing architecture.
+
+### B. Infrastructure inventory
+
+- Existing and newly created buckets.
+- Bucket access settings.
+- Storage policies.
+- Tables.
+- Constraints.
+- Indexes.
+- RLS policies.
+- Database functions.
+- Triggers.
+- Edge Functions.
+- Queues.
+- Scheduled jobs.
+- Webhooks.
+- External providers.
+- Environment variables.
+- Required secrets, identified by variable name only.
+
+### C. Application changes
+
+- Modified files.
+- New files.
+- Removed duplication.
+- Modified services.
+- Modified hooks.
+- Modified components.
+- Backend adapters.
+- Event producers and consumers.
+- New security enforcement.
+- Preserved integrations.
+
+### D. Verification evidence
+
+- Tests executed.
+- Tests passed.
+- Tests failed.
+- Security results.
+- Authorization results.
+- End-to-end workflows.
+- Performance measurements.
+- Resource measurements.
+- Restoration results.
+- Remaining defects.
+
+### E. Deployment instructions
+
+- Exact deployment commands.
+- Dashboard configuration.
+- Environment setup.
+- Migration order.
+- Edge Function deployment.
+- Storage policy deployment.
+- Firebase deployment.
+- Android release requirements.
+- Rollback procedure.
+- Post-deployment health checks.
+
+### F. Resource and cost report
+
+- Firebase Spark compatibility.
+- Supabase Free compatibility.
+- Blaze-only requirements.
+- External service dependencies.
+- Storage and egress considerations.
+- Function usage.
+- Realtime capacity.
+- Database capacity.
+- Cost risks.
+- Upgrade triggers.
+- Recommended monitoring thresholds.
+
+### G. Unresolved production blockers
+
+List every remaining item that prevents production deployment.
+
+For each item, identify:
+
+- Severity.
+- Affected feature.
+- Technical reason.
+- Required decision.
+- External dependency.
+- Cost or billing implications.
+- Recommended resolution.
+- Whether owner approval is required.
+
+Clearly distinguish:
+
+- Completed and independently tested.
+- Implemented but not deployed.
+- Deployed but not independently verified.
+- Requires dashboard configuration.
+- Requires credentials.
+- Requires paid infrastructure.
+- Requires external provider.
+- Blocked.
+- Not implemented.
+
+Never claim production deployment is complete while required policies, credentials, deployment steps or verification remain unresolved.
+
+---
+
+# PART XLIII — FINAL ENGINEERING DIRECTIVE
+
+## 44. Deliver a genuinely production-ready Arvdoul
+
+This assignment must improve the entire Arvdoul infrastructure, not merely connect two providers.
+
+Discover additional engineering concerns beyond the explicit sections of this mandate. Do not stop at the listed systems if the repository reveals other backend dependencies or production risks.
+
+Use Firebase where it is already strong.
+
+Use Supabase where it provides meaningful capabilities.
+
+Introduce other infrastructure only when the existing providers cannot reasonably satisfy a justified requirement.
+
+Preserve one authoritative source per domain.
+
+Prevent cross-backend inconsistency.
+
+Make event processing durable.
+
+Protect the financial system.
+
+Preserve identity and privacy.
+
+Secure every media resource.
+
+Optimize database, Storage, Realtime and Edge Function usage.
+
+Design around the current free plans without concealing their limitations.
+
+Maintain the existing Arvdoul product experience across Android and web.
+
+Prioritize:
+
+1. Correctness and data integrity.
+2. Security and privacy.
+3. Reliability and recoverability.
+4. Scalability.
+5. Performance and resource efficiency.
+6. Maintainability.
+7. Accessibility.
+8. Premium user experience.
+9. Operational cost.
+
+### Execution requirements
+
+Do not stop after producing an audit.
+
+After documenting findings and identifying high-risk changes, proceed with controlled implementation.
+
+Do not ask the owner to repeat information already available in the repository or project configuration.
+
+Do not ask for credentials in chat or write secrets into source files.
+
+If an operation requires an unavailable credential, provider permission, dashboard action, external service or paid plan, identify that exact blocker and continue with independent work that does not depend on it.
+
+Do not claim that an unavailable operation has been completed.
+
+Do not deploy destructive changes, activate paid infrastructure, alter financial contracts or perform irreversible migrations without explicit owner authorization.
+
+At every phase, provide evidence of implementation and verification.
+
+**The intended outcome is a secure, optimized, consistent, observable, recoverable and verifiably deployable Arvdoul platform in which Firebase and Supabase function as one coordinated infrastructure architecture while preserving the established application and its premium experience.**

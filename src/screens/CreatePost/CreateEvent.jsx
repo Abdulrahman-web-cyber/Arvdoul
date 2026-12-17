@@ -86,9 +86,16 @@ const compressImage = (file) =>
     img.src = objectUrl;
   });
 
-const TIMEZONES = Intl.supportedValuesOf
-  ? Intl.supportedValuesOf('timeZone')
-  : ['UTC', 'America/New_York', 'Europe/London', 'Africa/Lagos', 'Asia/Tokyo'];
+const FALLBACK_TIMEZONES = ['UTC', 'America/New_York', 'Europe/London', 'Africa/Lagos', 'Asia/Tokyo'];
+const TIMEZONES = (() => {
+  try {
+    return typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function'
+      ? Intl.supportedValuesOf('timeZone')
+      : FALLBACK_TIMEZONES;
+  } catch {
+    return FALLBACK_TIMEZONES;
+  }
+})();
 
 const getUserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
@@ -217,10 +224,12 @@ export default function CreateEvent() {
   const coverInputRef = useRef(null);
   const uploadControllerRef = useRef(null);
   const sessionCoverPathRef = useRef(null);
+  const locationBlurTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
       uploadControllerRef.current?.abort();
+      if (locationBlurTimerRef.current) clearTimeout(locationBlurTimerRef.current);
     };
   }, []);
 
@@ -585,7 +594,10 @@ export default function CreateEvent() {
                   }
                 }}
                 onFocus={() => setLocationShow(true)}
-                onBlur={() => setTimeout(() => setLocationShow(false), 200)}
+                onBlur={() => {
+                  if (locationBlurTimerRef.current) clearTimeout(locationBlurTimerRef.current);
+                  locationBlurTimerRef.current = setTimeout(() => setLocationShow(false), 200);
+                }}
                 placeholder={eventType === 'digital' ? 'https://... or stream label' : 'Search venue or city...'}
                 maxLength={MAX_LOCATION_LENGTH}
                 className={INPUT_CLASS}

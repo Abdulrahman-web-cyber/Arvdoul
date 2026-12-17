@@ -2171,7 +2171,7 @@ function CreatePostShell({ children }) {
         {children}
       </div>
       {!hasTopAppBar && (
-        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 relative flex justify-between items-center gap-2.5 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC] dark:bg-[#070E2A] border-t border-slate-200/85 dark:border-white/[0.08]">
+        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 flex justify-between items-center gap-2.5 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC] dark:bg-[#070E2A] border-t border-slate-200/85 dark:border-white/[0.08]">
           {state.loading && (
             <div
               role="progressbar"

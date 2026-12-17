@@ -21,6 +21,7 @@ import BottomStudioNav from './components/BottomStudioNav';
 import { audioStudioEngine } from './audioEngine';
 import { getPresetBands, DEFAULT_EQ_PRESET } from './audioPresets';
 import audioEditorService from '../../services/audioEditorService.js';
+import { logIgnored } from '../../utils/logIgnored.js';
 
 const createUid = (prefix) => {
   try {
@@ -337,7 +338,7 @@ export default function AudioEditorScreen() {
       toast.error(err?.message || 'Could not decode uploaded audio file.');
     } finally {
       if (tempCtx && typeof tempCtx.close === 'function') {
-        tempCtx.close().catch(() => {});
+        tempCtx.close().catch(logIgnored('AudioEditorScreen:close-import-ctx'));
       }
       e.target.value = '';
     }
@@ -386,7 +387,7 @@ export default function AudioEditorScreen() {
           toast.error('Failed to decode microphone recording.');
         } finally {
           if (tempCtx && typeof tempCtx.close === 'function') {
-            tempCtx.close().catch(() => {});
+            tempCtx.close().catch(logIgnored('AudioEditorScreen:close-record-ctx'));
           }
         }
       };

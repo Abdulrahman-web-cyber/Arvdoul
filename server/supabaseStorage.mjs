@@ -40,7 +40,11 @@ export function getSupabaseConfig() {
     process.env.VITE_SUPABASE_URL ||
     ''
   ).trim().replace(/\/+$/, '');
-  const secretKey = String(process.env.SUPABASE_SECRET_KEY || '').trim();
+  const secretKey = String(
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    ''
+  ).trim();
   return { url, secretKey, configured: Boolean(url && secretKey) };
 }
 

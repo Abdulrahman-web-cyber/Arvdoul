@@ -58,6 +58,8 @@ export class CacheManager {
     const prefix = `${namespace}:`;
     return {
       get: (key) => self.get(namespace, key),
+      peek: (key) => self.peek(namespace, key),
+      has: (key) => self.has(namespace, key),
       set: (key, value, entryTtlMs) => self.set(namespace, key, value, entryTtlMs ?? ttlMs),
       delete: (key) => self.delete(namespace, key),
       invalidatePattern: (pattern) => self.invalidatePattern(`${namespace}:${pattern}`),
@@ -106,6 +108,30 @@ export class CacheManager {
     return deepClone(entry.value);
   }
 
+  has(namespace, key) {
+    const k = this._makeKey(namespace, key);
+    const entry = this._store.get(k);
+    if (!entry) return false;
+    if (entry.expiresAt && Date.now() > entry.expiresAt) {
+      this._store.delete(k);
+      this._stats.evictions++;
+      return false;
+    }
+    return true;
+  }
+
+  peek(namespace, key) {
+    const k = this._makeKey(namespace, key);
+    const entry = this._store.get(k);
+    if (!entry) return null;
+    if (entry.expiresAt && Date.now() > entry.expiresAt) {
+      this._store.delete(k);
+      this._stats.evictions++;
+      return null;
+    }
+    return deepClone(entry.value);
+  }
+
   /**
    * Cache-aside helper: return the cached value, or compute it via `fetcher`,
    * store the result, and return it. `fetcher` may be sync or async. A `null`/
@@ -145,11 +171,14 @@ export class CacheManager {
   }
 
   set(namespace, key, value, ttlMs = this.defaultTtlMs) {
-    if (this._store.size >= this.maxSize) {
+    const k = this._makeKey(namespace, key);
+    if (this._store.has(k)) {
+      this._store.delete(k);
+    } else if (this._store.size >= this.maxSize) {
       const oldest = this._store.keys().next().value;
       if (oldest) { this._store.delete(oldest); this._stats.evictions++; }
     }
-    this._store.set(this._makeKey(namespace, key), {
+    this._store.set(k, {
       value: deepClone(value),
       expiresAt: Date.now() + (ttlMs > 0 ? ttlMs : this.defaultTtlMs),
     });
@@ -210,9 +239,15 @@ export class CacheManager {
   /** Remove expired entries (call from a periodic timer). */
   purgeExpired() {
     const now = Date.now();
+    let purged = 0;
     for (const [k, entry] of this._store) {
-      if (entry.expiresAt && now > entry.expiresAt) this._store.delete(k);
+      if (entry.expiresAt && now > entry.expiresAt) {
+        this._store.delete(k);
+        this._stats.evictions++;
+        purged += 1;
+      }
     }
+    return purged;
   }
 }
 

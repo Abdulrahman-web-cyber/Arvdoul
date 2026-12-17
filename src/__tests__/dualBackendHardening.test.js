@@ -1,0 +1,202 @@
+/**
+ * @jest-environment node
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import express from 'express';
+
+const root = process.cwd();
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+async function requestApp(app, method, reqPath, { token, body } = {}) {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}${reqPath}`, {
+      method,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const json = await res.json().catch(() => ({}));
+    return { status: res.status, json };
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+describe('Dual-Backend Hardening & Production Contracts', () => {
+  test('Supabase SQL migration defines strict RLS, 50 MiB limit, and safe function search_path', () => {
+    const sql = read('supabase/migrations/20261217000001_arvdoul_dual_backend_core.sql').toLowerCase();
+    const tables = [
+      'media_assets',
+      'cross_backend_outbox',
+      'cross_backend_inbox',
+      'notification_dispatch_queue',
+      'push_device_tokens',
+      'account_lifecycle_jobs',
+    ];
+    for (const table of tables) {
+      expect(sql).toContain(`create table if not exists public.${table}`);
+      expect(sql).toContain(`alter table public.${table} enable row level security`);
+      expect(sql).toContain(`create policy ${table}_service_role`);
+      expect(sql).toContain(`on public.${table}`);
+    }
+    expect(sql).toMatch(/revoke all on table[\s\S]+public\.media_assets[\s\S]+from public, anon, authenticated/);
+    expect(sql).toContain('byte_size >= 0 and byte_size <= 52428800');
+    expect(sql).toContain('set search_path = public, pg_temp');
+  });
+
+  test('Supabase Edge Functions verify Firebase RS256 ID tokens without embedded secrets', () => {
+    const authHelper = read('supabase/functions/_shared/firebaseAuth.ts');
+    const lifecycleFn = read('supabase/functions/media-lifecycle/index.ts');
+    const workerFn = read('supabase/functions/outbox-worker/index.ts');
+
+    expect(authHelper).toContain('securetoken@system.gserviceaccount.com');
+    expect(authHelper).toContain('arvdoul-8057b');
+    expect(authHelper).toContain('isVerifiedSessionClaims');
+    expect(authHelper).toContain('constantTimeEqual');
+
+    expect(lifecycleFn).toContain('verifyFirebaseIdToken');
+    expect(lifecycleFn).toContain('50 * 1024 * 1024');
+    expect(lifecycleFn).toContain('cross_backend_outbox');
+
+    expect(workerFn).toContain('constantTimeEqual');
+    expect(workerFn).toContain('cross_backend_inbox');
+    expect(workerFn).toContain('/storage/v1/object/');
+
+    for (const src of [authHelper, lifecycleFn, workerFn]) {
+      expect(src).not.toMatch(/sb_secret_[A-Za-z0-9_-]{8,}/);
+    }
+  });
+
+  test('Firebase RTDB rules lock down root and validate typing payloads cleanly', () => {
+    const dbRules = JSON.parse(read('database.rules.json'));
+    const firebaseCfg = JSON.parse(read('firebase.json'));
+
+    expect(dbRules.rules['.read']).toBe(false);
+    expect(dbRules.rules['.write']).toBe(false);
+    const typingUserRule = dbRules.rules.typing.$conversationId.$userId['.write'];
+    expect(typingUserRule).toContain('auth != null');
+    expect(typingUserRule).toContain('auth.uid == $userId');
+    expect(typingUserRule).toContain('isTyping');
+    expect(typingUserRule).toContain('timestamp');
+
+    expect(firebaseCfg.database?.rules).toBe('database.rules.json');
+    expect(firebaseCfg.emulators?.database?.port).toBe(9000);
+  });
+
+  test('Express SSRF blocks CGNAT/reserved IPs, sanitizes preview images, and Spark WS uses Firestore reader', async () => {
+    const mediaRoutes = await import('../../server/mediaRoutes.mjs');
+    const mediaAuth = await import('../../server/mediaAuth.mjs');
+    const supabaseStorage = await import('../../server/supabaseStorage.mjs');
+    const serverSrc = read('server.ts');
+
+    const app = express();
+    app.use(express.json());
+    const verifyTokenClaims = async (tok) => (tok === 'valid-u1' ? { uid: 'u1', email_verified: true } : null);
+    app.post('/api/link-preview', (req, res) => mediaRoutes.handleLinkPreviewRequest(req, res, verifyTokenClaims));
+
+    const cgnatRes = await requestApp(app, 'POST', '/api/link-preview', {
+      token: 'valid-u1',
+      body: { url: 'http://100.64.0.1/internal' },
+    });
+    expect(cgnatRes.status).toBe(403);
+
+    const reservedRes = await requestApp(app, 'POST', '/api/link-preview', {
+      token: 'valid-u1',
+      body: { url: 'http://198.51.100.10/meta' },
+    });
+    expect(reservedRes.status).toBe(403);
+
+    expect(mediaRoutes.safePreviewImage('javascript:alert(1)', 'https://example.com')).toBe('');
+    expect(mediaRoutes.safePreviewImage('data:image/svg+xml,<svg/>', 'https://example.com')).toBe('');
+    expect(mediaRoutes.safePreviewImage('https://user:pass@example.com/a.jpg', 'https://example.com')).toBe('');
+    expect(mediaRoutes.safePreviewImage('http://127.0.0.1/a.jpg', 'https://example.com')).toBe('');
+    expect(mediaRoutes.safePreviewImage('/og/cover.jpg', 'https://arvdoul.com')).toBe('https://arvdoul.com/og/cover.jpg');
+
+    // Legacy story fallback enforces private-account follower check
+    const fsReader = {
+      async getDoc(p) {
+        if (p === 'users/priv_owner') return { isPrivate: true };
+        return null;
+      },
+      async exists(p) {
+        return p === 'follows/follower_u_priv_owner';
+      },
+    };
+    await expect(
+      mediaAuth.authorizeReadRequest({
+        caller: { uid: 'stranger', claims: { email_verified: true } },
+        fsReader,
+        rawPath: 'stories/priv_owner/legacy.jpg',
+      })
+    ).rejects.toMatchObject({ status: 403 });
+
+    await expect(
+      mediaAuth.authorizeReadRequest({
+        caller: { uid: 'follower_u', claims: { email_verified: true } },
+        fsReader,
+        rawPath: 'stories/priv_owner/legacy.jpg',
+      })
+    ).resolves.toMatchObject({ allowed: true });
+
+    // SUPABASE_SERVICE_ROLE_KEY fallback works in server/supabaseStorage.mjs
+    const prevSecret = process.env.SUPABASE_SECRET_KEY;
+    const prevRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevUrl = process.env.SUPABASE_URL;
+    try {
+      delete process.env.SUPABASE_SECRET_KEY;
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'role-fallback-value';
+      process.env.SUPABASE_URL = 'https://pnwyyaqgmghlwkyxrgsu.supabase.co';
+      expect(supabaseStorage.getSupabaseConfig().configured).toBe(true);
+    } finally {
+      if (prevSecret === undefined) delete process.env.SUPABASE_SECRET_KEY;
+      else process.env.SUPABASE_SECRET_KEY = prevSecret;
+      if (prevRole === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevRole;
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+    }
+
+    // server.ts wires createFirestoreReader for Spark-plan WS verification
+    expect(serverSrc).toContain('createServerFirestoreReader');
+    expect(serverSrc).toContain('resolveAuthorizedRoomJoin(roomId, verifiedUid, verifiedAuthToken)');
+  });
+
+  test('Account-switch cleanup, VideoEditor UID scoping, and 50 MiB client ceilings align', async () => {
+    const authCtxSrc = read('src/context/AuthContext.jsx');
+    const videoEditorSrc = read('src/screens/VideoEditor/VideoEditorScreen.jsx');
+    const createPostConsts = await import('../screens/CreatePost/createPostConstants.js');
+    const storageSvcSrc = read('src/services/storageService.js');
+    const supabaseMediaClient = await import('../services/supabaseMediaClient.js');
+
+    expect(authCtxSrc).toContain('purgeVideoProjectsForOwner');
+    expect(authCtxSrc).toContain('purgeVibeDraftsForOwner');
+    expect(authCtxSrc).toContain('purgeAudioProjectsForOwner');
+    expect(authCtxSrc).toContain('clearMediaUrlCache');
+    expect(authCtxSrc).toContain('purgeDepartingAccountQueues(departingSwitchUid)');
+
+    expect(videoEditorSrc).toContain('resolveActiveProjectOwnerUid');
+    expect(videoEditorSrc).toContain('arvdoul:session-clear');
+
+    expect(createPostConsts.MAX_FILE_SIZE_BYTES).toBe(50 * 1024 * 1024);
+    expect(createPostConsts.MEDIA_LIMITS.maxFileSizeMB).toBe(50);
+    expect(createPostConsts.MEDIA_LIMITS.maxAudioSizeMB).toBe(50);
+    expect(storageSvcSrc).toContain('MAX_FILE_SIZE: 50 * 1024 * 1024');
+    expect(supabaseMediaClient.SUPABASE_MAX_OBJECT_BYTES).toBe(50 * 1024 * 1024);
+
+    await expect(
+      supabaseMediaClient.uploadMediaToSupabase(
+        { size: 51 * 1024 * 1024, type: 'video/mp4', name: 'oversize.mp4' },
+        'videos/u1/oversize.mp4',
+        { skipMagicCheck: true }
+      )
+    ).rejects.toMatchObject({ code: 'storage/quota-exceeded' });
+  });
+});

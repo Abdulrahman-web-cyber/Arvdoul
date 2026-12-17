@@ -1016,7 +1016,7 @@ class UltimateVideoService {
     }
 
     video.signedUrl = signedUrl;
-    await this._hydrateVideoMediaUrls([video]).catch(() => {});
+    await this._hydrateVideoMediaUrls([video]).catch(logIgnored('videoService:hydrate-single-media'));
     video.availableQualities = ['auto', '1080p', '720p', '480p'];
     this.cache.set(cacheKey, video);
 
@@ -1173,7 +1173,7 @@ class UltimateVideoService {
       });
     }
 
-    await this._hydrateVideoMediaUrls(merged).catch(() => {});
+    await this._hydrateVideoMediaUrls(merged).catch(logIgnored('videoService:hydrate-user-media'));
 
     return {
       success: true,
@@ -1376,7 +1376,7 @@ class UltimateVideoService {
             item.gifts = item.stats?.gifts ?? item.gifts ?? null;
           });
         }
-        await this._hydrateVideoMediaUrls(pageItems).catch(() => {});
+        await this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-rel-feed-media'));
         const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
         const nextCursor = hydrated.length ? hydrated[hydrated.length - 1].id : null;
         const hasMoreChunks = combined.length > pageLimit || snaps.some((s) => s.docs.length >= pageLimit);
@@ -1573,7 +1573,7 @@ class UltimateVideoService {
       }
 
       const pageItems = rankedList.slice(0, pageLimit);
-      await this._hydrateVideoMediaUrls(pageItems).catch(() => {});
+      await this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-feed-media'));
       const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
       // The cursor must anchor on the last document actually SERVED in fetch
       // order. Ranking reorders `pageItems`, so slicing `postDocs` by count

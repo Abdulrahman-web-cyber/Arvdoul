@@ -948,6 +948,7 @@ const STYLES = `
 .epf-stack{display:flex;flex-direction:column;gap:14px}
 .epf-divider{height:1px;background:var(--epf-border);border:0;margin:0}
 .epf-toggle{position:relative;flex:none;width:48px;height:28px;border-radius:999px;border:1px solid var(--epf-field-border);background:var(--epf-field);cursor:pointer;padding:0;transition:background-color .18s ease}
+.epf-toggle::before{content:'';position:absolute;inset:-8px -4px}
 .epf-toggle::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--epf-text2);transition:transform .18s ease,background-color .18s ease}
 .epf-toggle[aria-checked='true']{background:var(--epf-accent-soft);border-color:var(--epf-accent-edge)}
 .epf-toggle[aria-checked='true']::after{transform:translateX(20px);background:var(--epf-accent)}

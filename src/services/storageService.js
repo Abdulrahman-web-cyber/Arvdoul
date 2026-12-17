@@ -85,7 +85,7 @@ const STORAGE_CONFIG = {
       ],
       VIDEO: ['video/mp4', 'video/webm', 'video/ogg', 'video/x-msvideo', 'video/quicktime']
     },
-    MAX_FILE_SIZE: 100 * 1024 * 1024, // 100MB
+    MAX_FILE_SIZE: 50 * 1024 * 1024, // 50 MiB Supabase object limit
     MAX_IMAGE_SIZE: 10 * 1024 * 1024, // 10MB
     SCAN_FOR_MALWARE: true,
     ENCRYPT_AT_REST: true,

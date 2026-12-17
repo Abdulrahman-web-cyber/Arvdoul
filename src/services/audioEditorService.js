@@ -203,25 +203,36 @@ class AudioEditorService {
     return this.currentProject;
   }
 
-  saveProject() {
+  saveProject(ownerUid = null) {
     if (!this.currentProject) {
       throw new AudioEditorError('no_project', 'No project loaded');
     }
+    const resolvedOwner = ownerUid || this.currentProject.ownerUid || null;
     const updatedProject = {
       ...this.currentProject,
+      ...(resolvedOwner ? { ownerUid: resolvedOwner } : {}),
       updatedAt: new Date().toISOString(),
     };
     this.currentProject = updatedProject;
-    localStorage.setItem(`audio_editor_project_${updatedProject.id}`, JSON.stringify(updatedProject));
+    const storageKey = resolvedOwner
+      ? `audio_editor_project_${resolvedOwner}_${updatedProject.id}`
+      : `audio_editor_project_${updatedProject.id}`;
+    localStorage.setItem(storageKey, JSON.stringify(updatedProject));
     return updatedProject;
   }
 
-  loadProjectFromStorage(projectId) {
-    const data = localStorage.getItem(`audio_editor_project_${projectId}`);
+  loadProjectFromStorage(projectId, ownerUid = null) {
+    const scopedKey = ownerUid ? `audio_editor_project_${ownerUid}_${projectId}` : null;
+    const data = (scopedKey && localStorage.getItem(scopedKey))
+      || (!ownerUid ? localStorage.getItem(`audio_editor_project_${projectId}`) : null);
     if (!data) {
       throw new AudioEditorError('project_not_found', 'Project not found');
     }
-    return this.loadProject(JSON.parse(data));
+    const parsed = JSON.parse(data);
+    if (ownerUid && parsed?.ownerUid && parsed.ownerUid !== ownerUid) {
+      throw new AudioEditorError('project_not_found', 'Project not found');
+    }
+    return this.loadProject(parsed);
   }
 
   async loadAudio(sourceUrl) {
@@ -293,8 +304,16 @@ class AudioEditorService {
   }
 
   async play(startTime = null, endTime = null) {
-    if (!this.audioBuffer || !this.audioContext) {
+    if (!this.audioBuffer) {
       throw new AudioEditorError('no_audio', 'No audio loaded');
+    }
+
+    if (!this.audioContext || this.audioContext.state === 'closed') {
+      const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+      if (!AudioCtx) {
+        throw new AudioEditorError('no_audio', 'AudioContext unavailable');
+      }
+      this.audioContext = new AudioCtx();
     }
 
     if (this.audioContext.state === 'suspended') {
@@ -991,14 +1010,44 @@ export function getAudioEditorService() {
   return instance;
 }
 
+export function purgeAudioProjectsForOwner(ownerUid) {
+  if (!ownerUid || typeof localStorage === 'undefined') return 0;
+  const scopedPrefix = `audio_editor_project_${ownerUid}_`;
+  const legacyPrefix = 'audio_editor_project_';
+  const toRemove = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key) continue;
+    if (key.startsWith(scopedPrefix)) {
+      toRemove.push(key);
+    } else if (key.startsWith(legacyPrefix)) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+        if (parsed?.ownerUid === ownerUid) {
+          toRemove.push(key);
+        }
+      } catch {
+        /* ignore corrupt entry */
+      }
+    }
+  }
+  for (const key of toRemove) {
+    localStorage.removeItem(key);
+  }
+  if (instance?.currentProject?.ownerUid === ownerUid) {
+    instance.currentProject = null;
+  }
+  return toRemove.length;
+}
+
 const audioEditorService = {
   initialize: () => getAudioEditorService().initialize(),
   ensureInitialized: () => getAudioEditorService().ensureInitialized(),
   createProject: (m) => getAudioEditorService().createProject(m),
   loadProject: (p) => getAudioEditorService().loadProject(p),
   getCurrentProject: () => getAudioEditorService().getCurrentProject(),
-  saveProject: () => getAudioEditorService().saveProject(),
-  loadProjectFromStorage: (id) => getAudioEditorService().loadProjectFromStorage(id),
+  saveProject: (ownerUid) => getAudioEditorService().saveProject(ownerUid),
+  loadProjectFromStorage: (id, ownerUid) => getAudioEditorService().loadProjectFromStorage(id, ownerUid),
   loadAudio: (url) => getAudioEditorService().loadAudio(url),
   generateWaveform: (s) => getAudioEditorService().generateWaveform(s),
   play: (s, e) => getAudioEditorService().play(s, e),
@@ -1030,6 +1079,7 @@ const audioEditorService = {
   getStats: () => getAudioEditorService().getStats(),
   destroy: () => getAudioEditorService().destroy(),
   getService: getAudioEditorService,
+  purgeAudioProjectsForOwner,
 };
 
 export default audioEditorService;

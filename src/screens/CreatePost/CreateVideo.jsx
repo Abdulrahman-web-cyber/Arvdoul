@@ -55,10 +55,15 @@ function readVideoDuration(file) {
     const objectUrl = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
+    let settled = false;
     const done = (dur) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       URL.revokeObjectURL(objectUrl);
       resolve(Number.isFinite(dur) ? dur : 0);
     };
+    const timer = setTimeout(() => done(0), 6000);
     video.onloadedmetadata = () => done(video.duration || 0);
     video.onerror = () => done(0);
     video.src = objectUrl;

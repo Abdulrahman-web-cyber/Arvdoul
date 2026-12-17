@@ -38,7 +38,7 @@ export const MAX_VERSIONS_PER_DRAFT = 15;
 // and update rules, which is what actually enforces it (a modified client can
 // ignore the input's maxLength).
 export const MAX_CAPTION_LENGTH = 2200;
-export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100MB
+export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MiB (Supabase Free single-object ceiling)
 
 export const INPUT_CLASS =
   'w-full px-3.5 py-2.5 rounded-xl border text-sm transition-colors ' +
@@ -77,9 +77,9 @@ export const MEDIA_LIMITS = {
   maxImages: 10,
   maxVideos: 1,
   maxVideoDurationSec: 600,
-  maxFileSizeMB: 100,
+  maxFileSizeMB: 50,
   maxImageSizeMB: 10,
-  maxAudioSizeMB: 100,
+  maxAudioSizeMB: 50,
   maxTotalMediaCount: 10,
 };
 

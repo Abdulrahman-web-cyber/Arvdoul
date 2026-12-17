@@ -1248,7 +1248,7 @@ class UltimateStoryService {
         stories.push(s);
       }
 
-      await this._hydrateStoriesMediaUrls(stories).catch(() => {});
+      await this._hydrateStoriesMediaUrls(stories).catch(logIgnored('storyService:hydrate-feed-media'));
       const seenStatusPromise = this._getSeenStatus(effectiveUid, stories.map((s) => s.id));
       const scored = await this._applyFeedScoring(stories, effectiveUid);
       const withAds = await this._insertSponsoredStories(scored, effectiveUid);
@@ -1761,7 +1761,7 @@ class UltimateStoryService {
       (peerVibes || []).forEach((s) => { if (s?.id && !mergedById.has(s.id)) mergedById.set(s.id, s); });
       const stories = Array.from(mergedById.values());
       if (!active || seq !== snapshotSeq) return;
-      await this._hydrateStoriesMediaUrls(stories).catch(() => {});
+      await this._hydrateStoriesMediaUrls(stories).catch(logIgnored('storyService:hydrate-sub-media'));
       const scored = await this._applyFeedScoring(stories, userId);
       if (!active || seq !== snapshotSeq) return;
       const grouped = this._groupStoriesByUser(scored);
@@ -1811,7 +1811,7 @@ class UltimateStoryService {
     if (!(await this._canViewStory(story, currentUserId))) {
       return { success: false, error: 'Access denied' };
     }
-    await this._hydrateStoriesMediaUrls([story]).catch(() => {});
+    await this._hydrateStoriesMediaUrls([story]).catch(logIgnored('storyService:hydrate-single-media'));
 
     // Only record views when explicitly requested (viewer mount), NEVER during
     // passive feed / directory hydration reads.
@@ -2621,7 +2621,7 @@ class UltimateStoryService {
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => toMs(b.archivedAt || b.createdAt) - toMs(a.archivedAt || a.createdAt));
     }
-    await this._hydrateStoriesMediaUrls(stories).catch(() => {});
+    await this._hydrateStoriesMediaUrls(stories).catch(logIgnored('storyService:hydrate-archived-media'));
     this.archivedStoriesCache.set(cacheKey, { data: stories, timestamp: Date.now() });
     return { success: true, stories };
   }
@@ -3041,7 +3041,7 @@ class UltimateStoryService {
             return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
           })
           .slice(0, limitCount);
-        await this._hydrateStoriesMediaUrls(sorted).catch(() => {});
+        await this._hydrateStoriesMediaUrls(sorted).catch(logIgnored('storyService:hydrate-user-media'));
         const seenMap = sorted.length > 0 && viewerUid
           ? await this._getSeenStatus(viewerUid, sorted.map((s) => s.id)).catch(() => ({}))
           : {};
@@ -3084,7 +3084,7 @@ class UltimateStoryService {
           return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
         })
         .slice(0, limitCount);
-      await this._hydrateStoriesMediaUrls(ownSorted).catch(() => {});
+      await this._hydrateStoriesMediaUrls(ownSorted).catch(logIgnored('storyService:hydrate-own-media'));
       const ownViewerUid = viewerUid || userId;
       const ownSeenMap = ownSorted.length > 0 && ownViewerUid
         ? await this._getSeenStatus(ownViewerUid, ownSorted.map((s) => s.id)).catch(() => ({}))

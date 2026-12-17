@@ -552,7 +552,7 @@ class EnterpriseFirestoreService {
       this.invalidateCachePattern(`user_posts_${postData.authorId}*`);
       import('./searchService.js')
         .then(({ getSearchService }) => getSearchService?.().invalidateSearchCache?.(postData.authorId))
-        .catch(() => {});
+        .catch(logIgnored('firestoreService:invalidate-search-cache'));
 
       // Level system: award post_created (and audio_track_created for audio posts) XP (best-effort, never breaks publish).
       try {
@@ -647,7 +647,7 @@ class EnterpriseFirestoreService {
       // commentService/firestoreService; omitting it here left the post-detail
       // view rendering the seeded `0` while the feed showed the real count.
       await countersManager.apply({ data: postData, docPath: `posts/${postId}`, fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'] });
-      await this._hydratePostsMediaUrls([postData]).catch(() => {});
+      await this._hydratePostsMediaUrls([postData]).catch(logIgnored('firestoreService:hydrate-post-media'));
       this.cache.set(postId, { ...postData, _cachedAt: Date.now() });
       return { success: true, post: postData, cached: false };
     } catch (error) {
@@ -735,7 +735,7 @@ class EnterpriseFirestoreService {
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
       });
-      await this._hydratePostsMediaUrls(posts).catch(() => {});
+      await this._hydratePostsMediaUrls(posts).catch(logIgnored('firestoreService:hydrate-user-posts-media'));
       const hasMore = snap.docs.length === effectiveLimit;
       const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
       
@@ -794,7 +794,7 @@ class EnterpriseFirestoreService {
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
       });
-      await this._hydratePostsMediaUrls(posts).catch(() => {});
+      await this._hydratePostsMediaUrls(posts).catch(logIgnored('firestoreService:hydrate-tagged-posts-media'));
       const result = { success: true, posts, hasMore: snap.docs.length === effectiveLimit };
       this.cache.set(cacheKey, result);
       return result;

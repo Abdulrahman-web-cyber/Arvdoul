@@ -26,15 +26,35 @@ import ExportModal from './components/ExportModal';
 import RecordVoiceModal from './components/RecordVoiceModal';
 import MediaDrawer from './components/MediaDrawer';
 
-// Saved project snapshots survive reload; previously "Save Project" only
-// pushed onto in-memory state and the header still claimed the work was saved.
-const PROJECTS_STORAGE_KEY = 'arvdoul_video_projects_v1';
+// Saved project snapshots survive reload and are scoped to the active UID so
+// account switching on a shared device never leaks another user's edits.
+const PROJECTS_STORAGE_KEY_PREFIX = 'arvdoul_video_projects_v1';
+
+function resolveActiveProjectOwnerUid() {
+  try {
+    if (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) {
+      return String(window._arvdoul_auth.currentUser.uid);
+    }
+    if (typeof localStorage !== 'undefined') {
+      return String(localStorage.getItem('arvdoul_uid') || localStorage.getItem('uid') || '').trim() || null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function getProjectsStorageKey(uid = resolveActiveProjectOwnerUid()) {
+  return uid ? `${PROJECTS_STORAGE_KEY_PREFIX}_${uid}` : PROJECTS_STORAGE_KEY_PREFIX;
+}
 
 function readStoredProjects() {
   try {
-    const raw = localStorage.getItem(PROJECTS_STORAGE_KEY);
+    const uid = resolveActiveProjectOwnerUid();
+    const raw = localStorage.getItem(getProjectsStorageKey(uid));
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((p) => !uid || !p?.ownerUid || p.ownerUid === uid);
   } catch {
     return [];
   }
@@ -297,8 +317,17 @@ export default function VideoEditorScreen() {
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
 
-  // Saved projects (persisted snapshots for the header project menu)
+  // Saved projects (persisted UID-scoped snapshots for the header project menu)
   const [savedProjects, setSavedProjects] = useState(readStoredProjects);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
+    const onSessionClear = () => {
+      setSavedProjects([]);
+    };
+    window.addEventListener('arvdoul:session-clear', onSessionClear);
+    return () => window.removeEventListener('arvdoul:session-clear', onSessionClear);
+  }, []);
 
   // Tool & Ribbon State
   const [activeTool, setActiveTool] = useState('trim');
@@ -991,9 +1020,11 @@ export default function VideoEditorScreen() {
   // project keeps its edit structure but may need its media re-added.
   const handleSaveProject = async () => {
     const projectId = `project-${Date.now()}`;
+    const ownerUid = resolveActiveProjectOwnerUid();
     const persisted = await persistTracksMedia(tracks, projectId);
     const snapshot = {
       id: projectId,
+      ownerUid: ownerUid || null,
       name: projectName,
       resolution: selectedResolution,
       tracks: persisted.tracks,
@@ -1007,7 +1038,7 @@ export default function VideoEditorScreen() {
     const dropped = savedProjects.slice(9);
     setSavedProjects(next);
     try {
-      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(getProjectsStorageKey(ownerUid), JSON.stringify(next));
     } catch (e) {
       // Quota exceeded / unavailable storage: the in-memory list still works.
       __log.warn('Video project autosave failed', e?.message);

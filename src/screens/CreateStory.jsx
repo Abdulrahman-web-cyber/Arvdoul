@@ -1549,7 +1549,7 @@ export default function CreateStory() {
         toast.info('Publish queued — your Vibe will appear automatically when the connection recovers.');
         setUploadProgress(100);
         setUploadState(VIBE_UPLOAD_STATES.IDLE);
-        navigate('/stories');
+        navigate('/stories', { replace: true });
       } else if (res?.success) {
         if (activeDraftId) {
           await vibeDraftService.deleteDraft(user.uid, activeDraftId).catch(logIgnored('src/screens/CreateStory.jsx:1277'));
@@ -1558,7 +1558,7 @@ export default function CreateStory() {
         setUploadState(VIBE_UPLOAD_STATES.PUBLISHED);
         toast.success('Vibe published!');
         setUploadState(VIBE_UPLOAD_STATES.IDLE);
-        navigate('/stories');
+        navigate('/stories', { replace: true });
       } else {
         setUploadState(VIBE_UPLOAD_STATES.FAILED);
         setUploadError(res?.error || 'Failed to publish Vibe');

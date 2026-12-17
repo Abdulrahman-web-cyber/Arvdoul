@@ -72,6 +72,8 @@ const SEARCH_WARM_TTL_MS = 10 * 60 * 1000;
 const SAVED_WARM_TTL_MS = 5 * 60 * 1000;
 const MARKETPLACE_WARM_TTL_MS = 5 * 60 * 1000;
 const SPACES_WARM_TTL_MS = 2 * 60 * 1000;
+const SAFETY_GRAPH_WARM_TTL_MS = 15 * 60 * 1000;
+const ANALYTICS_WARM_TTL_MS = 3 * 60 * 1000;
 const WARM_CACHE_SCHEMA_VERSION = 2;
 const COMMENTS_STORE_KEY = 'arvdoul_comments_store_v63';
 const COMMENT_DRAFT_PREFIX = 'arvdoul_comment_draft';
@@ -1904,9 +1906,6 @@ export function writeWarmNavBadges(userId, badges) {
   });
 }
 
-const SAFETY_GRAPH_WARM_TTL_MS = 15 * 60 * 1000;
-const ANALYTICS_WARM_TTL_MS = 3 * 60 * 1000;
-
 /** Synchronous, uid-scoped warm Analytics cache so Profile views/reach/dashboard paint at Frame 1. */
 export function readWarmAnalytics(userId, timeframe = '30d') {
   if (!userId) return null;
@@ -2153,10 +2152,74 @@ export async function purgeCreatePostStorageForOwner(ownerUid) {
   }
 }
 
+export async function purgeVideoProjectsForOwner(ownerUid) {
+  if (!ownerUid || typeof window === 'undefined' || !window.localStorage) return 0;
+  let removed = 0;
+  const storage = window.localStorage;
+  const mediaKeysToDrop = [];
+  const scopedKey = `arvdoul_video_projects_v1_${ownerUid}`;
+  try {
+    const rawScoped = storage.getItem(scopedKey);
+    if (rawScoped) {
+      const parsed = JSON.parse(rawScoped);
+      if (Array.isArray(parsed)) {
+        removed += parsed.length || 1;
+        parsed.forEach((p) => {
+          if (Array.isArray(p?.mediaKeys)) mediaKeysToDrop.push(...p.mediaKeys);
+        });
+      } else {
+        removed += 1;
+      }
+      storage.removeItem(scopedKey);
+    }
+  } catch {
+    storage.removeItem(scopedKey);
+    removed += 1;
+  }
+
+  const legacyKey = 'arvdoul_video_projects_v1';
+  try {
+    const rawLegacy = storage.getItem(legacyKey);
+    if (rawLegacy) {
+      const parsed = JSON.parse(rawLegacy);
+      if (Array.isArray(parsed)) {
+        const kept = [];
+        for (const p of parsed) {
+          if (!p?.ownerUid || p.ownerUid === ownerUid) {
+            removed += 1;
+            if (Array.isArray(p?.mediaKeys)) mediaKeysToDrop.push(...p.mediaKeys);
+          } else {
+            kept.push(p);
+          }
+        }
+        if (kept.length === 0) storage.removeItem(legacyKey);
+        else if (kept.length !== parsed.length) storage.setItem(legacyKey, JSON.stringify(kept));
+      }
+    }
+  } catch {
+    /* ignore corrupt legacy store */
+  }
+
+  if (mediaKeysToDrop.length > 0 && typeof indexedDB !== 'undefined') {
+    try {
+      const { default: localforage } = await import('localforage');
+      await Promise.all(
+        mediaKeysToDrop.filter(Boolean).map((k) =>
+          localforage.removeItem(k).catch(logIgnored('localContentCache:purgeVideoMediaKey'))
+        )
+      );
+    } catch (err) {
+      logIgnored('localContentCache:purgeVideoMedia')(err);
+    }
+  }
+  return removed;
+}
+
 export default {
   sweepStaleWarmCaches,
   purgeDeviceLocalContent,
   purgeCreatePostStorageForOwner,
+  purgeVideoProjectsForOwner,
   LOCAL_POSTS_KEY,
   LOCAL_COMMENTS_PREFIX,
   LOCAL_LIKES_KEY,

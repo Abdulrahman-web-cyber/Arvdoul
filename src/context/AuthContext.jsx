@@ -292,10 +292,20 @@ async function purgeDepartingAccountQueues(departingUid) {
       }
     }),
     import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingUid)),
-    import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingUid)),
+    import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner, purgeVideoProjectsForOwner }) =>
+      Promise.allSettled([
+        purgeCreatePostStorageForOwner(departingUid),
+        purgeVideoProjectsForOwner(departingUid),
+      ])
+    ),
+    import('../services/vibeDraftService.js').then(({ purgeVibeDraftsForOwner }) => purgeVibeDraftsForOwner(departingUid)),
+    import('../services/audioEditorService.js').then(({ purgeAudioProjectsForOwner }) => purgeAudioProjectsForOwner(departingUid)),
     import('../utils/chatThemes.js').then(({ purgeChatPrefsForOwner }) => purgeChatPrefsForOwner(departingUid)),
     import('../utils/mediaCache.js').then(({ clearMediaCache }) => clearMediaCache()),
-    import('../services/supabaseMediaClient.js').then(({ purgeOfflineMediaQueueForOwner }) => purgeOfflineMediaQueueForOwner(departingUid)),
+    import('../services/supabaseMediaClient.js').then(({ purgeOfflineMediaQueueForOwner, clearMediaUrlCache }) => {
+      clearMediaUrlCache();
+      return purgeOfflineMediaQueueForOwner(departingUid);
+    }),
   ]);
 }
 
@@ -572,6 +582,9 @@ export function AuthProvider({ children }) {
     } catch (purgeError) {
       __log.warn('Local content purge on session reset failed:', purgeError?.message);
     }
+    import('../services/supabaseMediaClient.js')
+      .then(({ clearMediaUrlCache }) => clearMediaUrlCache())
+      .catch((err) => __log.warn('[Auth] media URL cache clear failed', err?.message));
   }, []);
   const unsubscribeAuthRef = useRef(null);
   const unsubscribeIdTokenRef = useRef(null);
@@ -1323,28 +1336,10 @@ export function AuthProvider({ children }) {
               } catch (purgeError) {
                 __log.warn('Local content purge on account switch failed:', purgeError?.message);
               }
-              // Drop the departing account's queued offline writes so they
-              // cannot drain into this session.
+              // Drop the departing account's queued offline writes, editor drafts,
+              // and media URL caches so they cannot drain or leak into this session.
               const departingSwitchUid = lastProfileUidRef.current;
-              Promise.allSettled([
-                purgeQueueForOwner(departingSwitchUid),
-                import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingSwitchUid)),
-                import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingSwitchUid)),
-                import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingSwitchUid)),
-                import('../services/storyService.js').then(({ purgeStoryQueueForOwner }) => purgeStoryQueueForOwner(departingSwitchUid)),
-                import('../services/feedService.js').then(({ feedService }) => feedService?.clearUserCache?.(departingSwitchUid)),
-                import('../services/messagesService.js').then(({ purgeMessageQueueForOwner, getMessagingService }) => {
-                  purgeMessageQueueForOwner(departingSwitchUid);
-                  const msgSvc = getMessagingService?.();
-                  if (typeof msgSvc?.resetSession === 'function') {
-                    msgSvc.resetSession();
-                  } else {
-                    msgSvc?.clearCache?.();
-                  }
-                }),
-                import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingSwitchUid)),
-                import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingSwitchUid)),
-              ]).catch(logIgnored('src/context/AuthContext.jsx:1068'));
+              purgeDepartingAccountQueues(departingSwitchUid).catch(logIgnored('src/context/AuthContext.jsx:accountSwitchPurge'));
               useMessagingStore.getState().reset();
               import('../services/settingsService.js')
                 .then(({ settingsService }) => settingsService?.invalidate?.(lastProfileUidRef.current))

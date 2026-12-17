@@ -91,6 +91,7 @@ export function getMediaCacheStats() {
 export function shouldAutoPrefetchMedia(autoDownloadPref = 'always') {
   try {
     if (autoDownloadPref === 'never') return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
     const caps = getDeviceCapabilities();
     if (caps?.saveData || caps?.liteMode) return false;
     if (autoDownloadPref === 'wifi') {
@@ -138,4 +139,14 @@ export function prefetchImage(url, { autoDownloadPref = 'always' } = {}) {
 
   inflightPrefetches.set(url, promise);
   return promise;
+}
+
+export function prefetchImages(urls = [], opts = {}) {
+  if (!Array.isArray(urls) || urls.length === 0) return Promise.resolve([]);
+  return Promise.all(urls.map((url) => prefetchImage(url, opts)));
+}
+
+if (typeof window !== 'undefined' && !window.__arvdoulMediaCacheSessionBound) {
+  window.__arvdoulMediaCacheSessionBound = true;
+  window.addEventListener('arvdoul:session-clear', () => clearMediaCache());
 }

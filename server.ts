@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { verifyFirebaseIdTokenViaGoogleCerts } from './server/mediaAuth.mjs';
+import { createFirestoreReader, verifyFirebaseIdTokenViaGoogleCerts } from './server/mediaAuth.mjs';
 import { createMediaRouter, handleLinkPreviewRequest } from './server/mediaRoutes.mjs';
 import { createSupabaseStorageClient, getSupabaseConfig } from './server/supabaseStorage.mjs';
 
@@ -101,6 +101,15 @@ async function getAdminServices(): Promise<AdminServices | null> {
     }
   }
   return cachedAdminServices;
+}
+
+function createServerFirestoreReader(callerIdToken?: string, services?: AdminServices | null) {
+  return createFirestoreReader({
+    adminFirestore: services?.firestore || null,
+    callerIdToken: callerIdToken || '',
+    projectId: resolveFirebaseProjectId() || '',
+    databaseId: resolveFirestoreDatabaseId(),
+  });
 }
 
 async function verifyFirebaseIdTokenClaims(token: string): Promise<Record<string, unknown> | null> {
@@ -604,27 +613,28 @@ async function startServer() {
   async function resolveAuthorizedRoomJoin(
     roomId: string,
     uid: string,
+    callerIdToken?: string,
   ): Promise<{ ok: true; role: string; kind: 'live' | 'space'; entityId: string } | { ok: false; code: string; message: string; closeCode?: number }> {
     const services = await getAdminServices();
-    if (!services) {
+    const projectId = resolveFirebaseProjectId();
+    if (!services && (!callerIdToken || !projectId)) {
       return { ok: false, code: 'service-unavailable', message: 'Room verification service unavailable.', closeCode: 1013 };
     }
+    const reader = createServerFirestoreReader(callerIdToken, services);
     const [kindRaw, entityId] = roomId.split(':', 2);
     const kind = kindRaw as 'live' | 'space';
-    const { firestore } = services;
 
-    const userSnap = await firestore.collection('users').doc(uid).get();
-    const accountStatus = String(userSnap.data()?.accountStatus || 'active').toLowerCase();
+    const userData = await reader.getDoc(`users/${uid}`);
+    const accountStatus = String(userData?.accountStatus || 'active').toLowerCase();
     if (accountStatus === 'banned' || accountStatus === 'suspended') {
       return { ok: false, code: 'account-restricted', message: 'Account is suspended or banned.', closeCode: 4003 };
     }
 
     if (kind === 'live') {
-      const streamSnap = await firestore.collection('live_streams').doc(entityId).get();
-      if (!streamSnap.exists) {
+      const stream = await reader.getDoc(`live_streams/${entityId}`);
+      if (!stream) {
         return { ok: false, code: 'room-not-found', message: 'Live stream does not exist.' };
       }
-      const stream = streamSnap.data() || {};
       const status = String(stream.status || 'live').toLowerCase();
       if (stream.isDeleted === true || status === 'ended' || status === 'live_ended') {
         return { ok: false, code: 'room-ended', message: 'Live stream has ended.' };
@@ -632,10 +642,10 @@ async function startServer() {
       const hostId = String(stream.userId || stream.ownerId || '');
       if (hostId && hostId !== uid) {
         const [b1, b2] = await Promise.all([
-          firestore.collection('blocks').doc(`${uid}_${hostId}`).get(),
-          firestore.collection('blocks').doc(`${hostId}_${uid}`).get(),
+          reader.exists(`blocks/${uid}_${hostId}`),
+          reader.exists(`blocks/${hostId}_${uid}`),
         ]);
-        if (b1.exists || b2.exists) {
+        if (b1 || b2) {
           return { ok: false, code: 'forbidden', message: 'You cannot join this stream.', closeCode: 4003 };
         }
       }
@@ -643,21 +653,20 @@ async function startServer() {
       return { ok: true, role: derivedRole, kind, entityId };
     }
 
-    const spaceSnap = await firestore.collection('spaces').doc(entityId).get();
-    if (!spaceSnap.exists) {
+    const space = await reader.getDoc(`spaces/${entityId}`);
+    if (!space) {
       return { ok: false, code: 'room-not-found', message: 'Space does not exist.' };
     }
-    const space = spaceSnap.data() || {};
     if (space.isDeleted === true || space.isLive === false) {
       return { ok: false, code: 'room-ended', message: 'Space has ended.' };
     }
-    const spaceHostId = String(space.hostId || space.host?.id || space.userId || '');
+    const spaceHostId = String(space.hostId || (space.host as { id?: string } | undefined)?.id || space.userId || '');
     if (spaceHostId && spaceHostId !== uid) {
       const [b1, b2] = await Promise.all([
-        firestore.collection('blocks').doc(`${uid}_${spaceHostId}`).get(),
-        firestore.collection('blocks').doc(`${spaceHostId}_${uid}`).get(),
+        reader.exists(`blocks/${uid}_${spaceHostId}`),
+        reader.exists(`blocks/${spaceHostId}_${uid}`),
       ]);
-      if (b1.exists || b2.exists) {
+      if (b1 || b2) {
         return { ok: false, code: 'forbidden', message: 'You cannot join this space.', closeCode: 4003 };
       }
     }
@@ -682,6 +691,7 @@ async function startServer() {
     let joinedRoomId: string | null = null;
     let joinedPeerId: string | null = null;
     let verifiedUid: string | null = null;
+    let verifiedAuthToken: string | null = null;
     let controlWindowStart = Date.now();
     let controlCount = 0;
     let binaryWindowStart = Date.now();
@@ -724,6 +734,7 @@ async function startServer() {
       }
       joinedRoomId = null;
       joinedPeerId = null;
+      verifiedAuthToken = null;
     };
 
     ws.on('message', async (raw: RawData, isBinary: boolean) => {
@@ -786,10 +797,11 @@ async function startServer() {
           return;
         }
         verifiedUid = uid;
+        verifiedAuthToken = authToken;
 
         let authz: Awaited<ReturnType<typeof resolveAuthorizedRoomJoin>>;
         try {
-          authz = await resolveAuthorizedRoomJoin(roomId, verifiedUid);
+          authz = await resolveAuthorizedRoomJoin(roomId, verifiedUid, verifiedAuthToken);
         } catch {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', code: 'verification-failed', message: 'Could not verify room access.' }));
@@ -909,10 +921,11 @@ async function startServer() {
         if (!joinedRoomId.startsWith('live:')) return;
         const streamId = joinedRoomId.slice(5);
         const services = await getAdminServices();
+        const projectId = resolveFirebaseProjectId();
         const recordId = type === 'live-gift'
           ? (typeof msg.giftId === 'string' ? msg.giftId.trim() : '')
           : (typeof msg.tipId === 'string' ? msg.tipId.trim() : '');
-        if (!services || !recordId || !/^[A-Za-z0-9_-]{1,128}$/.test(recordId)) {
+        if ((!services && (!verifiedAuthToken || !projectId)) || !recordId || !/^[A-Za-z0-9_-]{1,128}$/.test(recordId)) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', code: 'forbidden', message: 'Verified gift or tip ID is required.' }));
           }
@@ -921,8 +934,8 @@ async function startServer() {
         const dedupeKey = `${type}:${recordId}`;
         if (relayedCelebrationIds.has(dedupeKey)) return;
         const colName = type === 'live-gift' ? 'live_gifts' : 'live_tips';
-        const docSnap = await services.firestore.collection(colName).doc(recordId).get().catch(() => null);
-        const rec = docSnap?.exists ? docSnap.data() : null;
+        const reader = createServerFirestoreReader(verifiedAuthToken || undefined, services);
+        const rec = await reader.getDoc(`${colName}/${recordId}`).catch(() => null);
         if (!rec || rec.senderId !== verifiedUid || rec.streamId !== streamId) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', code: 'forbidden', message: 'Gift or tip record verification failed.' }));
@@ -959,8 +972,8 @@ async function startServer() {
           } else if (nextRole === 'speaker' && joinedRoomId.startsWith('space:')) {
             const services = await getAdminServices();
             const spaceId = joinedRoomId.slice(6);
-            const spaceSnap = services ? await services.firestore.collection('spaces').doc(spaceId).get().catch(() => null) : null;
-            const spaceData = spaceSnap?.exists ? spaceSnap.data() : null;
+            const reader = createServerFirestoreReader(verifiedAuthToken || undefined, services);
+            const spaceData = await reader.getDoc(`spaces/${spaceId}`).catch(() => null);
             const isApprovedSpeaker = Boolean(
               spaceData
               && Array.isArray(spaceData.speakers)

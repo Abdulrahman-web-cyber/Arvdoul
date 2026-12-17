@@ -7,10 +7,12 @@
 // transparent passthrough for legacy Firebase Storage URLs.
 
 import { logger } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 import { inspectUploadMagicBytes } from '../utils/imageUploadUtils.js';
 
 const SIGNED_URL_CACHE_MAX = 600;
 const SIGNED_URL_REFRESH_BUFFER_MS = 120 * 1000;
+export const SUPABASE_MAX_OBJECT_BYTES = 50 * 1024 * 1024; // 50 MiB Supabase Free object ceiling
 const OFFLINE_QUEUE_DB = 'arvdoul_media_upload_queue_v1';
 const OFFLINE_QUEUE_STORE = 'pending_uploads';
 
@@ -333,6 +335,9 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
   if (!file) throw createStorageError('storage/invalid-argument', 'File is required.');
   if (!storagePath || typeof storagePath !== 'string') {
     throw createStorageError('storage/invalid-argument', 'Valid storage path is required.');
+  }
+  if (Number(file.size || 0) > SUPABASE_MAX_OBJECT_BYTES) {
+    throw createStorageError('storage/quota-exceeded', 'File exceeds the 50 MiB storage object limit.');
   }
 
   const contentType = options.contentType || file.type || 'application/octet-stream';
@@ -752,6 +757,6 @@ export async function purgeOfflineMediaQueueForOwner(uid) {
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !globalThis.__arvdoulSupabaseMediaOnlineHooked) {
   globalThis.__arvdoulSupabaseMediaOnlineHooked = true;
   window.addEventListener('online', () => {
-    flushOfflineMediaQueue().catch(() => {});
+    flushOfflineMediaQueue().catch(logIgnored('supabaseMediaClient:online-flush'));
   });
 }

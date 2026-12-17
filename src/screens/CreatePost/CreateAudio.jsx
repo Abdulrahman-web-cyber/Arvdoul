@@ -242,6 +242,10 @@ export default function CreateAudio() {
   }, [dispatch, selectedGenre]);
 
   const startRecording = async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      toast.error('Microphone recording is unavailable in this browser');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       activeStreamRef.current = stream;
@@ -251,6 +255,15 @@ export default function CreateAudio() {
 
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onerror = (err) => {
+        __log.warn('[CreateAudio] MediaRecorder error:', err?.error?.message || err?.message);
+        clearInterval(timerRef.current);
+        setIsRecording(false);
+        stream.getTracks().forEach((t) => t.stop());
+        activeStreamRef.current = null;
+        toast.error('Audio recording encountered an error');
       };
 
       recorder.onstop = () => {
