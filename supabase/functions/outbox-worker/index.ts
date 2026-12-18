@@ -57,13 +57,13 @@ Deno.serve(async (req: Request) => {
   const cronSecret = Deno.env.get('OUTBOX_CRON_SECRET') || serviceKey || '';
 
   if (!supabaseUrl || !serviceKey || !cronSecret) {
-    return jsonResponse({ success: false, error: 'Worker environment unconfigured' }, 500);
+    return jsonResponse({ success: false, error: 'Worker environment unconfigured' }, 500, req);
   }
 
   const bearer = extractBearerToken(req);
   const headerSecret = req.headers.get('x-outbox-secret') || bearer;
   if (!headerSecret || !constantTimeEqual(headerSecret, cronSecret)) {
-    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401);
+    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
   }
 
   const supabase = createClient(supabaseUrl, serviceKey, {
@@ -71,6 +71,13 @@ Deno.serve(async (req: Request) => {
   });
 
   const nowIso = new Date().toISOString();
+  const staleLockIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  await supabase
+    .from('cross_backend_outbox')
+    .update({ status: 'failed', next_retry_at: nowIso, last_error: 'Recovered stale processing lock' })
+    .eq('status', 'processing')
+    .lt('locked_at', staleLockIso);
+
   const { data: pendingEvents, error: queryErr } = await supabase
     .from('cross_backend_outbox')
     .select('id, event_id, event_type, payload, attempts, max_attempts')
@@ -80,7 +87,7 @@ Deno.serve(async (req: Request) => {
     .limit(MAX_BATCH_SIZE);
 
   if (queryErr) {
-    return jsonResponse({ success: false, error: queryErr.message }, 500);
+    return jsonResponse({ success: false, error: queryErr.message }, 500, req);
   }
 
   let completed = 0;

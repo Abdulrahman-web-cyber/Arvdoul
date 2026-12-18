@@ -201,13 +201,17 @@ export const ProfileVerificationModal = memo(({
         onVerificationSubmitted?.();
       } else {
         if (uploadedDocPath) {
-          await storageService.rollbackUpload(uploadedDocPath).catch(() => {});
+          await storageService.rollbackUpload(uploadedDocPath).catch((rollbackErr) => {
+            __log.warn('Verification doc rollback failed:', rollbackErr?.message || rollbackErr);
+          });
         }
         toast.error(res.error || 'Failed to submit application', { id: toastId });
       }
     } catch (err) {
       if (uploadedDocPath) {
-        await storageService.rollbackUpload(uploadedDocPath).catch(() => {});
+        await storageService.rollbackUpload(uploadedDocPath).catch((rollbackErr) => {
+          __log.warn('Verification doc rollback failed:', rollbackErr?.message || rollbackErr);
+        });
       }
       toast.error(err?.message || 'Failed to submit application', { id: toastId });
     } finally {

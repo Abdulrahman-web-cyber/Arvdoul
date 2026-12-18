@@ -299,6 +299,65 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
+  const defaultAllowedOrigins = new Set([
+    'https://arvdoul-8057b.web.app',
+    'https://arvdoul-8057b.firebaseapp.com',
+    'https://arvdoul.com',
+    'https://www.arvdoul.com',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'capacitor://localhost',
+    'ionic://localhost',
+  ]);
+  for (const extra of String(process.env.ALLOWED_ORIGINS || '').split(',')) {
+    const clean = extra.trim().replace(/\/+$/, '');
+    if (clean) defaultAllowedOrigins.add(clean);
+  }
+  const isAllowedOrigin = (originHeader: string): boolean => {
+    const normalized = String(originHeader || '').trim().replace(/\/+$/, '');
+    if (!normalized) return false;
+    if (defaultAllowedOrigins.has(normalized)) return true;
+    try {
+      const parsed = new URL(normalized);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol === 'https:') {
+        if (
+          host === 'arvdoul.com' ||
+          host.endsWith('.arvdoul.com') ||
+          host === 'arvdoul-8057b.web.app' ||
+          /^arvdoul-8057b--[a-z0-9-]+\.web\.app$/.test(host) ||
+          host.endsWith('.run.app')
+        ) {
+          return true;
+        }
+      }
+      if (parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  };
+
+  app.use('/api', (req: Request, res: Response, next) => {
+    const origin = String(req.headers.origin || '');
+    if (origin && isAllowedOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // -------------------------------------------------------------------------
   // Health & runtime status
   // -------------------------------------------------------------------------

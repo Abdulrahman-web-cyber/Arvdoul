@@ -55,6 +55,32 @@ function isSafePath(key: string): boolean {
   return !key.split('/').some((seg) => !seg || seg === '.' || seg === '..');
 }
 
+async function checkConversationParticipant(
+  conversationId: string,
+  uid: string,
+  callerToken: string,
+): Promise<boolean> {
+  if (!conversationId || !uid || !callerToken) return false;
+  const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'arvdoul-8057b';
+  const databaseId = Deno.env.get('FIREBASE_DATABASE_ID') || '(default)';
+  const endpoint =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}` +
+    `/databases/${encodeURIComponent(databaseId)}/documents/conversations/${encodeURIComponent(conversationId)}`;
+  try {
+    const res = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${callerToken}` },
+    });
+    if (!res.ok) return false;
+    const json = (await res.json()) as {
+      fields?: { participants?: { arrayValue?: { values?: Array<{ stringValue?: string }> } } };
+    };
+    const values = json?.fields?.participants?.arrayValue?.values || [];
+    return values.some((entry) => entry?.stringValue === uid);
+  } catch {
+    return false;
+  }
+}
+
 async function checkFirestoreAccountRestricted(uid: string, callerToken: string): Promise<boolean> {
   const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'arvdoul-8057b';
   const databaseId = Deno.env.get('FIREBASE_DATABASE_ID') || '(default)';
@@ -104,7 +130,7 @@ Deno.serve(async (req: Request) => {
   try {
     body = (await req.json()) as Record<string, unknown>;
   } catch {
-    return jsonResponse({ success: false, error: 'Invalid JSON payload' }, 400);
+    return jsonResponse({ success: false, error: 'Invalid JSON payload' }, 400, req);
   }
 
   const action = String(body.action || '').trim();
@@ -112,14 +138,21 @@ Deno.serve(async (req: Request) => {
   const objectKey = normalizeObjectKey(String(body.objectKey || ''));
 
   if (!bucketId || !ENTITY_BUCKET_MAP[bucketId] || !isSafePath(objectKey)) {
-    return jsonResponse({ success: false, error: 'Invalid bucketId or objectKey' }, 400);
+    return jsonResponse({ success: false, error: 'Invalid bucketId or objectKey' }, 400, req);
   }
 
   const segments = objectKey.split('/');
   const firstSegment = segments[0] || '';
   const isOwnerNamespace = !CONVERSATION_BUCKETS.has(bucketId);
-  if (isOwnerNamespace && firstSegment !== caller.uid) {
-    return jsonResponse({ success: false, error: 'Forbidden: namespace mismatch', code: 'storage/unauthorized' }, 403);
+  if (isOwnerNamespace) {
+    if (firstSegment !== caller.uid) {
+      return jsonResponse({ success: false, error: 'Forbidden: namespace mismatch', code: 'storage/unauthorized' }, 403, req);
+    }
+  } else {
+    const isParticipant = await checkConversationParticipant(firstSegment, caller.uid, token);
+    if (!isParticipant) {
+      return jsonResponse({ success: false, error: 'Forbidden: conversation membership required', code: 'storage/unauthorized' }, 403, req);
+    }
   }
 
   const supabase = createClient(supabaseUrl, serviceKey, {
@@ -129,7 +162,17 @@ Deno.serve(async (req: Request) => {
   if (action === 'register_upload' || action === 'confirm_upload') {
     const byteSize = body.byteSize !== undefined && body.byteSize !== null ? Number(body.byteSize) : null;
     if (byteSize !== null && (!Number.isFinite(byteSize) || byteSize < 0 || byteSize > SUPABASE_FREE_MAX_BYTES)) {
-      return jsonResponse({ success: false, error: 'File size exceeds 50 MiB Supabase ceiling' }, 413);
+      return jsonResponse({ success: false, error: 'File size exceeds 50 MiB Supabase ceiling' }, 413, req);
+    }
+
+    const { data: existingRow } = await supabase
+      .from('media_assets')
+      .select('firebase_uid')
+      .eq('bucket_id', bucketId)
+      .eq('object_key', objectKey)
+      .maybeSingle();
+    if (existingRow && existingRow.firebase_uid !== caller.uid) {
+      return jsonResponse({ success: false, error: 'Forbidden: asset owned by another user', code: 'storage/unauthorized' }, 403, req);
     }
 
     const entityType = ENTITY_BUCKET_MAP[bucketId];
@@ -159,9 +202,9 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (error) {
-      return jsonResponse({ success: false, error: error.message }, 400);
+      return jsonResponse({ success: false, error: error.message }, 400, req);
     }
-    return jsonResponse({ success: true, asset: data });
+    return jsonResponse({ success: true, asset: data }, 200, req);
   }
 
   if (action === 'mark_deleted') {
@@ -173,10 +216,10 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     if (fetchErr) {
-      return jsonResponse({ success: false, error: fetchErr.message }, 400);
+      return jsonResponse({ success: false, error: fetchErr.message }, 400, req);
     }
     if (existing && existing.firebase_uid !== caller.uid) {
-      return jsonResponse({ success: false, error: 'Forbidden: cannot delete another user asset' }, 403);
+      return jsonResponse({ success: false, error: 'Forbidden: cannot delete another user asset' }, 403, req);
     }
 
     if (existing) {
@@ -186,7 +229,7 @@ Deno.serve(async (req: Request) => {
         .eq('id', existing.id)
         .eq('firebase_uid', caller.uid);
       if (updErr) {
-        return jsonResponse({ success: false, error: updErr.message }, 400);
+        return jsonResponse({ success: false, error: updErr.message }, 400, req);
       }
     }
 
@@ -206,9 +249,9 @@ Deno.serve(async (req: Request) => {
       );
 
     if (outboxErr) {
-      return jsonResponse({ success: false, error: outboxErr.message }, 500);
+      return jsonResponse({ success: false, error: outboxErr.message }, 500, req);
     }
-    return jsonResponse({ success: true, queued: true, eventId });
+    return jsonResponse({ success: true, queued: true, eventId }, 200, req);
   }
 
   if (action === 'queue_account_deletion') {

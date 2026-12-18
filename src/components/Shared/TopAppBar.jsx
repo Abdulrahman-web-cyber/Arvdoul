@@ -1871,10 +1871,10 @@ export const TopAppBar = ({
                       type="text"
                       value={searchQuery}
                       onFocus={() => {
-                        window.dispatchEvent(new CustomEvent("arvdoul:search_input_focus"));
+                        window.dispatchEvent(new CustomEvent("arvdoul:search_input_focus", { detail: { focused: true } }));
                       }}
                       onBlur={() => {
-                        window.dispatchEvent(new CustomEvent("arvdoul:search_input_blur"));
+                        window.dispatchEvent(new CustomEvent("arvdoul:search_input_blur", { detail: { focused: false } }));
                       }}
                       onChange={(e) => {
                         const val = e.target.value;

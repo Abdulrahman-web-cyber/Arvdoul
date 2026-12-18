@@ -83,7 +83,7 @@ describe('Express /ws signaling & media relay hardening', () => {
     expect(serverSrc).toMatch(/ROOM_ID_RE = \/\^\(live\|space\):\[A-Za-z0-9_-\]\{1,128\}\$\//);
     expect(serverSrc).toMatch(/accountStatus === 'banned' \|\| accountStatus === 'suspended'/);
     expect(serverSrc).toMatch(/resolveAuthorizedRoomJoin/);
-    expect(serverSrc).toMatch(/collection\('blocks'\)\.doc\(`\$\{uid\}_\$\{hostId\}`\)/);
+    expect(serverSrc).toMatch(/blocks\/\$\{uid\}_\$\{hostId\}/);
     expect(serverSrc).toMatch(/hostId && hostId === uid \? 'broadcaster' : 'viewer'/);
     expect(serverSrc).not.toMatch(/const requestedRole = String\(msg\.role/);
   });
@@ -91,7 +91,7 @@ describe('Express /ws signaling & media relay hardening', () => {
   test('restricts binary relay to media producer roles, gates host moderation events, and verifies live-gift/live-tip against Firestore', () => {
     expect(serverSrc).toMatch(/MEDIA_PRODUCER_ROLES\.has\(senderEntry\.role\)/);
     expect(serverSrc).toMatch(/HOST_ONLY_EVENTS\.has\(type\) && !HOST_MODERATION_ROLES\.has\(senderEntry\.role\)/);
-    expect(serverSrc).toMatch(/collection\(colName\)\.doc\(recordId\)/);
+    expect(serverSrc).toMatch(/reader\.getDoc\(`\$\{colName\}\/\$\{recordId\}`\)/);
     expect(serverSrc).toMatch(/rec\.senderId !== verifiedUid \|\| rec\.streamId !== streamId/);
     expect(serverSrc).toMatch(/relayedCelebrationIds\.has\(dedupeKey\)/);
   });

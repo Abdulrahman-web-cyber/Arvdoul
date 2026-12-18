@@ -493,7 +493,7 @@ describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
     }
   });
 
-  test('Supabase secret key is never embedded in client, server source, or .env.example', () => {
+  test('Supabase secret key is never embedded in client, server source, Edge Functions, or .env.example', () => {
     const root = process.cwd();
     const targets = [
       path.join(root, '.env.example'),
@@ -503,11 +503,45 @@ describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
       path.join(root, 'server/supabaseStorage.mjs'),
       path.join(root, 'src/services/supabaseMediaClient.js'),
       path.join(root, 'src/services/storageService.js'),
+      path.join(root, 'supabase/functions/media-gateway/index.ts'),
+      path.join(root, 'supabase/functions/media-lifecycle/index.ts'),
+      path.join(root, 'supabase/functions/outbox-worker/index.ts'),
+      path.join(root, 'supabase/functions/_shared/firebaseAuth.ts'),
     ];
     for (const file of targets) {
       const content = fs.readFileSync(file, 'utf8');
       expect(content).not.toMatch(/sb_secret_[A-Za-z0-9_-]{8,}/);
       expect(content).not.toContain('VITE_SUPABASE_SECRET_KEY');
     }
+  });
+
+  test('buildMediaEndpoint strips /api/media prefix when targeting Supabase Edge media-gateway', () => {
+    expect(
+      supabaseMediaClient.buildMediaEndpoint('/api/media/upload-url', 'https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/media-gateway')
+    ).toBe('https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/media-gateway/upload-url');
+    expect(
+      supabaseMediaClient.buildMediaEndpoint('/api/media/metadata?path=avatars%2Fu1%2Fa.jpg', 'https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/media-gateway')
+    ).toBe('https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/media-gateway/metadata?path=avatars%2Fu1%2Fa.jpg');
+    expect(
+      supabaseMediaClient.buildMediaEndpoint('/api/media/upload-url', 'https://gateway.arvdoul.com')
+    ).toBe('https://gateway.arvdoul.com/api/media/upload-url');
+    expect(
+      supabaseMediaClient.buildMediaEndpoint('/api/media/upload-url', '')
+    ).toBe('/api/media/upload-url');
+  });
+
+  test('media-gateway Edge Function enforces Firebase token verification, traversal/SVG guards, and all media endpoints', () => {
+    const gwSrc = fs.readFileSync(path.join(process.cwd(), 'supabase/functions/media-gateway/index.ts'), 'utf8');
+    expect(gwSrc).toContain('verifyFirebaseIdToken');
+    expect(gwSrc).toContain('isVerifiedSessionClaims');
+    expect(gwSrc).toContain('DANGEROUS_MIMES');
+    expect(gwSrc).toContain('DANGEROUS_EXTENSIONS');
+    expect(gwSrc).toContain('resolvePrivateBucketRoute');
+    for (const route of ['/health', '/upload-url', '/confirm', '/signed-url', '/signed-urls', '/metadata', '/list', '/object', '/batch-delete', '/cleanup-temp']) {
+      expect(gwSrc).toContain(`'${route}'`);
+    }
+    const serverSrc = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+    expect(serverSrc).toContain('Access-Control-Allow-Origin');
+    expect(serverSrc).toContain('arvdoul-8057b.web.app');
   });
 });

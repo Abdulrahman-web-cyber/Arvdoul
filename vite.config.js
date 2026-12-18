@@ -89,11 +89,40 @@ function metricsEndpointPlugin() {
   };
 }
 
+function adsTxtBuildPlugin() {
+  return {
+    name: 'arvdoul-ads-txt',
+    apply: 'build',
+    generateBundle() {
+      const rawPub = String(process.env.VITE_ADSENSE_PUBLISHER_ID || '').trim();
+      const rawClient = String(process.env.VITE_ADSENSE_CLIENT_ID || '').trim();
+      const normalized = rawPub.startsWith('ca-pub-')
+        ? rawPub.slice(3)
+        : rawPub.startsWith('pub-')
+          ? rawPub
+          : rawClient.startsWith('ca-pub-')
+            ? rawClient.slice(3)
+            : rawClient.startsWith('pub-')
+              ? rawClient
+              : /^\d{10,20}$/.test(rawPub)
+                ? `pub-${rawPub}`
+                : '';
+      if (!/^pub-\d{10,20}$/.test(normalized)) return;
+      this.emitFile({
+        type: 'asset',
+        fileName: 'ads.txt',
+        source: `google.com, ${normalized}, DIRECT, f08c47fec0942fa0\n`,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     cjsToEsmPlugin(),
     react(),
     process.env.NODE_ENV === 'production' ? stripConsolePlugin() : null,
+    adsTxtBuildPlugin(),
     metricsEndpointPlugin(),
   ].filter(Boolean),
   server: {

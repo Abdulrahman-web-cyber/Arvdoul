@@ -24,27 +24,60 @@ export interface VerifiedFirebaseCaller {
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://arvdoul-8057b.web.app',
   'https://arvdoul-8057b.firebaseapp.com',
+  'https://arvdoul.com',
+  'https://www.arvdoul.com',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
   'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'capacitor://localhost',
+  'ionic://localhost',
 ];
 
 function getAllowedOrigins(): string[] {
   const configured = String(Deno.env.get('ALLOWED_ORIGINS') || '')
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   return Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]));
+}
+
+function isAllowedOrigin(origin: string, allowed: string[]): boolean {
+  const normalized = String(origin || '').trim().replace(/\/+$/, '');
+  if (!normalized) return false;
+  if (allowed.includes(normalized)) return true;
+  try {
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === 'https:') {
+      if (
+        host === 'arvdoul.com' ||
+        host.endsWith('.arvdoul.com') ||
+        host === 'arvdoul-8057b.web.app' ||
+        /^arvdoul-8057b--[a-z0-9-]+\.web\.app$/.test(host) ||
+        host.endsWith('.run.app')
+      ) {
+        return true;
+      }
+    }
+    if (parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 export function buildCorsHeaders(req?: Request): Record<string, string> {
   const origin = req?.headers.get('origin') || '';
   const allowed = getAllowedOrigins();
-  const matchedOrigin = origin && allowed.includes(origin) ? origin : allowed[0];
+  const matchedOrigin = origin && isAllowedOrigin(origin, allowed) ? origin : allowed[0];
   return {
     'Access-Control-Allow-Origin': matchedOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-outbox-secret',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-outbox-secret, x-requested-with',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
 }

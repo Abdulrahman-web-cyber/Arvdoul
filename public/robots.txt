@@ -1,0 +1,38 @@
+# Arvdoul robots.txt
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+Allow: /about
+Allow: /privacy
+Allow: /terms
+Allow: /cookies
+Allow: /contact
+Allow: /help
+Allow: /explore
+Disallow: /admin
+Disallow: /messages
+Disallow: /chat
+Disallow: /call
+Disallow: /coins
+Disallow: /wallet
+Disallow: /subscription
+Disallow: /creator-payout
+Disallow: /settings
+Disallow: /api/
+
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /messages
+Disallow: /chat
+Disallow: /call
+Disallow: /coins
+Disallow: /wallet
+Disallow: /subscription
+Disallow: /creator-payout
+Disallow: /settings
+Disallow: /api/
+
+Sitemap: https://arvdoul-8057b.web.app/sitemap.xml

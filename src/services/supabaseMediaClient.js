@@ -60,22 +60,51 @@ export function getConfiguredSupabaseUrl() {
   }
 }
 
+export function getEdgeMediaGatewayUrl() {
+  const supabaseUrl = getConfiguredSupabaseUrl();
+  return supabaseUrl ? `${supabaseUrl}/functions/v1/media-gateway` : '';
+}
+
+function isStaticHostingOrigin() {
+  if (typeof window === 'undefined' || !window.location?.hostname) return false;
+  const host = String(window.location.hostname).toLowerCase();
+  return (
+    host === 'arvdoul-8057b.web.app' ||
+    host === 'arvdoul-8057b.firebaseapp.com' ||
+    host === 'arvdoul.com' ||
+    host === 'www.arvdoul.com' ||
+    host.endsWith('.web.app') ||
+    host.endsWith('.firebaseapp.com')
+  );
+}
+
 export function getMediaApiBaseUrl() {
   try {
-    const raw =
+    const explicit =
       import.meta.env?.VITE_MEDIA_API_BASE_URL ||
       import.meta.env?.VITE_API_BASE_URL ||
       '';
-    return String(raw).trim().replace(/\/+$/, '');
+    const trimmed = String(explicit).trim().replace(/\/+$/, '');
+    if (trimmed) return trimmed;
+    if (isStaticHostingOrigin()) {
+      return getEdgeMediaGatewayUrl();
+    }
+    return '';
   } catch {
     return '';
   }
 }
 
-export function buildMediaEndpoint(routePath) {
+export function buildMediaEndpoint(routePath, baseOverride = undefined) {
   const cleanRoute = routePath.startsWith('/') ? routePath : `/${routePath}`;
-  const base = getMediaApiBaseUrl();
-  return base ? `${base}${cleanRoute}` : cleanRoute;
+  const base = baseOverride !== undefined ? String(baseOverride || '').trim().replace(/\/+$/, '') : getMediaApiBaseUrl();
+  if (!base) return cleanRoute;
+  // Supabase Edge Function `media-gateway` expects `/media-gateway/<subpath>` without `/api/media` duplication
+  if (base.includes('/functions/v1/media-gateway')) {
+    const sub = cleanRoute.replace(/^\/api\/media/, '') || '/';
+    return `${base}${sub.startsWith('/') ? sub : `/${sub}`}`;
+  }
+  return `${base}${cleanRoute}`;
 }
 
 export function getEdgeLifecycleEndpoint() {
@@ -257,32 +286,57 @@ async function getCurrentUid() {
 }
 
 async function apiJsonRequest(endpoint, { method = 'POST', body = undefined, optionalAuth = false, idToken = '', signal = undefined } = {}) {
-  const resolvedUrl = buildMediaEndpoint(endpoint);
+  const primaryBase = getMediaApiBaseUrl();
+  const edgeFallbackBase = getEdgeMediaGatewayUrl();
+  const canTryEdgeFallback =
+    Boolean(edgeFallbackBase) &&
+    !primaryBase.includes('/functions/v1/media-gateway') &&
+    endpoint.startsWith('/api/media/');
   const token = idToken || (await getFirebaseIdToken({ optional: optionalAuth }));
   const headers = { 'Content-Type': 'application/json' };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(resolvedUrl, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal,
-  });
-  const contentType = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
-  const text = await res.text();
-  if (isHtmlGatewayResponse(contentType, text)) {
+
+  const execute = async (targetBase) => {
+    const resolvedUrl = buildMediaEndpoint(endpoint, targetBase);
+    const res = await fetch(resolvedUrl, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    });
+    const contentType = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
+    const text = await res.text();
+    if (isHtmlGatewayResponse(contentType, text)) {
+      return { htmlFallback: true, res, data: {} };
+    }
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { error: text };
+    }
+    return { htmlFallback: false, res, data };
+  };
+
+  let result = await execute(primaryBase);
+  const shouldFallbackToEdge =
+    canTryEdgeFallback &&
+    (result.htmlFallback || (result.res.status === 503 && result.data?.code === 'supabase_unconfigured'));
+
+  if (shouldFallbackToEdge) {
+    result = await execute(edgeFallbackBase);
+  }
+
+  if (result.htmlFallback) {
     throw createStorageError(
       'storage/backend-unconfigured',
-      'Media API gateway returned HTML (likely static SPA fallback). Configure VITE_MEDIA_API_BASE_URL or run Express server.'
+      'Media API gateway returned HTML (static SPA fallback). Set VITE_MEDIA_API_BASE_URL or deploy Supabase Edge Function media-gateway with VITE_SUPABASE_URL.'
     );
   }
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { error: text };
-  }
+
+  const { res, data } = result;
   if (!res.ok) {
     const code = data?.code || (res.status === 401 ? 'storage/unauthenticated' : res.status === 403 ? 'storage/unauthorized' : res.status === 404 ? 'storage/object-not-found' : 'storage/unknown');
     throw createStorageError(code, data?.error || data?.message || `Media API request failed (${res.status})`, null, res.status);
@@ -562,20 +616,47 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
 
   let confirmPayload = null;
   if (options.skipConfirm !== true) {
-    confirmPayload = await apiJsonRequest('/api/media/confirm', {
-      method: 'POST',
-      idToken: resolvedToken,
-      body: {
-        path: actualPath,
-        mimeType: contentType,
-        fileSize,
-        visibility: options.visibility || 'public',
-        entityId: options.entityId || options.postId || options.communityId || '',
-        returnSignedUrl: !authzPayload.publicUrl,
-        expiresIn: options.expiresIn || 1800,
-      },
-      signal: options.signal,
-    }).catch(() => null);
+    const confirmBody = {
+      path: actualPath,
+      mimeType: contentType,
+      fileSize,
+      visibility: options.visibility || 'public',
+      entityId: options.entityId || options.postId || options.communityId || '',
+      returnSignedUrl: !authzPayload.publicUrl,
+      expiresIn: options.expiresIn || 1800,
+    };
+    const fatalConfirmCodes = new Set([
+      'storage/object-not-found',
+      'storage/unauthorized',
+      'storage/unauthenticated',
+      'storage/invalid-argument',
+      'storage/backend-unconfigured',
+      'storage/bucket-not-found',
+    ]);
+    for (let confirmAttempt = 1; confirmAttempt <= 2; confirmAttempt += 1) {
+      try {
+        confirmPayload = await apiJsonRequest('/api/media/confirm', {
+          method: 'POST',
+          idToken: resolvedToken,
+          body: confirmBody,
+          signal: options.signal,
+        });
+        break;
+      } catch (confirmErr) {
+        if (confirmErr?.name === 'AbortError' || options.signal?.aborted) {
+          throw createStorageError('storage/canceled', 'Upload cancelled', confirmErr);
+        }
+        const status = Number(confirmErr?.status || 0);
+        const isFatal =
+          fatalConfirmCodes.has(confirmErr?.code) ||
+          (status >= 400 && status < 500 && status !== 429 && status !== 408);
+        if (isFatal || confirmAttempt >= 2) {
+          emitState(classifyUploadFailureState(confirmErr), { error: confirmErr });
+          throw confirmErr;
+        }
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
   }
 
   let downloadURL = authzPayload.publicUrl || confirmPayload?.signedUrl || confirmPayload?.url || null;
@@ -641,32 +722,43 @@ export async function rollbackUploadedMedia(pathOrUrl) {
 }
 
 export async function checkMediaGatewayHealth() {
-  const endpoint = buildMediaEndpoint('/api/media/health');
-  try {
-    const res = await fetch(endpoint, { method: 'GET' });
-    const ct = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
-    const text = await res.text();
-    if (isHtmlGatewayResponse(ct, text)) {
+  const primaryBase = getMediaApiBaseUrl();
+  const edgeBase = getEdgeMediaGatewayUrl();
+  const candidates = Array.from(new Set([primaryBase, edgeBase].filter((v) => v !== undefined && (v === '' || Boolean(v)))));
+  let lastError = 'Media gateway unreachable';
+
+  for (const base of candidates) {
+    const endpoint = buildMediaEndpoint('/api/media/health', base);
+    try {
+      const res = await fetch(endpoint, { method: 'GET' });
+      const ct = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
+      const text = await res.text();
+      if (isHtmlGatewayResponse(ct, text)) {
+        lastError = 'Static SPA HTML fallback intercepted /api/media/health. Configure VITE_MEDIA_API_BASE_URL or deploy media-gateway.';
+        continue;
+      }
+      const json = text ? JSON.parse(text) : {};
+      if (res.status === 503 && json?.code === 'supabase_unconfigured' && base !== edgeBase && edgeBase) {
+        lastError = json?.error || 'Local Express Supabase credentials not set';
+        continue;
+      }
       return {
-        healthy: false,
-        status: 'unconfigured',
-        code: 'storage/backend-unconfigured',
-        error: 'Static SPA HTML fallback intercepted /api/media/health. Configure VITE_MEDIA_API_BASE_URL.',
+        healthy: Boolean(res.ok && json?.status !== 'error' && json?.configured !== false),
+        status: res.ok ? (json?.status || 'ok') : 'degraded',
+        gateway: base.includes('/functions/v1/media-gateway') ? 'supabase-edge' : (base ? 'external-express' : 'same-origin-express'),
+        ...json,
       };
+    } catch (err) {
+      lastError = err?.message || 'Media gateway unreachable';
     }
-    const json = text ? JSON.parse(text) : {};
-    return {
-      healthy: Boolean(res.ok && json?.status !== 'error'),
-      status: res.ok ? (json?.status || 'ok') : 'degraded',
-      ...json,
-    };
-  } catch (err) {
-    return {
-      healthy: false,
-      status: 'unreachable',
-      error: err?.message || 'Media gateway unreachable',
-    };
   }
+
+  return {
+    healthy: false,
+    status: 'unconfigured',
+    code: 'storage/backend-unconfigured',
+    error: lastError,
+  };
 }
 
 export async function resolveMediaUrlWithMeta(input, options = {}) {
@@ -729,7 +821,7 @@ export async function resolveMediaUrlWithMeta(input, options = {}) {
   });
 
   const urlPromise = requestPromise.then((r) => r?.url || null);
-  urlPromise.catch(() => {});
+  urlPromise.catch(logIgnored('supabaseMediaClient:inflight-signed-url'));
   inflightUrlRequests.set(inflightKey, urlPromise);
   return requestPromise;
 }
@@ -846,27 +938,38 @@ export async function batchDeleteMediaFromSupabase(paths) {
 export async function getMediaMetadataFromSupabase(pathOrUrl) {
   const storagePath = extractSupabaseStoragePath(pathOrUrl);
   if (!storagePath) return null;
+  const primaryBase = getMediaApiBaseUrl();
+  const edgeBase = getEdgeMediaGatewayUrl();
   const token = await getFirebaseIdToken({ optional: true });
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fetch(buildMediaEndpoint(`/api/media/metadata?path=${encodeURIComponent(storagePath)}`), { headers });
-  const ct = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
-  const text = await res.text();
-  if (isHtmlGatewayResponse(ct, text)) {
+  const qs = `/api/media/metadata?path=${encodeURIComponent(storagePath)}`;
+  const execute = async (base) => {
+    const res = await fetch(buildMediaEndpoint(qs, base), { headers });
+    const ct = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
+    const text = await res.text();
+    if (isHtmlGatewayResponse(ct, text)) return { htmlFallback: true, res, data: {} };
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = {};
+    }
+    return { htmlFallback: false, res, data };
+  };
+  let result = await execute(primaryBase);
+  if ((result.htmlFallback || (result.res.status === 503 && result.data?.code === 'supabase_unconfigured')) && edgeBase && !primaryBase.includes('/functions/v1/media-gateway')) {
+    result = await execute(edgeBase);
+  }
+  if (result.htmlFallback) {
     throw createStorageError(
       'storage/backend-unconfigured',
-      'Media metadata endpoint returned HTML (SPA fallback). Configure VITE_MEDIA_API_BASE_URL.'
+      'Media metadata endpoint returned HTML (SPA fallback). Configure VITE_MEDIA_API_BASE_URL or deploy media-gateway.'
     );
   }
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = {};
+  if (!result.res.ok) {
+    throw createStorageError(result.data?.code || 'storage/unknown', result.data?.error || 'Failed to read metadata', null, result.res.status);
   }
-  if (!res.ok) {
-    throw createStorageError(data?.code || 'storage/unknown', data?.error || 'Failed to read metadata', null, res.status);
-  }
-  return data?.metadata || null;
+  return result.data?.metadata || null;
 }
 
 export async function listMediaFromSupabase(prefixPath, options = {}) {
