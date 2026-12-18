@@ -4,6 +4,11 @@
 // no synthetic creatives, and no client-side coin/XP minting.
 
 import { logger } from '../utils/Logger.js';
+import { readAdSenseGovernanceConfig } from '../config/adsenseConfig.js';
+import { resolveAdSenseState } from './adsenseEligibilityStateMachine.js';
+import { adsenseLoaderService } from './adsenseLoaderService.js';
+import { consentService } from './consentService.js';
+import { featureFlagService } from './featureFlagService.js';
 
 const isBrowser = typeof window !== 'undefined';
 
@@ -54,6 +59,11 @@ export function getAdNetworkConfig() {
       rewardedId: pick('VITE_ADMOB_REWARDED_ID', 'rewardedId'),
       testingMode: String(testingRaw || '').trim().toLowerCase() === 'true',
       adSenseClientId: pick('VITE_ADSENSE_CLIENT_ID', 'adSenseClientId'),
+      adSensePublisherId: pick('VITE_ADSENSE_PUBLISHER_ID', 'adSensePublisherId'),
+      adSenseSiteStatus: pick('VITE_ADSENSE_SITE_STATUS', 'adSenseSiteStatus'),
+      adSenseVerificationEnabled:
+        (env.VITE_ADSENSE_VERIFICATION_ENABLED ?? env.VITE_ADSENSE_VERIFICATION_MODE ?? remote.adSenseVerificationEnabled ?? '') === 'true',
+      adSenseAccountVerified: Boolean(remote.adSenseAccountVerified === true),
       adSenseSlotFeed: pick('VITE_ADSENSE_SLOT_FEED', 'adSenseSlotFeed'),
       adSenseSlotSearch: pick('VITE_ADSENSE_SLOT_SEARCH', 'adSenseSlotSearch'),
       adSenseSlotCoins: pick('VITE_ADSENSE_SLOT_COINS', 'adSenseSlotCoins'),
@@ -161,6 +171,8 @@ class AdMobService {
               const fields = [
                 'adMobAppId', 'appOpenId', 'bannerId', 'interstitialId',
                 'nativeAdId', 'rewardedId', 'testingMode', 'adSenseClientId',
+                'adSensePublisherId', 'adSenseSiteStatus', 'adSenseVerificationEnabled',
+                'adSenseAccountVerified',
                 'adSenseSlotFeed', 'adSenseSlotSearch', 'adSenseSlotCoins',
                 'adSenseSlotExplore', 'adSenseSlotSparks',
               ];
@@ -367,7 +379,41 @@ class AdMobService {
       }
 
       if (cfg.adSenseClientId && isBrowser) {
-        const loaded = await this.ensureWebAdSenseScript(cfg.adSenseClientId);
+        const gov = readAdSenseGovernanceConfig({
+          clientId: cfg.adSenseClientId,
+          publisherId: cfg.adSensePublisherId || undefined,
+          siteStatus: cfg.adSenseSiteStatus || undefined,
+          verificationEnabled: cfg.adSenseVerificationEnabled || undefined,
+        });
+        const flagOn = featureFlagService.isEnabled('ads.adsense_web');
+        const stateEval = resolveAdSenseState({
+          siteStatus: gov.siteStatus,
+          accountVerified: Boolean(cfg.adSenseAccountVerified),
+          hostVerified: gov.hostAllowed,
+          featureFlagEnabled: flagOn,
+          verificationEnabled: gov.verificationEnabled,
+        });
+        adsenseLoaderService.syncVerificationMeta({
+          clientId: gov.clientId,
+          enabled: stateEval.allowVerificationScript,
+          hostAllowed: gov.hostAllowed,
+        });
+        const consent = consentService.getDecision();
+        const allowScript =
+          gov.idsMatch &&
+          gov.hostAllowed &&
+          !gov.standalonePwa &&
+          !gov.offline &&
+          ((stateEval.allowLiveAdRequests && flagOn && consent.canRequestAds) ||
+            stateEval.allowVerificationScript);
+
+        if (!allowScript) {
+          return false;
+        }
+        const loaded = await this.ensureWebAdSenseScript(gov.clientId, {
+          allowScriptLoad: true,
+          requestNonPersonalizedAds: consent.requestNonPersonalizedAds,
+        });
         this._initialized = loaded;
         return loaded;
       }
@@ -380,56 +426,18 @@ class AdMobService {
     return this._initPromise;
   }
 
-  ensureWebAdSenseScript(clientId) {
+  ensureWebAdSenseScript(clientId, options = {}) {
     if (!isBrowser || !clientId) return Promise.resolve(false);
-    if (this._webScriptPromise && this._webScriptClientId === clientId) return this._webScriptPromise;
-
-    const existing = document.querySelector('script[data-arvdoul-adsense="1"]');
-    if (existing) {
-      const state = existing.dataset.arvdoulAdsenseState;
-      const sameClient = !existing.src || existing.src.includes(`client=${encodeURIComponent(clientId)}`);
-      if (sameClient && (state === 'loaded' || Array.isArray(window.adsbygoogle) || existing.readyState === 'complete')) {
-        return Promise.resolve(true);
-      }
-      if (state === 'error' || !sameClient) {
-        existing.remove();
-      } else {
-        return new Promise((resolve) => {
-          existing.addEventListener('load', () => resolve(true), { once: true });
-          existing.addEventListener('error', () => resolve(false), { once: true });
-          setTimeout(() => resolve(Array.isArray(window.adsbygoogle)), 3500);
-        });
-      }
-    }
-
-    this._webScriptClientId = clientId;
-    this._webScriptPromise = new Promise((resolve) => {
-      try {
-        const script = document.createElement('script');
-        script.async = true;
-        script.crossOrigin = 'anonymous';
-        script.dataset.arvdoulAdsense = '1';
-        script.dataset.arvdoulAdsenseState = 'loading';
-        script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
-        script.onload = () => {
-          script.dataset.arvdoulAdsenseState = 'loaded';
-          resolve(true);
-        };
-        script.onerror = () => {
-          script.dataset.arvdoulAdsenseState = 'error';
-          this._webScriptPromise = null;
-          this._webScriptClientId = null;
-          resolve(false);
-        };
-        document.head.appendChild(script);
-      } catch {
-        this._webScriptPromise = null;
-        this._webScriptClientId = null;
-        resolve(false);
-      }
+    const consent = consentService.getDecision();
+    return adsenseLoaderService.loadScript({
+      clientId,
+      allowScriptLoad: Boolean(options.allowScriptLoad),
+      requestNonPersonalizedAds:
+        options.requestNonPersonalizedAds !== undefined
+          ? options.requestNonPersonalizedAds
+          : consent.requestNonPersonalizedAds,
+      hostname: options.hostname,
     });
-
-    return this._webScriptPromise;
   }
 
   pushAdSenseSlot(insElement) {
@@ -438,6 +446,10 @@ class AdMobService {
       return true;
     }
     try {
+      const consent = consentService.getDecision();
+      adsenseLoaderService.syncPrivacyRequestFlag({
+        requestNonPersonalizedAds: consent.requestNonPersonalizedAds,
+      });
       window.adsbygoogle = window.adsbygoogle || [];
       window.adsbygoogle.push({});
       this._trackFirebaseAdEvent('ad_impression', {

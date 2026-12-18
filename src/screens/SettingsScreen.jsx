@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useConsent } from '../context/ConsentContext.jsx';
 import { useProfileStore } from '../store/profileStore.js';
 import { settingsService, DEFAULT_SETTINGS, mergeSettings } from '../services/settingsService.js';
 import { logger } from '../utils/Logger.js';
@@ -1113,6 +1114,8 @@ export default function SettingsScreen() {
             onClick={() => navigate('/settings/blocked')}
           />
 
+          <SettingsConsentRow />
+
           {/* Granular Scope Selectors */}
           <div className="w-full py-3.5 space-y-4 border-t border-gray-100 dark:border-white/5">
             <p className="text-xs font-bold uppercase tracking-wider text-purple-400">Audience &amp; Visibility Permissions</p>
@@ -1597,7 +1600,9 @@ export default function SettingsScreen() {
             </div>
             <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
           </button>
-          <NavRow icon={Info} label={t('settings.about')} description="Arvdoul v1.0.0" onClick={() => navigate('/profile/about')} />
+          <NavRow icon={Info} label={t('settings.about')} description="Arvdoul platform overview & safety" onClick={() => navigate('/about')} />
+          <NavRow icon={Shield} label="Privacy Policy & Terms" description="Review Privacy Policy, Terms of Service & Cookie disclosures" onClick={() => navigate('/privacy')} />
+          <NavRow icon={MessageSquare} label="Contact & Support" description="Reach Arvdoul support or privacy compliance" onClick={() => navigate('/contact')} />
         </Section>
 
         {/* ============ DANGER ZONE ============ */}
@@ -1992,6 +1997,30 @@ function MfaDialogBody({ loadFailed, factors, enroll, code, onCodeChange, busy, 
         {t('settings.mfaEnable')}
       </button>
     </div>
+  );
+}
+
+function SettingsConsentRow() {
+  const { decision, openPreferences } = useConsent();
+  return (
+    <button
+      type="button"
+      onClick={openPreferences}
+      className="w-full py-3.5 flex items-center justify-between text-left group min-h-[44px]"
+    >
+      <div className="flex items-start gap-3">
+        <ShieldCheck className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-purple-400 shrink-0" aria-hidden="true" />
+        <div>
+          <p className="font-bold text-sm group-hover:text-arvdoul-purple dark:group-hover:text-purple-400 transition-colors">
+            Advertising &amp; Cookie Consent
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            Current preference: {decision?.state || 'UNKNOWN'} · Manage or withdraw ad consent
+          </p>
+        </div>
+      </div>
+      <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform shrink-0" aria-hidden="true" />
+    </button>
   );
 }
 

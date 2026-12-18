@@ -42,7 +42,7 @@ const FAQ_SECTIONS = [
       },
       {
         q: 'How do I get coins?',
-        a: 'Coins are purchased from the coin store and spent on gifts, tips and post boosts. Rewarded ads grant XP, not coins; levels and engagement grant XP and achievements.',
+        a: 'Coins are purchased from the Coin Vault and spent on gifts, tips and post boosts. Community contributions and achievements grant XP; advertisements do not grant coins or XP.',
       },
       {
         q: 'How do creator payouts work?',
@@ -229,9 +229,23 @@ export default function HelpCenterScreen() {
           ))
         )}
 
-        <Link to="/community" className="min-h-[44px] inline-flex items-center gap-2 text-sm text-arvdoul-purple hover:underline">
-          <BookOpen className="w-4 h-4" /> Read the community guidelines
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link to="/community" className="min-h-[44px] inline-flex items-center gap-2 text-sm text-arvdoul-purple hover:underline">
+            <BookOpen className="w-4 h-4" /> Read the community guidelines
+          </Link>
+          <Link to="/privacy" className={`min-h-[44px] inline-flex items-center text-sm hover:underline ${muted}`}>
+            Privacy Policy
+          </Link>
+          <Link to="/terms" className={`min-h-[44px] inline-flex items-center text-sm hover:underline ${muted}`}>
+            Terms
+          </Link>
+          <Link to="/cookies" className={`min-h-[44px] inline-flex items-center text-sm hover:underline ${muted}`}>
+            Cookies &amp; Ads
+          </Link>
+          <Link to="/contact" className={`min-h-[44px] inline-flex items-center text-sm hover:underline ${muted}`}>
+            Contact
+          </Link>
+        </div>
 
         <section className={`rounded-2xl border p-5 ${card}`}>
           <div className="flex items-center gap-2 mb-4">

@@ -130,6 +130,9 @@ const MarketplaceScreen = lazyWithRetry(() => import("../screens/Marketplace/Mar
 const PollsScreen = lazyWithRetry(() => import("../screens/Polls/PollsScreen.jsx"), "PollsScreen");
 const NotFoundScreen = lazyWithRetry(() => import("../screens/NotFoundScreen.jsx"), "NotFoundScreen");
 const HelpCenterScreen = lazyWithRetry(() => import("../screens/Help/HelpCenterScreen.jsx"), "HelpCenterScreen");
+const PublicAboutScreen = lazyWithRetry(() => import("../screens/Public/AboutScreen.jsx"), "PublicAboutScreen");
+const PublicLegalDocumentScreen = lazyWithRetry(() => import("../screens/Public/LegalDocumentScreen.jsx"), "PublicLegalDocumentScreen");
+const PublicContactScreen = lazyWithRetry(() => import("../screens/Public/ContactScreen.jsx"), "PublicContactScreen");
 
 import {
   SectionErrorBoundary,
@@ -426,6 +429,46 @@ export default function AppRoutes() {
         <PublicRoute>
           <Suspense fallback={<PublicRouteFallback />}>
             <ResetPasswordScreen />
+          </Suspense>
+        </PublicRoute>
+      } />
+
+      <Route path="/about" element={
+        <PublicRoute>
+          <Suspense fallback={<PublicRouteFallback />}>
+            <PublicAboutScreen />
+          </Suspense>
+        </PublicRoute>
+      } />
+
+      <Route path="/privacy" element={
+        <PublicRoute>
+          <Suspense fallback={<PublicRouteFallback />}>
+            <PublicLegalDocumentScreen docType="privacy" />
+          </Suspense>
+        </PublicRoute>
+      } />
+
+      <Route path="/terms" element={
+        <PublicRoute>
+          <Suspense fallback={<PublicRouteFallback />}>
+            <PublicLegalDocumentScreen docType="terms" />
+          </Suspense>
+        </PublicRoute>
+      } />
+
+      <Route path="/cookies" element={
+        <PublicRoute>
+          <Suspense fallback={<PublicRouteFallback />}>
+            <PublicLegalDocumentScreen docType="cookies" />
+          </Suspense>
+        </PublicRoute>
+      } />
+
+      <Route path="/contact" element={
+        <PublicRoute>
+          <Suspense fallback={<PublicRouteFallback />}>
+            <PublicContactScreen />
           </Suspense>
         </PublicRoute>
       } />
@@ -1372,9 +1415,11 @@ export default function AppRoutes() {
 
       {/* Help Center & Support */}
       <Route path="/help" element={
-        <Suspense fallback={<RouteFallback />}>
-          <HelpCenterScreen />
-        </Suspense>
+        <PublicRoute>
+          <Suspense fallback={<PublicRouteFallback />}>
+            <HelpCenterScreen />
+          </Suspense>
+        </PublicRoute>
       } />
 
       {/* Creator Payouts */}

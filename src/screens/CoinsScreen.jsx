@@ -1,6 +1,6 @@
 // src/screens/CoinsScreen.jsx
 //
-// Real flows only: live balance, CF-verified purchases, ad-earn rewards,
+// Real flows only: live balance, CF-verified purchases, peer transfers,
 // transaction history and withdrawal requests. No demo/simulated paths.
 
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -21,7 +21,8 @@ import PaymentModal from '../components/Shared/PaymentModal';
 import CoinStackIcon from '../components/Shared/CoinStackIcon';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ErrorState from '../design-system/ErrorState.jsx';
-import { adMobService, getAdNetworkConfig } from '../services/adMobService.js';
+import { adMobService } from '../services/adMobService.js';
+import AdSlot from '../components/Ads/AdSlot.jsx';
 import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { searchUsers } from '../services/userService.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -75,7 +76,6 @@ export default function CoinsScreen() {
 
   const [selectedPackage, setSelectedPackage] = useState('coins_500');
   const [purchasing, setPurchasing] = useState(null); // package id in flight
-  const coinsAdSensePushedRef = useRef(false);
 
   const [paymentPkg, setPaymentPkg] = useState(null); // coin package being bought
   const [subTier, setSubTier] = useState(null); // subscription tier being bought
@@ -382,97 +382,11 @@ export default function CoinsScreen() {
     loadSubscriptionStatus();
   }, [loadSubscriptionStatus]);
 
-  const [coinsAdHidden, setCoinsAdHidden] = useState(false);
-  const [adConfigVersion, setAdConfigVersion] = useState(0);
   useEffect(() => {
-    const unsub = adMobService.subscribeConfigChange?.(() => {
-      coinsAdSensePushedRef.current = false;
-      setAdConfigVersion((v) => v + 1);
-      setCoinsAdHidden(false);
-    });
     adMobService.syncFirebaseAdConfig?.().catch(() => null);
-    return () => {
-      if (typeof unsub === 'function') unsub();
-    };
   }, [user?.uid]);
 
-  const coinsWebAdConfigured = adMobService.isWebAdSenseConfigured?.('coins') ?? false;
   const coinsNativeAdConfigured = adMobService.isNativeAdMobConfigured?.() ?? false;
-  const coinsAdNetCfg = coinsWebAdConfigured ? getAdNetworkConfig() : null;
-  const coinsWebSlot = coinsWebAdConfigured ? (adMobService.getWebSlotId?.('coins') || '') : '';
-  void adConfigVersion;
-  const coinsAdInsRef = useRef(null);
-
-  useEffect(() => {
-    if (!coinsWebAdConfigured || coinsAdHidden) return undefined;
-    let active = true;
-    let statusObserver = null;
-    let watchdog = null;
-    const insEl = coinsAdInsRef.current;
-
-    if (!coinsAdSensePushedRef.current) {
-      adMobService.initialize().then((ready) => {
-        if (!active || coinsAdSensePushedRef.current) return;
-        if (!ready) {
-          setCoinsAdHidden(true);
-          return;
-        }
-        try {
-          if (typeof adMobService.pushAdSenseSlot === 'function') {
-            const ok = adMobService.pushAdSenseSlot(insEl);
-            if (!ok) {
-              setCoinsAdHidden(true);
-              return;
-            }
-            coinsAdSensePushedRef.current = true;
-          } else if (typeof window !== 'undefined') {
-            if (insEl?.getAttribute('data-adsbygoogle-status') !== 'done') {
-              window.adsbygoogle = window.adsbygoogle || [];
-              window.adsbygoogle.push({});
-            }
-            coinsAdSensePushedRef.current = true;
-          }
-        } catch (e) {
-          logger.warn('CoinsScreen AdSense push skipped', { error: e?.message });
-          setCoinsAdHidden(true);
-        }
-      });
-    }
-
-    if (insEl) {
-      const checkStatus = () => {
-        if (!active) return;
-        const st = insEl.getAttribute('data-ad-status');
-        if (st === 'unfilled') {
-          if (watchdog) clearTimeout(watchdog);
-          setCoinsAdHidden(true);
-        } else if (st === 'filled' && watchdog) {
-          clearTimeout(watchdog);
-          watchdog = null;
-        }
-      };
-      checkStatus();
-      if (typeof MutationObserver !== 'undefined') {
-        statusObserver = new MutationObserver(checkStatus);
-        statusObserver.observe(insEl, {
-          attributes: true,
-          attributeFilter: ['data-ad-status', 'data-adsbygoogle-status'],
-        });
-      }
-      watchdog = setTimeout(() => {
-        if (!active) return;
-        if (insEl.getAttribute('data-ad-status') !== 'filled') {
-          setCoinsAdHidden(true);
-        }
-      }, 6500);
-    }
-
-    return () => {
-      active = false;
-      statusObserver?.disconnect();
-      if (watchdog) clearTimeout(watchdog);
-    };
-  }, [coinsWebAdConfigured, coinsAdHidden, coinsWebSlot, adConfigVersion]);
 
   useEffect(() => {
     if (!coinsNativeAdConfigured) return undefined;
@@ -979,25 +893,8 @@ export default function CoinsScreen() {
           </div>
         </div>
 
-        {coinsWebAdConfigured && !coinsAdHidden && coinsAdNetCfg?.adSenseClientId && coinsWebSlot && (
-          <div className={cn("rounded-2xl border overflow-hidden", colors.card, colors.border)}>
-            <div className="px-4 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
-              <span className="font-semibold text-arvdoul-indigo dark:text-[#A5B4FC]">Ad</span>
-              <span>Google AdSense</span>
-            </div>
-            <div className="px-4 pb-3">
-              <ins
-                ref={coinsAdInsRef}
-                className="adsbygoogle block w-full"
-                style={{ display: 'block' }}
-                data-ad-client={coinsAdNetCfg.adSenseClientId}
-                data-ad-slot={coinsWebSlot}
-                data-ad-format="auto"
-                data-full-width-responsive="true"
-              />
-            </div>
-          </div>
-        )}
+        {/* Financial checkout route is structurally excluded from Google AdSense */}
+        <AdSlot placement="coins" />
 
         {/* Transaction History (real) */}
         <section className={cn("rounded-2xl p-6 border", colors.card, colors.border)}>

@@ -111,7 +111,7 @@ export default function GiftScreen() {
       return;
     }
     if (balance < selected.coins) {
-      toast.error('Not enough coins. Buy coins or watch ads to earn more.');
+      toast.error('Not enough coins. Open the Coin Vault to top up your balance.');
       navigate('/coins');
       return;
     }

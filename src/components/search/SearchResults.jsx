@@ -343,7 +343,12 @@ const SearchResults = memo(({
                       key={result.id || result.campaignId || `sponsored-${index}`}
                       className={layoutMode !== 'editorial' ? 'col-span-full' : undefined}
                     >
-                      <SponsoredPostCard adData={result} placement="search" />
+                      <SponsoredPostCard
+                        adData={result}
+                        placement="search"
+                        subjectItem={result}
+                        neighbors={filteredResults.slice(Math.max(0, index - 1), index + 2)}
+                      />
                     </div>
                   );
                 }

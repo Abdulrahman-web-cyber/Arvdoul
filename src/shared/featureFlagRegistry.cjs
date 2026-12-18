@@ -93,6 +93,11 @@ const DEFAULT_FLAGS = Object.freeze({
     type: 'boolean',
     description: 'Master circuit breaker for Advertising Center campaign serving and billing.',
   },
+  'ads.adsense_web': {
+    defaultValue: false,
+    type: 'boolean',
+    description: 'Fail-closed Google AdSense web serving kill switch (requires verified site, consent, and placement eligibility).',
+  },
   'search.vector': {
     defaultValue: true,
     type: 'boolean',

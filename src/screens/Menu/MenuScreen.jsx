@@ -426,7 +426,7 @@ export default function MenuScreen() {
         category: "community",
         icon: Coins,
         label: "Coin Treasury & Top-Up",
-        description: "Acquire ARVDOUL Coins, earn from ads & send tips",
+        description: "Acquire ARVDOUL Coins & send creator tips",
         color: tokens.color.semantic.warning,
         path: "/coins",
         badge: userCoins !== null ? `${formattedCoins} Coins` : "Coins",
@@ -876,6 +876,46 @@ export default function MenuScreen() {
         path: "/help",
         badge: null,
       },
+      {
+        id: "about-arvdoul",
+        category: "system",
+        icon: Award,
+        label: "About Arvdoul",
+        description: "Platform overview, trust standards & publisher transparency",
+        color: tokens.color.brand.indigo,
+        path: "/about",
+        badge: null,
+      },
+      {
+        id: "legal-privacy",
+        category: "system",
+        icon: Shield,
+        label: "Privacy Policy & Ad Choices",
+        description: "How data is handled and how ad consent is managed",
+        color: tokens.color.brand.violet,
+        path: "/privacy",
+        badge: null,
+      },
+      {
+        id: "legal-terms",
+        category: "system",
+        icon: ShieldCheck,
+        label: "Terms & Cookie Policy",
+        description: "Platform terms of service and cookie disclosures",
+        color: tokens.color.brand.blue,
+        path: "/terms",
+        badge: null,
+      },
+      {
+        id: "contact-arvdoul",
+        category: "system",
+        icon: MessageCircle,
+        label: "Contact & Trust Desk",
+        description: "Direct email and privacy / abuse inquiry channels",
+        color: tokens.color.semantic.success,
+        path: "/contact",
+        badge: null,
+      },
     ];
     return items;
   }, [
@@ -1228,7 +1268,7 @@ export default function MenuScreen() {
                   </span>
                 </div>
                 <p className={cn("text-xs mt-0.5", isDark ? "text-slate-400" : "text-slate-600")}>
-                  Top up ARVDOUL Coins, earn from ads, send creator patronage, and manage payouts.
+                  Top up ARVDOUL Coins, send creator patronage, and manage payouts.
                 </p>
               </div>
             </div>

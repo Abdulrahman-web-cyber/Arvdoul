@@ -18,10 +18,12 @@ import { initAppBackgroundPrefetch } from '../utils/routePrefetcher.js';
 import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/deviceCapabilities.js';
 import { syncQueue } from '../offline/syncEngine.js';
 import { lazyWithRetry, OptionalChunkBoundary } from '../utils/lazyWithRetry.js';
+import { ConsentProvider } from '../context/ConsentContext.jsx';
 
 const IncomingCallBanner = lazyWithRetry(() => import('../components/Shared/IncomingCallBanner.jsx'), 'IncomingCallBanner');
 const PWAInstallBanner = lazyWithRetry(() => import('../components/common/PWAInstallBanner.jsx'), 'PWAInstallBanner');
 const SWUpdateBanner = lazyWithRetry(() => import('../components/common/SWUpdateBanner.jsx'), 'SWUpdateBanner');
+const ConsentBanner = lazyWithRetry(() => import('../components/Consent/ConsentBanner.jsx'), 'ConsentBanner');
 
 const IncomingCallBannerGate = () => {
   const { user } = useAuth();
@@ -262,36 +264,39 @@ export default function AppBootstrap() {
           {/* Main application renders immediately without blocking screens */}
           <BrowserRouter>
             <AuthProvider>
-              {/* Promise-based confirmation primitive (replaces window.confirm);
-                  must wrap every screen that calls `useConfirm()`. */}
-              <ConfirmProvider>
-                {/* Global motion policy: respects prefers-reduced-motion AND forces
-                    reduced motion when Lite Mode / low-end device heuristics trigger. */}
-                <MotionConfig reducedMotion={liteMotion ? 'always' : 'user'}>
-                  <Suspense fallback={null}>
-                    <AppRoutes />
-                  </Suspense>
-                </MotionConfig>
+              <ConsentProvider>
+                {/* Promise-based confirmation primitive (replaces window.confirm);
+                    must wrap every screen that calls `useConfirm()`. */}
+                <ConfirmProvider>
+                  {/* Global motion policy: respects prefers-reduced-motion AND forces
+                      reduced motion when Lite Mode / low-end device heuristics trigger. */}
+                  <MotionConfig reducedMotion={liteMotion ? 'always' : 'user'}>
+                    <Suspense fallback={null}>
+                      <AppRoutes />
+                    </Suspense>
+                  </MotionConfig>
 
-                {/* Global offline sync indicator */}
-                <OfflineIndicator />
+                  {/* Global offline sync indicator */}
+                  <OfflineIndicator />
 
-                {/* Incoming 1:1 call ring (only loaded/subscribed once signed in) */}
-                <OptionalChunkBoundary>
-                  <IncomingCallBannerGate />
-                </OptionalChunkBoundary>
+                  {/* Incoming 1:1 call ring (only loaded/subscribed once signed in) */}
+                  <OptionalChunkBoundary>
+                    <IncomingCallBannerGate />
+                  </OptionalChunkBoundary>
 
-                {/* PWA Install and Update Banners */}
-                <OptionalChunkBoundary>
-                  <Suspense fallback={null}>
-                    <PWAInstallBanner />
-                    <SWUpdateBanner />
-                  </Suspense>
-                </OptionalChunkBoundary>
+                  {/* PWA Install, Update & Privacy Consent Banners */}
+                  <OptionalChunkBoundary>
+                    <Suspense fallback={null}>
+                      <PWAInstallBanner />
+                      <SWUpdateBanner />
+                      <ConsentBanner />
+                    </Suspense>
+                  </OptionalChunkBoundary>
 
-                {/* Frosted glassmorphic, theme-adaptive toast notifications */}
-                <ThemedToaster />
-              </ConfirmProvider>
+                  {/* Frosted glassmorphic, theme-adaptive toast notifications */}
+                  <ThemedToaster />
+                </ConfirmProvider>
+              </ConsentProvider>
             </AuthProvider>
           </BrowserRouter>
         </GlobalErrorBoundary>

@@ -2373,10 +2373,18 @@ export default function HomeScreen() {
                   <div className="px-4 pb-4">
                     {index === 1 && <InFeedStoriesModule />}
                     {index > 0 && index % 5 === 3 && (
-                      <SponsoredPostCard placement="feed" />
+                      <SponsoredPostCard
+                        placement="feed"
+                        neighbors={[feed[index - 1], post, feed[index + 1]].filter(Boolean)}
+                      />
                     )}
                     {post?.isGoogleAd ? (
-                      <SponsoredPostCard placement="feed" adData={post} />
+                      <SponsoredPostCard
+                        placement="feed"
+                        adData={post}
+                        subjectItem={post}
+                        neighbors={[feed[index - 1], feed[index + 1]].filter(Boolean)}
+                      />
                     ) : (() => {
                       const postAuthorId = post.authorId || post.userId || post.author?.id || post.creatorId;
                       return (

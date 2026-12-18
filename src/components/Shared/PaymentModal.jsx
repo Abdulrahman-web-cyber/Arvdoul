@@ -233,7 +233,7 @@ export default function PaymentModal({ open, title, amountLabel, amountCents, cu
                 <div className="space-y-1.5">
                   <p className="text-amber-500 font-bold text-base">Card checkout unavailable right now</p>
                   <p className={cn("text-sm leading-relaxed", isDark ? "text-slate-300" : "text-slate-600")}>
-                    Coins are purchased credits used for gifts, tips and post boosts. Rewarded ads grant XP, not coins.
+                    Coins are purchased credits used for gifts, tips and post boosts. Advertising placements never mint coins or XP.
                   </p>
                 </div>
                 <button

@@ -2223,6 +2223,39 @@ function IntroScreen({
               >
                 Privacy Policy
               </Link>
+
+              <span
+                className="arv-legal__sep"
+                aria-hidden="true"
+              >
+                ·
+              </span>
+
+              <Link to="/cookies" className="arv-legal__link">
+                Cookies
+              </Link>
+
+              <span
+                className="arv-legal__sep"
+                aria-hidden="true"
+              >
+                ·
+              </span>
+
+              <Link to="/about" className="arv-legal__link">
+                About
+              </Link>
+
+              <span
+                className="arv-legal__sep"
+                aria-hidden="true"
+              >
+                ·
+              </span>
+
+              <Link to="/contact" className="arv-legal__link">
+                Contact
+              </Link>
             </nav>
           </footer>
         </div>

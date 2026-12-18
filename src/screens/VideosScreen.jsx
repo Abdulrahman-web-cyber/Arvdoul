@@ -386,7 +386,7 @@ const GridView = memo(({
 
       {/* Sponsored Sparks Discovery Placement */}
       <div className="mb-6">
-        <SponsoredPostCard placement="sparks" />
+        <SponsoredPostCard placement="sparks" neighbors={visibleVideos.slice(0, 3)} />
       </div>
 
       {/* Grid Items */}

@@ -278,7 +278,8 @@ describe('AdMob & Google Ads Integration', () => {
     const coinsSrc = read('src/screens/CoinsScreen.jsx');
     expect(coinsSrc).toContain('acquireNativeBanner');
     expect(coinsSrc).toContain('releaseNativeBanner');
-    expect(coinsSrc).toContain('pushAdSenseSlot');
+    expect(coinsSrc).toContain('AdSlot');
+    expect(coinsSrc).not.toContain('adsbygoogle');
 
     const fbSrc = read('src/firebase/firebase.js');
     expect(fbSrc).toContain('getRemoteConfigInstance');

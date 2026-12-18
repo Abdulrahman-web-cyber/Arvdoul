@@ -5,15 +5,19 @@
 // AdMob partner delivery, Arvdoul house inventory fallback, and impression/click tracking.
 
 import { logger as __log } from '../../utils/Logger.js';
-import { useState, useEffect, useRef, useCallback, useId } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef, useCallback, useId, useMemo } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { ExternalLink, MoreHorizontal, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { useConsent } from '../../context/ConsentContext.jsx';
 import { getMonetizationService } from '../../services/monetizationService';
 import { adMobService, getAdNetworkConfig } from '../../services/adMobService';
+import { evaluateAdSafety } from '../../services/adSafetyService.js';
+import { evaluateAdSenseEligibility } from '../../services/adsenseEligibilityEngine.js';
+import AdSlot from './AdSlot.jsx';
 import {
   normalizeAdPlacement,
   normalizeCampaignAd,
@@ -46,17 +50,40 @@ export default function SponsoredPostCard({
   adData = null,
   placement = 'home',
   onAdHidden = () => {},
+  subjectItem = null,
+  authorProfile = null,
+  community = null,
+  neighbors = [],
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const cardInstanceId = useId();
   const { theme } = useTheme();
   const isDark = theme !== 'light';
   const { user } = useAuth();
+  const { decision: consentDecision } = useConsent();
   const { blurEnabled } = useAdaptiveMaterial();
   const campaignDeliveryEnabled = useFeatureFlag('ads.campaign_delivery');
   const searchSponsoredEnabled = useFeatureFlag('search.sponsored_ads');
+  const adsenseWebEnabled = useFeatureFlag('ads.adsense_web');
   const campaignPlacement = toAdPlacement(placement);
-  const adSlotEnabled = campaignDeliveryEnabled && (campaignPlacement !== 'search' || searchSponsoredEnabled);
+
+  const safetyCheck = useMemo(
+    () =>
+      evaluateAdSafety({
+        placement: campaignPlacement,
+        subjectItem,
+        authorProfile,
+        community,
+        neighbors,
+      }),
+    [campaignPlacement, subjectItem, authorProfile, community, neighbors]
+  );
+
+  const adSlotEnabled =
+    safetyCheck.safe &&
+    campaignDeliveryEnabled &&
+    (campaignPlacement !== 'search' || searchSponsoredEnabled);
 
   const [ad, setAd] = useState(adData ? normalizeAd(adData) : null);
   const [adState, setAdState] = useState(adData ? 'ready' : 'loading');
@@ -66,8 +93,6 @@ export default function SponsoredPostCard({
   const [adConfigVersion, setAdConfigVersion] = useState(0);
 
   const cardRef = useRef(null);
-  const adSenseInsRef = useRef(null);
-  const adSensePushedRef = useRef(false);
 
   useEffect(() => {
     const unsub = adMobService.subscribeConfigChange?.(() => {
@@ -81,8 +106,32 @@ export default function SponsoredPostCard({
 
   const webAdConfigured = adMobService.isWebAdSenseConfigured?.(campaignPlacement) ?? false;
   const adNetCfg = webAdConfigured ? getAdNetworkConfig() : null;
-  const webAdSlot = webAdConfigured ? (adMobService.getWebSlotId?.(campaignPlacement) || '') : '';
   void adConfigVersion;
+
+  const adsenseEligibility = useMemo(
+    () =>
+      evaluateAdSenseEligibility({
+        placement: campaignPlacement,
+        pathname: location.pathname,
+        featureFlagEnabled: adsenseWebEnabled,
+        adNetworkConfig: adNetCfg || getAdNetworkConfig(),
+        adUnitSlotId: ad?.adSlotId || undefined,
+        consentDecision,
+        safetyContext: { subjectItem, authorProfile, community, neighbors },
+      }),
+    [
+      campaignPlacement,
+      location.pathname,
+      adsenseWebEnabled,
+      adNetCfg,
+      ad?.adSlotId,
+      consentDecision,
+      subjectItem,
+      authorProfile,
+      community,
+      neighbors,
+    ]
+  );
 
   const fallbackFromGoogleAd = useCallback(() => {
     const house = campaignPlacement !== 'messages' ? getHouseAdForPlacement(campaignPlacement, user?.uid) : null;
@@ -102,13 +151,11 @@ export default function SponsoredPostCard({
       return undefined;
     }
     if (adData) {
-      adSensePushedRef.current = false;
       setAd(normalizeAd(adData));
       setAdState('ready');
       return undefined;
     }
     let isMounted = true;
-    adSensePushedRef.current = false;
     setAdState('loading');
     setHasRecordedImpression(false);
     (async () => {
@@ -139,89 +186,20 @@ export default function SponsoredPostCard({
     return () => { isMounted = false; };
   }, [adData, adSlotEnabled, placement, campaignPlacement, user?.uid, adConfigVersion]);
 
-  // Trigger Google AdSense slot fill and observe unfilled/blocked states with watchdog fallback
-  const shouldRenderAdSense = Boolean(
+  const wantsAdSense = Boolean(
     adSlotEnabled &&
       ((adState === 'ready' && ad?.isGoogleAd && ad?.network === 'adsense') ||
-        (adState !== 'ready' && adState !== 'loading' && webAdConfigured && adNetCfg?.adSenseClientId && webAdSlot))
+        (adState !== 'ready' && adState !== 'loading' && adsenseEligibility.eligible))
   );
-  const resolvedAdSenseClient = ad?.adClientId || adNetCfg?.adSenseClientId || '';
-  const resolvedAdSenseSlot = ad?.adSlotId || webAdSlot || '';
+  const shouldRenderAdSense = Boolean(wantsAdSense && adsenseEligibility.eligible);
 
+  // Fail closed when a Google AdSense slot was selected by mediation but fails governance/consent/safety:
+  // immediately fall back to non-AdSense house discovery instead of leaking an unverified ad request.
   useEffect(() => {
-    if (!shouldRenderAdSense || !resolvedAdSenseClient || !resolvedAdSenseSlot) {
-      return undefined;
+    if (adSlotEnabled && adState === 'ready' && ad?.isGoogleAd && ad?.network === 'adsense' && !adsenseEligibility.eligible) {
+      fallbackFromGoogleAd();
     }
-    let active = true;
-    let statusObserver = null;
-    let fillWatchdog = null;
-
-    const insEl = adSenseInsRef.current;
-
-    if (!adSensePushedRef.current) {
-      adMobService.initialize().then((ready) => {
-        if (!active || adSensePushedRef.current) return;
-        if (!ready) {
-          fallbackFromGoogleAd();
-          return;
-        }
-        try {
-          if (typeof adMobService.pushAdSenseSlot === 'function') {
-            const ok = adMobService.pushAdSenseSlot(insEl);
-            if (!ok) {
-              fallbackFromGoogleAd();
-              return;
-            }
-            adSensePushedRef.current = true;
-          } else if (typeof window !== 'undefined') {
-            if (insEl?.getAttribute('data-adsbygoogle-status') !== 'done') {
-              window.adsbygoogle = window.adsbygoogle || [];
-              window.adsbygoogle.push({});
-            }
-            adSensePushedRef.current = true;
-          }
-        } catch (e) {
-          __log.warn('AdSense slot push skipped:', e?.message);
-          fallbackFromGoogleAd();
-        }
-      });
-    }
-
-    if (insEl) {
-      const checkStatus = () => {
-        if (!active) return;
-        const adStatus = insEl.getAttribute('data-ad-status');
-        if (adStatus === 'unfilled') {
-          if (fillWatchdog) clearTimeout(fillWatchdog);
-          fallbackFromGoogleAd();
-        } else if (adStatus === 'filled' && fillWatchdog) {
-          clearTimeout(fillWatchdog);
-          fillWatchdog = null;
-        }
-      };
-      checkStatus();
-      if (typeof MutationObserver !== 'undefined') {
-        statusObserver = new MutationObserver(checkStatus);
-        statusObserver.observe(insEl, {
-          attributes: true,
-          attributeFilter: ['data-ad-status', 'data-adsbygoogle-status'],
-        });
-      }
-      fillWatchdog = setTimeout(() => {
-        if (!active) return;
-        const adStatus = insEl.getAttribute('data-ad-status');
-        if (adStatus !== 'filled') {
-          fallbackFromGoogleAd();
-        }
-      }, 6500);
-    }
-
-    return () => {
-      active = false;
-      statusObserver?.disconnect();
-      if (fillWatchdog) clearTimeout(fillWatchdog);
-    };
-  }, [shouldRenderAdSense, resolvedAdSenseClient, resolvedAdSenseSlot, fallbackFromGoogleAd]);
+  }, [adSlotEnabled, adState, ad?.isGoogleAd, ad?.network, adsenseEligibility.eligible, fallbackFromGoogleAd]);
 
   // Trigger reference-counted native Google AdMob banner when native network slot is selected
   useEffect(() => {
@@ -348,44 +326,16 @@ export default function SponsoredPostCard({
 
   if (!adSlotEnabled || adState === 'loading') return null;
 
-  if (shouldRenderAdSense && resolvedAdSenseClient && resolvedAdSenseSlot) {
+  if (shouldRenderAdSense) {
     return (
-      <div
-        className={cn(
-          'w-full rounded-2xl border my-4 overflow-hidden',
-          isDark
-            ? (blurEnabled ? 'bg-[#0A1332]/88 border-white/[0.09] text-slate-100' : 'bg-[#0B1435] border-white/[0.11] text-slate-100')
-            : 'bg-white border-gray-200 text-gray-900'
-        )}
-      >
-        <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-arvdoul-indigo dark:text-[#A5B4FC]">Ad</span>
-            <span>·</span>
-            <span>Google AdSense</span>
-          </div>
-          {ad?.id && (
-            <button
-              type="button"
-              onClick={handleHideAd}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-end text-[11px] hover:underline cursor-pointer"
-            >
-              Hide
-            </button>
-          )}
-        </div>
-        <div className="px-3 pb-3">
-          <ins
-            ref={adSenseInsRef}
-            className="adsbygoogle block w-full"
-            style={{ display: 'block' }}
-            data-ad-client={resolvedAdSenseClient}
-            data-ad-slot={resolvedAdSenseSlot}
-            data-ad-format={ad?.adFormat || 'auto'}
-            data-full-width-responsive="true"
-          />
-        </div>
-      </div>
+      <AdSlot
+        placement={campaignPlacement}
+        adUnitSlotId={ad?.adSlotId || ''}
+        safetyContext={{ subjectItem, authorProfile, community, neighbors }}
+        pushSlot={(insEl) => adMobService.pushAdSenseSlot(insEl)}
+        onUnfilled={fallbackFromGoogleAd}
+        onHidden={handleHideAd}
+      />
     );
   }
 

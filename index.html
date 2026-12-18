@@ -29,7 +29,7 @@
 
     <!-- Security hardening: first-party + explicit Firebase/Google Auth script origins
          for OAuth popup/iframe & reCAPTCHA with a strict allowlist. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' blob: https://apis.google.com https://www.gstatic.com https://accounts.google.com https://www.google.com https://recaptcha.net https://arvdoul-8057b.firebaseapp.com https://js.stripe.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://securepubads.g.doubleclick.net https://tpc.googlesyndication.com https://www.googletagservices.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://fundingchoicesmessages.google.com; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https: http: ws: wss: data: blob:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' blob: https://apis.google.com https://www.gstatic.com https://accounts.google.com https://www.google.com https://recaptcha.net https://arvdoul-8057b.firebaseapp.com https://js.stripe.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://securepubads.g.doubleclick.net https://tpc.googlesyndication.com https://www.googletagservices.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://fundingchoicesmessages.google.com; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https: ws: wss: data: blob:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin" />
     <meta http-equiv="Permissions-Policy" content="geolocation=(self), camera=(self), microphone=(self)" />
@@ -67,9 +67,25 @@
     </script>
     
     <title>Arvdoul</title>
-    <meta name="description" content="A feature-rich social network and creator suite featuring AI co-pilot studio, live audio spaces, viral sound discovery, creator marketplace, prediction markets, multi-track video editor, reels, and real-time feeds." />
+    <link rel="canonical" href="https://arvdoul-8057b.web.app/" />
+    <meta name="description" content="Arvdoul is a digital nation and social platform for communities, stories, short-form videos, real-time messaging, events, and creator tools." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://arvdoul-8057b.web.app/" />
+    <meta property="og:site_name" content="Arvdoul" />
     <meta property="og:title" content="Arvdoul" />
-    <meta property="og:description" content="A feature-rich social network and creator suite featuring AI co-pilot studio, live audio spaces, viral sound discovery, creator marketplace, prediction markets, multi-track video editor, reels, and real-time feeds." />
+    <meta property="og:description" content="Arvdoul is a digital nation and social platform for communities, stories, short-form videos, real-time messaging, events, and creator tools." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Arvdoul" />
+    <meta name="twitter:description" content="Arvdoul is a digital nation and social platform for communities, stories, short-form videos, real-time messaging, events, and creator tools." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Arvdoul",
+        "url": "https://arvdoul-8057b.web.app/",
+        "description": "Arvdoul is a social platform and digital nation uniting communities, stories, Sparks videos, messaging, and creator tools."
+      }
+    </script>
     
     <script>
       (function () {

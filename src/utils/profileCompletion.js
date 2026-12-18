@@ -30,6 +30,15 @@ const GUEST_ROUTES = [
   '/reset-password',
 ];
 
+export const PUBLIC_INFO_ROUTES = [
+  '/about',
+  '/privacy',
+  '/terms',
+  '/cookies',
+  '/contact',
+  '/help',
+];
+
 function canUseSessionStorage() {
   try {
     return typeof sessionStorage !== 'undefined';
@@ -241,6 +250,11 @@ export function isSetupRoute(pathname) {
   return pathname === '/setup-profile' || pathname.startsWith('/setup-profile/');
 }
 
+export function isPublicInfoRoute(pathname) {
+  if (!pathname) return false;
+  return PUBLIC_INFO_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+}
+
 export function safeReturnPath(from) {
   if (!from || typeof from !== 'string') return '/home';
   if (!from.startsWith('/') || from.startsWith('//')) return '/home';
@@ -275,6 +289,10 @@ export function resolvePostAuthDestination({
   const onSplash = isSplash || pathname === '/';
 
   if (onSplash) {
+    return { wait: false, destination: null, allow: true };
+  }
+
+  if (isPublicInfoRoute(pathname)) {
     return { wait: false, destination: null, allow: true };
   }
 

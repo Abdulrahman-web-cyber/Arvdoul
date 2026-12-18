@@ -401,6 +401,9 @@ const STYLES = `
 .av2-secure span {display:inline-flex;align-items:center;gap:6px}
 .av2-secure i {width:3px;height:3px;border-radius:50%;background:var(--text-3);opacity:.6}
 .av2-foot {margin:10px 0 0;text-align:center;color:var(--text-3);font-size:12px}
+.av2-legal-links {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;margin:12px 0 0;font-size:12px}
+.av2-legal-links a {color:var(--text-3);text-decoration:none;min-height:44px;display:inline-flex;align-items:center;padding:0 4px}
+.av2-legal-links a:hover {color:var(--text-1);text-decoration:underline;text-underline-offset:3px}
 .av2-spin {animation:av2-spin .8s linear infinite;transform-origin:center}
 .av2-recaptcha {position:fixed;right:0;bottom:0;z-index:50;pointer-events:auto}
 
@@ -1806,6 +1809,13 @@ export default function LoginScreen() {
                 <i aria-hidden="true" />
                 <span><ShieldCheckIcon size={14} />Protected by Firebase Auth</span>
               </p>
+              <nav aria-label="Legal and platform links" className="av2-legal-links">
+                <Link to="/about">About</Link>
+                <Link to="/privacy">Privacy</Link>
+                <Link to="/terms">Terms</Link>
+                <Link to="/cookies">Cookies</Link>
+                <Link to="/contact">Contact</Link>
+              </nav>
               <p className="av2-foot">© {year} Arvdoul</p>
             </footer>
           </motion.div>
