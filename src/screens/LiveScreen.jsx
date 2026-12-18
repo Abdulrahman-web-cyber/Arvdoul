@@ -858,23 +858,47 @@ export default function LiveScreen() {
     return () => { active = false; };
   }, [watching?.userId, user?.uid]);
 
+  useEffect(() => {
+    const hostId = watching?.userId;
+    if (!hostId || !user?.uid) return undefined;
+    const onFollowChanged = (evt) => {
+      const detail = evt?.detail;
+      if (!detail || detail.targetUserId !== hostId || !detail.followState) return;
+      if (detail.actorUserId && detail.actorUserId !== user.uid) return;
+      setWatchFollowStatus({
+        isFollowing: detail.followState === 'following',
+        requestStatus: detail.followState === 'requested' ? 'pending' : null,
+        loading: false,
+      });
+    };
+    window.addEventListener('arvdoul:follow-changed', onFollowChanged);
+    return () => window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
+  }, [watching?.userId, user?.uid]);
+
   const handleToggleFollowHost = async () => {
     const hostId = watching?.userId;
     if (!hostId || !user?.uid || hostId === user.uid || watchFollowStatus.loading) return;
-    setWatchFollowStatus((prev) => ({ ...prev, loading: true }));
+    const prevStatus = {
+      isFollowing: Boolean(watchFollowStatus.isFollowing),
+      requestStatus: watchFollowStatus.requestStatus || null,
+    };
+    const optimistic = prevStatus.isFollowing || prevStatus.requestStatus === 'pending'
+      ? { isFollowing: false, requestStatus: null }
+      : { isFollowing: true, requestStatus: null };
+    setWatchFollowStatus({ ...optimistic, loading: true });
     try {
       const userSvc = getUserService();
-      if (watchFollowStatus.isFollowing) {
+      if (prevStatus.isFollowing) {
         await userSvc.unfollowUser(user.uid, hostId);
         setWatchFollowStatus({ isFollowing: false, requestStatus: null, loading: false });
         toast.success('Unfollowed host');
-      } else if (watchFollowStatus.requestStatus === 'pending') {
+      } else if (prevStatus.requestStatus === 'pending') {
         await userSvc.cancelFollowRequest(user.uid, hostId);
         setWatchFollowStatus({ isFollowing: false, requestStatus: null, loading: false });
         toast.info('Follow request cancelled');
       } else {
         const res = await userSvc.followUser(user.uid, hostId);
-        if (res?.requested) {
+        if (res?.requested || res?.requestStatus === 'pending') {
           setWatchFollowStatus({ isFollowing: false, requestStatus: 'pending', loading: false });
           toast.success('Follow request sent');
         } else {
@@ -884,7 +908,7 @@ export default function LiveScreen() {
       }
     } catch (err) {
       toast.error(err?.message || 'Follow action failed.');
-      setWatchFollowStatus((prev) => ({ ...prev, loading: false }));
+      setWatchFollowStatus({ ...prevStatus, loading: false });
     }
   };
 

@@ -127,7 +127,7 @@ export function classifyUploadFailureState(err) {
   if (code === 'storage/quota-exceeded') return UPLOAD_STATES.STORAGE_QUOTA_EXCEEDED;
   if (code === 'storage/object-already-exists') return UPLOAD_STATES.CONFLICT_ERROR;
   if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') return UPLOAD_STATES.PERMISSION_DENIED;
-  if (code === 'storage/invalid-argument' || code === 'storage/bucket-not-found') return UPLOAD_STATES.VALIDATION_FAILED;
+  if (code === 'storage/invalid-argument' || code === 'storage/bucket-not-found' || code === 'storage/backend-unconfigured' || code === 'supabase_unconfigured') return UPLOAD_STATES.VALIDATION_FAILED;
   if (code === 'storage/partial-upload') return UPLOAD_STATES.PARTIAL_UPLOAD_INCOMPLETE;
   if (msg.includes('network') || msg.includes('failed to fetch') || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
     return UPLOAD_STATES.NETWORK_LOST;
@@ -548,6 +548,7 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
     'storage/object-already-exists',
     'storage/bucket-not-found',
     'storage/backend-unconfigured',
+    'supabase_unconfigured',
   ]);
 
   const maxAttempts = Math.max(1, Number(options.maxRetries ?? 3));

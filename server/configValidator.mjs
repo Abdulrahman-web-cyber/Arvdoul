@@ -36,7 +36,7 @@ export function validateServerConfig({ cwd = process.cwd() } = {}) {
   }
 
   // 2. Supabase storage gateway configuration
-  const supabaseUrl = String(process.env.SUPABASE_URL || '').trim();
+  const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
   const supabaseSecret = String(
     process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''
   ).trim();

@@ -844,13 +844,14 @@ export default function PostOptionsDrawer({
   });
 
   const handleFollowToggle = requireAuth(async () => {
-    if (uiState.followLoading || uiState.followState === null) return;
-    if (!checkRateLimit('follow', 1500)) return;
+    if (uiState.followLoading) return;
+    if (!checkRateLimit('follow', 600)) return;
     const version = getNextVersion('follow');
     dispatchUI({ type: 'SET_FOLLOW_LOADING', payload: true });
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'follow' });
 
     const wasRequested = uiState.followRequested;
+    const prevFollowState = Boolean(uiState.followState);
     if (wasRequested) {
       dispatchUI({ type: 'SET_FOLLOW_REQUESTED', payload: false });
       try {
@@ -869,43 +870,29 @@ export default function PostOptionsDrawer({
       return;
     }
 
-    const newState = !uiState.followState;
+    const newState = !prevFollowState;
     dispatchUI({ type: 'SET_FOLLOW_STATE', payload: newState });
-    if (!navigator.onLine) {
-      await addToOfflineQueue(newState ? 'follow' : 'unfollow', { userId: currentUser.uid, targetId: ownerId });
-      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-        detail: {
-          actorUserId: currentUser.uid,
-          targetUserId: ownerId,
-          followState: newState ? 'following' : 'none',
-        },
-      }));
-      toast.info('Saved offline');
-      dispatchUI({ type: 'SET_FOLLOW_LOADING', payload: false });
-      dispatchUI({ type: 'SET_LOADING_ACTION', payload: null });
-      return;
-    }
     try {
       if (newState) {
-        const res = await callWithRetry(() => userService.followUser(currentUser.uid, ownerId));
+        const res = await userService.followUser(currentUser.uid, ownerId);
         if (!isValidVersion('follow', version) || !mountedRef.current) return;
         if (res?.requested || res?.requestStatus === 'pending') {
           dispatchUI({ type: 'SET_FOLLOW_STATE', payload: false });
           dispatchUI({ type: 'SET_FOLLOW_REQUESTED', payload: true });
-          toast.success('Follow request sent');
+          toast.success(res?.queued ? 'Follow request queued — will sync when online' : 'Follow request sent');
         } else {
-          toast.success(`Following @${safePost.authorUsername || 'user'}`);
+          toast.success(res?.queued ? 'Follow queued — will sync when online' : `Following @${safePost.authorUsername || 'user'}`);
         }
         debouncedAnalytics('post_option_click', { action: 'follow', postId: safePost.id });
       } else {
-        await callWithRetry(() => userService.unfollowUser(currentUser.uid, ownerId));
+        const res = await userService.unfollowUser(currentUser.uid, ownerId);
         if (!isValidVersion('follow', version) || !mountedRef.current) return;
-        toast.success(`Unfollowed @${safePost.authorUsername || 'user'}`);
+        toast.success(res?.queued ? 'Unfollow queued — will sync when online' : `Unfollowed @${safePost.authorUsername || 'user'}`);
         debouncedAnalytics('post_option_click', { action: 'unfollow', postId: safePost.id });
       }
     } catch (err) {
       if (!isValidVersion('follow', version) || !mountedRef.current) return;
-      dispatchUI({ type: 'SET_FOLLOW_STATE', payload: !newState });
+      dispatchUI({ type: 'SET_FOLLOW_STATE', payload: prevFollowState });
       toast.error(err?.message && /blocked|cannot/i.test(err.message) ? err.message : 'Action failed');
     } finally {
       dispatchUI({ type: 'SET_FOLLOW_LOADING', payload: false });

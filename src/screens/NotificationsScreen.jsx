@@ -638,13 +638,13 @@ export default function NotificationsScreen() {
         if (result?.requested || result?.requestStatus === 'pending') {
           setNetworkActionState((prev) => ({ ...prev, [targetId]: 'requested' }));
           window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-            detail: { targetUserId: targetId, followState: 'requested' },
+            detail: { actorUserId: user.uid, targetUserId: targetId, followState: 'requested' },
           }));
           toast.success('Follow request sent');
         } else {
           setNetworkActionState((prev) => ({ ...prev, [targetId]: 'following' }));
           window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-            detail: { targetUserId: targetId, followState: 'following' },
+            detail: { actorUserId: user.uid, targetUserId: targetId, followState: 'following' },
           }));
           toast.success(`Now following ${label}`);
         }
@@ -657,53 +657,66 @@ export default function NotificationsScreen() {
 
   const handleToggleFollow = async (targetUser, isCurrentlyFollowing) => {
     const targetId = targetUser.id || targetUser.uid;
-    if (!targetId || !user?.uid) return;
+    if (!targetId || !user?.uid || networkActionState[targetId] === 'loading') return;
     const label = pickDisplayName([targetUser.displayName, targetUser.username], { fallback: 'this user' });
+    const prevStatus = followStates[targetId] || null;
+    const isFollower = Boolean(prevStatus?.isFollower || followers.some((u) => (u.id || u.uid) === targetId));
+    const prevFollowing = following;
+    const prevFollowers = followers;
+
     setNetworkActionState((prev) => ({ ...prev, [targetId]: 'loading' }));
+    if (isCurrentlyFollowing) {
+      setFollowing((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+      setFollowers((prev) => prev.map((u) => ((u.id || u.uid) === targetId ? { ...u, isFollowing: false, isMutualFriend: false } : u)));
+      setFollowStates((prev) => ({
+        ...prev,
+        [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, isFollower, requestStatus: null },
+      }));
+    } else {
+      setFollowing((prev) => (prev.some((u) => (u.id || u.uid) === targetId) ? prev : [...prev, targetUser]));
+      setFollowers((prev) => prev.map((u) => ((u.id || u.uid) === targetId ? { ...u, isFollowing: true, isMutualFriend: true } : u)));
+      setFollowStates((prev) => ({
+        ...prev,
+        [targetId]: { ...(prev[targetId] || {}), isFollowing: true, isMutualFriend: isFollower, isFollower, requestStatus: null },
+      }));
+    }
     try {
       const svc = getUserService();
       if (isCurrentlyFollowing) {
         await svc.unfollowUser(user.uid, targetId);
-        setFollowing((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
-        setFollowers((prev) => prev.map((u) => ((u.id || u.uid) === targetId ? { ...u, isFollowing: false, isMutualFriend: false } : u)));
-        setFollowStates((prev) => ({
-          ...prev,
-          [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, requestStatus: null },
-        }));
         window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-          detail: { targetUserId: targetId, followState: 'none' },
+          detail: {
+            actorUserId: user.uid,
+            targetUserId: targetId,
+            followState: isFollower ? 'follow_back' : 'none',
+            isFollower,
+          },
         }));
         toast.info(`Unfollowed ${label}`);
       } else {
         const result = await svc.followUser(user.uid, targetId);
         if (result?.requested || result?.requestStatus === 'pending') {
+          setFollowing(prevFollowing);
+          setFollowers(prevFollowers);
           setFollowStates((prev) => ({
             ...prev,
-            [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, requestStatus: 'pending' },
+            [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, isFollower, requestStatus: 'pending' },
           }));
           window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-            detail: { targetUserId: targetId, followState: 'requested' },
+            detail: { actorUserId: user.uid, targetUserId: targetId, followState: 'requested', isFollower },
           }));
           toast.success('Follow request sent');
         } else {
-          setFollowing((prev) => (prev.some((u) => (u.id || u.uid) === targetId) ? prev : [...prev, targetUser]));
-          setFollowers((prev) => prev.map((u) => ((u.id || u.uid) === targetId ? { ...u, isFollowing: true, isMutualFriend: true } : u)));
-          setFollowStates((prev) => ({
-            ...prev,
-            [targetId]: {
-              ...(prev[targetId] || {}),
-              isFollowing: true,
-              isMutualFriend: Boolean(prev[targetId]?.isFollower || followers.some((u) => (u.id || u.uid) === targetId)),
-              requestStatus: null,
-            },
-          }));
           window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-            detail: { targetUserId: targetId, followState: 'following' },
+            detail: { actorUserId: user.uid, targetUserId: targetId, followState: 'following', isFollower },
           }));
           toast.success(`Following ${label}`);
         }
       }
     } catch (err) {
+      setFollowing(prevFollowing);
+      setFollowers(prevFollowers);
+      setFollowStates((prev) => ({ ...prev, [targetId]: prevStatus }));
       toast.error(err?.message || 'Action failed. Please try again.');
     } finally {
       setNetworkActionState((prev) => ({ ...prev, [targetId]: null }));
@@ -711,13 +724,19 @@ export default function NotificationsScreen() {
   };
 
   const handleCancelFollowRequest = async (targetId) => {
-    if (!targetId || !user?.uid) return;
+    if (!targetId || !user?.uid || networkActionState[targetId] === 'loading') return;
+    const isFollower = Boolean(followStates[targetId]?.isFollower || followers.some((u) => (u.id || u.uid) === targetId));
     setNetworkActionState((prev) => ({ ...prev, [targetId]: 'loading' }));
     try {
       await getUserService().cancelFollowRequest(user.uid, targetId);
-      setFollowStates((prev) => ({ ...prev, [targetId]: { isFollowing: false, requestStatus: null } }));
+      setFollowStates((prev) => ({ ...prev, [targetId]: { isFollowing: false, isFollower, requestStatus: null } }));
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-        detail: { targetUserId: targetId, followState: 'none' },
+        detail: {
+          actorUserId: user.uid,
+          targetUserId: targetId,
+          followState: isFollower ? 'follow_back' : 'none',
+          isFollower,
+        },
       }));
       toast.info('Follow request withdrawn');
     } catch {

@@ -1290,7 +1290,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             }, currentUserId);
           }
           window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-            detail: { targetUserId: targetId, followState: 'requested' },
+            detail: { actorUserId: currentUserId, targetUserId: targetId, followState: 'requested', isFollower: knownFollower },
           }));
           return;
         }
@@ -1328,7 +1328,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           setFriends(applyMutualFriend);
         }
         window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-          detail: { targetUserId: targetId, followState: 'following' },
+          detail: { actorUserId: currentUserId, targetUserId: targetId, followState: 'following', isFollower: knownFollower },
         }));
       } else {
         const result = await unfollow(currentUserId, targetId);
@@ -1358,7 +1358,12 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           }
         }
         window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-          detail: { targetUserId: targetId, followState: 'none' },
+          detail: {
+            actorUserId: currentUserId,
+            targetUserId: targetId,
+            followState: knownFollower ? 'follow_back' : 'none',
+            isFollower: knownFollower,
+          },
         }));
       }
     } catch (err) {
@@ -1400,8 +1405,18 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           requestStatus: null,
         });
       }
+      const snap = listsRef.current;
+      const knownFollower = Boolean(
+        (isOwner && snap.followers.some((f) => (f.id || f.uid) === targetId)) ||
+        [...snap.followers, ...snap.following, ...snap.friends, ...snap.suggestions].find((u) => (u.id || u.uid) === targetId)?.isFollower
+      );
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-        detail: { targetUserId: targetId, followState: 'none' },
+        detail: {
+          actorUserId: currentUserId,
+          targetUserId: targetId,
+          followState: knownFollower ? 'follow_back' : 'none',
+          isFollower: knownFollower,
+        },
       }));
     } catch (err) {
       __log.warn('Follow request withdrawal failed:', err?.message || err);

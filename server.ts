@@ -15,8 +15,9 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Load gitignored .env.local / .env files in dev/local hosts without overwriting explicit process.env vars
-for (const envName of ['.env.local', '.env']) {
+// Load gitignored .env* files in Vite-standard precedence without overwriting explicit process.env vars
+const __envMode = IS_PROD ? 'production' : 'development';
+for (const envName of [`.env.${__envMode}.local`, '.env.local', `.env.${__envMode}`, '.env']) {
   try {
     const envPath = path.resolve(__dirname, envName);
     if (!fs.existsSync(envPath)) continue;

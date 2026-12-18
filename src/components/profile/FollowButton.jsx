@@ -57,21 +57,23 @@ const FollowButton = memo(({
   };
   
   // Handle click
-  const handleClick = useCallback(() => {
+  const handleClick = useCallback((e) => {
+    e?.stopPropagation?.();
+    e?.preventDefault?.();
     if (loading) return;
 
     if (requested) {
-      if (onCancelRequest) onCancelRequest();
+      if (onCancelRequest) onCancelRequest(e);
       return;
     }
 
     if (isFollowing) {
       if (onUnfollow) {
-        onUnfollow();
+        onUnfollow(e);
       }
     } else {
       if (onFollow) {
-        onFollow();
+        onFollow(e);
       }
     }
   }, [loading, requested, onCancelRequest, isFollowing, onFollow, onUnfollow]);
@@ -80,9 +82,11 @@ const FollowButton = memo(({
   if (loading) {
     return (
       <button
+        type="button"
         disabled
+        onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
         className={cn(
-          'flex items-center justify-center rounded-xl font-semibold',
+          'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
           'transition-all duration-200',
           sizeClasses[size],
           isFollowing 
@@ -105,10 +109,11 @@ const FollowButton = memo(({
   if (requested) {
     return (
       <button
+        type="button"
         onClick={handleClick}
         className={cn(
-          'flex items-center justify-center rounded-xl font-semibold',
-          'transition-all duration-200',
+          'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
+          'transition-all duration-200 active:scale-95',
           sizeClasses[size],
           theme === 'dark'
             ? 'bg-white/[0.06] text-white/85 border border-white/15 hover:bg-white/[0.10] backdrop-blur-md'
@@ -126,9 +131,10 @@ const FollowButton = memo(({
   if (isFollowing) {
     return (
       <button
+        type="button"
         onClick={handleClick}
         className={cn(
-          'flex items-center justify-center rounded-xl font-semibold',
+          'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
           'transition-all duration-200',
           sizeClasses[size],
           'text-white',
@@ -148,9 +154,10 @@ const FollowButton = memo(({
   const followLabel = isFollower ? 'Follow Back' : 'Follow';
   return (
     <button
+      type="button"
       onClick={handleClick}
       className={cn(
-        'flex items-center justify-center rounded-xl font-semibold',
+        'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
         'text-white transition-all duration-200',
         sizeClasses[size],
         'hover:scale-105 active:scale-95',

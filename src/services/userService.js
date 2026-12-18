@@ -199,15 +199,36 @@ class ProfessionalUserService {
     }
   }
 
+  _getCachedIsFollower(actorUserId, targetUserId) {
+    if (!actorUserId || !targetUserId) return undefined;
+    const edge = socialGraphService?.edgeCache?.get?.(`edge_${actorUserId}_${targetUserId}`)?.data;
+    if (edge && typeof edge.isFollower === 'boolean') return edge.isFollower;
+    const followEdge =
+      socialGraphService?.followEdgeCache?.get?.(`follow_${actorUserId}_${targetUserId}_req`)?.data ||
+      socialGraphService?.followEdgeCache?.get?.(`follow_${actorUserId}_${targetUserId}_noreq`)?.data;
+    if (followEdge && typeof followEdge.isFollower === 'boolean') return followEdge.isFollower;
+    const revCache = this.cache?.get?.(`follow_${actorUserId}_${targetUserId}_rev`)?.data;
+    if (revCache && typeof revCache.isFollower === 'boolean') return revCache.isFollower;
+    return undefined;
+  }
+
   _emitFollowChanged(actorUserId, targetUserId, followState, extra = {}) {
     if (!targetUserId || !followState) return;
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      const resolvedIsFollower = typeof extra.isFollower === 'boolean'
+        ? extra.isFollower
+        : this._getCachedIsFollower(actorUserId, targetUserId);
+      const effectiveState =
+        followState === 'none' && resolvedIsFollower === true
+          ? 'follow_back'
+          : followState;
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
         detail: {
           actorUserId: actorUserId || null,
           targetUserId,
-          followState,
+          followState: effectiveState,
           ...extra,
+          ...(typeof resolvedIsFollower === 'boolean' ? { isFollower: resolvedIsFollower } : {}),
         },
       }));
     }
@@ -1890,8 +1911,24 @@ class ProfessionalUserService {
       if (memProfile && typeof memProfile.isPrivate === 'boolean') {
         targetIsPrivate = memProfile.isPrivate;
         usedCachedPrivacy = true;
+      } else {
+        try {
+          const { readWarmProfile } = await import('../utils/localContentCache.js');
+          const warm = readWarmProfile(followingId);
+          if (warm && typeof warm.isPrivate === 'boolean') {
+            targetIsPrivate = warm.isPrivate;
+            usedCachedPrivacy = true;
+          }
+        } catch {
+          // Warm cache unavailable; fall through to Firestore lookup
+        }
       }
     }
+
+    const countersReady = countersManager._ensure?.() ?? Promise.resolve();
+    const existingEdgePromise = targetIsPrivate === true
+      ? Promise.resolve(null)
+      : this._findFollowEdge(followerId, followingId);
 
     if (targetIsPrivate === null) {
       const [, targetSnap] = await Promise.all([
@@ -1900,19 +1937,22 @@ class ProfessionalUserService {
           logger.warn('Follow target privacy lookup failed; refusing the follow', { followingId, error: privacyErr?.message });
           throw privacyErr;
         }),
+        countersReady,
       ]);
       targetIsPrivate = targetSnap.exists() && targetSnap.data()?.isPrivate === true;
     } else {
-      await this._assertNotBlocked(followerId, followingId);
+      await Promise.all([this._assertNotBlocked(followerId, followingId), countersReady]);
     }
 
     const submitPrivateFollowRequest = async () => {
-      const followSnap = await getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)).catch(() => null);
+      const [followSnap, existing] = await Promise.all([
+        getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)).catch(() => null),
+        getDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`)).catch(() => null),
+      ]);
       if (followSnap?.exists() || await this._hasFollowEdge(followerId, followingId)) {
         return { success: true, alreadyFollowing: true };
       }
       const requestRef = doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`);
-      const existing = await getDoc(requestRef).catch(() => null);
       const existingStatus = existing?.exists() ? existing.data()?.status : null;
       if (existingStatus === 'pending') {
         socialGraphService.applyFollowMutation(followerId, followingId, {
@@ -1950,23 +1990,7 @@ class ProfessionalUserService {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      auditLogger.log('social.follow.requested', { userId: followerId, meta: { followingId } });
-      try {
-        const notifications = await this._getNotificationsService();
-        const requester = await this.getUserProfile(followerId, followerId);
-        await notifications.sendNotification({
-          type: 'follow_request',
-          recipientId: followingId,
-          senderId: followerId,
-          title: 'New follow request',
-          message: `${resolveActorName([requester?.displayName, requester?.username], followerId)} requested to follow you`,
-          actionUrl: '/notifications?tab=network',
-          metadata: { fromUserId: followerId, requestId: `${followerId}_${followingId}`, requestNonce: Date.now() },
-          priority: 'normal',
-        });
-      } catch (e) {
-        logger.warn('Follow-request notification failed', { followerId, followingId, error: e?.message });
-      }
+      void auditLogger.log('social.follow.requested', { userId: followerId, meta: { followingId } });
       socialGraphService.applyFollowMutation(followerId, followingId, {
         isFollowing: false,
         requestStatus: 'pending',
@@ -1992,6 +2016,27 @@ class ProfessionalUserService {
       });
       this._emitFollowChanged(followerId, followingId, 'requested');
       this._notifyFollowRequestsChanged();
+      // Dispatch notification asynchronously so the Follow button never waits on extra reads/writes.
+      void (async () => {
+        try {
+          const [notifications, requester] = await Promise.all([
+            this._getNotificationsService(),
+            this.getUserProfile(followerId, followerId),
+          ]);
+          await notifications.sendNotification({
+            type: 'follow_request',
+            recipientId: followingId,
+            senderId: followerId,
+            title: 'New follow request',
+            message: `${resolveActorName([requester?.displayName, requester?.username], followerId)} requested to follow you`,
+            actionUrl: '/notifications?tab=network',
+            metadata: { fromUserId: followerId, requestId: `${followerId}_${followingId}`, requestNonce: Date.now() },
+            priority: 'normal',
+          });
+        } catch (e) {
+          logger.warn('Follow-request notification failed', { followerId, followingId, error: e?.message });
+        }
+      })();
       return { success: true, requested: true, requestStatus: 'pending' };
     };
 
@@ -2001,11 +2046,8 @@ class ProfessionalUserService {
 
     const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
 
-    // Heal the legacy arbitrary-id duplicate case: if any edge for this pair
-    // already exists, this tap is a repeat, not a new follower. Move it to the
-    // canonical pair id so every later read (and the rules) can prove it,
-    // without moving a counter.
-    const existingEdge = await this._findFollowEdge(followerId, followingId);
+    // Reuse the parallel legacy-edge lookup so we don't pay a second sequential round trip.
+    const existingEdge = await existingEdgePromise;
     if (existingEdge) {
       if (existingEdge.id !== `${followerId}_${followingId}`) {
         try {
@@ -2092,25 +2134,28 @@ class ProfessionalUserService {
     if (!result.alreadyFollowing) {
       countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: 1 });
       countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: 1 });
-      auditLogger.log('social.follow', { userId: followerId, meta: { followingId } });
+      void auditLogger.log('social.follow', { userId: followerId, meta: { followingId } });
       this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
         logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
-      try {
-        const notifications = await this._getNotificationsService();
-        await notifications.createFollowNotification(followerId, followingId);
-      } catch (e) {
-        logger.warn('Follow notification failed', { followerId, followingId, error: e?.message });
-      }
-      // Level system: award follow_received XP to the followed user
-      // (best-effort, never breaks the follow).
-      try {
-        const { levelSystemService } = await import('./levelSystemService.js');
-        levelSystemService
-          .awardExperience({ userId: followingId, action: 'follow_received', source: followerId })
-          .catch((err) => logger.warn('follow_received XP award failed', { userId: followingId, error: err?.message }));
-      } catch (e) {
-        logger.warn('follow_received XP award failed', { userId: followingId, error: e?.message });
-      }
+      // Non-blocking follow notification + XP award so the Follow button returns immediately.
+      void (async () => {
+        try {
+          const notifications = await this._getNotificationsService();
+          await notifications.createFollowNotification(followerId, followingId);
+        } catch (e) {
+          logger.warn('Follow notification failed', { followerId, followingId, error: e?.message });
+        }
+      })();
+      void (async () => {
+        try {
+          const { levelSystemService } = await import('./levelSystemService.js');
+          levelSystemService
+            .awardExperience({ userId: followingId, action: 'follow_received', source: followerId })
+            .catch((err) => logger.warn('follow_received XP award failed', { userId: followingId, error: err?.message }));
+        } catch (e) {
+          logger.warn('follow_received XP award failed', { userId: followingId, error: e?.message });
+        }
+      })();
     }
     socialGraphService.applyFollowMutation(followerId, followingId, {
       isFollowing: true,
@@ -2177,11 +2222,12 @@ class ProfessionalUserService {
     const canonicalId = `${followerId}_${followingId}`;
     // Remove every edge for the pair, including legacy arbitrary-id duplicates
     // (each duplicate was counted once, so each delete decrements once).
+    const countersReady = countersManager._ensure?.() ?? Promise.resolve();
     const discovered = await this._findFollowEdges(followerId, followingId);
     const edgeIds = new Set(discovered.map((edge) => edge.id));
     edgeIds.add(canonicalId);
     const edgeRefs = [...edgeIds].map((id) => doc(this.firestore, 'follows', id));
-    await countersManager._ensure?.();
+    await countersReady;
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snaps = [];
       for (const ref of edgeRefs) snaps.push(await transaction.get(ref));
@@ -2198,13 +2244,11 @@ class ProfessionalUserService {
       return { success: true, removedEdges: removed };
     });
     const removedEdges = result?.removedEdges || 0;
-    // Best-effort cleanup of any stale follow_requests edge so subsequent re-follow
-    // requests against a private account start cleanly.
-    try {
-      await deleteDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`));
-    } catch (err) {
+    // Best-effort non-blocking cleanup of any stale follow_requests edge so
+    // subsequent re-follow requests against a private account start cleanly.
+    void deleteDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`)).catch((err) => {
       logger.debug('Stale follow request cleanup failed', { followerId, followingId, error: err?.message });
-    }
+    });
     countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: -removedEdges });
     countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: -removedEdges });
     void auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId, removedEdges } });

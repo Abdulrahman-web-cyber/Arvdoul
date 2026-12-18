@@ -325,19 +325,34 @@ const SearchScreen = memo(() => {
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail?.targetUserId || !detail?.followState) return;
+      if (detail.actorUserId && user?.uid && detail.actorUserId !== user.uid) return;
       const isFollowing = detail.followState === 'following';
       const requestStatus = detail.followState === 'requested' ? 'pending' : null;
-      setFollowStateByUserId((prev) => ({
-        ...prev,
-        [detail.targetUserId]: detail.followState,
-      }));
+      setFollowStateByUserId((prev) => {
+        const prevState = prev?.[detail.targetUserId];
+        const nextState =
+          detail.followState === 'none' &&
+          typeof detail.isFollower !== 'boolean' &&
+          prevState === 'follow_back'
+            ? 'follow_back'
+            : detail.followState;
+        return {
+          ...prev,
+          [detail.targetUserId]: nextState,
+        };
+      });
       setTrending((prev) => {
         if (!prev || !Array.isArray(prev.creators)) return prev;
         let touched = false;
         const nextCreators = prev.creators.map((c) => {
           if ((c.id || c.uid) !== detail.targetUserId) return c;
           touched = true;
-          return { ...c, isFollowing, requestStatus };
+          return {
+            ...c,
+            isFollowing,
+            requestStatus,
+            ...(typeof detail.isFollower === 'boolean' ? { isFollower: detail.isFollower } : {}),
+          };
         });
         return touched ? { ...prev, creators: nextCreators } : prev;
       });
@@ -371,7 +386,7 @@ const SearchScreen = memo(() => {
       window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
       window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);
     };
-  }, [setTrending]);
+  }, [setTrending, user?.uid]);
 
   const handleSearch = useCallback((searchQuery = query) => {
     if (searchQuery.trim() || selectedTab !== 'all') {
@@ -592,7 +607,12 @@ const SearchScreen = memo(() => {
         }
       }
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-        detail: { targetUserId: creatorId, followState: finalFollowState },
+        detail: {
+          actorUserId: user.uid,
+          targetUserId: creatorId,
+          followState: finalFollowState,
+          isFollower: wasFollower,
+        },
       }));
     } catch (err) {
       applyState(wasFollowing, wasRequested ? 'pending' : null, currentSearchFollow);

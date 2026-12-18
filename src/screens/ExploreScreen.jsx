@@ -289,10 +289,20 @@ export default function ExploreScreen() {
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail?.targetUserId || !detail?.followState) return;
-      setFollowStates((prev) => ({
-        ...prev,
-        [detail.targetUserId]: detail.followState,
-      }));
+      if (detail.actorUserId && viewerId && detail.actorUserId !== viewerId) return;
+      setFollowStates((prev) => {
+        const prevState = prev?.[detail.targetUserId];
+        const nextState =
+          detail.followState === "none" &&
+          typeof detail.isFollower !== "boolean" &&
+          prevState === "follow_back"
+            ? "follow_back"
+            : detail.followState;
+        return {
+          ...prev,
+          [detail.targetUserId]: nextState,
+        };
+      });
     };
     const onAuthorHidden = (evt) => {
       const targetId = evt?.detail?.targetId;
@@ -307,7 +317,7 @@ export default function ExploreScreen() {
       window.removeEventListener("arvdoul:follow-changed", onFollowChanged);
       window.removeEventListener("arvdoul:author_hidden", onAuthorHidden);
     };
-  }, []);
+  }, [viewerId]);
 
   const handleToggleFollow = useCallback(async (targetId) => {
     if (!viewerId) {
@@ -349,7 +359,12 @@ export default function ExploreScreen() {
       }
       setFollowStates((prev) => ({ ...prev, [targetId]: finalState }));
       window.dispatchEvent(new CustomEvent("arvdoul:follow-changed", {
-        detail: { targetUserId: targetId, followState: finalState },
+        detail: {
+          actorUserId: viewerId,
+          targetUserId: targetId,
+          followState: finalState,
+          isFollower: wasFollower,
+        },
       }));
     } catch (err) {
       setFollowStates((prev) => ({ ...prev, [targetId]: currentState }));

@@ -1290,6 +1290,7 @@ function PostCardContent({
       } else if (detail.followState === 'follow_back') {
         isFollowerRef.current = true;
       }
+      if (followBusyRef.current) return;
       const effectiveState = (
         detail.followState === 'none' &&
         typeof detail.isFollower !== 'boolean' &&
@@ -2185,15 +2186,23 @@ function PostCardContent({
         const res = isFollowing
           ? await callService(userService.unfollowUser, uid, targetAuthorId)
           : await callService(userService.cancelFollowRequest, uid, targetAuthorId);
-        if (typeof initialIsFollower !== 'boolean' && !isFollowerRef.current) {
-          try {
-            const rev = await userService.getFollowStatus(uid, targetAuthorId, { includeReverse: true });
-            if (typeof rev?.isFollower === 'boolean') isFollowerRef.current = rev.isFollower;
-          } catch { /* keep cached reverse state on transient error */ }
-        }
         finalState = isFollowerRef.current ? 'follow_back' : 'none';
         recentFollowActionRef.current = { at: Date.now(), state: finalState };
         if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
+        if (typeof initialIsFollower !== 'boolean' && !isFollowerRef.current) {
+          void userService.getFollowStatus(uid, targetAuthorId, { includeReverse: true })
+            .then((rev) => {
+              if (rev?.isFollower !== true) return;
+              isFollowerRef.current = true;
+              if (engagementRef.current.followState !== 'none') return;
+              recentFollowActionRef.current = { at: Date.now(), state: 'follow_back' };
+              if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'follow_back' });
+              window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+                detail: { actorUserId: uid, targetUserId: targetAuthorId, followState: 'follow_back', isFollower: true },
+              }));
+            })
+            .catch(() => { /* keep cached reverse state on transient error */ });
+        }
         if (res?.queued) {
           toastIfMounted(toast.info, isFollowing ? 'Unfollow queued — will sync when online' : 'Cancellation queued — will sync when online');
         } else {

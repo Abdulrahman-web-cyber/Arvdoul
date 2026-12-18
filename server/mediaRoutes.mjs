@@ -169,6 +169,13 @@ export function createMediaRouter({
       if (!checkRateLimit(caller.uid)) {
         return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
       }
+      if (storageClient?.isConfigured && !storageClient.isConfigured()) {
+        return res.status(503).json({
+          success: false,
+          error: 'Supabase Storage server credentials are not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server, or deploy media-gateway with VITE_SUPABASE_URL.',
+          code: 'supabase_unconfigured',
+        });
+      }
 
       const { path: rawPath, bucket: bucketHint, mimeType, fileSize, fileName, visibility, replace, entityId } = req.body || {};
       const adminFirestore = await getAdminFirestore().catch(() => null);

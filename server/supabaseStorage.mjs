@@ -106,7 +106,13 @@ export function createSupabaseStorageClient(configOverride = null) {
   function assertConfigured() {
     const cfg = getConfig();
     if (!cfg.url || !cfg.secretKey) {
-      const err = new Error('Supabase Storage server credentials are not configured.');
+      const missing = [];
+      if (!cfg.url) missing.push('SUPABASE_URL');
+      if (!cfg.secretKey) missing.push('SUPABASE_SECRET_KEY');
+      const err = new Error(
+        `Supabase Storage server credentials are not configured (missing: ${missing.join(', ')}). ` +
+        `Set them in server env / .env.local, or deploy Supabase Edge Function media-gateway with VITE_SUPABASE_URL.`
+      );
       err.status = 503;
       err.code = 'supabase_unconfigured';
       throw err;
