@@ -6,7 +6,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import {
-  corsHeaders,
+  buildCorsHeaders,
   extractBearerToken,
   isVerifiedSessionClaims,
   jsonResponse,
@@ -55,27 +55,49 @@ function isSafePath(key: string): boolean {
   return !key.split('/').some((seg) => !seg || seg === '.' || seg === '..');
 }
 
+async function checkFirestoreAccountRestricted(uid: string, callerToken: string): Promise<boolean> {
+  const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'arvdoul-8057b';
+  const databaseId = Deno.env.get('FIREBASE_DATABASE_ID') || '(default)';
+  const endpoint =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}` +
+    `/databases/${encodeURIComponent(databaseId)}/documents/users/${encodeURIComponent(uid)}`;
+  try {
+    const res = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${callerToken}` },
+    });
+    if (!res.ok) return false;
+    const json = (await res.json()) as { fields?: { accountStatus?: { stringValue?: string } } };
+    const status = String(json?.fields?.accountStatus?.stringValue || '').toLowerCase();
+    return status === 'banned' || status === 'suspended' || status === 'deleted';
+  } catch {
+    return false;
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: corsHeaders });
+    return new Response(null, { status: 204, headers: buildCorsHeaders(req) });
   }
   if (req.method !== 'POST') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405, req);
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!supabaseUrl || !serviceKey) {
-    return jsonResponse({ success: false, error: 'Supabase service environment unconfigured' }, 500);
+    return jsonResponse({ success: false, error: 'Supabase service environment unconfigured' }, 500, req);
   }
 
   const token = extractBearerToken(req);
   const caller = await verifyFirebaseIdToken(token);
   if (!caller?.uid) {
-    return jsonResponse({ success: false, error: 'Authentication required', code: 'storage/unauthenticated' }, 401);
+    return jsonResponse({ success: false, error: 'Authentication required', code: 'storage/unauthenticated' }, 401, req);
   }
   if (!isVerifiedSessionClaims(caller.claims)) {
-    return jsonResponse({ success: false, error: 'Verified account required', code: 'storage/unauthorized' }, 403);
+    return jsonResponse({ success: false, error: 'Verified account required', code: 'storage/unauthorized' }, 403, req);
+  }
+  if (await checkFirestoreAccountRestricted(caller.uid, token)) {
+    return jsonResponse({ success: false, error: 'Account is suspended, banned, or deleted', code: 'storage/unauthorized' }, 403, req);
   }
 
   let body: Record<string, unknown>;
@@ -206,10 +228,44 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (jobErr) {
-      return jsonResponse({ success: false, error: jobErr.message }, 400);
+      return jsonResponse({ success: false, error: jobErr.message }, 400, req);
     }
-    return jsonResponse({ success: true, job });
+    return jsonResponse({ success: true, job }, 200, req);
   }
 
-  return jsonResponse({ success: false, error: `Unsupported action: ${action}` }, 400);
+  if (action === 'cleanup_expired_temp') {
+    const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: staleTemp, error: qErr } = await supabase
+      .from('media_assets')
+      .select('id, bucket_id, object_key')
+      .eq('firebase_uid', caller.uid)
+      .eq('bucket_id', 'temp')
+      .neq('status', 'deleted')
+      .lt('created_at', cutoffIso)
+      .limit(50);
+
+    if (qErr) {
+      return jsonResponse({ success: false, error: qErr.message }, 400, req);
+    }
+
+    let queuedCount = 0;
+    for (const item of staleTemp || []) {
+      const eventId = `temp_cleanup:${item.bucket_id}:${item.object_key}`;
+      const { error: insErr } = await supabase.from('cross_backend_outbox').upsert(
+        {
+          event_id: eventId,
+          aggregate_type: 'media_asset',
+          aggregate_id: `${item.bucket_id}/${item.object_key}`,
+          event_type: 'temp.expired.cleanup',
+          payload: { bucketId: item.bucket_id, objectKey: item.object_key, firebaseUid: caller.uid },
+          status: 'pending',
+        },
+        { onConflict: 'event_id', ignoreDuplicates: true },
+      );
+      if (!insErr) queuedCount += 1;
+    }
+    return jsonResponse({ success: true, queuedCount }, 200, req);
+  }
+
+  return jsonResponse({ success: false, error: `Unsupported action: ${action}` }, 400, req);
 });

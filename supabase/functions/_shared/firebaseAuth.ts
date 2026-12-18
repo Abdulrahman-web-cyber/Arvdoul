@@ -21,17 +21,41 @@ export interface VerifiedFirebaseCaller {
   claims: Record<string, unknown>;
 }
 
-export const corsHeaders: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://arvdoul-8057b.web.app',
+  'https://arvdoul-8057b.firebaseapp.com',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:5173',
+];
 
-export function jsonResponse(body: unknown, status = 200): Response {
+function getAllowedOrigins(): string[] {
+  const configured = String(Deno.env.get('ALLOWED_ORIGINS') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]));
+}
+
+export function buildCorsHeaders(req?: Request): Record<string, string> {
+  const origin = req?.headers.get('origin') || '';
+  const allowed = getAllowedOrigins();
+  const matchedOrigin = origin && allowed.includes(origin) ? origin : allowed[0];
+  return {
+    'Access-Control-Allow-Origin': matchedOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-outbox-secret',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}
+
+export const corsHeaders: Record<string, string> = buildCorsHeaders();
+
+export function jsonResponse(body: unknown, status = 200, req?: Request): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...corsHeaders,
+      ...buildCorsHeaders(req),
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
     },

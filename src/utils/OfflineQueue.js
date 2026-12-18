@@ -94,11 +94,12 @@ class OfflineQueue {
   }
 
   _resolveInverseSignature(type, payload = {}, ownerUid = null) {
-    const actor = ownerUid || payload?.followerId || payload?.userId || '';
-    if ((type === 'user.follow' || type === 'user.unfollow') && payload?.followingId) {
+    const actor = ownerUid || payload?.followerId || payload?.fromUserId || payload?.userId || '';
+    if ((type === 'user.follow' || type === 'user.unfollow' || type === 'user.cancelFollowRequest') && (payload?.followingId || payload?.toUserId)) {
+      const target = payload.followingId || payload.toUserId;
       return {
         inverseType: type === 'user.follow' ? 'user.unfollow' : 'user.follow',
-        scopeKey: `follow:${actor}:${payload.followingId}`,
+        scopeKey: `follow:${actor}:${target}`,
       };
     }
     if ((type === 'post.like' || type === 'post.unlike') && payload?.postId) {

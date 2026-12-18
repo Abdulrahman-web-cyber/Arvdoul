@@ -6,8 +6,8 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import {
+  buildCorsHeaders,
   constantTimeEqual,
-  corsHeaders,
   extractBearerToken,
   jsonResponse,
 } from '../_shared/firebaseAuth.ts';
@@ -46,10 +46,10 @@ async function deleteStorageObjectViaRest(
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: corsHeaders });
+    return new Response(null, { status: 204, headers: buildCorsHeaders(req) });
   }
   if (req.method !== 'POST') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405, req);
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -121,11 +121,15 @@ Deno.serve(async (req: Request) => {
 
     try {
       const payload = (row.payload || {}) as Record<string, unknown>;
-      if (row.event_type === 'media.object.delete') {
+      if (
+        row.event_type === 'media.object.delete' ||
+        row.event_type === 'temp.expired.cleanup' ||
+        row.event_type === 'vibe.expired.cleanup'
+      ) {
         const bucketId = String(payload.bucketId || '');
         const objectKey = String(payload.objectKey || '');
         if (!bucketId || !objectKey) {
-          throw new Error('Malformed media.object.delete payload');
+          throw new Error(`Malformed ${row.event_type} payload`);
         }
         const delRes = await deleteStorageObjectViaRest(supabaseUrl, serviceKey, bucketId, objectKey);
         if (!delRes.ok) {
@@ -136,6 +140,26 @@ Deno.serve(async (req: Request) => {
           .update({ status: 'deleted', deleted_at: new Date().toISOString() })
           .eq('bucket_id', bucketId)
           .eq('object_key', objectKey);
+      } else if (row.event_type === 'account.delete') {
+        const targetUid = String(payload.firebaseUid || '');
+        if (!targetUid) throw new Error('Malformed account.delete payload');
+        const { data: userAssets } = await supabase
+          .from('media_assets')
+          .select('id, bucket_id, object_key')
+          .eq('firebase_uid', targetUid)
+          .neq('status', 'deleted')
+          .limit(200);
+        for (const asset of userAssets || []) {
+          await deleteStorageObjectViaRest(supabaseUrl, serviceKey, asset.bucket_id, asset.object_key);
+          await supabase
+            .from('media_assets')
+            .update({ status: 'deleted', deleted_at: new Date().toISOString() })
+            .eq('id', asset.id);
+        }
+        await supabase
+          .from('push_device_tokens')
+          .update({ is_active: false })
+          .eq('firebase_uid', targetUid);
       }
 
       await supabase.from('cross_backend_inbox').insert({
@@ -171,6 +195,79 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  // Sweep expired temp uploads & stale pending_upload rows
+  let expiredTempSwept = 0;
+  try {
+    const stalePendingCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: expiredAssets } = await supabase
+      .from('media_assets')
+      .select('id, bucket_id, object_key')
+      .or(`and(expires_at.not.is.null,expires_at.lt.${nowIso}),and(status.eq.pending_upload,created_at.lt.${stalePendingCutoff})`)
+      .neq('status', 'deleted')
+      .limit(20);
+    for (const asset of expiredAssets || []) {
+      const delRes = await deleteStorageObjectViaRest(supabaseUrl, serviceKey, asset.bucket_id, asset.object_key);
+      if (delRes.ok) {
+        await supabase
+          .from('media_assets')
+          .update({ status: 'deleted', deleted_at: new Date().toISOString() })
+          .eq('id', asset.id);
+        expiredTempSwept += 1;
+      }
+    }
+  } catch {
+    // Non-fatal sweep failure
+  }
+
+  // Process queued account deletion lifecycle jobs
+  let lifecycleJobsCompleted = 0;
+  try {
+    const { data: jobs } = await supabase
+      .from('account_lifecycle_jobs')
+      .select('id, firebase_uid, job_type')
+      .eq('status', 'queued')
+      .eq('job_type', 'delete')
+      .limit(10);
+    for (const job of jobs || []) {
+      const { data: assets } = await supabase
+        .from('media_assets')
+        .select('id, bucket_id, object_key')
+        .eq('firebase_uid', job.firebase_uid)
+        .neq('status', 'deleted')
+        .limit(200);
+      for (const asset of assets || []) {
+        await deleteStorageObjectViaRest(supabaseUrl, serviceKey, asset.bucket_id, asset.object_key);
+        await supabase
+          .from('media_assets')
+          .update({ status: 'deleted', deleted_at: new Date().toISOString() })
+          .eq('id', asset.id);
+      }
+      await supabase
+        .from('push_device_tokens')
+        .update({ is_active: false })
+        .eq('firebase_uid', job.firebase_uid);
+      await supabase
+        .from('account_lifecycle_jobs')
+        .update({ status: 'completed', updated_at: new Date().toISOString() })
+        .eq('id', job.id);
+      lifecycleJobsCompleted += 1;
+    }
+  } catch {
+    // Non-fatal lifecycle sweep
+  }
+
+  // Clean up old completed notification dispatch queue entries (> 7 days)
+  try {
+    const notifCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    await supabase
+      .from('notification_dispatch_queue')
+      .delete()
+      .eq('status', 'dispatched')
+      .lt('created_at', notifCutoff);
+  } catch {
+    // Optional table may not be provisioned yet
+  }
+
   return jsonResponse({
     success: true,
     processed: (pendingEvents || []).length,
@@ -178,5 +275,7 @@ Deno.serve(async (req: Request) => {
     skipped,
     retried,
     deadLettered,
-  });
+    expiredTempSwept,
+    lifecycleJobsCompleted,
+  }, 200, req);
 });

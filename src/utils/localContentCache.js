@@ -212,6 +212,7 @@ export function sweepStaleWarmCaches({
         key.startsWith(LOCAL_MSGS_WARM_PREFIX) ||
         key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
         key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_ADMIN_WARM_PREFIX) ||
         key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
         key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
         key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||

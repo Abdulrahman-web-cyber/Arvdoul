@@ -43,7 +43,7 @@ const STORY_CONFIG = {
   EXPIRY_HOURS: 24,
   MAX_DURATION_SECONDS: 60,
   MAX_IMAGE_SIZE_MB: 10,
-  MAX_VIDEO_SIZE_MB: 100,
+  MAX_VIDEO_SIZE_MB: 50,
   MAX_AUDIO_SIZE_MB: 25,
   ALLOWED_MEDIA_TYPES: ['image', 'video', 'audio', 'text', 'event'],
   VISIBILITY: {
@@ -529,8 +529,13 @@ class UltimateStoryService {
     if (hasUploadStep) {
       emitState(VIBE_UPLOAD_STATES.UPLOADING, { progress: 15 });
       let file = storyData.mediaFile;
+      let alreadyCompressed = Boolean(storyData._alreadyBaked);
       if (storyData.type === 'image' && STORY_CONFIG.IMAGE_COMPRESSION.ENABLED && !storyData._alreadyBaked) {
-        file = await this._safeCompressImage(file);
+        const compressed = await this._safeCompressImage(file);
+        if (compressed !== file) {
+          file = compressed;
+          alreadyCompressed = true;
+        }
       }
       const handleWeightedProgress = (rawPct, snapshot) => {
         const clamped = Math.max(0, Math.min(100, Number(rawPct) || 0));
@@ -543,6 +548,7 @@ class UltimateStoryService {
         uploadId: idempotencyKey,
         abortSignal: options.abortSignal,
         onUploadHandle: options.onUploadHandle,
+        compressImages: !alreadyCompressed,
       });
       if (storyData.media?.duration) {
         mediaInfo.duration = storyData.media.duration;
@@ -4105,6 +4111,7 @@ class UltimateStoryService {
         userId,
         maxSize,
         visibility: vis,
+        compressImages: uploadOptions.compressImages,
         contentType: resolvedContentType,
         metadata: { userId, storyType: type, visibility: vis },
         signal: controller.signal,

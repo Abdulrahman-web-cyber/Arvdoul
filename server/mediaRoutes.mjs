@@ -12,9 +12,11 @@ import {
   authorizeReadRequest,
   authorizeUploadRequest,
   createFirestoreReader,
+  extractStorageTargetFromInput,
   makeHttpError,
 } from './mediaAuth.mjs';
-import { createSupabaseStorageClient } from './supabaseStorage.mjs';
+import { BUCKET_RULES } from './mediaAuth.mjs';
+import { createSupabaseStorageClient, ALL_BUCKETS, PUBLIC_BUCKETS } from './supabaseStorage.mjs';
 
 const MEDIA_RATE_WINDOW_MS = 60_000;
 const MEDIA_RATE_MAX = 180;
@@ -94,6 +96,7 @@ async function assertSafeExternalUrl(rawUrl) {
 export function createMediaRouter({
   verifyTokenClaims,
   getAdminFirestore = async () => null,
+  onAdminFirestoreUnavailable = null,
   projectId = '',
   databaseId = '(default)',
   storageClient = createSupabaseStorageClient(),
@@ -140,6 +143,22 @@ export function createMediaRouter({
     });
   }
 
+  // GET /api/media/health
+  router.get('/health', (_req, res) => {
+    const configured = Boolean(storageClient?.isConfigured?.());
+    return res.json({
+      success: true,
+      status: configured ? 'ok' : 'unconfigured',
+      configured,
+      buckets: {
+        total: ALL_BUCKETS.size,
+        public: PUBLIC_BUCKETS.size,
+        private: ALL_BUCKETS.size - PUBLIC_BUCKETS.size,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // POST /api/media/upload-url
   router.post('/upload-url', async (req, res) => {
     try {
@@ -151,13 +170,14 @@ export function createMediaRouter({
         return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
       }
 
-      const { path: rawPath, bucket: bucketHint, mimeType, fileSize, fileName, visibility, replace } = req.body || {};
+      const { path: rawPath, bucket: bucketHint, mimeType, fileSize, fileName, visibility, replace, entityId } = req.body || {};
       const adminFirestore = await getAdminFirestore().catch(() => null);
       const fsReader = createFirestoreReader({
         adminFirestore,
         callerIdToken: caller.token,
         projectId,
         databaseId,
+        onAdminUnavailable: onAdminFirestoreUnavailable,
       });
 
       const authz = await authorizeUploadRequest({
@@ -173,16 +193,28 @@ export function createMediaRouter({
         replace,
       });
 
-      const signed = await storageClient.createSignedUploadUrl({
-        bucket: authz.targetBucket,
-        objectKey: authz.objectKey,
-        upsert: authz.upsert,
-      });
+      const [signed] = await Promise.all([
+        storageClient.createSignedUploadUrl({
+          bucket: authz.targetBucket,
+          objectKey: authz.objectKey,
+          upsert: authz.upsert,
+        }),
+        storageClient.upsertMediaAsset?.({
+          firebaseUid: caller.uid,
+          bucketId: authz.targetBucket,
+          objectKey: authz.objectKey,
+          entityId: entityId ? String(entityId).slice(0, 128) : null,
+          visibility: visibility || 'public',
+          mimeType: authz.cleanMime,
+          byteSize: Number(fileSize || 0),
+          status: 'pending_upload',
+        }).catch(() => null) || Promise.resolve(null),
+      ]);
 
       let readSignedUrl = signed.publicUrl;
-      let expiresAt = null;
+      const expiresAt = null;
       if (!signed.isPublic) {
-        // Note: initial signed preview URL is returned after client completes PUT via POST /signed-url
+        // Note: initial signed preview URL is returned after client completes PUT via POST /confirm or POST /signed-url
         readSignedUrl = null;
       }
 
@@ -200,6 +232,104 @@ export function createMediaRouter({
       });
     } catch (err) {
       return handleError(res, err, 'Failed to authorize media upload');
+    }
+  });
+
+  // POST /api/media/confirm
+  router.post('/confirm', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      if (!caller) {
+        return res.status(401).json({ success: false, error: 'Authentication required.', code: 'storage/unauthenticated' });
+      }
+      if (!checkRateLimit(caller.uid)) {
+        return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
+      }
+
+      const {
+        path: rawPath,
+        bucket: bucketHint,
+        mimeType,
+        fileSize,
+        visibility,
+        entityId,
+        returnSignedUrl = false,
+        expiresIn = 1800,
+      } = req.body || {};
+      const parsed = extractStorageTargetFromInput(rawPath, bucketHint);
+      const rule = BUCKET_RULES[parsed.bucket];
+      const needsFsCheck = rule?.scope === 'conversation' || parsed.segments[0] !== caller.uid;
+
+      const fsPromise = needsFsCheck
+        ? (async () => {
+            const adminFirestore = await getAdminFirestore().catch(() => null);
+            const fsReader = createFirestoreReader({
+              adminFirestore,
+              callerIdToken: caller.token,
+              projectId,
+              databaseId,
+              onAdminUnavailable: onAdminFirestoreUnavailable,
+            });
+            if (rule?.scope === 'conversation') {
+              const conv = await fsReader.getDoc(`conversations/${parsed.segments[0]}`);
+              const participants = Array.isArray(conv?.participants) ? conv.participants : [];
+              return Boolean(conv && participants.includes(caller.uid));
+            }
+            return Boolean(await fsReader.exists(`admins/${caller.uid}`));
+          })()
+        : Promise.resolve(true);
+
+      const existsPromise = storageClient.objectExists
+        ? storageClient.objectExists(parsed.bucket, parsed.objectKey).catch(() => false)
+        : Promise.resolve(true);
+
+      const [fsAllowed, exists] = await Promise.all([fsPromise, existsPromise]);
+      if (!fsAllowed) {
+        return res.status(403).json({ success: false, error: 'Forbidden', code: 'storage/unauthorized' });
+      }
+      if (!exists) {
+        return res.status(404).json({ success: false, error: 'Uploaded object not found in storage.', code: 'storage/object-not-found' });
+      }
+
+      const isPublic = PUBLIC_BUCKETS.has(parsed.bucket);
+      const wantsSigned = Boolean(returnSignedUrl) && !isPublic && typeof storageClient.createSignedUrl === 'function';
+
+      const [asset, signed] = await Promise.all([
+        storageClient.confirmMediaAsset?.({
+          firebaseUid: caller.uid,
+          bucketId: parsed.bucket,
+          objectKey: parsed.objectKey,
+          mimeType,
+          byteSize: fileSize !== undefined ? Number(fileSize) : null,
+          visibility: visibility || 'public',
+          entityId: entityId || null,
+        }).catch(() => null) || Promise.resolve(null),
+        wantsSigned
+          ? storageClient.createSignedUrl({
+              bucket: parsed.bucket,
+              objectKey: parsed.objectKey,
+              expiresIn,
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      const resolvedUrl = isPublic
+        ? storageClient.getPublicUrl?.(parsed.bucket, parsed.objectKey) || null
+        : signed?.signedUrl || null;
+
+      return res.json({
+        success: true,
+        path: parsed.fullPath,
+        bucket: parsed.bucket,
+        objectKey: parsed.objectKey,
+        isPublic,
+        url: resolvedUrl,
+        signedUrl: signed?.signedUrl || null,
+        expiresAt: signed?.expiresAt || null,
+        asset: asset || null,
+      });
+    } catch (err) {
+      return handleError(res, err, 'Failed to confirm media upload');
     }
   });
 
@@ -227,7 +357,11 @@ export function createMediaRouter({
         callerIdToken: caller?.token || '',
         projectId,
         databaseId,
+        onAdminUnavailable: onAdminFirestoreUnavailable,
       });
+
+      const parsedTarget = extractStorageTargetFromInput(rawPath, bucketHint);
+      const assetRecord = await storageClient.getMediaAsset?.(parsedTarget.bucket, parsedTarget.objectKey).catch(() => null);
 
       const authz = await authorizeReadRequest({
         caller,
@@ -236,6 +370,7 @@ export function createMediaRouter({
         bucketHint,
         postId,
         communityId,
+        assetRecord,
       });
 
       if (authz.isPublic && !download) {
@@ -297,6 +432,7 @@ export function createMediaRouter({
         callerIdToken: caller?.token || '',
         projectId,
         databaseId,
+        onAdminUnavailable: onAdminFirestoreUnavailable,
       });
 
       const results = await Promise.all(
@@ -307,6 +443,8 @@ export function createMediaRouter({
           const communityId = typeof item === 'object' ? item?.communityId || '' : '';
           const expiresIn = typeof item === 'object' && item?.expiresIn ? item.expiresIn : defaultExpiresIn;
           try {
+            const parsedItem = extractStorageTargetFromInput(rawPath, bucketHint);
+            const assetRecord = await storageClient.getMediaAsset?.(parsedItem.bucket, parsedItem.objectKey).catch(() => null);
             const authz = await authorizeReadRequest({
               caller,
               fsReader,
@@ -314,6 +452,7 @@ export function createMediaRouter({
               bucketHint,
               postId,
               communityId,
+              assetRecord,
             });
             if (authz.isPublic) {
               return {
@@ -365,7 +504,11 @@ export function createMediaRouter({
         callerIdToken: caller?.token || '',
         projectId,
         databaseId,
+        onAdminUnavailable: onAdminFirestoreUnavailable,
       });
+
+      const parsedMeta = extractStorageTargetFromInput(rawPath);
+      const assetRecord = await storageClient.getMediaAsset?.(parsedMeta.bucket, parsedMeta.objectKey).catch(() => null);
 
       const authz = await authorizeReadRequest({
         caller,
@@ -373,6 +516,7 @@ export function createMediaRouter({
         rawPath,
         postId: String(req.query.postId || ''),
         communityId: String(req.query.communityId || ''),
+        assetRecord,
       });
 
       const info = await storageClient.getObjectMetadata(authz.bucket, authz.objectKey);
@@ -386,10 +530,58 @@ export function createMediaRouter({
           contentType: info?.metadata?.mimetype || info?.contentType || 'application/octet-stream',
           timeCreated: info?.created_at || null,
           updated: info?.updated_at || null,
+          assetStatus: assetRecord?.status || null,
         },
       });
     } catch (err) {
       return handleError(res, err, 'Failed to fetch object metadata');
+    }
+  });
+
+  // POST /api/media/list (lists objects under caller's own prefix or admin)
+  router.post('/list', async (req, res) => {
+    try {
+      const caller = await resolveCaller(req);
+      if (!caller) {
+        return res.status(401).json({ success: false, error: 'Authentication required.', code: 'storage/unauthenticated' });
+      }
+      if (!checkRateLimit(caller.uid)) {
+        return res.status(429).json({ success: false, error: 'Too many media requests.', code: 'resource-exhausted' });
+      }
+
+      const rawPrefix = String(req.body?.path || '').trim().replace(/^\/+|\/+$/g, '');
+      const segments = rawPrefix.split('/').filter(Boolean);
+      if (segments.length < 2) {
+        return res.status(400).json({ success: false, error: 'Prefix path must include bucket and owner segment.', code: 'storage/invalid-argument' });
+      }
+      const [bucket, ownerSeg, ...rest] = segments;
+      if (!ALL_BUCKETS.has(bucket)) {
+        return res.status(400).json({ success: false, error: 'Unsupported storage bucket.', code: 'storage/bucket-not-found' });
+      }
+
+      if (ownerSeg !== caller.uid) {
+        const adminFirestore = await getAdminFirestore().catch(() => null);
+        const fsReader = createFirestoreReader({
+          adminFirestore,
+          callerIdToken: caller.token,
+          projectId,
+          databaseId,
+          onAdminUnavailable: onAdminFirestoreUnavailable,
+        });
+        const isAdmin = await fsReader.exists(`admins/${caller.uid}`);
+        if (!isAdmin) {
+          return res.status(403).json({ success: false, error: 'Listing is restricted to your own namespace.', code: 'storage/unauthorized' });
+        }
+      }
+
+      const prefix = [ownerSeg, ...rest].join('/');
+      const items = await storageClient.listObjects(bucket, prefix, {
+        limit: Number(req.body?.limit || 100),
+        offset: Number(req.body?.offset || 0),
+      });
+      return res.json({ success: true, bucket, prefix, items });
+    } catch (err) {
+      return handleError(res, err, 'Failed to list media objects');
     }
   });
 
@@ -412,11 +604,25 @@ export function createMediaRouter({
         callerIdToken: caller.token,
         projectId,
         databaseId,
+        onAdminUnavailable: onAdminFirestoreUnavailable,
       });
 
       const authz = await authorizeDeleteRequest({ caller, fsReader, rawPath, bucketHint });
-      const result = await storageClient.deleteObject(authz.bucket, authz.objectKey);
-      return res.json({ success: true, ...result });
+      try {
+        const result = await storageClient.deleteObject(authz.bucket, authz.objectKey);
+        await storageClient.markMediaAssetDeleted?.(authz.bucket, authz.objectKey, 'deleted').catch(() => null);
+        return res.json({ success: true, ...result });
+      } catch (delErr) {
+        await storageClient.markMediaAssetDeleted?.(authz.bucket, authz.objectKey, 'pending_delete').catch(() => null);
+        await storageClient.enqueueOutboxEvent?.({
+          eventId: `media_delete:${authz.bucket}:${authz.objectKey}`,
+          aggregateType: 'media_asset',
+          aggregateId: authz.storagePath,
+          eventType: 'media.object.delete',
+          payload: { bucketId: authz.bucket, objectKey: authz.objectKey, firebaseUid: caller.uid },
+        }).catch(() => null);
+        throw delErr;
+      }
     } catch (err) {
       return handleError(res, err, 'Failed to delete object');
     }
@@ -447,6 +653,7 @@ export function createMediaRouter({
         callerIdToken: caller.token,
         projectId,
         databaseId,
+        onAdminUnavailable: onAdminFirestoreUnavailable,
       });
 
       const results = [];
@@ -454,8 +661,21 @@ export function createMediaRouter({
       for (const rawPath of paths) {
         try {
           const authz = await authorizeDeleteRequest({ caller, fsReader, rawPath });
-          await storageClient.deleteObject(authz.bucket, authz.objectKey);
-          results.push({ path: authz.storagePath, success: true });
+          try {
+            await storageClient.deleteObject(authz.bucket, authz.objectKey);
+            await storageClient.markMediaAssetDeleted?.(authz.bucket, authz.objectKey, 'deleted').catch(() => null);
+            results.push({ path: authz.storagePath, success: true });
+          } catch (delErr) {
+            await storageClient.markMediaAssetDeleted?.(authz.bucket, authz.objectKey, 'pending_delete').catch(() => null);
+            await storageClient.enqueueOutboxEvent?.({
+              eventId: `media_delete:${authz.bucket}:${authz.objectKey}`,
+              aggregateType: 'media_asset',
+              aggregateId: authz.storagePath,
+              eventType: 'media.object.delete',
+              payload: { bucketId: authz.bucket, objectKey: authz.objectKey, firebaseUid: caller.uid },
+            }).catch(() => null);
+            throw delErr;
+          }
         } catch (err) {
           errors.push({ path: String(rawPath || ''), error: err?.message || 'Delete failed', code: err?.code });
         }

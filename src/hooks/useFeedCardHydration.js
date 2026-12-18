@@ -35,6 +35,7 @@ export function useFeedCardHydration(posts, viewerUid) {
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef(null);
   const recentFollowMutationsRef = useRef(new Map());
+  const isFollowerByAuthorIdRef = useRef({});
 
   if (lastViewerUidRef.current !== (viewerUid || null)) {
     lastViewerUidRef.current = viewerUid || null;
@@ -42,6 +43,7 @@ export function useFeedCardHydration(posts, viewerUid) {
     resolvedAuthorIdsRef.current = new Set();
     resolvedRingAuthorIdsRef.current = new Set();
     recentFollowMutationsRef.current = new Map();
+    isFollowerByAuthorIdRef.current = {};
   }
 
   const pendingPostIds = [];
@@ -85,6 +87,7 @@ export function useFeedCardHydration(posts, viewerUid) {
 
   useEffect(() => {
     if (!viewerUid) {
+      isFollowerByAuthorIdRef.current = {};
       setViewerStatesByPostId({});
       setFollowStateByAuthorId({});
       setIsFollowerByAuthorId({});
@@ -167,6 +170,7 @@ export function useFeedCardHydration(posts, viewerUid) {
         }
       }
 
+      const edgesOk = authorIds.length === 0 || (edgesRes.status === 'fulfilled' && edgesRes.value instanceof Map);
       if (authorIds.length > 0 && edgesRes.status === 'fulfilled' && edgesRes.value instanceof Map) {
         const edgeMap = edgesRes.value;
         const now = Date.now();
@@ -203,8 +207,20 @@ export function useFeedCardHydration(posts, viewerUid) {
             if (!edge) continue;
             next[authorId] = Boolean(edge.isFollower);
           }
+          isFollowerByAuthorIdRef.current = next;
           return next;
         });
+      }
+
+      const postsOk = postIds.length === 0 || (likedComplete && savedComplete);
+      if ((!postsOk || !edgesOk) && retryCountRef.current < 3 && !retryTimerRef.current) {
+        retryCountRef.current += 1;
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (!cancelled) setRetryNonce((n) => n + 1);
+        }, 1500);
+      } else if (postsOk && edgesOk) {
+        retryCountRef.current = 0;
       }
 
       if (ringAuthorIds.length > 0 && ringsRes.status === 'fulfilled' && ringsRes.value instanceof Map) {
@@ -280,26 +296,38 @@ export function useFeedCardHydration(posts, viewerUid) {
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail?.targetUserId || !detail?.followState) return;
+      if (detail.actorUserId && detail.actorUserId !== viewerUid) return;
       resolvedAuthorIdsRef.current.add(detail.targetUserId);
+      const knownIsFollower = isFollowerByAuthorIdRef.current?.[detail.targetUserId] === true;
+      const effectiveState = (
+        detail.followState === 'none' &&
+        typeof detail.isFollower !== 'boolean' &&
+        knownIsFollower
+      ) ? 'follow_back' : detail.followState;
       const resolvedIsFollower = typeof detail.isFollower === 'boolean'
         ? detail.isFollower
-        : detail.followState === 'follow_back'
+        : effectiveState === 'follow_back'
           ? true
           : undefined;
       recentFollowMutationsRef.current.set(detail.targetUserId, {
         at: Date.now(),
-        followState: detail.followState,
+        followState: effectiveState,
         isFollower: resolvedIsFollower,
       });
       setFollowStateByAuthorId((prev) => ({
         ...prev,
-        [detail.targetUserId]: detail.followState,
+        [detail.targetUserId]: effectiveState,
       }));
-      if (typeof detail.isFollower === 'boolean' || detail.followState === 'follow_back') {
-        setIsFollowerByAuthorId((prev) => ({
-          ...prev,
-          [detail.targetUserId]: detail.followState === 'follow_back' ? true : detail.isFollower,
-        }));
+      if (typeof detail.isFollower === 'boolean' || effectiveState === 'follow_back') {
+        setIsFollowerByAuthorId((prev) => {
+          const nextVal = effectiveState === 'follow_back' ? true : detail.isFollower;
+          const next = {
+            ...prev,
+            [detail.targetUserId]: nextVal,
+          };
+          isFollowerByAuthorIdRef.current = next;
+          return next;
+        });
       }
     };
     const onPostMutated = (evt) => {

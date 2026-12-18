@@ -199,6 +199,20 @@ class ProfessionalUserService {
     }
   }
 
+  _emitFollowChanged(actorUserId, targetUserId, followState, extra = {}) {
+    if (!targetUserId || !followState) return;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+        detail: {
+          actorUserId: actorUserId || null,
+          targetUserId,
+          followState,
+          ...extra,
+        },
+      }));
+    }
+  }
+
   _hasRecordedActiveDay(userId, todayStr) {
     if (!userId || !todayStr) return false;
     const key = `${userId}_${todayStr}`;
@@ -1657,6 +1671,17 @@ class ProfessionalUserService {
       category: applicationData.category || null,
       reason: applicationData.reason || '',
       portfolioLink: applicationData.portfolioLink || applicationData.website || '',
+      ...(applicationData.verificationDocumentPath
+        ? {
+            verificationDocumentPath: String(applicationData.verificationDocumentPath),
+            verificationDocumentMime: applicationData.verificationDocumentMime
+              ? String(applicationData.verificationDocumentMime)
+              : null,
+            verificationDocumentName: applicationData.verificationDocumentName
+              ? String(applicationData.verificationDocumentName).slice(0, 140)
+              : null,
+          }
+        : {}),
       // An unknown follower count stays null so the review queue shows
       // "unavailable" instead of a fabricated 0 for a profile that never loaded.
       followerCount: applicationData.followerCount == null ? null : Number(applicationData.followerCount),
@@ -1838,6 +1863,7 @@ class ProfessionalUserService {
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: cachedTargetIsPrivate ? 'follow_requested' : 'follow' },
       });
+      this._emitFollowChanged(followerId, followingId, cachedTargetIsPrivate ? 'requested' : 'following');
       auditLogger.log('social.follow.queued', { userId: followerId, meta: { followingId, targetIsPrivate: cachedTargetIsPrivate } });
       return cachedTargetIsPrivate
         ? { success: true, queued: true, requested: true, requestStatus: 'pending' }
@@ -1906,6 +1932,7 @@ class ProfessionalUserService {
           skipFeedInvalidation: true,
           detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
         });
+        this._emitFollowChanged(followerId, followingId, 'requested');
         return { success: true, requested: true, requestStatus: 'pending', alreadyRequested: true };
       }
       if (existingStatus === 'blocked') {
@@ -1963,6 +1990,7 @@ class ProfessionalUserService {
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
       });
+      this._emitFollowChanged(followerId, followingId, 'requested');
       this._notifyFollowRequestsChanged();
       return { success: true, requested: true, requestStatus: 'pending' };
     };
@@ -1981,6 +2009,7 @@ class ProfessionalUserService {
     if (existingEdge) {
       if (existingEdge.id !== `${followerId}_${followingId}`) {
         try {
+          await countersManager._ensure?.();
           const { doc: docRef, runTransaction: runTx } = await import('firebase/firestore');
           const canonicalRef = docRef(this.firestore, 'follows', `${followerId}_${followingId}`);
           const legacyRef = docRef(this.firestore, 'follows', existingEdge.id);
@@ -2028,11 +2057,13 @@ class ProfessionalUserService {
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: 'follow' },
       });
+      this._emitFollowChanged(followerId, followingId, 'following');
       return { success: true, alreadyFollowing: true };
     }
 
     let result;
     try {
+      await countersManager._ensure?.();
       result = await runTransaction(this.firestore, async (transaction) => {
         // The block gate ran in `_assertNotBlocked` via the spine's actor-scoped
         // read; a point read of an absent block edge here would be denied by the
@@ -2104,6 +2135,7 @@ class ProfessionalUserService {
       skipFeedInvalidation: true,
       detail: { actorId: followerId, targetId: followingId, action: 'follow' },
     });
+    this._emitFollowChanged(followerId, followingId, 'following');
     return result;
   }
 
@@ -2137,6 +2169,7 @@ class ProfessionalUserService {
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
       });
+      this._emitFollowChanged(followerId, followingId, 'none');
       auditLogger.log('social.unfollow.queued', { userId: followerId, meta: { followingId } });
       return { success: true, queued: true };
     }
@@ -2148,6 +2181,7 @@ class ProfessionalUserService {
     const edgeIds = new Set(discovered.map((edge) => edge.id));
     edgeIds.add(canonicalId);
     const edgeRefs = [...edgeIds].map((id) => doc(this.firestore, 'follows', id));
+    await countersManager._ensure?.();
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snaps = [];
       for (const ref of edgeRefs) snaps.push(await transaction.get(ref));
@@ -2198,6 +2232,7 @@ class ProfessionalUserService {
       skipFeedInvalidation: true,
       detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
     });
+    this._emitFollowChanged(followerId, followingId, 'none');
     return result;
   }
 
@@ -2331,6 +2366,7 @@ class ProfessionalUserService {
       }
     }
     let requesterId = null;
+    await countersManager._ensure?.();
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(requestRef);
       if (!snap.exists()) throw new Error('Request not found');
@@ -2467,6 +2503,35 @@ class ProfessionalUserService {
   async cancelFollowRequest(fromUserId, toUserId) {
     if (!fromUserId || !toUserId || fromUserId === toUserId) return { success: false };
     await this._ensureInitialized();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      await offlineQueue.enqueue({
+        type: 'user.cancelFollowRequest',
+        payload: { followerId: fromUserId, followingId: toUserId },
+        ownerUid: fromUserId,
+        idempotencyKey: `user.cancelFollowRequest:follow:${fromUserId}:${toUserId}`,
+        priority: 'high',
+      });
+      socialGraphService.applyFollowMutation(fromUserId, toUserId, {
+        isFollowing: false,
+        requestStatus: null,
+        deltaApplied: 0,
+      });
+      patchWarmConnectionsFollow(fromUserId, toUserId, {
+        isFollowing: false,
+        isMutualFriend: false,
+        requestStatus: null,
+      });
+      this._invalidateUserCache(fromUserId, {
+        preserveSafety: true,
+        preserveWarmConnections: true,
+        preserveRelationshipPair: [fromUserId, toUserId],
+        skipFeedInvalidation: true,
+        detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
+      });
+      this._emitFollowChanged(fromUserId, toUserId, 'none');
+      this._notifyFollowRequestsChanged();
+      return { success: true, queued: true };
+    }
     const { doc, getDoc, updateDoc, serverTimestamp } = await import('firebase/firestore');
     const requestRef = doc(this.firestore, 'follow_requests', `${fromUserId}_${toUserId}`);
     try {
@@ -2502,6 +2567,7 @@ class ProfessionalUserService {
       skipFeedInvalidation: true,
       detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
     });
+    this._emitFollowChanged(fromUserId, toUserId, 'none');
     this._notifyFollowRequestsChanged();
     return { success: true };
   }
@@ -3512,7 +3578,7 @@ class ProfessionalUserService {
       await this._ensureInitialized();
       const { collection, query, where, orderBy, limit, getDocs } = await import('firebase/firestore');
       // Tokenized fallback: treat each word as token and use array-contains-any if possible
-      const tokens = queryStr.toLowerCase().split(/\s+/).filter(t => t.length > 2).slice(0, 5);
+      const tokens = queryStr.toLowerCase().split(/\s+/).filter(t => t.length >= 2).slice(0, 5);
       let users = [];
       if (tokens.length) {
         const snap = await getDocs(query(

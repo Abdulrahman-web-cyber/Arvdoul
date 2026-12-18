@@ -380,7 +380,7 @@ describe('soundService - real uploads only', () => {
     expect(src).not.toContain("'usr-creator'");
     expect(src).not.toContain('bpm: 120');
     expect(src).not.toContain("key: 'C Major'");
-    expect(src).toContain('uploadBytes'); // real Storage upload
+    expect(src).toContain('storageService.uploadFile'); // real Storage upload
     expect(src).toContain('decodeAudioData'); // real duration/waveform
   });
 });
@@ -886,7 +886,7 @@ describe('Unbounded queries bounded', () => {
     // moderation filter, so a blocked or muted creator's Sparks still surfaced.
     const video = fs.readFileSync(path.join(root, 'src/services/videoService.js'), 'utf8');
     expect(video).toContain('getHiddenAuthorIds(userId)');
-    expect(video).toContain('await this._getHiddenAuthors(safeUserId)');
+    expect(video).toContain('this._getHiddenAuthors(safeUserId)');
   });
 
   test('comments hide authors blocked in either direction (N226)', () => {
@@ -897,7 +897,7 @@ describe('Unbounded queries bounded', () => {
     expect(svc).toContain('async getBlockedUserIds(userId)');
     expect(svc).toContain("graph.listEdges(userId, 'blocked_by'");
     const drawer = fs.readFileSync(path.join(root, 'src/screens/CommentsDrawer.jsx'), 'utf8');
-    expect(drawer).toContain('getBlockedUserIds(currentUser.uid)');
+    expect(drawer).toContain('getHiddenAuthorIds(currentUser.uid)');
     expect(drawer).not.toContain('getBlockedUsers(currentUser.uid)');
   });
 
@@ -1057,7 +1057,8 @@ describe('Unbounded queries bounded', () => {
     expect(svc).toContain('const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;');
     expect(svc).toContain('const visibleIds = hidden ? mutualIds.filter((id) => id !== viewerId && !hidden.has(id)) : mutualIds;');
     expect(svc).toContain("const SAFETY_EDGE_KINDS = new Set(['blocked', 'blocked_by', 'muted', 'restricted']);");
-    expect(svc).toContain('const hidden = viewerId && !isSafetyList ? await this.getHiddenAuthorIds(viewerId) : null;');
+    expect(svc).toContain('const hiddenPrefetch = viewerId && !isSafetyList');
+    expect(svc).toContain('this.getHiddenAuthorIds(viewerId)');
   });
 
   test('the live discovery list hides blocked/blocked-by/muted hosts (N241)', () => {
@@ -4311,7 +4312,7 @@ describe('N396 — discovery shortcuts claim no ranking they do not compute', ()
     expect(s).not.toContain("'Top Creators'");
     // Cards are real controls wired to a handler.
     expect(s).toContain('onClick={() => onSelect?.(item.key)}');
-    expect(s).toContain('<ForYouSection isDark={isDark} onSelect={handleCategoryClick} />');
+    expect(s).toContain('<SpotlightHubs isDark={isDark} onSelect={handleCategoryClick}');
   });
 });
 

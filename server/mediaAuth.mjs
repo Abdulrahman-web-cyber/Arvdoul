@@ -16,6 +16,32 @@ const GOOGLE_CERTS_URL =
 
 let cachedCerts = null;
 let cachedCertsExpiresAt = 0;
+let inflightCertsPromise = null;
+
+async function fetchGoogleX509Certs() {
+  const now = Date.now();
+  if (cachedCerts && now < cachedCertsExpiresAt) {
+    return cachedCerts;
+  }
+  if (inflightCertsPromise) {
+    return inflightCertsPromise;
+  }
+  inflightCertsPromise = (async () => {
+    const res = await fetch(GOOGLE_CERTS_URL);
+    if (!res.ok) {
+      throw new Error(`Failed to fetch Google X.509 certificates (${res.status})`);
+    }
+    const cacheControl = String(res.headers.get('cache-control') || '');
+    const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+    const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
+    cachedCerts = await res.json();
+    cachedCertsExpiresAt = Date.now() + maxAgeSec * 1000;
+    return cachedCerts;
+  })().finally(() => {
+    inflightCertsPromise = null;
+  });
+  return inflightCertsPromise;
+}
 
 export const BUCKET_RULES = {
   avatars: { maxSize: 10 * 1024 * 1024, kind: 'image', public: true, scope: 'owner' },
@@ -123,23 +149,6 @@ function decodeBase64UrlJson(segment) {
   return JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
 }
 
-async function fetchGoogleX509Certs() {
-  const now = Date.now();
-  if (cachedCerts && now < cachedCertsExpiresAt) {
-    return cachedCerts;
-  }
-  const res = await fetch(GOOGLE_CERTS_URL);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch Google X.509 certificates (${res.status})`);
-  }
-  const cacheControl = String(res.headers.get('cache-control') || '');
-  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
-  const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
-  cachedCerts = await res.json();
-  cachedCertsExpiresAt = now + maxAgeSec * 1000;
-  return cachedCerts;
-}
-
 export async function verifyFirebaseIdTokenViaGoogleCerts(token, projectId) {
   if (!token || typeof token !== 'string' || !projectId) return null;
   const parts = token.split('.');
@@ -218,6 +227,7 @@ export function createFirestoreReader({
   callerIdToken = '',
   projectId = '',
   databaseId = '(default)',
+  onAdminUnavailable = null,
 } = {}) {
   const docCache = new Map();
   let skipAdminFirestore = !adminFirestore;
@@ -267,6 +277,11 @@ export function createFirestoreReader({
             err?.code === 16
           ) {
             skipAdminFirestore = true;
+            try {
+              onAdminUnavailable?.(err);
+            } catch {
+              // ignore callback errors
+            }
           } else {
             docCache.set(clean, null);
             return null;
@@ -478,6 +493,16 @@ async function checkIsAdmin(fsReader, caller) {
   return fsReader.exists(`admins/${caller.uid}`);
 }
 
+async function assertActiveAccountStatus(fsReader, uid) {
+  if (!fsReader || !uid) return null;
+  const userDoc = await fsReader.getDoc(`users/${uid}`);
+  const status = String(userDoc?.accountStatus || '').toLowerCase();
+  if (status === 'banned' || status === 'suspended' || status === 'deleted') {
+    throw makeHttpError(403, 'storage/unauthorized', 'Account is suspended, banned, or deleted.');
+  }
+  return userDoc;
+}
+
 async function checkBidirectionalBlock(fsReader, uidA, uidB) {
   if (!fsReader || !uidA || !uidB || uidA === uidB) return false;
   const [ab, ba] = await Promise.all([
@@ -541,12 +566,40 @@ export async function authorizeUploadRequest({
   });
 
   const rule = BUCKET_RULES[parsed.bucket];
-  const isAdmin = await checkIsAdmin(fsReader, caller);
   const firstSegment = parsed.segments[0];
+  const allowOverwrite = Boolean(replace === true);
+  const normVis = String(visibility || 'public').toLowerCase();
+  const bucketDependsOnUserDoc =
+    (parsed.bucket === 'posts' || parsed.bucket === 'videos') && normVis === 'public';
+
+  const statusPromise = assertActiveAccountStatus(fsReader, caller.uid);
+  const adminPromise =
+    rule.scope !== 'conversation' && firstSegment === caller.uid
+      ? Promise.resolve(false)
+      : checkIsAdmin(fsReader, caller);
+  const convPromise =
+    rule.scope === 'conversation' && fsReader
+      ? fsReader.getDoc(`conversations/${firstSegment}`)
+      : Promise.resolve(null);
+  const staticBucket = !bucketDependsOnUserDoc
+    ? resolvePrivateBucketRoute({ bucket: parsed.bucket, visibility, userDoc: null, cleanMime })
+    : null;
+  const staticExistsPromise =
+    !allowOverwrite &&
+    storageClient &&
+    typeof storageClient.objectExists === 'function' &&
+    staticBucket
+      ? storageClient.objectExists(staticBucket, parsed.objectKey).catch(() => false)
+      : Promise.resolve(false);
+
+  const [callerUserDoc, isAdmin, conv, staticExists] = await Promise.all([
+    statusPromise,
+    adminPromise,
+    convPromise,
+    staticExistsPromise,
+  ]);
 
   if (rule.scope === 'conversation') {
-    const conversationId = firstSegment;
-    const conv = await fsReader?.getDoc(`conversations/${conversationId}`);
     const participants = Array.isArray(conv?.participants) ? conv.participants : [];
     if (!conv || (!participants.includes(caller.uid) && !isAdmin)) {
       throw makeHttpError(403, 'storage/unauthorized', 'You are not a participant of this conversation.');
@@ -565,23 +618,26 @@ export async function authorizeUploadRequest({
 
   // Isolate private/restricted post uploads into non-public Supabase buckets
   const userDoc =
-    (parsed.bucket === 'posts' || parsed.bucket === 'videos') && fsReader
-      ? await fsReader.getDoc(`users/${caller.uid}`)
+    parsed.bucket === 'posts' || parsed.bucket === 'videos'
+      ? callerUserDoc
       : null;
 
-  const targetBucket = resolvePrivateBucketRoute({
-    bucket: parsed.bucket,
-    visibility,
-    userDoc,
-    cleanMime,
-  });
+  const targetBucket =
+    staticBucket ||
+    resolvePrivateBucketRoute({
+      bucket: parsed.bucket,
+      visibility,
+      userDoc,
+      cleanMime,
+    });
 
   const targetObjectKey = parsed.objectKey;
-  const allowOverwrite = Boolean(replace === true);
 
   // Prevent silent object replacement unless explicitly authorized & requested
-  if (!allowOverwrite && storageClient) {
-    const exists = await storageClient.objectExists(targetBucket, targetObjectKey).catch(() => false);
+  if (!allowOverwrite && storageClient && typeof storageClient.objectExists === 'function') {
+    const exists = staticBucket
+      ? staticExists
+      : await storageClient.objectExists(targetBucket, targetObjectKey).catch(() => false);
     if (exists) {
       throw makeHttpError(
         409,
@@ -608,6 +664,7 @@ export async function authorizeReadRequest({
   bucketHint = '',
   postId = '',
   communityId = '',
+  assetRecord = null,
 }) {
   const parsed = extractStorageTargetFromInput(rawPath, bucketHint);
   const { bucket, objectKey, segments, fullPath } = parsed;
@@ -633,11 +690,19 @@ export async function authorizeReadRequest({
     throw makeHttpError(403, 'storage/unauthorized', 'Verified session required to access private media.');
   }
 
-  const isAdmin = await checkIsAdmin(fsReader, caller);
   const uid = caller.uid;
+  const [isAdmin, callerUserDoc] = await Promise.all([
+    checkIsAdmin(fsReader, caller),
+    fsReader ? fsReader.getDoc(`users/${uid}`) : Promise.resolve(null),
+  ]);
 
   if (isAdmin) {
     return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
+  }
+
+  const callerStatus = String(callerUserDoc?.accountStatus || '').toLowerCase();
+  if (callerStatus === 'banned' || callerStatus === 'suspended' || callerStatus === 'deleted') {
+    throw makeHttpError(403, 'storage/unauthorized', 'Account is suspended, banned, or deleted.');
   }
 
   // Owner-only private namespaces
@@ -757,58 +822,68 @@ export async function authorizeReadRequest({
       throw makeHttpError(403, 'storage/unauthorized', 'Content unavailable due to block relationship.');
     }
 
-    const postDoc = postId ? await fsReader?.getDoc(`posts/${postId}`) : null;
-    if (postDoc) {
-      if (postDoc.authorId && postDoc.authorId !== ownerUid) {
-        throw makeHttpError(403, 'storage/unauthorized', 'Post ownership mismatch.');
-      }
-      if (postDoc.isDeleted === true || postDoc.status === 'removed' || postDoc.moderationStatus === 'rejected') {
-        throw makeHttpError(403, 'storage/unauthorized', 'Post is unavailable.');
-      }
-      const pVis = String(postDoc.visibility || 'public').toLowerCase();
-      if (pVis === 'only_me' || pVis === 'private') {
-        throw makeHttpError(403, 'storage/unauthorized', 'Private post media.');
-      }
-      if (pVis === 'friends' || pVis === 'connections') {
-        if (!(await checkMutualFriendsOrPair(fsReader, uid, ownerUid))) {
-          throw makeHttpError(403, 'storage/unauthorized', 'Friends-only post media.');
-        }
-        return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
-      }
-      if (pVis === 'followers' || postDoc.authorIsPrivate === true) {
-        const follows = await fsReader?.exists(`follows/${uid}_${ownerUid}`);
-        if (!follows) {
-          throw makeHttpError(403, 'storage/unauthorized', 'Approved followers only.');
-        }
-        return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
+    const effectivePostId =
+      String(postId || assetRecord?.entity_id || '').trim() ||
+      (segments.length >= 3 ? segments[1] : '');
+    const postDoc = effectivePostId ? await fsReader?.getDoc(`posts/${effectivePostId}`) : null;
+    if (!postDoc) {
+      throw makeHttpError(
+        403,
+        'storage/unauthorized',
+        'Verified post reference is required to access private post media.'
+      );
+    }
+
+    if (postDoc.authorId && postDoc.authorId !== ownerUid) {
+      throw makeHttpError(403, 'storage/unauthorized', 'Post ownership mismatch.');
+    }
+    if (postDoc.isDeleted === true || postDoc.status === 'removed' || postDoc.moderationStatus === 'rejected') {
+      throw makeHttpError(403, 'storage/unauthorized', 'Post is unavailable.');
+    }
+    const pVis = String(postDoc.visibility || assetRecord?.visibility || 'public').toLowerCase();
+    if (pVis === 'only_me' || pVis === 'private') {
+      throw makeHttpError(403, 'storage/unauthorized', 'Private post media.');
+    }
+    if (pVis === 'friends' || pVis === 'connections') {
+      if (!(await checkMutualFriendsOrPair(fsReader, uid, ownerUid))) {
+        throw makeHttpError(403, 'storage/unauthorized', 'Friends-only post media.');
       }
       return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
     }
-
-    // Without postId hint, fail closed against owner privacy setting
-    const ownerDoc = await fsReader?.getDoc(`users/${ownerUid}`);
-    if (ownerDoc?.isPrivate === true) {
+    if (pVis === 'followers' || postDoc.authorIsPrivate === true) {
       const follows = await fsReader?.exists(`follows/${uid}_${ownerUid}`);
       if (!follows) {
-        throw makeHttpError(403, 'storage/unauthorized', 'Private account media requires approved follow.');
+        throw makeHttpError(403, 'storage/unauthorized', 'Approved followers only.');
       }
+      return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
     }
     return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
   }
 
-  // Communities: allow verified members (secret communities require membership)
+  // Communities: fail-closed unless owner or verified accessible community member
   if (bucket === 'communities') {
     const ownerUid = segments[0];
-    if (ownerUid !== uid && (await checkBidirectionalBlock(fsReader, uid, ownerUid))) {
+    if (ownerUid === uid) {
+      return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
+    }
+    if (await checkBidirectionalBlock(fsReader, uid, ownerUid)) {
       throw makeHttpError(403, 'storage/unauthorized', 'Community media blocked.');
     }
-    if (communityId) {
-      const comm = await fsReader?.getDoc(`communities/${communityId}`);
-      if (comm?.privacy === 'secret') {
-        const members = comm.members && typeof comm.members === 'object' ? comm.members : {};
-        if (!members[uid] && !(Array.isArray(members) && members.includes(uid))) {
-          throw makeHttpError(403, 'storage/unauthorized', 'Secret community membership required.');
-        }
+    const effectiveCommunityId =
+      String(communityId || assetRecord?.entity_id || '').trim() ||
+      (segments.length >= 3 ? segments[1] : '');
+    if (!effectiveCommunityId) {
+      throw makeHttpError(403, 'storage/unauthorized', 'Community reference is required to access community media.');
+    }
+    const comm = await fsReader?.getDoc(`communities/${effectiveCommunityId}`);
+    if (!comm || comm.isDeleted === true) {
+      throw makeHttpError(403, 'storage/unauthorized', 'Community not found or unavailable.');
+    }
+    if (comm.privacy === 'secret' || comm.privacy === 'private') {
+      const members = comm.members && typeof comm.members === 'object' ? comm.members : {};
+      const isMember = Array.isArray(members) ? members.includes(uid) : Boolean(members[uid]);
+      if (!isMember) {
+        throw makeHttpError(403, 'storage/unauthorized', 'Community membership required.');
       }
     }
     return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
@@ -836,10 +911,19 @@ export async function authorizeDeleteRequest({ caller, fsReader, rawPath, bucket
 
   const parsed = extractStorageTargetFromInput(rawPath, bucketHint);
   const { bucket, objectKey, segments, fullPath } = parsed;
-  const isAdmin = await checkIsAdmin(fsReader, caller);
+  const isSelfScopedNonMsg = bucket !== 'messages' && bucket !== 'chat-attachments' && segments[0] === caller.uid;
+  const [isAdmin, callerUserDoc] = await Promise.all([
+    isSelfScopedNonMsg ? Promise.resolve(false) : checkIsAdmin(fsReader, caller),
+    fsReader ? fsReader.getDoc(`users/${caller.uid}`) : Promise.resolve(null),
+  ]);
 
   if (isAdmin) {
     return { allowed: true, bucket, objectKey, storagePath: fullPath };
+  }
+
+  const callerStatus = String(callerUserDoc?.accountStatus || '').toLowerCase();
+  if (callerStatus === 'banned' || callerStatus === 'suspended' || callerStatus === 'deleted') {
+    throw makeHttpError(403, 'storage/unauthorized', 'Account is suspended, banned, or deleted.');
   }
 
   if (bucket === 'messages' || bucket === 'chat-attachments') {

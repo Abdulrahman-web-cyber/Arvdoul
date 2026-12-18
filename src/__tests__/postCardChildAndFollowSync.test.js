@@ -132,9 +132,10 @@ describe('PostCard author follow detection & child card contracts', () => {
     const storeSrc = read('src/store/profileStore.js');
 
     // HomeScreen & PostDetails resolve authorId || userId
-    expect(homeSrc).toContain('authorStanding={authorStanding[post.authorId || post.userId]}');
-    expect(homeSrc).toContain('initialIsFollower={isFollowerByAuthorId[post.authorId || post.userId]}');
-    expect(detailsSrc).toContain('authorStanding={authorStanding[post.authorId || post.userId]}');
+    expect(homeSrc).toContain('const postAuthorId = post.authorId || post.userId');
+    expect(homeSrc).toContain('authorStanding={authorStanding[postAuthorId]}');
+    expect(homeSrc).toContain('initialIsFollower={isFollowerByAuthorId[postAuthorId]}');
+    expect(detailsSrc).toContain('authorStanding={authorStanding[post.authorId || post.userId || post.author?.id || post.creatorId]}');
 
     // profileStore broadcasts arvdoul:follow-changed so mounted cards update
     expect(storeSrc).toContain("window.dispatchEvent(new CustomEvent('arvdoul:follow-changed'");

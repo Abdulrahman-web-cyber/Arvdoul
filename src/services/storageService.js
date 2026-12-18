@@ -4,30 +4,35 @@ import { cacheManager } from '../utils/CacheManager.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { idempotencyStore } from '../utils/IdempotencyKey.js';
-import { logger } from '../utils/Logger.js';
 import {
   SAFE_RASTER_IMAGE_MIMES,
   isSupportedImageFile,
   normalizeImageFile,
+  normalizeImageFileWithMagic,
   replaceFileExtension,
   getFileExtensionForMime,
   inspectUploadMagicBytes,
 } from '../utils/imageUploadUtils.js';
 import { getDeviceCapabilities, isLiteModeEnabled } from '../utils/deviceCapabilities.js';
+import { getPlatformConfigReport } from '../config/runtimeConfig.js';
 import {
+  UPLOAD_STATES,
   uploadMediaToSupabase,
+  rollbackUploadedMedia,
+  checkMediaGatewayHealth,
   resolveMediaUrlWithMeta,
   resolveMediaUrls,
   deleteMediaFromSupabase,
   batchDeleteMediaFromSupabase,
   getMediaMetadataFromSupabase,
+  listMediaFromSupabase,
   isLegacyFirebaseStorageUrl,
   extractSupabaseStoragePath,
   enqueueOfflineMediaUpload,
   invalidateCachedMediaUrl,
 } from './supabaseMediaClient.js';
 
-// Lazy loading for legacy Firebase Storage compatibility & listing fallback
+// Lazy loading strictly for legacy pre-migration Firebase Storage URL read/delete passthroughs
 let storageModule = null;
 let ref = null;
 let getDownloadURL = null;
@@ -575,12 +580,27 @@ class StorageSecurityService {
   }
 
   getAllowedFileTypes(typeGroup) {
+    const groups = STORAGE_CONFIG.SECURITY.ALLOWED_FILE_TYPES;
     if (!typeGroup) {
-      // Return all allowed types
-      return Object.values(STORAGE_CONFIG.SECURITY.ALLOWED_FILE_TYPES).flat();
+      return [...new Set(Object.values(groups).flat())];
     }
-    
-    return STORAGE_CONFIG.SECURITY.ALLOWED_FILE_TYPES[typeGroup] || [];
+
+    const expandEntry = (entry) => {
+      if (!entry) return [];
+      if (Array.isArray(entry)) return entry.flatMap(expandEntry);
+      if (typeof entry !== 'string') return [];
+      const trimmed = entry.trim();
+      if (!trimmed) return [];
+      if (groups[trimmed]) return groups[trimmed];
+      const upper = trimmed.toUpperCase();
+      if (groups[upper]) return groups[upper];
+      if (trimmed.includes('/')) {
+        return [trimmed.toLowerCase().split(';')[0].trim()];
+      }
+      return [];
+    };
+
+    return [...new Set(expandEntry(typeGroup))];
   }
 
   validateFileName(fileName) {
@@ -742,12 +762,17 @@ class StorageSecurityService {
 
     const caps = getDeviceCapabilities();
     const isConstrainedUpload = Boolean(caps.saveData || caps.networkQuality === 'poor' || isLiteModeEnabled());
-    const minCompressBytes = isConstrainedUpload ? 350 * 1024 : 1024 * 1024;
+    const isCompactWebRaster = cleanType === 'image/jpeg' || cleanType === 'image/jpg' || cleanType === 'image/webp';
+    const minCompressBytes = isConstrainedUpload
+      ? 350 * 1024
+      : isCompactWebRaster
+      ? 2 * 1024 * 1024
+      : 1024 * 1024;
     const defaultQuality = isConstrainedUpload
       ? Math.min(0.72, STORAGE_CONFIG.OPTIMIZATION.IMAGE_QUALITY / 100)
       : STORAGE_CONFIG.OPTIMIZATION.IMAGE_QUALITY / 100;
 
-    // Small files already below the adaptive threshold and within maxSize do not need re-encoding
+    // Files already below the adaptive threshold and within maxSize do not need main-thread re-encoding
     if (file.size <= minCompressBytes && file.size <= maxSize) {
       return file;
     }
@@ -779,60 +804,68 @@ class StorageSecurityService {
   async compressImage(file, { maxSize = STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE, quality = 0.85 } = {}) {
     let img;
     let isBitmap = false;
-    try {
-      img = await new Promise((resolve, reject) => {
-        const el = new Image();
-        const objectUrl = URL.createObjectURL(file);
-        let settled = false;
-        const revoke = () => {
-          try {
-            URL.revokeObjectURL(objectUrl);
-          } catch {
-            /* ignore */
-          }
-        };
-        const timer = setTimeout(() => {
-          if (!settled) {
-            settled = true;
-            revoke();
-            reject(new Error('Image decode timed out'));
-          }
-        }, 8000);
-
-        el.onload = () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          revoke();
-          if (!el.naturalWidth || !el.naturalHeight) {
-            reject(new Error('Image has zero dimensions'));
-            return;
-          }
-          resolve(el);
-        };
-
-        el.onerror = () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          revoke();
-          reject(new Error('Failed to load image'));
-        };
-        el.src = objectUrl;
-      });
-    } catch (decodeErr) {
-      if (typeof createImageBitmap === 'function') {
+    if (typeof createImageBitmap === 'function') {
+      try {
         try {
-          img = await createImageBitmap(file);
-          isBitmap = true;
-          if (!img?.width || !img?.height) {
-            img?.close?.();
-            throw new Error('Image has zero dimensions');
-          }
+          img = await createImageBitmap(file, { imageOrientation: 'from-image' });
         } catch {
-          throw new Error('This image format cannot be decoded on this browser. Please try JPG, PNG, or WebP.');
+          img = await createImageBitmap(file);
         }
-      } else {
+        isBitmap = true;
+        if (!img?.width || !img?.height) {
+          img?.close?.();
+          img = null;
+          isBitmap = false;
+        }
+      } catch {
+        img = null;
+        isBitmap = false;
+      }
+    }
+
+    if (!img) {
+      try {
+        img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          const objectUrl = URL.createObjectURL(file);
+          let settled = false;
+          const revoke = () => {
+            try {
+              URL.revokeObjectURL(objectUrl);
+            } catch {
+              /* ignore */
+            }
+          };
+          const timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              revoke();
+              reject(new Error('Image decode timed out'));
+            }
+          }, 8000);
+
+          el.onload = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            revoke();
+            if (!el.naturalWidth || !el.naturalHeight) {
+              reject(new Error('Image has zero dimensions'));
+              return;
+            }
+            resolve(el);
+          };
+
+          el.onerror = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            revoke();
+            reject(new Error('Failed to load image'));
+          };
+          el.src = objectUrl;
+        });
+      } catch (decodeErr) {
         throw new Error(decodeErr?.message || 'This image format cannot be decoded on this browser. Please try JPG, PNG, or WebP.');
       }
     }
@@ -845,22 +878,51 @@ class StorageSecurityService {
       outputMime = 'image/webp';
     }
 
-    const encodeAt = (maxDimension, q, mime) =>
-      new Promise((resolve, reject) => {
+    const encodeAt = async (maxDimension, q, mime) => {
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      if (width > height && width > maxDimension) {
+        height = Math.max(1, Math.round((height * maxDimension) / width));
+        width = maxDimension;
+      } else if (height > maxDimension) {
+        width = Math.max(1, Math.round((width * maxDimension) / height));
+        height = maxDimension;
+      }
+
+      if (
+        typeof OffscreenCanvas === 'function' &&
+        typeof OffscreenCanvas.prototype?.convertToBlob === 'function'
+      ) {
+        try {
+          const offscreen = new OffscreenCanvas(width, height);
+          const octx = offscreen.getContext('2d');
+          if (octx) {
+            if (mime === 'image/jpeg') {
+              octx.fillStyle = '#FFFFFF';
+              octx.fillRect(0, 0, width, height);
+            }
+            octx.drawImage(img, 0, 0, width, height);
+            try {
+              const offBlob = await offscreen.convertToBlob({ type: mime, quality: q });
+              if (offBlob) return offBlob;
+            } catch {
+              if (mime === 'image/webp') {
+                const fallbackOff = await offscreen.convertToBlob({ type: 'image/jpeg', quality: q });
+                if (fallbackOff) return fallbackOff;
+              }
+            }
+          }
+        } catch {
+          // Fall through to HTMLCanvasElement
+        }
+      }
+
+      return new Promise((resolve, reject) => {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           reject(new Error('Canvas 2D context unavailable'));
           return;
-        }
-        let width = img.naturalWidth || img.width;
-        let height = img.naturalHeight || img.height;
-        if (width > height && width > maxDimension) {
-          height = Math.max(1, Math.round((height * maxDimension) / width));
-          width = maxDimension;
-        } else if (height > maxDimension) {
-          width = Math.max(1, Math.round((width * maxDimension) / height));
-          height = maxDimension;
         }
         canvas.width = width;
         canvas.height = height;
@@ -895,6 +957,7 @@ class StorageSecurityService {
           q
         );
       });
+    };
 
     try {
       let currentMaxDim = 2048;
@@ -972,56 +1035,47 @@ class EnterpriseStorageService {
 
   async initialize() {
     if (this.firebaseInitialized) return true;
-
-    try {
-      this.logger.info('Initializing Firebase Storage');
-      
-      // Load Storage modules
-      await this.loadStorageModules();
-      
-      // Get Firebase instance
-      await this.getFirebaseInfrastructure();
-      
-      this.firebaseInitialized = true;
-      this.logger.info('Firebase Storage initialized successfully');
-      
-      return true;
-    } catch (error) {
-      this.logger.error('Firebase Storage initialization failed', { error: error.message });
-      throw error;
-    }
+    // Supabase Storage is the active media backend; avoid eagerly importing firebase/storage.
+    this.firebaseInitialized = true;
+    return true;
   }
 
   async loadStorageModules() {
     if (storageModule) return storageModule;
 
     try {
-      this.logger.debug('Loading Storage modules');
-      
+      this.logger.debug('Loading legacy Firebase Storage modules');
       const storage = await import('firebase/storage');
-      
-      // Assign functions
       ref = storage.ref;
       getDownloadURL = storage.getDownloadURL;
       deleteObject = storage.deleteObject;
-      getStorageMetadata = storage.getMetadata; // FIXED: Correct variable name
+      getStorageMetadata = storage.getMetadata;
       updateMetadata = storage.updateMetadata;
       list = storage.list;
       listAll = storage.listAll;
-      
+
       storageModule = storage;
-      
-      this.logger.info('Storage modules loaded');
-      
       return storageModule;
     } catch (error) {
-      this.logger.error('Failed to load Storage modules', { error: error.message });
-      throw new Error('Storage module could not be loaded');
+      this.logger.error('Failed to load legacy Storage modules', { error: error.message });
+      throw new Error('Legacy storage module could not be loaded');
+    }
+  }
+
+  async ensureStorageModules() {
+    if (!ref || !getDownloadURL || !deleteObject) {
+      await this.loadStorageModules();
     }
   }
 
   async getFirebaseInfrastructure() {
     try {
+      if (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) {
+        return {
+          auth: window._arvdoul_auth,
+          getAuthInstance: async () => window._arvdoul_auth,
+        };
+      }
       const firebase = await import('../firebase/firebase.js');
 
       // Ensure Firebase is initialized
@@ -1046,33 +1100,35 @@ class EnterpriseStorageService {
   }
 
   async ensureAuthSessionForUpload(firebase, expectedUserId) {
-    if (!expectedUserId) return;
     try {
       const authInstance =
         (typeof firebase?.getAuthInstance === 'function'
           ? await firebase.getAuthInstance().catch(() => null)
           : null) || firebase?.auth;
-      if (authInstance && typeof authInstance.authStateReady === 'function') {
+      if (expectedUserId && authInstance && typeof authInstance.authStateReady === 'function') {
         await Promise.race([
           authInstance.authStateReady().catch(() => null),
           new Promise((resolve) => setTimeout(resolve, 1500)),
         ]);
       }
-      if (!authInstance?.currentUser?.uid) {
+      if (expectedUserId && !authInstance?.currentUser?.uid) {
         const authErr = new Error('Please sign in again to upload files.');
         authErr.code = 'storage/unauthenticated';
         throw authErr;
       }
-      if (typeof authInstance.currentUser.getIdToken === 'function') {
-        await Promise.race([
-          authInstance.currentUser.getIdToken(false).catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 2000)),
+      if (typeof authInstance?.currentUser?.getIdToken === 'function') {
+        const token = await Promise.race([
+          authInstance.currentUser.getIdToken(false).catch(() => ''),
+          new Promise((resolve) => setTimeout(() => resolve(''), 2000)),
         ]);
+        return token || '';
       }
+      return '';
     } catch (err) {
       if (err?.code === 'storage/unauthenticated') {
         throw err;
       }
+      return '';
     }
   }
 
@@ -1120,8 +1176,13 @@ class EnterpriseStorageService {
         path
       });
 
+      const magicAwareFile =
+        options.allowedTypes === 'IMAGES' || isSupportedImageFile(file) || !file?.type || file?.type === 'application/octet-stream'
+          ? await normalizeImageFileWithMagic(file)
+          : file;
+
       // Validate & normalize file
-      const validation = this.securityService.validateFile(file, {
+      const validation = this.securityService.validateFile(magicAwareFile, {
         maxSize: options.maxSize,
         allowedTypes: options.allowedTypes,
         compressImages: options.compressImages,
@@ -1130,11 +1191,7 @@ class EnterpriseStorageService {
       if (!validation.valid) {
         throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
       }
-      const normalizedFile = validation.normalizedFile || file;
-      const magicCheck = await inspectUploadMagicBytes(normalizedFile, normalizedFile.type || validation.fileType);
-      if (!magicCheck.valid) {
-        throw new Error(`File validation failed: ${magicCheck.reason || 'Suspicious file signature'}`);
-      }
+      const normalizedFile = validation.normalizedFile || magicAwareFile;
 
       // Rate limit: uploads per user per hour (UX guard; storage rules enforce the boundary).
       const rateKey = `storage:upload:${options.userId || 'anonymous'}`;
@@ -1148,12 +1205,30 @@ class EnterpriseStorageService {
         return { success: true, duplicate: true, operationId };
       }
 
-      // Compress image if needed (respecting caller's maxSize)
-      let fileToUpload = normalizedFile;
-      if (options.compressImages !== false && normalizedFile.type.startsWith('image/')) {
-        fileToUpload = await this.securityService.compressImageIfNeeded(normalizedFile, {
-          maxSize: options.maxSize,
-        });
+      // Run magic check + optional image compression + Firebase auth session warm-up in parallel
+      const authTask = this.getFirebaseInfrastructure().then((fb) =>
+        this.ensureAuthSessionForUpload(fb, options.userId)
+      );
+      const magicTask = inspectUploadMagicBytes(normalizedFile, normalizedFile.type || validation.fileType);
+      const compressTask =
+        options.compressImages !== false && normalizedFile.type.startsWith('image/')
+          ? this.securityService.compressImageIfNeeded(normalizedFile, { maxSize: options.maxSize })
+          : Promise.resolve(normalizedFile);
+
+      const [magicCheck, fileToUpload, idToken] = await Promise.all([
+        magicTask,
+        compressTask,
+        authTask.catch((err) => {
+          // Defer unauthenticated throw until after magicCheck or rethrow immediately below
+          return { __authError: err };
+        }),
+      ]);
+
+      if (!magicCheck.valid) {
+        throw new Error(`File validation failed: ${magicCheck.reason || 'Suspicious file signature'}`);
+      }
+      if (idToken && typeof idToken === 'object' && idToken.__authError) {
+        throw idToken.__authError;
       }
 
       const maxLimit = options.maxSize || (fileToUpload.type.startsWith('image/') ? STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE : STORAGE_CONFIG.SECURITY.MAX_FILE_SIZE);
@@ -1169,9 +1244,6 @@ class EnterpriseStorageService {
         fileToUpload.type,
         validation.safeFileName
       );
-
-      const firebase = await this.getFirebaseInfrastructure();
-      await this.ensureAuthSessionForUpload(firebase, options.userId);
 
       if (typeof navigator !== 'undefined' && navigator.onLine === false && options.queueWhenOffline) {
         const queued = await enqueueOfflineMediaUpload({
@@ -1228,21 +1300,27 @@ class EnterpriseStorageService {
         task: { cancel: () => abortController.abort() },
       });
 
-      const uploaded = await uploadMediaToSupabase(fileToUpload, finalPath, {
-        contentType,
-        visibility: options.visibility || 'public',
-        replace: Boolean(options.replace),
-        postId: options.postId || '',
-        communityId: options.communityId || '',
-        expiresIn: options.expiresIn || 1800,
-        maxRetries: STORAGE_CONFIG.PERFORMANCE.MAX_UPLOAD_RETRIES,
-        timeoutMs: STORAGE_CONFIG.PERFORMANCE.TIMEOUT,
-        signal: abortController.signal,
-        skipMagicCheck: true,
-        metadata: customMeta,
-      }).finally(() => {
+      let uploaded;
+      try {
+        uploaded = await uploadMediaToSupabase(fileToUpload, finalPath, {
+          contentType,
+          idToken: typeof idToken === 'string' ? idToken : '',
+          visibility: options.visibility || 'public',
+          replace: Boolean(options.replace),
+          entityId: options.entityId || '',
+          postId: options.postId || '',
+          communityId: options.communityId || '',
+          expiresIn: options.expiresIn || 1800,
+          maxRetries: STORAGE_CONFIG.PERFORMANCE.MAX_UPLOAD_RETRIES,
+          timeoutMs: STORAGE_CONFIG.PERFORMANCE.TIMEOUT,
+          signal: abortController.signal,
+          onStateChange: options.onStateChange,
+          skipMagicCheck: true,
+          metadata: customMeta,
+        });
+      } finally {
         parentSignal?.removeEventListener?.('abort', forwardAbort);
-      });
+      }
 
       const actualPath = uploaded.path || finalPath;
       const downloadURL = uploaded.downloadURL;
@@ -1330,8 +1408,13 @@ class EnterpriseStorageService {
             path
           });
           
+          const magicAwareFile =
+            options.allowedTypes === 'IMAGES' || isSupportedImageFile(file) || !file?.type || file?.type === 'application/octet-stream'
+              ? await normalizeImageFileWithMagic(file)
+              : file;
+
           // Validate & normalize file
-          const validation = this.securityService.validateFile(file, {
+          const validation = this.securityService.validateFile(magicAwareFile, {
             maxSize: options.maxSize,
             allowedTypes: options.allowedTypes,
             compressImages: options.compressImages,
@@ -1340,11 +1423,7 @@ class EnterpriseStorageService {
           if (!validation.valid) {
             throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
           }
-          const normalizedFile = validation.normalizedFile || file;
-          const magicCheck = await inspectUploadMagicBytes(normalizedFile, normalizedFile.type || validation.fileType);
-          if (!magicCheck.valid) {
-            throw new Error(`File validation failed: ${magicCheck.reason || 'Suspicious file signature'}`);
-          }
+          const normalizedFile = validation.normalizedFile || magicAwareFile;
 
           // Rate limit check matching uploadFile parity
           const rateKey = `storage:upload:${options.userId || 'anonymous'}`;
@@ -1352,20 +1431,43 @@ class EnterpriseStorageService {
           if (!rl.allowed) {
             throw new Error('Upload limit reached. Please try again later.');
           }
-        
-        // Compress image if needed (respecting maxSize)
-        let fileToUpload = normalizedFile;
-        if (options.compressImages !== false && normalizedFile.type.startsWith('image/')) {
-          try {
-            fileToUpload = await this.securityService.compressImageIfNeeded(normalizedFile, {
-              maxSize: options.maxSize,
-            });
-          } catch (compressError) {
-            this.logger.warn('Image compression failed, using original', {
-              error: compressError.message
+
+          if (options.onProgress) {
+            options.onProgress({
+              progress: 1,
+              bytesTransferred: 0,
+              totalBytes: Number(normalizedFile.size || 0),
+              phase: 'preparing',
+              state: 'running',
+              operationId,
+              uploadId,
             });
           }
-        }
+
+          const authTask = this.getFirebaseInfrastructure().then((fb) =>
+            this.ensureAuthSessionForUpload(fb, options.userId)
+          );
+          const magicTask = inspectUploadMagicBytes(normalizedFile, normalizedFile.type || validation.fileType);
+          const compressTask =
+            options.compressImages !== false && normalizedFile.type.startsWith('image/')
+              ? this.securityService.compressImageIfNeeded(normalizedFile, { maxSize: options.maxSize }).catch((compressError) => {
+                  this.logger.warn('Image compression failed, using original', { error: compressError.message });
+                  return normalizedFile;
+                })
+              : Promise.resolve(normalizedFile);
+
+          const [magicCheck, fileToUpload, idToken] = await Promise.all([
+            magicTask,
+            compressTask,
+            authTask.catch((err) => ({ __authError: err })),
+          ]);
+
+          if (!magicCheck.valid) {
+            throw new Error(`File validation failed: ${magicCheck.reason || 'Suspicious file signature'}`);
+          }
+          if (idToken && typeof idToken === 'object' && idToken.__authError) {
+            throw idToken.__authError;
+          }
 
         const maxLimit = options.maxSize || (fileToUpload.type.startsWith('image/') ? STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE : STORAGE_CONFIG.SECURITY.MAX_FILE_SIZE);
         if (fileToUpload.size > maxLimit) {
@@ -1380,9 +1482,6 @@ class EnterpriseStorageService {
           fileToUpload.type,
           validation.safeFileName
         );
-        
-        const firebase = await this.getFirebaseInfrastructure();
-        await this.ensureAuthSessionForUpload(firebase, options.userId);
 
         const extraMetadata = Object.fromEntries(
           Object.entries(options.metadata || {})
@@ -1433,41 +1532,57 @@ class EnterpriseStorageService {
           task: { cancel: () => abortController.abort() },
         });
 
-        let lastProgress = 0;
+        let lastProgress = 1;
+        let lastPhase = 'preparing';
         let lastUpdate = Date.now();
 
         try {
+          const emitProgressSnapshot = (snap) => {
+            const rawPct = Number(snap.progress || 0);
+            const boundedPct = Math.min(100, Math.max(lastProgress, Math.round(rawPct)));
+            const phase = snap.phase || 'uploading';
+            const currentTime = Date.now();
+            if (
+              currentTime - lastUpdate >= 40 ||
+              boundedPct > lastProgress ||
+              phase !== lastPhase ||
+              boundedPct === 100 ||
+              snap.state === 'success'
+            ) {
+              this.logger.updateUploadProgress(uploadId, boundedPct, snap.bytesTransferred);
+              if (options.onProgress) {
+                options.onProgress({
+                  progress: boundedPct,
+                  bytesTransferred: snap.bytesTransferred,
+                  totalBytes: snap.totalBytes,
+                  phase,
+                  state: snap.state || 'running',
+                  operationId,
+                  uploadId,
+                });
+              }
+              lastProgress = boundedPct;
+              lastPhase = phase;
+              lastUpdate = currentTime;
+            }
+          };
+
           const uploaded = await uploadMediaToSupabase(fileToUpload, finalPath, {
             contentType,
+            idToken: typeof idToken === 'string' ? idToken : '',
             visibility: options.visibility || 'public',
             replace: Boolean(options.replace),
+            entityId: options.entityId || '',
             postId: options.postId || '',
             communityId: options.communityId || '',
             expiresIn: options.expiresIn || 1800,
             maxRetries: STORAGE_CONFIG.PERFORMANCE.MAX_UPLOAD_RETRIES,
             timeoutMs: STORAGE_CONFIG.PERFORMANCE.TIMEOUT,
             signal: abortController.signal,
+            onStateChange: options.onStateChange,
             skipMagicCheck: true,
             metadata: customMeta,
-            onProgress: (snap) => {
-              const progress = Number(snap.progress || 0);
-              const currentTime = Date.now();
-              if (currentTime - lastUpdate > 100 || Math.abs(progress - lastProgress) > 5 || progress === 100) {
-                this.logger.updateUploadProgress(uploadId, progress, snap.bytesTransferred);
-                if (options.onProgress) {
-                  options.onProgress({
-                    progress: Math.min(100, Math.max(0, Math.round(progress))),
-                    bytesTransferred: snap.bytesTransferred,
-                    totalBytes: snap.totalBytes,
-                    state: snap.state || 'running',
-                    operationId,
-                    uploadId,
-                  });
-                }
-                lastProgress = progress;
-                lastUpdate = currentTime;
-              }
-            },
+            onProgress: emitProgressSnapshot,
           });
 
           cleanupSignal();
@@ -1575,6 +1690,7 @@ class EnterpriseStorageService {
             duration: Date.now() - startTime,
           };
         }
+        await this.ensureStorageModules();
         const storage = await this.getStorageInstance();
         const storageRef = ref(storage, path);
         const url = await this.withTimeout(getDownloadURL(storageRef), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
@@ -1610,7 +1726,8 @@ class EnterpriseStorageService {
         };
       }
 
-      // Legacy relative Firebase Storage paths fallback
+      // Legacy relative Firebase Storage paths passthrough
+      await this.ensureStorageModules();
       if (!options.forceRefresh) {
         const cachedURL = await this.cacheManager.getFileURL(path, async () => {
           const storage = await this.getStorageInstance();
@@ -1653,15 +1770,18 @@ class EnterpriseStorageService {
       if (!path) throw new Error('File path is required');
 
       if (isLegacyFirebaseStorageUrl(path)) {
+        await this.ensureStorageModules();
         const storage = await this.getStorageInstance();
         const storageRef = ref(storage, path);
         await this.withTimeout(deleteObject(storageRef), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
       } else if (extractSupabaseStoragePath(path)) {
         await this.withTimeout(deleteMediaFromSupabase(path), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
-      } else {
+      } else if (/^[a-z0-9_-]+\/.+/i.test(String(path).trim())) {
+        await this.ensureStorageModules();
         const storage = await this.getStorageInstance();
-        const storageRef = ref(storage, path);
-        await this.withTimeout(deleteObject(storageRef), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
+        await this.withTimeout(deleteObject(ref(storage, path)), STORAGE_CONFIG.PERFORMANCE.TIMEOUT);
+      } else {
+        throw new Error(`Unsupported or unrecognized media path for deletion: ${path}`);
       }
 
       this.cacheManager.invalidatePath(path);
@@ -1737,6 +1857,7 @@ class EnterpriseStorageService {
           STORAGE_CONFIG.PERFORMANCE.TIMEOUT
         );
       } else {
+        await this.ensureStorageModules();
         const storage = await this.getStorageInstance();
         const storageRef = ref(storage, path);
         metadata = await this.withTimeout(
@@ -1778,13 +1899,22 @@ class EnterpriseStorageService {
         throw new Error('File path and metadata are required');
       }
       
-      const storage = await this.getStorageInstance();
-      const storageRef = ref(storage, path);
-      
-      const updatedMetadata = await this.withTimeout(
-        updateMetadata(storageRef, metadata),
-        STORAGE_CONFIG.PERFORMANCE.TIMEOUT
-      );
+      let updatedMetadata;
+      if (!isLegacyFirebaseStorageUrl(path) && extractSupabaseStoragePath(path)) {
+        const currentMeta = await this.withTimeout(
+          getMediaMetadataFromSupabase(path),
+          STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+        );
+        updatedMetadata = { ...(currentMeta || {}), customMetadata: { ...(currentMeta?.customMetadata || {}), ...(metadata?.customMetadata || metadata || {}) } };
+      } else {
+        await this.ensureStorageModules();
+        const storage = await this.getStorageInstance();
+        const storageRef = ref(storage, path);
+        updatedMetadata = await this.withTimeout(
+          updateMetadata(storageRef, metadata),
+          STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+        );
+      }
       
       // Update cache
       this.cacheManager.setFileMetadata(path, updatedMetadata);
@@ -1858,6 +1988,7 @@ class EnterpriseStorageService {
       }
 
       if (legacyPaths.length > 0) {
+        await this.ensureStorageModules();
         const storage = await this.getStorageInstance();
         const chunks = this.chunkArray(legacyPaths, 10);
         for (const chunk of chunks) {
@@ -1913,13 +2044,32 @@ class EnterpriseStorageService {
       const results = [];
       const errors = [];
 
+      const unresolvedIndices = [];
       paths.forEach((p, idx) => {
         if (resolved[idx]) {
           results.push({ path: p, success: true, url: resolved[idx] });
         } else {
-          errors.push({ path: p, error: 'Failed to resolve URL' });
+          unresolvedIndices.push(idx);
         }
       });
+
+      if (unresolvedIndices.length > 0) {
+        await Promise.all(
+          unresolvedIndices.map(async (idx) => {
+            const p = paths[idx];
+            try {
+              const fbRes = await this.getFileURL(p, options);
+              if (fbRes?.success && fbRes?.url) {
+                results.push({ path: p, success: true, url: fbRes.url });
+                return;
+              }
+            } catch {
+              // Report failure below
+            }
+            errors.push({ path: p, error: 'Failed to resolve URL' });
+          })
+        );
+      }
 
       return {
         success: true,
@@ -1952,33 +2102,49 @@ class EnterpriseStorageService {
         throw new Error('Directory path is required');
       }
       
-      const storage = await this.getStorageInstance();
-      const storageRef = ref(storage, path);
-      
-      const listResult = await this.withTimeout(
-        options.recursive ? listAll(storageRef) : list(storageRef, options),
-        STORAGE_CONFIG.PERFORMANCE.TIMEOUT
-      );
-      
       const files = [];
       const prefixes = [];
-      
-      // Process items
-      listResult.items.forEach((itemRef) => {
-        files.push({
-          name: itemRef.name,
-          fullPath: itemRef.fullPath,
-          type: 'file'
+
+      if (!isLegacyFirebaseStorageUrl(path) && path.includes('/')) {
+        const items = await this.withTimeout(
+          listMediaFromSupabase(path, options),
+          STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+        );
+        for (const item of items) {
+          if (!item?.name) continue;
+          const cleanPrefix = String(path).replace(/\/+$/, '');
+          files.push({
+            name: item.name,
+            fullPath: `${cleanPrefix}/${item.name}`,
+            type: item.id ? 'file' : 'folder',
+          });
+        }
+      } else {
+        await this.ensureStorageModules();
+        const storage = await this.getStorageInstance();
+        const storageRef = ref(storage, path);
+
+        const listResult = await this.withTimeout(
+          options.recursive ? listAll(storageRef) : list(storageRef, options),
+          STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+        );
+
+        listResult.items.forEach((itemRef) => {
+          files.push({
+            name: itemRef.name,
+            fullPath: itemRef.fullPath,
+            type: 'file',
+          });
         });
-      });
-      
-      listResult.prefixes.forEach((folderRef) => {
-        prefixes.push({
-          name: folderRef.name,
-          fullPath: folderRef.fullPath,
-          type: 'folder'
+
+        listResult.prefixes.forEach((folderRef) => {
+          prefixes.push({
+            name: folderRef.name,
+            fullPath: folderRef.fullPath,
+            type: 'folder',
+          });
         });
-      });
+      }
       
       this.logger.info('Files listed successfully', { 
         operationId,
@@ -2076,44 +2242,42 @@ class EnterpriseStorageService {
 
   async checkHealth() {
     try {
-      const storage = await this.getStorageInstance();
-      
-      // Test connection with a simple operation
-      const testRef = ref(storage, 'health_check_test');
-      // Probe an object that does not exist: a not-found rejection is the
-      // healthy signal, any other failure is a real Storage problem.
-      await getStorageMetadata(testRef).catch((e) => {
-        if (e?.code !== 'storage/object-not-found') {
-          logger.warn('Storage health probe failed', { error: e?.message, code: e?.code });
-        }
-      });
-      
+      const configReport = getPlatformConfigReport();
+      const gatewayHealth = await checkMediaGatewayHealth();
       const cacheStats = this.cacheManager.getStats();
       const uploadStats = this.logger.getUploadStats();
-      
+      const healthy = Boolean(gatewayHealth?.healthy);
+
       return {
-        status: 'healthy',
+        status: healthy ? 'healthy' : (gatewayHealth?.status || 'unconfigured'),
         service: 'EnterpriseStorageService',
+        gateway: gatewayHealth,
+        fallbackProvider: null,
+        activeProvider: healthy ? 'supabase' : 'none',
+        healthy,
+        configReport,
         metrics: {
           ...this.metrics,
           uptime: Date.now() - this.metrics.startTime,
           cacheStats,
           uploadStats,
           activeUploads: this.activeUploads.size,
-          activeDownloads: this.activeDownloads.size
+          activeDownloads: this.activeDownloads.size,
         },
         firebaseInitialized: this.firebaseInitialized,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       };
-      
     } catch (error) {
       return {
         status: 'unhealthy',
         service: 'EnterpriseStorageService',
         error: error.message,
+        healthy: false,
+        activeProvider: 'none',
+        fallbackProvider: null,
         metrics: this.metrics,
         firebaseInitialized: this.firebaseInitialized,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       };
     }
   }
@@ -2208,6 +2372,8 @@ const STORAGE_OPTION_KEYS = [
   'metadata',
   'userId',
   'onProgress',
+  'onStateChange',
+  'entityId',
   'signal',
   'maxSize',
   'allowedTypes',
@@ -2257,10 +2423,60 @@ async function getFileMetadata(path, options = {}) {
   return service.getFileMetadata(path, options);
 }
 
+async function uploadVerificationDocument(file, userId, options = {}) {
+  if (!userId) throw new Error('User ID is required for verification document upload.');
+  const ext = getFileExtensionForMime(file?.type) || 'pdf';
+  const safeName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const path = `verification-documents/${userId}/${safeName}`;
+  const uploader = typeof options?.onProgress === 'function' ? uploadFileWithProgress : uploadFile;
+  return uploader(file, path, {
+    ...options,
+    userId,
+    visibility: 'private',
+    maxSize: 10 * 1024 * 1024,
+    allowedTypes: [...SAFE_RASTER_IMAGE_MIMES, 'application/pdf'],
+  });
+}
+
+async function uploadModerationEvidence(file, userId, reportId = '', options = {}) {
+  if (!userId) throw new Error('User ID is required for moderation evidence upload.');
+  const ext = getFileExtensionForMime(file?.type) || 'jpg';
+  const safeName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const path = reportId
+    ? `moderation-evidence/${userId}/${String(reportId).replace(/[^A-Za-z0-9_-]/g, '')}/${safeName}`
+    : `moderation-evidence/${userId}/${safeName}`;
+  const uploader = typeof options?.onProgress === 'function' ? uploadFileWithProgress : uploadFile;
+  return uploader(file, path, {
+    ...options,
+    userId,
+    entityId: reportId || '',
+    visibility: 'private',
+    maxSize: 20 * 1024 * 1024,
+    allowedTypes: [...SAFE_RASTER_IMAGE_MIMES, 'video/mp4', 'video/webm', 'application/pdf'],
+  });
+}
+
+async function rollbackUpload(pathOrUrl) {
+  if (!pathOrUrl) return { success: false, skipped: true };
+  try {
+    return await deleteFile(pathOrUrl);
+  } catch (err) {
+    try {
+      return await rollbackUploadedMedia(pathOrUrl);
+    } catch {
+      return { success: false, error: err?.message || 'Rollback failed' };
+    }
+  }
+}
+
 const storageService = {
+  UPLOAD_STATES,
   // File Operations
   uploadFile,
   uploadFileWithProgress,
+  uploadVerificationDocument,
+  uploadModerationEvidence,
+  rollbackUpload,
   getFileURL,
   deleteFile,
   getFileMetadata,
@@ -2340,9 +2556,13 @@ const storageService = {
 export default storageService;
 
 export {
+  UPLOAD_STATES,
   // Core Functions
   uploadFile,
   uploadFileWithProgress,
+  uploadVerificationDocument,
+  uploadModerationEvidence,
+  rollbackUpload,
   getFileURL,
   deleteFile,
   getFileMetadata,

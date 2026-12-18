@@ -3,7 +3,10 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import {
   isSupportedImageFile,
+  isSupportedImageFileAsync,
   inspectUploadMagicBytes,
+  detectRasterImageSignature,
+  normalizeImageFileWithMagic,
 } from '../utils/imageUploadUtils.js';
 import storageService from '../services/storageService.js';
 
@@ -106,6 +109,48 @@ describe('Storage & Upload Hardening (SVG exclusion + magic-byte checks)', () =>
       valid: true,
       detectedKind: 'pdf',
     });
+  });
+
+  test('accepts safe cross-format raster images and normalizes empty-MIME blobs to authentic MIME/extension', async () => {
+    const webpBytes = new Uint8Array(12);
+    webpBytes.set(asciiBytes('RIFF'), 0);
+    webpBytes.set([0x24, 0x00, 0x00, 0x00], 4);
+    webpBytes.set(asciiBytes('WEBP'), 8);
+
+    // Authentic WebP bytes inside a .jpg container (common social media download)
+    const webpAsJpg = makeMockSlicedFile(webpBytes, {
+      name: 'downloaded.jpg',
+      type: 'image/jpeg',
+    });
+    expect(await inspectUploadMagicBytes(webpAsJpg, 'image/jpeg')).toEqual({
+      valid: true,
+      detectedKind: 'webp',
+    });
+
+    const normalizedWebp = await normalizeImageFileWithMagic(webpAsJpg);
+    expect(normalizedWebp.type).toBe('image/webp');
+    expect(normalizedWebp.name).toBe('downloaded.webp');
+
+    // Empty-MIME extensionless camera/clipboard PNG blob
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const namelessPngBlob = makeMockSlicedFile(pngBytes, {
+      name: 'blob',
+      type: '',
+    });
+    expect(await isSupportedImageFileAsync(namelessPngBlob)).toBe(true);
+    const sig = await detectRasterImageSignature(namelessPngBlob);
+    expect(sig).toMatchObject({ valid: true, kind: 'png', mime: 'image/png', ext: 'png' });
+
+    const normalizedPng = await normalizeImageFileWithMagic(namelessPngBlob);
+    expect(normalizedPng.type).toBe('image/png');
+    expect(normalizedPng.name).toBe('blob.png');
+
+    // Disguised SVG/HTML in empty-MIME blob remains blocked
+    const disguisedSvg = makeMockSlicedFile(asciiBytes('<svg onload="alert(1)">'), {
+      name: 'blob',
+      type: '',
+    });
+    expect(await isSupportedImageFileAsync(disguisedSvg)).toBe(false);
   });
 
   test('storage.rules blocks image/svg+xml uploads', () => {

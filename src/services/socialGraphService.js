@@ -287,14 +287,17 @@ class SocialGraphService {
     for (const suffix of ['req', 'noreq']) {
       const fKey = `follow_${followerId}_${followingId}_${suffix}`;
       const fEntry = this.followEdgeCache.get(fKey)?.data;
-      if (fEntry) {
-        this._writeCache(this.followEdgeCache, fKey, {
-          ...fEntry,
-          isFollowing: nextIsFollowing,
-          isMutualFriend: Boolean(nextIsFollowing && fEntry.isFollower),
-          requestStatus: nextIsFollowing ? null : (suffix === 'req' ? (requestStatus ?? null) : null),
-        });
-      }
+      const baseEntry = fEntry || cachedFwd || {
+        targetId: followingId,
+        isFollower: Boolean(cachedRev?.isFollowing),
+      };
+      this._writeCache(this.followEdgeCache, fKey, {
+        ...baseEntry,
+        targetId: followingId,
+        isFollowing: nextIsFollowing,
+        isMutualFriend: Boolean(nextIsFollowing && baseEntry.isFollower),
+        requestStatus: nextIsFollowing ? null : (suffix === 'req' ? (requestStatus ?? null) : null),
+      });
     }
 
     if (deltaApplied !== 0) {

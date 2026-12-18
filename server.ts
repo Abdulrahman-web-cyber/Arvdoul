@@ -8,6 +8,7 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { createFirestoreReader, verifyFirebaseIdTokenViaGoogleCerts } from './server/mediaAuth.mjs';
 import { createMediaRouter, handleLinkPreviewRequest } from './server/mediaRoutes.mjs';
 import { createSupabaseStorageClient, getSupabaseConfig } from './server/supabaseStorage.mjs';
+import { validateServerConfig } from './server/configValidator.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,6 +81,9 @@ type AdminServices = {
 };
 
 let cachedAdminServices: AdminServices | null | undefined;
+let adminFirestoreUnavailable = false;
+let adminAuthUnavailable = false;
+
 async function getAdminServices(): Promise<AdminServices | null> {
   if (cachedAdminServices === undefined) {
     try {
@@ -105,23 +109,35 @@ async function getAdminServices(): Promise<AdminServices | null> {
 
 function createServerFirestoreReader(callerIdToken?: string, services?: AdminServices | null) {
   return createFirestoreReader({
-    adminFirestore: services?.firestore || null,
+    adminFirestore: adminFirestoreUnavailable ? null : services?.firestore || null,
     callerIdToken: callerIdToken || '',
     projectId: resolveFirebaseProjectId() || '',
     databaseId: resolveFirestoreDatabaseId(),
+    onAdminUnavailable: () => {
+      adminFirestoreUnavailable = true;
+    },
   });
 }
 
 async function verifyFirebaseIdTokenClaims(token: string): Promise<Record<string, unknown> | null> {
   if (!token) return null;
   const projectId = resolveFirebaseProjectId();
-  const services = await getAdminServices();
+  const services = adminAuthUnavailable ? null : await getAdminServices();
   if (services) {
     try {
       const decoded = await services.auth.verifyIdToken(token);
       if (decoded?.uid) return decoded as unknown as Record<string, unknown>;
-    } catch {
-      return null;
+    } catch (err) {
+      const code = String((err as { code?: string })?.code || '').toLowerCase();
+      if (
+        code.startsWith('auth/') &&
+        code !== 'auth/internal-error' &&
+        !code.includes('network') &&
+        !code.includes('credential')
+      ) {
+        return null;
+      }
+      adminAuthUnavailable = true;
     }
   }
   if (!projectId) return null;
@@ -288,11 +304,13 @@ async function startServer() {
   // -------------------------------------------------------------------------
   app.get('/api/health', (_req: Request, res: Response) => {
     const supabaseCfg = getSupabaseConfig();
+    const configValidation = validateServerConfig({ cwd: process.cwd() });
     res.json({
-      status: 'ok',
+      status: configValidation.ok ? 'ok' : 'degraded',
       uptimeSeconds: Math.round(process.uptime()),
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
       supabaseMediaConfigured: supabaseCfg.configured,
+      configValidation,
       wsRooms: rooms.size,
       timestamp: new Date().toISOString(),
     });
@@ -565,7 +583,11 @@ async function startServer() {
     '/api/media',
     createMediaRouter({
       verifyTokenClaims: verifyFirebaseIdTokenClaims,
-      getAdminFirestore: async () => (await getAdminServices())?.firestore || null,
+      getAdminFirestore: async () =>
+        adminFirestoreUnavailable ? null : (await getAdminServices())?.firestore || null,
+      onAdminFirestoreUnavailable: () => {
+        adminFirestoreUnavailable = true;
+      },
       projectId: resolveFirebaseProjectId() || '',
       databaseId: resolveFirestoreDatabaseId(),
       storageClient: supabaseMediaClient,
@@ -614,7 +636,7 @@ async function startServer() {
     roomId: string,
     uid: string,
     callerIdToken?: string,
-  ): Promise<{ ok: true; role: string; kind: 'live' | 'space'; entityId: string } | { ok: false; code: string; message: string; closeCode?: number }> {
+  ): Promise<{ ok: true; role: string; kind: 'live' | 'space'; entityId: string; displayName: string } | { ok: false; code: string; message: string; closeCode?: number }> {
     const services = await getAdminServices();
     const projectId = resolveFirebaseProjectId();
     if (!services && (!callerIdToken || !projectId)) {
@@ -626,9 +648,12 @@ async function startServer() {
 
     const userData = await reader.getDoc(`users/${uid}`);
     const accountStatus = String(userData?.accountStatus || 'active').toLowerCase();
-    if (accountStatus === 'banned' || accountStatus === 'suspended') {
-      return { ok: false, code: 'account-restricted', message: 'Account is suspended or banned.', closeCode: 4003 };
+    if (accountStatus === 'banned' || accountStatus === 'suspended' || accountStatus === 'deleted') {
+      return { ok: false, code: 'account-restricted', message: 'Account is suspended, banned, or deleted.', closeCode: 4003 };
     }
+    const verifiedDisplayName = String(
+      userData?.displayName || userData?.name || userData?.username || 'Participant'
+    ).slice(0, 80);
 
     if (kind === 'live') {
       const stream = await reader.getDoc(`live_streams/${entityId}`);
@@ -650,7 +675,7 @@ async function startServer() {
         }
       }
       const derivedRole = hostId && hostId === uid ? 'broadcaster' : 'viewer';
-      return { ok: true, role: derivedRole, kind, entityId };
+      return { ok: true, role: derivedRole, kind, entityId, displayName: verifiedDisplayName };
     }
 
     const space = await reader.getDoc(`spaces/${entityId}`);
@@ -673,7 +698,7 @@ async function startServer() {
     const isSpeaker = Array.isArray(space.speakers)
       && space.speakers.some((s: { id?: string } | null) => s?.id === uid);
     const derivedRole = spaceHostId && spaceHostId === uid ? 'host' : isSpeaker ? 'speaker' : 'listener';
-    return { ok: true, role: derivedRole, kind, entityId };
+    return { ok: true, role: derivedRole, kind, entityId, displayName: verifiedDisplayName };
   }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
@@ -838,7 +863,7 @@ async function startServer() {
         const entry: PeerEntry = {
           peerId,
           userId: verifiedUid,
-          displayName: String(msg.displayName || 'Participant').slice(0, 80),
+          displayName: authz.displayName,
           role: safeRole,
           ws,
         };

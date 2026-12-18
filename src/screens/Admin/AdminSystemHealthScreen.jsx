@@ -160,32 +160,78 @@ const AdminSystemHealthScreen = () => {
     toast.info('Running live platform health probe…');
 
     try {
-      const { getAdminService } = await import('../../services/adminService.js');
-      const { status: dbStatus, latencyMs: dbLatency } = await getAdminService().probeDatabase();
+      const [{ getAdminService }, { storageService }] = await Promise.all([
+        import('../../services/adminService.js'),
+        import('../../services/storageService.js'),
+      ]);
+
+      const storageStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const [dbProbe, storageHealth] = await Promise.all([
+        getAdminService().probeDatabase(),
+        storageService.checkHealth().catch((err) => ({ status: 'unhealthy', error: err?.message })),
+      ]);
+      const storageLatency = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - storageStart);
+
+      const dbStatus = dbProbe?.status || 'degraded';
+      const dbLatency = dbProbe?.latencyMs ?? null;
+      const gatewayHealthy = Boolean(storageHealth?.gateway?.healthy);
+      const storageStatus =
+        storageHealth?.status === 'healthy' || gatewayHealthy
+          ? 'operational'
+          : storageHealth?.status === 'unhealthy' || storageHealth?.status === 'degraded'
+            ? 'degraded'
+            : 'unknown';
+
+      const storageDetails = gatewayHealthy
+        ? 'Media gateway (/api/media/health) responded and Supabase storage is configured.'
+        : storageHealth?.gateway?.reason ||
+          storageHealth?.error ||
+          'Media gateway is unconfigured or unreachable from this host.';
 
       setServices((prev) =>
-        prev.map((s) =>
-          s.id === 'db'
-            ? {
-                ...s,
-                latency: dbLatency,
-                status: dbStatus,
-                details: dbStatus === 'operational'
+        prev.map((s) => {
+          if (s.id === 'db') {
+            return {
+              ...s,
+              latency: dbLatency,
+              status: dbStatus,
+              details:
+                dbStatus === 'operational'
                   ? 'Round-trip to Firestore measured just now.'
                   : 'Last probe failed; retry to re-measure.',
-              }
-            : s
-        )
+            };
+          }
+          if (s.id === 'auth') {
+            return {
+              ...s,
+              status: user?.uid ? 'operational' : 'degraded',
+              details: user?.uid
+                ? 'Active Firebase Auth session verified.'
+                : 'No active Firebase Auth session.',
+            };
+          }
+          if (s.id === 'storage') {
+            return {
+              ...s,
+              latency: storageLatency,
+              status: storageStatus,
+              details: storageDetails,
+            };
+          }
+          return s;
+        })
       );
 
       if (dbLatency !== null) setTelemetry((prev) => ({ ...prev, avgLatency: dbLatency }));
 
       readSessionTelemetry();
       setLastCheckTime(new Date().toLocaleTimeString());
-      if (dbStatus === 'operational') {
-        toast.success('Firestore probe succeeded.');
+      if (dbStatus === 'operational' && storageStatus === 'operational') {
+        toast.success('Firestore & Media Gateway probes succeeded.');
+      } else if (dbStatus === 'operational') {
+        toast.warning('Firestore operational; Media Gateway reported degraded/unconfigured.');
       } else {
-        toast.warning('Firestore probe did not complete.');
+        toast.warning('Platform probe completed with degraded services.');
       }
     } catch {
       toast.error('Diagnostic probe could not run.');

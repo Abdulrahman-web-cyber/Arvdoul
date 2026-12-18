@@ -6,9 +6,10 @@ import { useAuth } from '../../context/AuthContext';
 import { fetchAdminStatus, callFunction, FUNCTIONS } from '../../services/callableService.js';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { CheckCircle, XCircle, Flag, AlertTriangle, User, MessageSquare, Image as ImageIcon, ChevronRight } from "lucide-react";
+import { CheckCircle, XCircle, Flag, AlertTriangle, User, MessageSquare, Image as ImageIcon, ChevronRight, ExternalLink } from "lucide-react";
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { resolveMediaUrl } from '../../services/supabaseMediaClient.js';
 
 const MODERATABLE_REPORT_TYPES = new Set(['post', 'comment', 'video', 'story', 'vibe_reply', 'ad']);
 
@@ -21,6 +22,8 @@ const AdminModerationQueueScreen = () => {
   const [filter, setFilter] = useState('pending');
   const [selectedReport, setSelectedReport] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
+  const [evidenceUrls, setEvidenceUrls] = useState([]);
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -40,6 +43,49 @@ const AdminModerationQueueScreen = () => {
     };
     load();
   }, [user?.uid]);
+
+  useEffect(() => {
+    if (!showDetailModal || !selectedReport) {
+      setEvidenceUrls([]);
+      setLoadingEvidence(false);
+      return;
+    }
+    const candidates = [
+      ...(Array.isArray(selectedReport.evidencePaths) ? selectedReport.evidencePaths : []),
+      ...(Array.isArray(selectedReport.attachments) ? selectedReport.attachments : []),
+      selectedReport.evidencePath,
+      selectedReport.evidenceUrl,
+      selectedReport.mediaPath,
+    ].filter((v) => typeof v === 'string' && v.trim().length > 0);
+
+    if (candidates.length === 0) {
+      setEvidenceUrls([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingEvidence(true);
+    Promise.all(
+      candidates.slice(0, 6).map(async (raw) => {
+        try {
+          const signed = await resolveMediaUrl(raw, { expiresIn: 300 });
+          return signed ? { raw, url: signed } : null;
+        } catch {
+          return null;
+        }
+      })
+    )
+      .then((resolved) => {
+        if (!cancelled) setEvidenceUrls(resolved.filter(Boolean));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEvidence(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showDetailModal, selectedReport]);
 
   const filteredReports = reports.filter((r) => {
     if (filter === 'all') return true;
@@ -248,6 +294,30 @@ const AdminModerationQueueScreen = () => {
                   <p className="font-medium text-xs">{reportedItemLabel(selectedReport) ? `@${reportedItemLabel(selectedReport)}` : '—'}</p>
                 </div>
               </div>
+
+              {(loadingEvidence || evidenceUrls.length > 0) && (
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <h3 className="text-xs font-medium text-slate-500 mb-2">Moderation Evidence</h3>
+                  {loadingEvidence ? (
+                    <p className="text-xs text-slate-400">Resolving signed evidence URLs…</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {evidenceUrls.map((item, idx) => (
+                        <a
+                          key={`${item.raw}-${idx}`}
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          <span>Evidence #{idx + 1}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex flex-wrap gap-2">

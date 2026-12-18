@@ -119,7 +119,7 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-avatar-ring .pc-avatar{width:100%;height:100%;border:2px solid var(--pc-solid)}
 .pc-avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid var(--pc-border);background:var(--pc-surface)}
 .pc-id{flex:1 1 auto;min-width:0}
-.pc-name-row{display:flex;align-items:center;flex-wrap:nowrap;gap:4px 6px;min-width:0}
+.pc-name-row{display:flex;align-items:center;flex-wrap:nowrap;gap:4px 6px;min-width:0;max-width:100%;overflow:visible}
 .pc-name{flex:0 1 auto;max-width:100%;min-width:0;padding:0;border:0;background:none;font:inherit;font-size:15px;line-height:1.3;font-weight:650;letter-spacing:-.005em;color:var(--pc-text);text-align:left;cursor:pointer;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-verified{width:15px;height:15px;flex:none;color:var(--pc-link)}
@@ -349,6 +349,7 @@ function userMessage(err, fallback) {
   if (/post not found/i.test(text) || /^not-found$/i.test(code)) return 'This post is no longer available.';
   if (/answer not found/i.test(text)) return 'That answer is no longer available.';
   if (/insufficient/i.test(text) || /insufficient/i.test(code)) return 'Not enough coins.';
+  if (/blocked/i.test(text)) return 'Follow unavailable for this account.';
   if (/permission-denied|unauthenticated/i.test(code) || /permission|unauthori[sz]ed|only the question author|only edit your own/i.test(text)) {
     return 'You do not have permission to do that.';
   }
@@ -1283,18 +1284,24 @@ function PostCardContent({
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail || detail.targetUserId !== targetAuthorId || !detail.followState) return;
+      if (detail.actorUserId && uid && detail.actorUserId !== uid) return;
       if (typeof detail.isFollower === 'boolean') {
         isFollowerRef.current = detail.isFollower;
       } else if (detail.followState === 'follow_back') {
         isFollowerRef.current = true;
       }
-      recentFollowActionRef.current = { at: Date.now(), state: detail.followState };
+      const effectiveState = (
+        detail.followState === 'none' &&
+        typeof detail.isFollower !== 'boolean' &&
+        isFollowerRef.current
+      ) ? 'follow_back' : detail.followState;
+      recentFollowActionRef.current = { at: Date.now(), state: effectiveState };
       followDirtyRef.current = false;
-      dispatch({ type: 'SET_FOLLOW_STATE', payload: detail.followState });
+      dispatch({ type: 'SET_FOLLOW_STATE', payload: effectiveState });
     };
     window.addEventListener('arvdoul:follow-changed', onFollowChanged);
     return () => window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
-  }, [targetAuthorId]);
+  }, [targetAuthorId, uid]);
 
   useEffect(() => {
     if (Object.keys(normalizedPropStats).length === 0) return;
@@ -2156,6 +2163,7 @@ function PostCardContent({
 
   const handleFollow = useCallback(async (e) => {
     e?.stopPropagation?.();
+    e?.preventDefault?.();
     if (!uid) { toast.error('Sign in to follow'); return; }
     if (!targetAuthorId || uid === targetAuthorId) { toast.error('Cannot follow this account'); return; }
     if (followBusyRef.current) return;
@@ -2167,7 +2175,7 @@ function PostCardContent({
     const isRequested = previous === 'requested';
     const optimisticNext = (isFollowing || isRequested)
       ? (isFollowerRef.current ? 'follow_back' : 'none')
-      : 'following';
+      : (post.authorIsPrivate === true ? 'requested' : 'following');
     recentFollowActionRef.current = { at: Date.now(), state: optimisticNext };
     dispatch({ type: 'SET_FOLLOW_STATE', payload: optimisticNext });
     triggerHaptic('medium');
@@ -2211,7 +2219,7 @@ function PostCardContent({
         }
       }
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
-        detail: { targetUserId: targetAuthorId, followState: finalState, isFollower: isFollowerRef.current },
+        detail: { actorUserId: uid, targetUserId: targetAuthorId, followState: finalState, isFollower: isFollowerRef.current },
       }));
     } catch (err) {
       recentFollowActionRef.current = { at: 0, state: null };
@@ -2222,7 +2230,7 @@ function PostCardContent({
       followBusyRef.current = false;
       if (mountedRef.current) setFollowBusy(false);
     }
-  }, [uid, targetAuthorId, initialIsFollower, toastIfMounted]);
+  }, [uid, targetAuthorId, post.authorIsPrivate, initialIsFollower, toastIfMounted]);
 
   // Overlays are mutually exclusive.
   const openOverlay = useCallback((name) => {
@@ -2515,6 +2523,7 @@ function PostCardContent({
                 type="button"
                 className="pc-follow"
                 data-state={followState}
+                onMouseDown={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
                 onClick={handleFollow}

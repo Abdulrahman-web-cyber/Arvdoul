@@ -79,41 +79,57 @@ function readAscii(bytes, start = 0, end = bytes.length) {
 }
 
 /**
- * Verifies leading file magic bytes so disguised HTML/SVG/scripts/executables
- * renamed with image, media, or PDF extensions are rejected before upload.
- * Safely passes lightweight test mocks that do not implement `.slice`/`.arrayBuffer`.
+ * Identifies safe raster image formats solely from leading binary magic bytes.
+ * Returns `{ kind, mime, ext }` or `null` if unknown/non-raster.
  */
-export async function inspectUploadMagicBytes(file, claimedMime = '') {
-  if (!file || typeof file !== 'object' || typeof file.slice !== 'function') {
-    return { valid: true, detectedKind: null };
+export function detectImageFormatFromBytes(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { kind: 'jpeg', mime: 'image/jpeg', ext: 'jpg' };
   }
-  const head = file.slice(0, 256);
-  if (!head || typeof head.arrayBuffer !== 'function') {
-    return { valid: true, detectedKind: null };
+  // PNG: 89 50 4E 47
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { kind: 'png', mime: 'image/png', ext: 'png' };
+  }
+  // GIF: GIF87a / GIF89a
+  if (bytes.length >= 6) {
+    const hdr = readAscii(bytes, 0, 6);
+    if (hdr === 'GIF87a' || hdr === 'GIF89a') {
+      return { kind: 'gif', mime: 'image/gif', ext: 'gif' };
+    }
+  }
+  // WebP: RIFF....WEBP
+  if (bytes.length >= 12 && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 12) === 'WEBP') {
+    return { kind: 'webp', mime: 'image/webp', ext: 'webp' };
+  }
+  // BMP: BM (42 4D)
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) {
+    return { kind: 'bmp', mime: 'image/bmp', ext: 'bmp' };
+  }
+  // ISOBMFF (AVIF / HEIC / HEIF): ....ftyp
+  if (bytes.length >= 12 && readAscii(bytes, 4, 8) === 'ftyp') {
+    const majorBrand = readAscii(bytes, 8, 12).toLowerCase();
+    const compatibleBrands = bytes.length >= 16 ? readAscii(bytes, 16, Math.min(bytes.length, 64)).toLowerCase() : '';
+    const brandWindow = `${majorBrand} ${compatibleBrands}`;
+    if (brandWindow.includes('avif') || brandWindow.includes('avis')) {
+      return { kind: 'isobmff', mime: 'image/avif', ext: 'avif' };
+    }
+    if (brandWindow.includes('heic') || brandWindow.includes('heix') || brandWindow.includes('mif1') || brandWindow.includes('msf1')) {
+      return { kind: 'isobmff', mime: 'image/heic', ext: 'heic' };
+    }
+    return { kind: 'isobmff', mime: 'image/heif', ext: 'heif' };
   }
 
-  let bytes;
-  try {
-    const buf = await head.arrayBuffer();
-    bytes = new Uint8Array(buf);
-  } catch {
-    return { valid: true, detectedKind: null };
-  }
-  if (!bytes || bytes.length < 4) {
-    return { valid: false, reason: 'File appears empty or unreadable.' };
-  }
+  return null;
+}
 
-  const normalizedMime = String(claimedMime || file.type || '').toLowerCase().split(';')[0].trim();
-  if (normalizedMime === 'image/svg+xml') {
-    return { valid: false, reason: 'SVG uploads are not permitted for security reasons.' };
-  }
-
-  // Block binary executables (PE/DOS MZ, ELF, Mach-O)
+function checkDisallowedPayloadSignature(bytes, normalizedMime) {
   if ((bytes[0] === 0x4d && bytes[1] === 0x5a) || (bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46)) {
-    return { valid: false, reason: 'Executable files are not permitted.' };
+    return 'Executable files are not permitted.';
   }
 
-  // Block disguised markup/script payloads (SVG, HTML, XML, PHP) unless explicitly plain text
   const textHead = readAscii(bytes, 0, 256).replace(/^\uFEFF/, '').trimStart().toLowerCase();
   if (
     normalizedMime !== 'text/plain' &&
@@ -124,55 +140,150 @@ export async function inspectUploadMagicBytes(file, claimedMime = '') {
       textHead.startsWith('<?php') ||
       (textHead.startsWith('<?xml') && textHead.includes('<svg')))
   ) {
-    return { valid: false, reason: 'Disguised markup or SVG payload rejected.' };
+    return 'Disguised markup or SVG payload rejected.';
   }
+  return null;
+}
+
+/**
+ * Reads leading magic bytes from a File/Blob to determine its authentic safe raster format
+ * (or whether it contains disallowed executable/SVG/HTML content).
+ */
+export async function detectRasterImageSignature(file) {
+  if (!file || typeof file !== 'object' || typeof file.slice !== 'function') {
+    return { valid: true, blockedReason: null, kind: null, mime: '', ext: '' };
+  }
+  const head = file.slice(0, 256);
+  if (!head || typeof head.arrayBuffer !== 'function') {
+    return { valid: true, blockedReason: null, kind: null, mime: '', ext: '' };
+  }
+  let bytes;
+  try {
+    const buf = await head.arrayBuffer();
+    bytes = new Uint8Array(buf);
+  } catch {
+    return { valid: true, blockedReason: null, kind: null, mime: '', ext: '' };
+  }
+  if (!bytes || bytes.length < 4) {
+    return { valid: false, blockedReason: 'File appears empty or unreadable.', kind: null, mime: '', ext: '' };
+  }
+  const normalizedMime = String(file.type || '').toLowerCase().split(';')[0].trim();
+  if (normalizedMime === 'image/svg+xml') {
+    return { valid: false, blockedReason: 'SVG uploads are not permitted for security reasons.', kind: null, mime: '', ext: '' };
+  }
+  const disallowed = checkDisallowedPayloadSignature(bytes, normalizedMime);
+  if (disallowed) {
+    return { valid: false, blockedReason: disallowed, kind: null, mime: '', ext: '' };
+  }
+  const detected = detectImageFormatFromBytes(bytes);
+  return {
+    valid: true,
+    blockedReason: null,
+    kind: detected?.kind || null,
+    mime: detected?.mime || '',
+    ext: detected?.ext || '',
+  };
+}
+
+export async function isSupportedImageFileAsync(file) {
+  if (!file || typeof file !== 'object') return false;
+  const rawType = String(file.type || '').toLowerCase().split(';')[0].trim();
+  if (rawType === 'image/svg+xml') return false;
+  if (isSupportedImageFile(file)) return true;
+  if (!rawType || rawType === 'application/octet-stream') {
+    const sig = await detectRasterImageSignature(file);
+    return Boolean(sig.valid && sig.mime && SAFE_RASTER_IMAGE_MIMES.includes(sig.mime));
+  }
+  return false;
+}
+
+/**
+ * Verifies leading file magic bytes so disguised HTML/SVG/scripts/executables
+ * renamed with image, media, or PDF extensions are rejected before upload.
+ * Allows valid cross-format raster images (e.g., authentic PNG/WebP inside a .jpg
+ * container) while strictly rejecting malformed or disguised payloads.
+ * Safely passes lightweight test mocks that do not implement `.slice`/`.arrayBuffer`.
+ */
+export async function inspectUploadMagicBytesWithMime(file, claimedMime = '') {
+  if (!file || typeof file !== 'object' || typeof file.slice !== 'function') {
+    return { valid: true, detectedKind: null, detectedMime: '' };
+  }
+  const head = file.slice(0, 256);
+  if (!head || typeof head.arrayBuffer !== 'function') {
+    return { valid: true, detectedKind: null, detectedMime: '' };
+  }
+
+  let bytes;
+  try {
+    const buf = await head.arrayBuffer();
+    bytes = new Uint8Array(buf);
+  } catch {
+    return { valid: true, detectedKind: null, detectedMime: '' };
+  }
+  if (!bytes || bytes.length < 4) {
+    return { valid: false, reason: 'File appears empty or unreadable.' };
+  }
+
+  const normalizedMime = String(claimedMime || file.type || '').toLowerCase().split(';')[0].trim();
+  if (normalizedMime === 'image/svg+xml') {
+    return { valid: false, reason: 'SVG uploads are not permitted for security reasons.' };
+  }
+
+  const disallowed = checkDisallowedPayloadSignature(bytes, normalizedMime);
+  if (disallowed) {
+    return { valid: false, reason: disallowed };
+  }
+
+  const detectedRaster = detectImageFormatFromBytes(bytes);
 
   // Verify well-known raster/PDF headers when claiming those types
   if (normalizedMime === 'image/jpeg' || normalizedMime === 'image/jpg') {
-    if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) {
-      return { valid: false, reason: 'JPEG file signature mismatch.' };
-    }
-    return { valid: true, detectedKind: 'jpeg' };
+    if (detectedRaster) return { valid: true, detectedKind: detectedRaster.kind, detectedMime: detectedRaster.mime };
+    return { valid: false, reason: 'JPEG file signature mismatch.' };
   }
   if (normalizedMime === 'image/png') {
-    if (!(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
-      return { valid: false, reason: 'PNG file signature mismatch.' };
-    }
-    return { valid: true, detectedKind: 'png' };
+    if (detectedRaster) return { valid: true, detectedKind: detectedRaster.kind, detectedMime: detectedRaster.mime };
+    return { valid: false, reason: 'PNG file signature mismatch.' };
   }
   if (normalizedMime === 'image/gif') {
-    const hdr = readAscii(bytes, 0, 6);
-    if (hdr !== 'GIF87a' && hdr !== 'GIF89a') {
-      return { valid: false, reason: 'GIF file signature mismatch.' };
-    }
-    return { valid: true, detectedKind: 'gif' };
+    if (detectedRaster) return { valid: true, detectedKind: detectedRaster.kind, detectedMime: detectedRaster.mime };
+    return { valid: false, reason: 'GIF file signature mismatch.' };
   }
   if (normalizedMime === 'image/webp') {
-    if (readAscii(bytes, 0, 4) !== 'RIFF' || readAscii(bytes, 8, 12) !== 'WEBP') {
-      return { valid: false, reason: 'WebP file signature mismatch.' };
-    }
-    return { valid: true, detectedKind: 'webp' };
+    if (detectedRaster) return { valid: true, detectedKind: detectedRaster.kind, detectedMime: detectedRaster.mime };
+    return { valid: false, reason: 'WebP file signature mismatch.' };
   }
   if (normalizedMime === 'image/bmp') {
-    if (!(bytes[0] === 0x42 && bytes[1] === 0x4d)) {
-      return { valid: false, reason: 'BMP file signature mismatch.' };
-    }
-    return { valid: true, detectedKind: 'bmp' };
+    if (detectedRaster) return { valid: true, detectedKind: detectedRaster.kind, detectedMime: detectedRaster.mime };
+    return { valid: false, reason: 'BMP file signature mismatch.' };
   }
   if (normalizedMime === 'image/avif' || normalizedMime === 'image/heic' || normalizedMime === 'image/heif') {
-    if (readAscii(bytes, 4, 8) !== 'ftyp') {
-      return { valid: false, reason: 'HEIC/AVIF container signature mismatch.' };
-    }
-    return { valid: true, detectedKind: 'isobmff' };
+    if (detectedRaster) return { valid: true, detectedKind: detectedRaster.kind, detectedMime: detectedRaster.mime };
+    return { valid: false, reason: 'HEIC/AVIF container signature mismatch.' };
   }
   if (normalizedMime === 'application/pdf') {
     if (readAscii(bytes, 0, 5) !== '%PDF-') {
       return { valid: false, reason: 'PDF file signature mismatch.' };
     }
-    return { valid: true, detectedKind: 'pdf' };
+    return { valid: true, detectedKind: 'pdf', detectedMime: 'application/pdf' };
   }
 
-  return { valid: true, detectedKind: null };
+  return {
+    valid: true,
+    detectedKind: detectedRaster?.kind || null,
+    detectedMime: detectedRaster?.mime || '',
+  };
+}
+
+export async function inspectUploadMagicBytes(file, claimedMime = '') {
+  const detail = await inspectUploadMagicBytesWithMime(file, claimedMime);
+  if (!detail.valid) {
+    return { valid: false, reason: detail.reason };
+  }
+  return {
+    valid: true,
+    detectedKind: detail.detectedKind || null,
+  };
 }
 
 export function replaceFileExtension(fileName = 'image', nextExt = 'jpg') {
@@ -186,8 +297,8 @@ export function replaceFileExtension(fileName = 'image', nextExt = 'jpg') {
 
 /**
  * Ensures an image File/Blob carries a concrete `image/*` MIME type and a matching
- * extension so Firebase Storage rules (`contentType.matches('image/.*')`) never
- * reject empty-MIME or `application/octet-stream` mobile camera captures.
+ * extension so storage rules and MIME checks never reject empty-MIME or
+ * `application/octet-stream` mobile camera captures.
  */
 export function normalizeImageFile(file, fallbackMime = 'image/jpeg') {
   if (!file) return file;
@@ -211,10 +322,57 @@ export function normalizeImageFile(file, fallbackMime = 'image/jpeg') {
   const needsClone = !(file instanceof File) || rawType !== targetMime || targetName !== file.name;
   if (!needsClone) return file;
 
-  return new File([file], targetName, {
-    type: targetMime,
-    lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
-  });
+  if (typeof File === 'function' && (typeof Blob === 'undefined' || file instanceof Blob)) {
+    return new File([file], targetName, {
+      type: targetMime,
+      lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
+    });
+  }
+
+  return { ...file, name: targetName, type: targetMime };
+}
+
+/**
+ * Magic-byte-aware async variant of `normalizeImageFile`.
+ * Aligns `file.type` and extension with authentic raster bytes (e.g. a WebP saved
+ * with a `.jpg` extension or a clipboard PNG blob with empty MIME) so Content-Type
+ * headers and server rules always match the real payload.
+ */
+export async function normalizeImageFileWithMagic(file, fallbackMime = 'image/jpeg') {
+  if (!file) return file;
+  const rawType = String(file.type || '').toLowerCase().split(';')[0].trim();
+  const sig = await detectRasterImageSignature(file);
+  if (!sig.valid) {
+    return normalizeImageFile(file, fallbackMime);
+  }
+  const detectedMime = sig.mime && SAFE_RASTER_IMAGE_MIMES.includes(sig.mime) ? sig.mime : '';
+  if (!detectedMime) {
+    return normalizeImageFile(file, fallbackMime);
+  }
+
+  const isClaimedGeneric = !rawType || rawType === 'application/octet-stream' || rawType === 'image/jpg';
+  const normalizedClaim = rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+  const needsExtensionSwap = Boolean(normalizedClaim && normalizedClaim !== detectedMime) || isClaimedGeneric;
+
+  const targetExt = sig.ext || getFileExtensionForMime(detectedMime, 'jpg');
+  const currentName = typeof file.name === 'string' && file.name.trim()
+    ? file.name.trim()
+    : `image_${Date.now()}.${targetExt}`;
+  const targetName = needsExtensionSwap
+    ? replaceFileExtension(currentName, targetExt)
+    : (/\.[a-z0-9]{1,8}$/i.test(currentName) ? currentName : `${currentName}.${targetExt}`);
+
+  const needsClone = !(file instanceof File) || rawType !== detectedMime || targetName !== file.name;
+  if (!needsClone) return file;
+
+  if (typeof File === 'function' && (typeof Blob === 'undefined' || file instanceof Blob)) {
+    return new File([file], targetName, {
+      type: detectedMime,
+      lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
+    });
+  }
+
+  return { ...file, name: targetName, type: detectedMime };
 }
 
 /**

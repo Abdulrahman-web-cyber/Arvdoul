@@ -8,7 +8,10 @@
 
 import { logger } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
-import { inspectUploadMagicBytes } from '../utils/imageUploadUtils.js';
+import {
+  inspectUploadMagicBytesWithMime,
+  SAFE_RASTER_IMAGE_MIMES,
+} from '../utils/imageUploadUtils.js';
 
 const SIGNED_URL_CACHE_MAX = 600;
 const SIGNED_URL_REFRESH_BUFFER_MS = 120 * 1000;
@@ -32,6 +35,23 @@ const PRIVATE_BUCKETS = new Set([
 const resolvedUrlCache = new Map(); // storagePath -> { url, expiresAt, isPublic }
 const inflightUrlRequests = new Map(); // storagePath -> Promise<string|null>
 
+export const UPLOAD_STATES = Object.freeze({
+  SELECTED: 'selected',
+  VALIDATING: 'validating',
+  READY: 'ready',
+  UPLOADING: 'uploading',
+  PROCESSING: 'processing',
+  COMPLETED: 'completed',
+  VALIDATION_FAILED: 'validation_failed',
+  UPLOAD_TIMEOUT: 'upload_timeout',
+  NETWORK_LOST: 'network_lost',
+  PERMISSION_DENIED: 'permission_denied',
+  STORAGE_QUOTA_EXCEEDED: 'storage_quota_exceeded',
+  PARTIAL_UPLOAD_INCOMPLETE: 'partial_upload_incomplete',
+  CONFLICT_ERROR: 'conflict_error',
+  CANCELLED: 'cancelled',
+});
+
 export function getConfiguredSupabaseUrl() {
   try {
     return String(import.meta.env?.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
@@ -40,9 +60,56 @@ export function getConfiguredSupabaseUrl() {
   }
 }
 
-export function createStorageError(code, message, original = null) {
+export function getMediaApiBaseUrl() {
+  try {
+    const raw =
+      import.meta.env?.VITE_MEDIA_API_BASE_URL ||
+      import.meta.env?.VITE_API_BASE_URL ||
+      '';
+    return String(raw).trim().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function buildMediaEndpoint(routePath) {
+  const cleanRoute = routePath.startsWith('/') ? routePath : `/${routePath}`;
+  const base = getMediaApiBaseUrl();
+  return base ? `${base}${cleanRoute}` : cleanRoute;
+}
+
+export function getEdgeLifecycleEndpoint() {
+  const supabaseUrl = getConfiguredSupabaseUrl();
+  return supabaseUrl ? `${supabaseUrl}/functions/v1/media-lifecycle` : '';
+}
+
+export function isHtmlGatewayResponse(contentType, bodyText) {
+  const ct = String(contentType || '').toLowerCase();
+  const sample = String(bodyText || '').trimStart().slice(0, 160).toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/xhtml')) return true;
+  return sample.startsWith('<!doctype html') || sample.startsWith('<html');
+}
+
+export function classifyUploadFailureState(err) {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === 'storage/canceled' || err?.name === 'AbortError') return UPLOAD_STATES.CANCELLED;
+  if (code === 'storage/retry-limit-exceeded' || msg.includes('timed out')) return UPLOAD_STATES.UPLOAD_TIMEOUT;
+  if (code === 'storage/quota-exceeded') return UPLOAD_STATES.STORAGE_QUOTA_EXCEEDED;
+  if (code === 'storage/object-already-exists') return UPLOAD_STATES.CONFLICT_ERROR;
+  if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') return UPLOAD_STATES.PERMISSION_DENIED;
+  if (code === 'storage/invalid-argument' || code === 'storage/bucket-not-found') return UPLOAD_STATES.VALIDATION_FAILED;
+  if (code === 'storage/partial-upload') return UPLOAD_STATES.PARTIAL_UPLOAD_INCOMPLETE;
+  if (msg.includes('network') || msg.includes('failed to fetch') || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return UPLOAD_STATES.NETWORK_LOST;
+  }
+  return UPLOAD_STATES.PARTIAL_UPLOAD_INCOMPLETE;
+}
+
+export function createStorageError(code, message, original = null, status = null) {
   const err = new Error(message || 'Storage operation failed');
   err.code = code || 'storage/unknown';
+  if (Number.isFinite(Number(status)) && Number(status) > 0) err.status = Number(status);
   if (err.code === 'storage/canceled') err.name = 'AbortError';
   if (original) err.originalError = original;
   return err;
@@ -189,19 +256,27 @@ async function getCurrentUid() {
   }
 }
 
-async function apiJsonRequest(endpoint, { method = 'POST', body = undefined, optionalAuth = false, signal = undefined } = {}) {
-  const token = await getFirebaseIdToken({ optional: optionalAuth });
+async function apiJsonRequest(endpoint, { method = 'POST', body = undefined, optionalAuth = false, idToken = '', signal = undefined } = {}) {
+  const resolvedUrl = buildMediaEndpoint(endpoint);
+  const token = idToken || (await getFirebaseIdToken({ optional: optionalAuth }));
   const headers = { 'Content-Type': 'application/json' };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(endpoint, {
+  const res = await fetch(resolvedUrl, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
   });
+  const contentType = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
   const text = await res.text();
+  if (isHtmlGatewayResponse(contentType, text)) {
+    throw createStorageError(
+      'storage/backend-unconfigured',
+      'Media API gateway returned HTML (likely static SPA fallback). Configure VITE_MEDIA_API_BASE_URL or run Express server.'
+    );
+  }
   let data = {};
   try {
     data = text ? JSON.parse(text) : {};
@@ -210,21 +285,35 @@ async function apiJsonRequest(endpoint, { method = 'POST', body = undefined, opt
   }
   if (!res.ok) {
     const code = data?.code || (res.status === 401 ? 'storage/unauthenticated' : res.status === 403 ? 'storage/unauthorized' : res.status === 404 ? 'storage/object-not-found' : 'storage/unknown');
-    throw createStorageError(code, data?.error || data?.message || `Media API request failed (${res.status})`);
+    throw createStorageError(code, data?.error || data?.message || `Media API request failed (${res.status})`, null, res.status);
   }
   return data;
 }
 
-function uploadViaXhrOrFetch({ signedUploadUrl, file, contentType, onProgress, signal, timeoutMs = 120000 }) {
+function uploadViaXhrOrFetch({
+  signedUploadUrl,
+  file,
+  contentType,
+  onProgress,
+  signal,
+  timeoutMs = 120000,
+  progressRange = [4, 90],
+  confirmProgress = 93,
+}) {
   if (signal?.aborted) {
     return Promise.reject(createStorageError('storage/canceled', 'Upload cancelled'));
   }
+
+  const [minPct, maxPct] = progressRange;
+  const spanPct = Math.max(1, maxPct - minPct);
+  const fileTotalBytes = Number(file?.size || 0);
 
   // Prefer XMLHttpRequest in browsers for real upload progress events + instant abort
   if (typeof XMLHttpRequest !== 'undefined') {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       let settled = false;
+      let highestBytes = 0;
 
       const cleanup = () => {
         if (signal && typeof signal.removeEventListener === 'function') {
@@ -256,13 +345,16 @@ function uploadViaXhrOrFetch({ signedUploadUrl, file, contentType, onProgress, s
 
       if (xhr.upload) {
         xhr.upload.onprogress = (evt) => {
-          const total = Number(evt.total || file?.size || 0);
-          const loaded = Number(evt.loaded || 0);
-          const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+          const total = Number(evt.total || fileTotalBytes || 0);
+          const loadedRaw = Number(evt.loaded || 0);
+          const loaded = Math.max(highestBytes, total > 0 ? Math.min(total, loadedRaw) : loadedRaw);
+          highestBytes = loaded;
+          const pct = total > 0 ? Math.min(maxPct, minPct + Math.round((loaded / total) * spanPct)) : minPct;
           onProgress?.({
             progress: pct,
             bytesTransferred: loaded,
             totalBytes: total,
+            phase: 'uploading',
             state: 'running',
           });
         };
@@ -274,10 +366,11 @@ function uploadViaXhrOrFetch({ signedUploadUrl, file, contentType, onProgress, s
         cleanup();
         if (xhr.status >= 200 && xhr.status < 300) {
           onProgress?.({
-            progress: 100,
-            bytesTransferred: file?.size || 0,
-            totalBytes: file?.size || 0,
-            state: 'success',
+            progress: confirmProgress,
+            bytesTransferred: fileTotalBytes,
+            totalBytes: fileTotalBytes,
+            phase: 'confirming',
+            state: 'running',
           });
           resolve({ status: xhr.status });
         } else {
@@ -317,10 +410,11 @@ function uploadViaXhrOrFetch({ signedUploadUrl, file, contentType, onProgress, s
       throw createStorageError(code, `Upload failed (${res.status}): ${txt}`);
     }
     onProgress?.({
-      progress: 100,
-      bytesTransferred: file?.size || 0,
-      totalBytes: file?.size || 0,
-      state: 'success',
+      progress: confirmProgress,
+      bytesTransferred: fileTotalBytes,
+      totalBytes: fileTotalBytes,
+      phase: 'confirming',
+      state: 'running',
     });
     return { status: res.status };
   }).catch((err) => {
@@ -332,24 +426,64 @@ function uploadViaXhrOrFetch({ signedUploadUrl, file, contentType, onProgress, s
 }
 
 export async function uploadMediaToSupabase(file, storagePath, options = {}) {
-  if (!file) throw createStorageError('storage/invalid-argument', 'File is required.');
-  if (!storagePath || typeof storagePath !== 'string') {
-    throw createStorageError('storage/invalid-argument', 'Valid storage path is required.');
+  const emitState = (state, extra = {}) => {
+    try {
+      options.onStateChange?.({ state, path: storagePath, ...extra });
+    } catch {
+      // Never abort upload due to UI listener callback errors
+    }
+  };
+
+  emitState(UPLOAD_STATES.SELECTED);
+  emitState(UPLOAD_STATES.VALIDATING);
+
+  if (!file) {
+    const err = createStorageError('storage/invalid-argument', 'File is required.');
+    emitState(UPLOAD_STATES.VALIDATION_FAILED, { error: err });
+    throw err;
   }
-  if (Number(file.size || 0) > SUPABASE_MAX_OBJECT_BYTES) {
-    throw createStorageError('storage/quota-exceeded', 'File exceeds the 50 MiB storage object limit.');
+  if (!storagePath || typeof storagePath !== 'string') {
+    const err = createStorageError('storage/invalid-argument', 'Valid storage path is required.');
+    emitState(UPLOAD_STATES.VALIDATION_FAILED, { error: err });
+    throw err;
+  }
+  const fileSize = Number(file.size || 0);
+  if (fileSize > SUPABASE_MAX_OBJECT_BYTES) {
+    const err = createStorageError('storage/quota-exceeded', 'File exceeds the 50 MiB storage object limit.');
+    emitState(UPLOAD_STATES.STORAGE_QUOTA_EXCEEDED, { error: err });
+    throw err;
   }
 
-  const contentType = options.contentType || file.type || 'application/octet-stream';
+  let contentType = options.contentType || file.type || 'application/octet-stream';
   if (options.skipMagicCheck !== true && typeof file.slice === 'function') {
-    const magic = await inspectUploadMagicBytes(file, contentType);
+    const magic = await inspectUploadMagicBytesWithMime(file, contentType);
     if (!magic.valid) {
-      throw createStorageError('storage/invalid-argument', magic.reason || 'Suspicious or disallowed file signature.');
+      const err = createStorageError('storage/invalid-argument', magic.reason || 'Suspicious or disallowed file signature.');
+      emitState(UPLOAD_STATES.VALIDATION_FAILED, { error: err });
+      throw err;
+    }
+    if (
+      ((!contentType || contentType === 'application/octet-stream') || contentType.startsWith('image/')) &&
+      magic.detectedMime &&
+      SAFE_RASTER_IMAGE_MIMES.includes(magic.detectedMime)
+    ) {
+      contentType = magic.detectedMime;
     }
   }
 
   // Normalize optional `import.meta.env.VITE_SUPABASE_URL` usage cleanly
-  void getConfiguredSupabaseUrl();
+  const supabaseBaseUrl = getConfiguredSupabaseUrl();
+  emitState(UPLOAD_STATES.READY, { supabaseConfigured: Boolean(supabaseBaseUrl) });
+
+  const resolvedToken = options.idToken || (await getFirebaseIdToken({ optional: false }));
+
+  options.onProgress?.({
+    progress: 4,
+    bytesTransferred: 0,
+    totalBytes: fileSize,
+    phase: 'authorizing',
+    state: 'running',
+  });
 
   const nonRetryable = new Set([
     'storage/unauthorized',
@@ -359,6 +493,7 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
     'storage/invalid-argument',
     'storage/object-already-exists',
     'storage/bucket-not-found',
+    'storage/backend-unconfigured',
   ]);
 
   const maxAttempts = Math.max(1, Number(options.maxRetries ?? 3));
@@ -367,21 +502,27 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     if (options.signal?.aborted) {
-      throw createStorageError('storage/canceled', 'Upload cancelled');
+      const abortErr = createStorageError('storage/canceled', 'Upload cancelled');
+      emitState(UPLOAD_STATES.CANCELLED, { error: abortErr });
+      throw abortErr;
     }
     try {
       authzPayload = await apiJsonRequest('/api/media/upload-url', {
         method: 'POST',
+        idToken: resolvedToken,
         body: {
           path: storagePath,
           mimeType: contentType,
-          fileSize: Number(file.size || 0),
+          fileSize,
           fileName: file.name || storagePath.split('/').pop() || 'upload',
           visibility: options.visibility || 'public',
           replace: Boolean(options.replace),
+          entityId: options.entityId || options.postId || options.communityId || '',
         },
         signal: options.signal,
       });
+
+      emitState(UPLOAD_STATES.UPLOADING, { bucket: authzPayload.bucket, objectKey: authzPayload.objectKey });
 
       await uploadViaXhrOrFetch({
         signedUploadUrl: authzPayload.signedUploadUrl,
@@ -390,6 +531,8 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
         onProgress: options.onProgress,
         signal: options.signal,
         timeoutMs: options.timeoutMs || 120000,
+        progressRange: [4, 90],
+        confirmProgress: 93,
       });
 
       lastErr = null;
@@ -397,20 +540,46 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
     } catch (err) {
       lastErr = err;
       if (err?.name === 'AbortError' || options.signal?.aborted) {
-        throw createStorageError('storage/canceled', 'Upload cancelled', err);
+        const abortErr = createStorageError('storage/canceled', 'Upload cancelled', err);
+        emitState(UPLOAD_STATES.CANCELLED, { error: abortErr });
+        throw abortErr;
       }
       if (attempt >= maxAttempts || nonRetryable.has(err?.code)) {
+        emitState(classifyUploadFailureState(err), { error: err });
         throw err;
       }
       await new Promise((r) => setTimeout(r, 400 * attempt));
     }
   }
 
-  if (lastErr) throw lastErr;
+  if (lastErr) {
+    emitState(classifyUploadFailureState(lastErr), { error: lastErr });
+    throw lastErr;
+  }
 
+  emitState(UPLOAD_STATES.PROCESSING, { bucket: authzPayload.bucket, objectKey: authzPayload.objectKey });
   const actualPath = authzPayload.path;
-  let downloadURL = authzPayload.publicUrl;
-  let expiresAt = null;
+
+  let confirmPayload = null;
+  if (options.skipConfirm !== true) {
+    confirmPayload = await apiJsonRequest('/api/media/confirm', {
+      method: 'POST',
+      idToken: resolvedToken,
+      body: {
+        path: actualPath,
+        mimeType: contentType,
+        fileSize,
+        visibility: options.visibility || 'public',
+        entityId: options.entityId || options.postId || options.communityId || '',
+        returnSignedUrl: !authzPayload.publicUrl,
+        expiresIn: options.expiresIn || 1800,
+      },
+      signal: options.signal,
+    }).catch(() => null);
+  }
+
+  let downloadURL = authzPayload.publicUrl || confirmPayload?.signedUrl || confirmPayload?.url || null;
+  let expiresAt = confirmPayload?.expiresAt || null;
 
   if (!downloadURL) {
     const resolved = await resolveMediaUrlWithMeta(actualPath, {
@@ -422,11 +591,21 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
     downloadURL = resolved?.url || '';
     expiresAt = resolved?.expiresAt || null;
   } else {
-    cacheSignedUrl(actualPath, downloadURL, null, true);
+    cacheSignedUrl(actualPath, downloadURL, expiresAt, Boolean(authzPayload.publicUrl));
   }
+
+  options.onProgress?.({
+    progress: 100,
+    bytesTransferred: fileSize,
+    totalBytes: fileSize,
+    phase: 'completed',
+    state: 'success',
+  });
+  emitState(UPLOAD_STATES.COMPLETED, { actualPath, downloadURL });
 
   return {
     success: true,
+    uploadState: UPLOAD_STATES.COMPLETED,
     path: actualPath,
     bucket: authzPayload.bucket,
     objectKey: authzPayload.objectKey,
@@ -434,13 +613,13 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
     downloadURL,
     url: downloadURL,
     expiresAt,
-    size: Number(file.size || 0),
+    size: fileSize,
     type: contentType,
     name: file.name || actualPath.split('/').pop(),
     metadata: {
       fullPath: actualPath,
       name: actualPath.split('/').pop(),
-      size: Number(file.size || 0),
+      size: fileSize,
       contentType,
       customMetadata: {
         ...(options.metadata || {}),
@@ -449,6 +628,45 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
       },
     },
   };
+}
+
+export async function rollbackUploadedMedia(pathOrUrl) {
+  if (!pathOrUrl) return { success: false, skipped: true };
+  try {
+    return await deleteMediaFromSupabase(pathOrUrl);
+  } catch (err) {
+    logger.warn('[SupabaseMedia] Rollback cleanup skipped/failed:', err?.message);
+    return { success: false, error: err?.message || 'Rollback failed' };
+  }
+}
+
+export async function checkMediaGatewayHealth() {
+  const endpoint = buildMediaEndpoint('/api/media/health');
+  try {
+    const res = await fetch(endpoint, { method: 'GET' });
+    const ct = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
+    const text = await res.text();
+    if (isHtmlGatewayResponse(ct, text)) {
+      return {
+        healthy: false,
+        status: 'unconfigured',
+        code: 'storage/backend-unconfigured',
+        error: 'Static SPA HTML fallback intercepted /api/media/health. Configure VITE_MEDIA_API_BASE_URL.',
+      };
+    }
+    const json = text ? JSON.parse(text) : {};
+    return {
+      healthy: Boolean(res.ok && json?.status !== 'error'),
+      status: res.ok ? (json?.status || 'ok') : 'degraded',
+      ...json,
+    };
+  } catch (err) {
+    return {
+      healthy: false,
+      status: 'unreachable',
+      error: err?.message || 'Media gateway unreachable',
+    };
+  }
 }
 
 export async function resolveMediaUrlWithMeta(input, options = {}) {
@@ -510,7 +728,9 @@ export async function resolveMediaUrlWithMeta(input, options = {}) {
     inflightUrlRequests.delete(inflightKey);
   });
 
-  inflightUrlRequests.set(inflightKey, requestPromise.then((r) => r?.url || null));
+  const urlPromise = requestPromise.then((r) => r?.url || null);
+  urlPromise.catch(() => {});
+  inflightUrlRequests.set(inflightKey, urlPromise);
   return requestPromise;
 }
 
@@ -628,12 +848,39 @@ export async function getMediaMetadataFromSupabase(pathOrUrl) {
   if (!storagePath) return null;
   const token = await getFirebaseIdToken({ optional: true });
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fetch(`/api/media/metadata?path=${encodeURIComponent(storagePath)}`, { headers });
-  const data = await res.json().catch(() => ({}));
+  const res = await fetch(buildMediaEndpoint(`/api/media/metadata?path=${encodeURIComponent(storagePath)}`), { headers });
+  const ct = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '';
+  const text = await res.text();
+  if (isHtmlGatewayResponse(ct, text)) {
+    throw createStorageError(
+      'storage/backend-unconfigured',
+      'Media metadata endpoint returned HTML (SPA fallback). Configure VITE_MEDIA_API_BASE_URL.'
+    );
+  }
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = {};
+  }
   if (!res.ok) {
-    throw createStorageError(data?.code || 'storage/unknown', data?.error || 'Failed to read metadata');
+    throw createStorageError(data?.code || 'storage/unknown', data?.error || 'Failed to read metadata', null, res.status);
   }
   return data?.metadata || null;
+}
+
+export async function listMediaFromSupabase(prefixPath, options = {}) {
+  if (!prefixPath || typeof prefixPath !== 'string') return [];
+  const data = await apiJsonRequest('/api/media/list', {
+    method: 'POST',
+    optionalAuth: false,
+    body: {
+      path: prefixPath,
+      limit: Math.min(200, Math.max(1, Number(options.maxResults || options.limit || 100))),
+      offset: Math.max(0, Number(options.offset || 0)),
+    },
+  });
+  return Array.isArray(data?.items) ? data.items : [];
 }
 
 // ---------------------------------------------------------------------------

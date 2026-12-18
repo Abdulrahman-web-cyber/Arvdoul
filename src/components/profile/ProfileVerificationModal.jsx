@@ -14,10 +14,11 @@ import { logger as __log } from '../../utils/Logger.js';
 
 import { memo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { X, BadgeCheck, ShieldCheck, CheckCircle2, Clock, Sparkles, AlertCircle, Send, Loader2, Lock } from "lucide-react";
+import { X, BadgeCheck, ShieldCheck, CheckCircle2, Clock, Sparkles, AlertCircle, Send, Loader2, Lock, Upload, FileText, Trash2 } from "lucide-react";
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
 import { getUserService } from '../../services/userService';
+import { storageService } from '../../services/storageService.js';
 import { pickDisplayName, pickHandle } from '../../services/profileReadModel.js';
 import { CREATOR_VERIFICATION_REQUIREMENTS, getVerificationBadgeMeta } from '../../config/profileContracts.js';
 import { LEVEL_GATES, XP_RULES } from '../../shared/levelConfig.cjs';
@@ -51,6 +52,8 @@ export const ProfileVerificationModal = memo(({
   const [pendingApplication, setPendingApplication] = useState(null);
   const [loadingApp, setLoadingApp] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [verificationFile, setVerificationFile] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   // Load existing application if unverified and isOwner
   useEffect(() => {
@@ -127,6 +130,22 @@ export const ProfileVerificationModal = memo(({
       : []),
   ];
 
+  const handleVerificationFileChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Supporting document must be 10 MB or smaller.');
+      return;
+    }
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
+    if (file.type && !allowed.includes(file.type.toLowerCase())) {
+      toast.error('Please upload a JPG, PNG, WebP, or PDF document.');
+      return;
+    }
+    setVerificationFile(file);
+  };
+
   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (submitting) return;
@@ -137,9 +156,24 @@ export const ProfileVerificationModal = memo(({
     }
 
     setSubmitting(true);
+    setUploadProgress(0);
     const toastId = toast.loading('Submitting verification application...');
+    let uploadedDocPath = null;
 
     try {
+      if (verificationFile) {
+        const uploadRes = await storageService.uploadVerificationDocument(verificationFile, userId, {
+          onProgress: (pct) => {
+            const numeric = typeof pct === 'number' ? pct : Number(pct?.progress ?? 0);
+            setUploadProgress(Math.min(100, Math.max(0, Math.round(Number.isFinite(numeric) ? numeric : 0))));
+          },
+        });
+        uploadedDocPath = uploadRes?.storagePath || uploadRes?.path || null;
+        if (!uploadedDocPath) {
+          throw new Error('Could not upload verification document.');
+        }
+      }
+
       const userService = getUserService();
       const res = await userService.submitVerificationApplication(userId, {
         applicantName: pickDisplayName([profile.displayName, profile.name], { fallback: null }) || `user ${String(userId).slice(0, 6)}`,
@@ -147,6 +181,9 @@ export const ProfileVerificationModal = memo(({
         category,
         reason: statement.trim(),
         portfolioLink: portfolioLink.trim(),
+        verificationDocumentPath: uploadedDocPath,
+        verificationDocumentMime: verificationFile?.type || null,
+        verificationDocumentName: verificationFile?.name || null,
         followerCount,
         level: typeof profile.level === 'number' ? profile.level : 0,
       });
@@ -157,16 +194,25 @@ export const ProfileVerificationModal = memo(({
           status: 'pending',
           category,
           reason: statement.trim(),
+          verificationDocumentPath: uploadedDocPath,
           submittedAt: new Date()
         });
+        setVerificationFile(null);
         onVerificationSubmitted?.();
       } else {
+        if (uploadedDocPath) {
+          await storageService.rollbackUpload(uploadedDocPath).catch(() => {});
+        }
         toast.error(res.error || 'Failed to submit application', { id: toastId });
       }
     } catch (err) {
+      if (uploadedDocPath) {
+        await storageService.rollbackUpload(uploadedDocPath).catch(() => {});
+      }
       toast.error(err?.message || 'Failed to submit application', { id: toastId });
     } finally {
       setSubmitting(false);
+      setUploadProgress(0);
     }
   };
 
@@ -457,6 +503,60 @@ export const ProfileVerificationModal = memo(({
                           : "bg-white border-slate-200 text-slate-900 focus:border-purple-600"
                       )}
                     />
+                  </div>
+
+                  {/* Supporting Verification Document (Private bucket) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Supporting Document (Optional)
+                      </label>
+                      <span className="text-[10px] text-slate-400">
+                        Private · PDF/JPG/PNG/WebP · Max 10 MB
+                      </span>
+                    </div>
+                    {verificationFile ? (
+                      <div className={cn(
+                        "flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs",
+                        isDark ? "bg-slate-900 border-white/10 text-slate-200" : "bg-slate-50 border-slate-200 text-slate-700"
+                      )}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-purple-500 shrink-0" />
+                          <span className="truncate font-medium">{verificationFile.name}</span>
+                          {submitting && uploadProgress > 0 && (
+                            <span className="text-[10px] text-purple-400 shrink-0 tabular-nums">
+                              {uploadProgress}%
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => setVerificationFile(null)}
+                          className="p-1 text-slate-400 hover:text-red-500 transition cursor-pointer disabled:opacity-40"
+                          aria-label="Remove verification document"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className={cn(
+                        "flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed text-xs font-medium cursor-pointer transition",
+                        isDark
+                          ? "border-white/15 bg-white/[0.02] hover:bg-white/[0.05] text-slate-300"
+                          : "border-slate-300 bg-slate-50/70 hover:bg-slate-100 text-slate-600"
+                      )}>
+                        <Upload className="w-4 h-4 text-purple-500" />
+                        <span>Attach ID, press accreditation, or official proof</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          onChange={handleVerificationFileChange}
+                          disabled={submitting}
+                          className="sr-only"
+                        />
+                      </label>
+                    )}
                   </div>
 
                   <div className="pt-2 flex items-center gap-3">

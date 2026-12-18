@@ -29,6 +29,56 @@ export async function mediaUrlToFile(url, filename = `audio_${Date.now()}.wav`, 
 }
 
 export async function generateImageThumbnailBlob(file) {
+  if (!file) return null;
+  const encodeBitmapOrImg = (source) =>
+    new Promise((resolve) => {
+      const canvas = document.createElement('canvas');
+      const maxDim = 512;
+      let w = source.naturalWidth || source.width || maxDim;
+      let h = source.naturalHeight || source.height || maxDim;
+      if (w > h) {
+        h = Math.max(1, Math.round((h * maxDim) / w));
+        w = maxDim;
+      } else {
+        w = Math.max(1, Math.round((w * maxDim) / h));
+        h = maxDim;
+      }
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(source, 0, 0, w, h);
+      canvas.toBlob((blob) => resolve(blob || null), 'image/jpeg', 0.8);
+    });
+
+  if (typeof createImageBitmap === 'function') {
+    try {
+      let bitmap;
+      try {
+        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch {
+        bitmap = await createImageBitmap(file);
+      }
+      if (bitmap?.width && bitmap?.height) {
+        try {
+          const blob = await encodeBitmapOrImg(bitmap);
+          if (blob) return blob;
+        } finally {
+          bitmap.close?.();
+        }
+      } else {
+        bitmap?.close?.();
+      }
+    } catch {
+      /* fallback to Image element */
+    }
+  }
+
   return new Promise((resolve) => {
     let settled = false;
     const objectUrl = URL.createObjectURL(file);
@@ -41,38 +91,12 @@ export async function generateImageThumbnailBlob(file) {
     };
     const timer = setTimeout(() => finish(null), 2500);
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       clearTimeout(timer);
-      const canvas = document.createElement('canvas');
-      const maxDim = 512;
-      let w = img.width || maxDim;
-      let h = img.height || maxDim;
-      if (w > h) {
-        h = Math.max(1, Math.round((h * maxDim) / w));
-        w = maxDim;
-      } else {
-        w = Math.max(1, Math.round((w * maxDim) / h));
-        h = maxDim;
-      }
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        finish(null);
-        return;
-      }
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-      canvas.toBlob(
-        (blob) => {
-          finish(blob || null);
-        },
-        'image/jpeg',
-        0.8
-      );
+      const blob = await encodeBitmapOrImg(img);
       img.onload = null;
       img.onerror = null;
+      finish(blob);
     };
     img.onerror = () => {
       clearTimeout(timer);
@@ -213,10 +237,66 @@ export async function uploadComposerMedia(
   const validItems = allItems.filter((m) => m.file || m.url || m.preview);
   if (validItems.length === 0) return [];
 
-  let completed = 0;
   const total = validItems.length;
-  const results = new Array(validItems.length);
+  const itemProgress = new Array(total).fill(0);
+  const results = new Array(total);
   const failures = [];
+
+  const emitBatchAverage = () => {
+    if (!onBatchProgress) return;
+    const sum = itemProgress.reduce((acc, val) => acc + val, 0);
+    onBatchProgress(total > 0 ? Math.min(100, Math.round(sum / total)) : 100);
+  };
+
+  const resolveAndUploadThumb = async ({ item, fileToUpload, inferredType }) => {
+    const existingThumb =
+      typeof item.thumbnail === 'string' && item.thumbnail.startsWith('http')
+        ? item.thumbnail
+        : typeof item.thumbnailUrl === 'string' && item.thumbnailUrl.startsWith('http')
+        ? item.thumbnailUrl
+        : null;
+    if (existingThumb) return existingThumb;
+
+    let thumbFile = item.thumbnailFile || null;
+    if (!thumbFile) {
+      const localThumbUrl =
+        typeof item.thumbnail === 'string' && (item.thumbnail.startsWith('blob:') || item.thumbnail.startsWith('data:'))
+          ? item.thumbnail
+          : typeof item.thumbnailUrl === 'string' && (item.thumbnailUrl.startsWith('blob:') || item.thumbnailUrl.startsWith('data:'))
+          ? item.thumbnailUrl
+          : null;
+      if (localThumbUrl) {
+        try {
+          thumbFile = await mediaUrlToFile(localThumbUrl, `thumb_${item.id || Date.now()}.jpg`, 'image/jpeg');
+        } catch (thumbDecodeErr) {
+          __log.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
+        }
+      }
+    }
+    if (!thumbFile && fileToUpload && inferredType === 'video') {
+      const thumbBlob = await generateVideoThumbnailBlob(fileToUpload);
+      if (thumbBlob) {
+        thumbFile = new File([thumbBlob], `thumb_${item.id || Date.now()}.jpg`, {
+          type: 'image/jpeg',
+        });
+      }
+    }
+    if (!thumbFile) return null;
+    try {
+      const uploadedThumb = await uploadSingleMediaAsset({
+        file: thumbFile,
+        folder: 'posts',
+        uid,
+        signal,
+        visibility,
+        storageService: service,
+      });
+      return uploadedThumb.downloadURL;
+    } catch (thumbErr) {
+      __log.warn('[postMediaPipeline] Thumbnail upload failed:', thumbErr?.message);
+      return null;
+    }
+  };
 
   const processItem = async (item, index) => {
     if (signal?.aborted) throw new Error('Upload cancelled');
@@ -246,74 +326,59 @@ export async function uploadComposerMedia(
         }
       }
 
+      const inferredType =
+        item.type ||
+        (item.file?.type?.startsWith('video/')
+          ? 'video'
+          : item.file?.type?.startsWith('audio/')
+          ? 'audio'
+          : 'image');
+
       let fileToUpload = item.file || null;
       if (!fileToUpload && !existingUrl) {
         const candidate = item.url || item.preview || '';
         if (candidate.startsWith('blob:') || candidate.startsWith('data:')) {
           fileToUpload = await mediaUrlToFile(
             candidate,
-            item.name || `${item.type || 'media'}_${Date.now()}`,
-            item.type === 'audio' ? 'audio/wav' : undefined
+            item.name || `${inferredType || 'media'}_${Date.now()}`,
+            inferredType === 'audio' ? 'audio/wav' : undefined
           );
         }
       }
 
       if (existingUrl) {
-        let thumbUrl =
-          typeof item.thumbnail === 'string' && item.thumbnail.startsWith('http')
-            ? item.thumbnail
-            : typeof item.thumbnailUrl === 'string' && item.thumbnailUrl.startsWith('http')
-            ? item.thumbnailUrl
-            : null;
-        if (!thumbUrl) {
-          let thumbFile = item.thumbnailFile || null;
-          if (!thumbFile) {
-            const localThumbUrl =
-              typeof item.thumbnail === 'string' && (item.thumbnail.startsWith('blob:') || item.thumbnail.startsWith('data:'))
-                ? item.thumbnail
-                : typeof item.thumbnailUrl === 'string' && (item.thumbnailUrl.startsWith('blob:') || item.thumbnailUrl.startsWith('data:'))
-                ? item.thumbnailUrl
-                : null;
-            if (localThumbUrl) {
-              try {
-                thumbFile = await mediaUrlToFile(localThumbUrl, `thumb_${item.id || Date.now()}.jpg`, 'image/jpeg');
-              } catch (thumbDecodeErr) {
-                __log.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
-              }
-            }
-          }
-          if (!thumbFile && fileToUpload && item.type === 'video') {
-            const thumbBlob = await generateVideoThumbnailBlob(fileToUpload);
-            if (thumbBlob) {
-              thumbFile = new File([thumbBlob], `thumb_${item.id || Date.now()}.jpg`, {
-                type: 'image/jpeg',
-              });
-            }
-          }
-          if (thumbFile) {
-            const uploadedThumb = await uploadSingleMediaAsset({
-              file: thumbFile,
-              folder: 'posts',
-              uid,
-              signal,
-              visibility,
-              storageService: service,
-            });
-            thumbUrl = uploadedThumb.downloadURL;
-          }
-        }
+        const needsCustomThumb =
+          Boolean(item.thumbnailFile) ||
+          Boolean(
+            typeof item.thumbnail === 'string' &&
+              (item.thumbnail.startsWith('blob:') || item.thumbnail.startsWith('data:') || item.thumbnail.startsWith('http'))
+          ) ||
+          Boolean(
+            typeof item.thumbnailUrl === 'string' &&
+              (item.thumbnailUrl.startsWith('blob:') || item.thumbnailUrl.startsWith('data:') || item.thumbnailUrl.startsWith('http'))
+          ) ||
+          inferredType === 'video';
+
+        const thumbUrl = needsCustomThumb
+          ? await resolveAndUploadThumb({
+              item,
+              fileToUpload,
+              inferredType,
+            })
+          : existingUrl;
+
         results[index] = {
           url: existingUrl,
           storagePath: existingStoragePath || extractStoragePathFromUrl(existingUrl),
           thumbnail: thumbUrl,
-          type: item.type || 'image',
+          type: inferredType,
           name: item.name || '',
           alt: item.alt || '',
           duration: item.duration || 0,
         };
+        itemProgress[index] = 100;
         onItemUploaded?.(item.id, results[index]);
-        completed += 1;
-        onBatchProgress?.((completed / total) * 100);
+        emitBatchAverage();
         return;
       }
 
@@ -321,79 +386,28 @@ export async function uploadComposerMedia(
         throw new Error(`Could not upload "${item.name || 'media'}"`);
       }
 
-      const inferredType =
-        item.type ||
-        (fileToUpload.type?.startsWith('video/')
-          ? 'video'
-          : fileToUpload.type?.startsWith('audio/')
-          ? 'audio'
-          : 'image');
-
-      const uploadRes = await uploadSingleMediaAsset({
-        file: fileToUpload,
-        folder: inferredType === 'video' ? 'videos' : 'posts',
-        uid,
-        signal,
-        visibility,
-        storageService: service,
-        onProgress: (percent) => onItemProgress?.(item.id, percent),
-      });
-
-      let thumbUrl =
-        typeof item.thumbnail === 'string' && item.thumbnail.startsWith('http')
-          ? item.thumbnail
-          : typeof item.thumbnailUrl === 'string' && item.thumbnailUrl.startsWith('http')
-          ? item.thumbnailUrl
-          : null;
-
-      if (!thumbUrl) {
-        let thumbFile = item.thumbnailFile || null;
-        if (!thumbFile) {
-          const localThumbUrl =
-            typeof item.thumbnail === 'string' && (item.thumbnail.startsWith('blob:') || item.thumbnail.startsWith('data:'))
-              ? item.thumbnail
-              : typeof item.thumbnailUrl === 'string' && (item.thumbnailUrl.startsWith('blob:') || item.thumbnailUrl.startsWith('data:'))
-              ? item.thumbnailUrl
-              : null;
-          if (localThumbUrl) {
-            try {
-              thumbFile = await mediaUrlToFile(localThumbUrl, `thumb_${item.id || Date.now()}.jpg`, 'image/jpeg');
-            } catch (thumbDecodeErr) {
-              __log.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
-            }
-          }
-        }
-        if (!thumbFile) {
-          let thumbBlob = null;
-          if (inferredType === 'image') thumbBlob = await generateImageThumbnailBlob(fileToUpload);
-          else if (inferredType === 'video') thumbBlob = await generateVideoThumbnailBlob(fileToUpload);
-          if (thumbBlob) {
-            thumbFile = new File([thumbBlob], `thumb_${item.id || Date.now()}.jpg`, {
-              type: 'image/jpeg',
-            });
-          }
-        }
-        if (thumbFile) {
-          try {
-            const uploadedThumb = await uploadSingleMediaAsset({
-              file: thumbFile,
-              folder: 'posts',
-              uid,
-              signal,
-              visibility,
-              storageService: service,
-            });
-            thumbUrl = uploadedThumb.downloadURL;
-          } catch (thumbErr) {
-            __log.warn('[postMediaPipeline] Thumbnail upload failed:', thumbErr?.message);
-          }
-        }
-      }
+      const [uploadRes, thumbUrl] = await Promise.all([
+        uploadSingleMediaAsset({
+          file: fileToUpload,
+          folder: inferredType === 'video' ? 'videos' : 'posts',
+          uid,
+          signal,
+          visibility,
+          storageService: service,
+          onProgress: (percent) => {
+            const safePct = Math.max(itemProgress[index], Math.min(99, Math.round(Number(percent) || 0)));
+            itemProgress[index] = safePct;
+            onItemProgress?.(item.id, safePct);
+            emitBatchAverage();
+          },
+        }),
+        resolveAndUploadThumb({ item, fileToUpload, inferredType }),
+      ]);
 
       results[index] = {
         url: uploadRes.downloadURL,
         storagePath: uploadRes.storagePath,
-        thumbnail: thumbUrl,
+        thumbnail: thumbUrl || uploadRes.downloadURL,
         type: inferredType,
         name: item.name || fileToUpload.name || '',
         alt: item.alt || '',
@@ -401,17 +415,18 @@ export async function uploadComposerMedia(
       };
       // Hand the durable URL back to the composer so a failed publish that is
       // retried does not re-upload (and re-bill) the same asset.
+      itemProgress[index] = 100;
+      onItemProgress?.(item.id, 100);
       onItemUploaded?.(item.id, results[index]);
-      completed += 1;
-      onBatchProgress?.((completed / total) * 100);
+      emitBatchAverage();
     } catch (err) {
       failures.push(err?.message || 'Media upload failed');
       throw err;
     }
   };
 
-  for (let i = 0; i < validItems.length; i += 3) {
-    const chunk = validItems.slice(i, i + 3);
+  for (let i = 0; i < validItems.length; i += 4) {
+    const chunk = validItems.slice(i, i + 4);
     await Promise.all(
       chunk.map((item, offset) =>
         processItem(item, i + offset).catch((err) => {

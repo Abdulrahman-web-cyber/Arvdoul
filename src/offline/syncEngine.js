@@ -166,6 +166,14 @@ registerSyncHandler('user.unfollow', async (payload) => {
   return getUserService().unfollowUser(payload.followerId, payload.followingId);
 });
 
+registerSyncHandler('user.cancelFollowRequest', async (payload) => {
+  const { getUserService } = await import('../services/userService');
+  return getUserService().cancelFollowRequest(
+    payload.followerId || payload.fromUserId,
+    payload.followingId || payload.toUserId
+  );
+});
+
 registerSyncHandler('message.send', async (payload) => {
   const { default: messagesService } = await import('../services/messagesService');
   return messagesService.sendMessage(payload.conversationId, payload.message, payload.options || {});

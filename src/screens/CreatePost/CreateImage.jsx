@@ -40,14 +40,19 @@ import {
   extractStoragePathFromUrl,
   registerInFlightMediaUpload,
 } from './postMediaPipeline.js';
-import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
+import {
+  isSupportedImageFile,
+  isSupportedImageFileAsync,
+  normalizeImageFile,
+  normalizeImageFileWithMagic,
+} from '../../utils/imageUploadUtils.js';
 
 const ImageEditor = lazy(() => import('./ImageEditor'));
 const Collage = lazy(() => import('../../components/Shared/Collage'));
 
 const MAX_IMAGES = MEDIA_LIMITS.maxImages;
 const MAX_IMAGE_SIZE_BYTES = MEDIA_LIMITS.maxImageSizeMB * 1024 * 1024;
-const UPLOAD_CONCURRENCY = 3;
+const UPLOAD_CONCURRENCY = 4;
 const MAX_RETRIES = 3;
 const UPLOAD_TIMEOUT_MS = 90000;
 
@@ -96,6 +101,7 @@ class UploadManager {
     this.maxRetries = options.maxRetries || MAX_RETRIES;
     this.storage = options.storage || getStorageService();
     this.resolveUid = options.resolveUid || null;
+    this.resolveVisibility = options.resolveVisibility || null;
     this.onStateChange = options.onStateChange || null;
     this.onComplete = options.onComplete || null;
     this.onError = options.onError || null;
@@ -155,17 +161,19 @@ class UploadManager {
     this._abortControllers.set(item.id, controller);
 
     let uploadTimeout = null;
-    let fallbackTimeout = null;
     let timedOut = false;
 
     try {
-      const authService = getAuthService();
-      const auth = await authService.initialize().catch(() => null);
-      const currentUid =
-        auth?.currentUser?.uid ||
-        authService?.getCurrentUser?.()?.uid ||
-        authService?.auth?.currentUser?.uid ||
-        this.resolveUid?.();
+      let currentUid = this.resolveUid?.() || null;
+      if (!currentUid) {
+        const authService = getAuthService();
+        const auth = await authService.initialize().catch(() => null);
+        currentUid =
+          auth?.currentUser?.uid ||
+          authService?.getCurrentUser?.()?.uid ||
+          authService?.auth?.currentUser?.uid ||
+          null;
+      }
 
       if (!currentUid) {
         throw new Error('Please sign in to upload images');
@@ -175,17 +183,7 @@ class UploadManager {
         throw new DOMException('Upload cancelled', 'AbortError');
       }
 
-      this._updateState(item.id, UPLOAD_STATES.PREPARING, 2);
-      this._updateState(item.id, UPLOAD_STATES.UPLOADING, 6);
-
-      fallbackTimeout = setTimeout(() => {
-        if (!controller.signal.aborted && !this._destroyed) {
-          const cur = this.active.get(item.id)?._lastProgress ?? 0;
-          if (cur < 10) {
-            this._updateState(item.id, UPLOAD_STATES.UPLOADING, 10);
-          }
-        }
-      }, 900);
+      this._updateState(item.id, UPLOAD_STATES.PREPARING, 0);
 
       const safeName = String(item.file.name || 'image.jpg').replace(/[^\w.-]/g, '_');
       const path = `posts/${currentUid}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
@@ -201,16 +199,26 @@ class UploadManager {
       const storagePromise = this.storage.uploadFileWithProgress(item.file, path, {
         onProgress: (progressData) => {
           if (controller.signal.aborted || this._destroyed) return;
-          const pct = Math.round(progressData?.progress ?? progressData?.percent ?? 0);
-          const mapped = Math.min(95, Math.max(6, pct));
-          clearTimeout(fallbackTimeout);
-          const current = this.active.get(item.id)?._lastProgress ?? 0;
-          if (mapped > current || mapped === 100) {
-            this._updateState(item.id, UPLOAD_STATES.UPLOADING, mapped);
+          const pct = Math.max(0, Math.min(99, Math.round(progressData?.progress ?? progressData?.percent ?? 0)));
+          const phase = progressData?.phase || 'uploading';
+          const mappedState =
+            phase === 'preparing'
+              ? UPLOAD_STATES.PREPARING
+              : phase === 'confirming' || phase === 'verifying'
+              ? UPLOAD_STATES.VERIFYING
+              : UPLOAD_STATES.UPLOADING;
+          const entry = this.active.get(item.id);
+          const current = entry?._lastProgress ?? 0;
+          const prevState = entry?._lastState;
+          if (pct > current || mappedState !== prevState) {
+            if (entry) entry._lastState = mappedState;
+            this._updateState(item.id, mappedState, Math.max(current, pct));
           }
         },
         signal: controller.signal,
         userId: currentUid,
+        allowedTypes: 'IMAGES',
+        visibility: this.resolveVisibility?.() || 'public',
         maxSize: MAX_IMAGE_SIZE_BYTES,
         metadata: { source: 'CreateImage' },
       });
@@ -235,7 +243,6 @@ class UploadManager {
         throw new DOMException('Upload cancelled', 'AbortError');
       }
 
-      this._updateState(item.id, UPLOAD_STATES.VERIFYING, 96);
       this._updateState(item.id, UPLOAD_STATES.COMPLETE, 100);
       this.completed.add(item.id);
       this.active.delete(item.id);
@@ -295,7 +302,6 @@ class UploadManager {
       }
     } finally {
       clearTimeout(uploadTimeout);
-      clearTimeout(fallbackTimeout);
       this._process();
     }
   }
@@ -381,6 +387,7 @@ function useUploadManager(options = {}) {
     managerRef.current = new UploadManager({
       storage: options.storage,
       resolveUid: () => callbacksRef.current.resolveUid?.(),
+      resolveVisibility: () => callbacksRef.current.resolveVisibility?.(),
       onStateChange: (id, data) => callbacksRef.current.onStateChange?.(id, data),
       onComplete: (id, data) => callbacksRef.current.onComplete?.(id, data),
       onError: (id, error) => callbacksRef.current.onError?.(id, error),
@@ -1348,6 +1355,14 @@ export default function CreateImage() {
   const sessionUploadedPathsRef = useRef(new Set());
   const mediaItemsRef = useRef(mediaItems);
   mediaItemsRef.current = mediaItems;
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const resolveLiveUid = useCallback(() => {
     try {
@@ -1363,6 +1378,7 @@ export default function CreateImage() {
   }, [user?.uid]);
 
   const activeUid = resolveLiveUid();
+  const resolveVisibility = useCallback(() => state?.visibility || 'public', [state?.visibility]);
 
   // Keep READY state synced when photos exist or caption has text
   useEffect(() => {
@@ -1417,6 +1433,7 @@ export default function CreateImage() {
   const { uploadManager } = useUploadManager({
     storage,
     resolveUid: resolveLiveUid,
+    resolveVisibility,
     onStateChange: handleStateChange,
     onComplete: handleComplete,
     onError: handleError,
@@ -1463,14 +1480,30 @@ export default function CreateImage() {
     }
   }, [dbRef, resolveLiveUid]);
 
+  // Keyed only on upload-eligible item transitions so live progress ticks never re-trigger queue scanning
+  const pendingUploadTrigger = useMemo(
+    () =>
+      mediaItems
+        .filter(
+          (m) =>
+            m.file &&
+            !isMediaReady(m) &&
+            (m.state === UPLOAD_STATES.QUEUED || m.state === UPLOAD_STATES.ERROR)
+        )
+        .map((m) => `${m.id}:${m.state}:${m.retryCount || 0}`)
+        .join('|'),
+    [mediaItems]
+  );
+
   // Process queue (UID-scoped IDB when offline, Storage UploadManager when online)
   const processUploadQueue = useCallback(async () => {
     const uid = resolveLiveUid();
-    if (!uid) return;
+    if (!uid || !pendingUploadTrigger) return;
+    const currentItems = mediaItemsRef.current || [];
 
     if (isOffline) {
       if (!dbRef?.current) return;
-      const itemsToQueue = mediaItems.filter(
+      const itemsToQueue = currentItems.filter(
         (m) =>
           m.file &&
           !isMediaReady(m) &&
@@ -1502,7 +1535,7 @@ export default function CreateImage() {
     }
 
     if (!storageReady) return;
-    const pending = mediaItems.filter(
+    const pending = currentItems.filter(
       (m) =>
         m.file &&
         !isMediaReady(m) &&
@@ -1512,7 +1545,7 @@ export default function CreateImage() {
       uploadManager.enqueue(pending);
     }
   }, [
-    mediaItems,
+    pendingUploadTrigger,
     isOffline,
     storageReady,
     dbRef,
@@ -1594,6 +1627,61 @@ export default function CreateImage() {
     }
   }, [mediaItems, selectedId]);
 
+  const probeDimensionsInBackground = useCallback(
+    async (item) => {
+      let width = 0;
+      let height = 0;
+      if (typeof createImageBitmap === 'function' && item?.file) {
+        try {
+          const bitmap = await createImageBitmap(item.file);
+          width = bitmap.width || 0;
+          height = bitmap.height || 0;
+          bitmap.close?.();
+        } catch {
+          /* fallback to Image probe below */
+        }
+      }
+      if ((!width || !height) && item?.preview) {
+        try {
+          const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            let settled = false;
+            const timer = setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                reject(new Error('Image probe timed out'));
+              }
+            }, 5000);
+            el.onload = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve(el);
+            };
+            el.onerror = (e) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              reject(e);
+            };
+            el.src = item.preview;
+          });
+          width = img.naturalWidth || img.width || 0;
+          height = img.naturalHeight || img.height || 0;
+        } catch (err) {
+          __log.warn('[CreateImage] Dimension probe failed:', err?.message);
+        }
+      }
+      if (width > 0 && height > 0 && isMountedRef.current) {
+        dispatch({
+          type: 'UPDATE_MEDIA_PROGRESS',
+          payload: { id: item.id, updates: { width, height } },
+        });
+      }
+    },
+    [dispatch]
+  );
+
   const handleFiles = useCallback(
     async (files) => {
       const remaining = MAX_IMAGES - mediaItems.length;
@@ -1617,86 +1705,53 @@ export default function CreateImage() {
         return;
       }
 
-      const newItems = [];
       const fileArray = Array.from(files || []).slice(0, remaining);
-      for (const rawFile of fileArray) {
-        if (!isSupportedImageFile(rawFile)) {
-          toast.error(`${rawFile?.name || 'File'} is not a supported image format`);
-          continue;
-        }
-        const file = normalizeImageFile(rawFile);
-        if (file.size > MAX_IMAGE_SIZE_BYTES * 2.5) {
-          toast.error(`${file.name} is too large to process in the browser`);
-          continue;
-        }
-        const preview = URL.createObjectURL(file);
-        objectUrlsRef.current.push(preview);
-        const item = {
-          id: generateUUID(),
-          file,
-          preview,
-          url: null,
-          storagePath: null,
-          state: UPLOAD_STATES.QUEUED,
-          progress: 0,
-          retryCount: 0,
-          error: null,
-          width: 0,
-          height: 0,
-          size: file.size,
-          name: file.name,
-          type: 'image',
-          alt: '',
-          edited: false,
-        };
-        try {
-          const img = await new Promise((resolve, reject) => {
-            const el = new Image();
-            let settled = false;
-            const timer = setTimeout(() => {
-              if (!settled) {
-                settled = true;
-                reject(new Error('Image probe timed out'));
-              }
-            }, 5000);
-            el.onload = () => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timer);
-              resolve(el);
-            };
-            el.onerror = (e) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timer);
-              reject(e);
-            };
-            el.src = preview;
-          });
-          item.width = img.naturalWidth || img.width;
-          item.height = img.naturalHeight || img.height;
-        } catch (err) {
-          if (typeof createImageBitmap === 'function') {
-            try {
-              const bitmap = await createImageBitmap(file);
-              item.width = bitmap.width;
-              item.height = bitmap.height;
-              bitmap.close?.();
-            } catch (bitmapErr) {
-              __log.warn('[CreateImage] Dimension probe failed:', bitmapErr?.message || err?.message);
-            }
-          } else {
-            __log.warn('[CreateImage] Dimension probe failed:', err?.message);
+      const preparedItems = await Promise.all(
+        fileArray.map(async (rawFile) => {
+          const supported =
+            isSupportedImageFile(rawFile) || (await isSupportedImageFileAsync(rawFile).catch(() => false));
+          if (!supported) {
+            toast.error(`${rawFile?.name || 'File'} is not a supported image format`);
+            return null;
           }
-        }
-        newItems.push(item);
-      }
+          const file = await normalizeImageFileWithMagic(rawFile).catch(() => normalizeImageFile(rawFile));
+          if (file.size > MAX_IMAGE_SIZE_BYTES * 2.5) {
+            toast.error(`${file.name} is too large to process in the browser`);
+            return null;
+          }
+          const preview = URL.createObjectURL(file);
+          objectUrlsRef.current.push(preview);
+          return {
+            id: generateUUID(),
+            file,
+            preview,
+            url: null,
+            storagePath: null,
+            state: UPLOAD_STATES.QUEUED,
+            progress: 0,
+            retryCount: 0,
+            error: null,
+            width: 0,
+            height: 0,
+            size: file.size,
+            name: file.name,
+            type: 'image',
+            alt: '',
+            edited: false,
+          };
+        })
+      );
 
+      const newItems = preparedItems.filter(Boolean);
       if (newItems.length === 0) return;
+      // Dispatch immediately so preview + network upload begin right away without waiting for full-res decode
       dispatch({ type: 'ADD_MEDIA_ITEMS', payload: newItems });
       if (!selectedId) setSelectedId(newItems[0].id);
+      newItems.forEach((item) => {
+        probeDimensionsInBackground(item);
+      });
     },
-    [mediaItems.length, storageReady, storage, resolveLiveUid, dispatch, selectedId]
+    [mediaItems.length, storageReady, storage, resolveLiveUid, dispatch, selectedId, probeDimensionsInBackground]
   );
 
   const handleFileInputChange = useCallback(
@@ -1775,13 +1830,23 @@ export default function CreateImage() {
   }, []);
 
   const handleEditSave = useCallback(
-    (updatedData) => {
+    async (updatedData) => {
       if (!editingId) return;
       const item = mediaItems.find((m) => m.id === editingId);
       if (!item) return;
 
       const { blob: _blob, url: editedObjectUrl, ...cleanUpdates } = updatedData || {};
-      const nextFile = cleanUpdates.file ? normalizeImageFile(cleanUpdates.file) : null;
+      const editedSourceFile =
+        cleanUpdates.file ||
+        (_blob
+          ? new File([_blob], item.name || 'edited-image.jpg', {
+              type: _blob.type || 'image/jpeg',
+              lastModified: Date.now(),
+            })
+          : null);
+      const nextFile = editedSourceFile
+        ? await normalizeImageFileWithMagic(editedSourceFile).catch(() => normalizeImageFile(editedSourceFile))
+        : null;
 
       if (item.preview && item.preview.startsWith('blob:') && item.preview !== editedObjectUrl) {
         URL.revokeObjectURL(item.preview);

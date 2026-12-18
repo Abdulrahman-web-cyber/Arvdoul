@@ -1419,9 +1419,14 @@ class UltimateSearchService {
         return count;
       };
 
+      await hydrateMissingProfileInfo(Array.from(docMap.values()));
+
       let scan = null;
       if (countMatched() < limitCount) {
         scan = await scanDirectoryPage(globalNextCursor || null);
+        if (scan?.docs?.length) {
+          await hydrateMissingProfileInfo(scan.docs);
+        }
       }
 
       // Sweep deeper directory pages when indexed queries + first scan page did
@@ -1434,6 +1439,9 @@ class UltimateSearchService {
             scan.lastId,
             Math.max(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES - 1)
           );
+          if (more?.docs?.length) {
+            await hydrateMissingProfileInfo(more.docs);
+          }
           effectiveScan = {
             docs: [...(scan.docs || []), ...(more.docs || [])],
             size: more.size,

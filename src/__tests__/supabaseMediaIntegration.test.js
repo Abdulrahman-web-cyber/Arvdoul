@@ -379,6 +379,120 @@ describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
     await supabaseMediaClient.purgeOfflineMediaQueueForOwner('u2');
   });
 
+  test('POST /api/media/confirm resolves private signed URL in one roundtrip and uploadMediaToSupabase keeps progress < 100 until confirm finishes', async () => {
+    const app = express();
+    app.use(express.json());
+    const verifyTokenClaims = async (tok) => (tok === 'valid-u1' ? { uid: 'u1', email_verified: true } : null);
+    const storageClient = makeMockStorageClient({ existing: new Set(['stories/u1/vibe.jpg']) });
+    const calledRoutes = [];
+    app.use((req, _res, next) => {
+      calledRoutes.push(`${req.method} ${req.path}`);
+      next();
+    });
+    app.use('/api/media', mediaRoutes.createMediaRouter({ verifyTokenClaims, storageClient }));
+    app.put('/mock-signed-put', (_req, res) => res.status(200).send('ok'));
+
+    const server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const prevWindow = globalThis.window;
+    const prevFetch = globalThis.fetch;
+    try {
+      const confirmRes = await fetch(`${baseUrl}/api/media/confirm`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer valid-u1',
+        },
+        body: JSON.stringify({
+          path: 'stories/u1/vibe.jpg',
+          mimeType: 'image/jpeg',
+          fileSize: 64,
+          returnSignedUrl: true,
+        }),
+      });
+      const confirmJson = await confirmRes.json();
+      expect(confirmRes.status).toBe(200);
+      expect(confirmJson.isPublic).toBe(false);
+      expect(confirmJson.signedUrl).toContain('dl-tok');
+      expect(confirmJson.url).toBe(confirmJson.signedUrl);
+
+      calledRoutes.length = 0;
+      const progressEvents = [];
+      let confirmObserved = false;
+
+      globalThis.window = {
+        _arvdoul_auth: {
+          currentUser: { uid: 'u1', getIdToken: async () => 'valid-u1' },
+        },
+      };
+      globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        if (u.startsWith('/api/media/')) {
+          if (u === '/api/media/upload-url') {
+            return {
+              ok: true,
+              status: 200,
+              headers: { get: () => 'application/json' },
+              text: async () =>
+                JSON.stringify({
+                  success: true,
+                  signedUploadUrl: `${baseUrl}/mock-signed-put`,
+                  bucket: 'stories',
+                  objectKey: 'u1/vibe.jpg',
+                  path: 'stories/u1/vibe.jpg',
+                  isPublic: false,
+                  publicUrl: null,
+                }),
+            };
+          }
+          if (u === '/api/media/confirm') {
+            // Confirm that progress has NOT jumped to 100 before /confirm returns
+            expect(progressEvents.every((e) => e.progress < 100 && e.state !== 'success')).toBe(true);
+            confirmObserved = true;
+            return {
+              ok: true,
+              status: 200,
+              headers: { get: () => 'application/json' },
+              text: async () =>
+                JSON.stringify({
+                  success: true,
+                  path: 'stories/u1/vibe.jpg',
+                  isPublic: false,
+                  signedUrl: 'https://example.supabase.co/storage/v1/object/sign/stories/u1/vibe.jpg?token=one-trip',
+                  url: 'https://example.supabase.co/storage/v1/object/sign/stories/u1/vibe.jpg?token=one-trip',
+                  expiresAt: Date.now() + 900_000,
+                }),
+            };
+          }
+        }
+        return prevFetch(url, init);
+      };
+
+      const fakeFile = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], { type: 'image/jpeg' });
+      const uploadRes = await supabaseMediaClient.uploadMediaToSupabase(fakeFile, 'stories/u1/vibe.jpg', {
+        maxRetries: 1,
+        onProgress: (snap) => progressEvents.push(snap),
+      });
+
+      expect(confirmObserved).toBe(true);
+      expect(uploadRes.downloadURL).toContain('token=one-trip');
+      // Only 1 confirm call resolved the private signed URL; zero extra /api/media/signed-url calls
+      expect(progressEvents.map((e) => e.phase)).toEqual(['authorizing', 'confirming', 'completed']);
+      expect(progressEvents.map((e) => e.progress)).toEqual([4, 93, 100]);
+      expect(progressEvents[progressEvents.length - 1].state).toBe('success');
+      for (let i = 1; i < progressEvents.length; i += 1) {
+        expect(progressEvents[i].progress).toBeGreaterThanOrEqual(progressEvents[i - 1].progress);
+      }
+    } finally {
+      globalThis.window = prevWindow;
+      globalThis.fetch = prevFetch;
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   test('Supabase secret key is never embedded in client, server source, or .env.example', () => {
     const root = process.cwd();
     const targets = [

@@ -83,6 +83,25 @@ async function parseJsonSafe(res) {
 
 export function createSupabaseStorageClient(configOverride = null) {
   const getConfig = () => configOverride || getSupabaseConfig();
+  const loggedPostgrestIssues = new Set();
+  let mediaAssetsDeniedUntil = 0;
+
+  function warnPostgrestIssueOnce(operation, status, code, detail = {}) {
+    if (status === 403 && code === '42501') {
+      mediaAssetsDeniedUntil = Date.now() + 60_000;
+    }
+    const key = `${operation}:${status}:${code || 'unknown'}`;
+    if (loggedPostgrestIssues.has(key)) return;
+    loggedPostgrestIssues.add(key);
+    console.warn(`[supabaseStorage] ${operation} rejected`, {
+      status,
+      code: code || null,
+      ...detail,
+      ...(status === 403 && code === '42501'
+        ? { hint: 'Apply supabase/migrations/20261218000001_grant_service_role_table_privileges.sql in Supabase SQL Editor' }
+        : {}),
+    });
+  }
 
   function assertConfigured() {
     const cfg = getConfig();
@@ -120,7 +139,6 @@ export function createSupabaseStorageClient(configOverride = null) {
     async objectExists(bucket, objectKey) {
       const cfg = assertConfigured();
       const encoded = encodeObjectPath(bucket, objectKey);
-      // Use signed-url probe or authenticated HEAD to verify existence accurately
       const res = await fetch(`${cfg.url}/storage/v1/object/${encoded}`, {
         method: 'HEAD',
         headers: authHeaders(cfg),
@@ -250,5 +268,181 @@ export function createSupabaseStorageClient(configOverride = null) {
       }
       return Array.isArray(data) ? data : [];
     },
+
+    async upsertMediaAsset({
+      firebaseUid,
+      bucketId,
+      objectKey,
+      entityId = null,
+      visibility = 'public',
+      mimeType = null,
+      byteSize = null,
+      status = 'pending_upload',
+    }) {
+      const cfg = getConfig();
+      if (!cfg.configured || !firebaseUid || !bucketId || !objectKey) return null;
+      if (Date.now() < mediaAssetsDeniedUntil) return null;
+      const entityType = BUCKET_TO_ENTITY_TYPE[bucketId] || 'user_doc';
+      const expiresAt = bucketId === 'temp' ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : null;
+      try {
+        const res = await fetch(`${cfg.url}/rest/v1/media_assets?on_conflict=bucket_id,object_key`, {
+          method: 'POST',
+          headers: authHeaders(cfg, {
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=representation',
+          }),
+          body: JSON.stringify({
+            firebase_uid: String(firebaseUid),
+            bucket_id: String(bucketId),
+            object_key: String(objectKey),
+            entity_type: entityType,
+            entity_id: entityId ? String(entityId).slice(0, 128) : null,
+            visibility: String(visibility || 'public').toLowerCase(),
+            mime_type: mimeType ? String(mimeType).slice(0, 128) : null,
+            byte_size: Number.isFinite(Number(byteSize)) ? Number(byteSize) : null,
+            status: String(status || 'pending_upload'),
+            expires_at: expiresAt,
+          }),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null);
+          warnPostgrestIssueOnce('upsertMediaAsset', res.status, errBody?.code, { bucketId });
+          return null;
+        }
+        const rows = await res.json().catch(() => null);
+        return Array.isArray(rows) ? rows[0] || null : rows;
+      } catch {
+        return null;
+      }
+    },
+
+    async getMediaAsset(bucketId, objectKey) {
+      const cfg = getConfig();
+      if (!cfg.configured || !bucketId || !objectKey) return null;
+      if (Date.now() < mediaAssetsDeniedUntil) return null;
+      try {
+        const qs = new URLSearchParams({
+          bucket_id: `eq.${bucketId}`,
+          object_key: `eq.${objectKey}`,
+          select: 'id,firebase_uid,bucket_id,object_key,entity_type,entity_id,visibility,status,mime_type,byte_size,deleted_at',
+          limit: '1',
+        });
+        const res = await fetch(`${cfg.url}/rest/v1/media_assets?${qs.toString()}`, {
+          method: 'GET',
+          headers: authHeaders(cfg),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null);
+          warnPostgrestIssueOnce('getMediaAsset', res.status, errBody?.code, { bucketId });
+          return null;
+        }
+        const rows = await res.json().catch(() => null);
+        return Array.isArray(rows) ? rows[0] || null : null;
+      } catch {
+        return null;
+      }
+    },
+
+    async confirmMediaAsset({
+      firebaseUid,
+      bucketId,
+      objectKey,
+      mimeType = null,
+      byteSize = null,
+      visibility = 'public',
+      entityId = null,
+    }) {
+      return this.upsertMediaAsset({
+        firebaseUid,
+        bucketId,
+        objectKey,
+        mimeType,
+        byteSize,
+        visibility,
+        entityId,
+        status: 'active',
+      });
+    },
+
+    async markMediaAssetDeleted(bucketId, objectKey, nextStatus = 'deleted') {
+      const cfg = getConfig();
+      if (!cfg.configured || !bucketId || !objectKey) return false;
+      try {
+        const qs = new URLSearchParams({
+          bucket_id: `eq.${bucketId}`,
+          object_key: `eq.${objectKey}`,
+        });
+        const res = await fetch(`${cfg.url}/rest/v1/media_assets?${qs.toString()}`, {
+          method: 'PATCH',
+          headers: authHeaders(cfg, { 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            status: String(nextStatus || 'deleted'),
+            deleted_at: new Date().toISOString(),
+          }),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null);
+          warnPostgrestIssueOnce('markMediaAssetDeleted', res.status, errBody?.code, { bucketId });
+        }
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+
+    async enqueueOutboxEvent({ eventId, aggregateType, aggregateId, eventType, payload = {} }) {
+      const cfg = getConfig();
+      if (!cfg.configured || !eventId || !eventType) return false;
+      try {
+        const res = await fetch(`${cfg.url}/rest/v1/cross_backend_outbox?on_conflict=event_id`, {
+          method: 'POST',
+          headers: authHeaders(cfg, {
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=ignore-duplicates',
+          }),
+          body: JSON.stringify({
+            event_id: String(eventId),
+            aggregate_type: String(aggregateType || 'media_asset'),
+            aggregate_id: String(aggregateId || ''),
+            event_type: String(eventType),
+            payload: payload && typeof payload === 'object' ? payload : {},
+            status: 'pending',
+          }),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null);
+          warnPostgrestIssueOnce('enqueueOutboxEvent', res.status, errBody?.code, { eventType });
+        }
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
   };
 }
+
+export const BUCKET_TO_ENTITY_TYPE = {
+  avatars: 'avatar',
+  posts: 'post',
+  'post-images': 'post',
+  videos: 'video',
+  'post-videos': 'video',
+  'sparks-media': 'video',
+  thumbnails: 'video',
+  stories: 'story',
+  'vibes-media': 'story',
+  messages: 'message',
+  'chat-attachments': 'message',
+  comments: 'comment',
+  communities: 'community',
+  'group-photos': 'community',
+  events: 'event',
+  sounds: 'sound',
+  'audio-media': 'sound',
+  audio_exports: 'audio_export',
+  'verification-documents': 'verification',
+  'moderation-evidence': 'moderation',
+  temp: 'temp',
+  users: 'user_doc',
+};
+

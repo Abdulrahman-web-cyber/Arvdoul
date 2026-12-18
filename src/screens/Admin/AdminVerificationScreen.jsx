@@ -10,6 +10,8 @@ import {
   UserCheck,
   AlertTriangle,
   ExternalLink,
+  FileText,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callableService.js';
@@ -22,6 +24,7 @@ import { getRankTitle } from '../../services/levelSystemService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
+import { resolveMediaUrl } from '../../services/supabaseMediaClient.js';
 
 const AdminVerificationScreen = () => {
   const prompt = usePrompt();
@@ -32,6 +35,8 @@ const AdminVerificationScreen = () => {
   const [filter, setFilter] = useState('pending');
   const [searchQuery, setSearchQuery] = useState('');
   const [applicants, setApplicants] = useState([]);
+  const [resolvedDocs, setResolvedDocs] = useState({});
+  const [resolvingDocId, setResolvingDocId] = useState(null);
 
   useEffect(() => {
     const loadApplications = async () => {
@@ -99,6 +104,28 @@ const AdminVerificationScreen = () => {
     });
     if (!reason) return;
     decide(applicant, 'revoked', reason);
+  };
+
+  const handleResolveDocument = async (applicant) => {
+    const rawTarget =
+      applicant?.verificationDocumentPath ||
+      applicant?.documentPath ||
+      applicant?.verificationDocumentUrl ||
+      null;
+    if (!rawTarget) return;
+    setResolvingDocId(applicant.id);
+    try {
+      const signedUrl = await resolveMediaUrl(rawTarget, { expiresIn: 300 });
+      if (!signedUrl) {
+        toast.error('Could not generate a signed preview link for this document.');
+        return;
+      }
+      setResolvedDocs((prev) => ({ ...prev, [applicant.id]: signedUrl }));
+    } catch (err) {
+      toast.error(err?.message || 'Failed to resolve private verification document.');
+    } finally {
+      setResolvingDocId(null);
+    }
   };
 
   const filteredApplicants = applicants.filter((a) => {
@@ -267,18 +294,57 @@ const AdminVerificationScreen = () => {
                   </div>
 
                   {(() => {
-                    const safePortfolioUrl = sanitizeExternalUrl(applicant.portfolioUrl);
-                    return safePortfolioUrl ? (
-                      <a
-                        href={safePortfolioUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline mt-3"
-                      >
-                        <span>View Portfolio</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ) : null;
+                    const safePortfolioUrl = sanitizeExternalUrl(applicant.portfolioUrl || applicant.portfolioLink);
+                    const hasPrivateDoc = Boolean(
+                      applicant.verificationDocumentPath ||
+                      applicant.documentPath ||
+                      applicant.verificationDocumentUrl
+                    );
+                    const signedDocUrl = resolvedDocs[applicant.id] || null;
+
+                    return (
+                      <div className="flex flex-wrap items-center gap-3 mt-3">
+                        {safePortfolioUrl && (
+                          <a
+                            href={safePortfolioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                          >
+                            <span>View Portfolio</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                        {hasPrivateDoc && (
+                          signedDocUrl ? (
+                            <a
+                              href={signedDocUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Open Signed Credential</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleResolveDocument(applicant)}
+                              disabled={resolvingDocId === applicant.id}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-purple-600 dark:text-purple-400 hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              {resolvingDocId === applicant.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <FileText className="w-3 h-3" />
+                              )}
+                              <span>Inspect Private Document</span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    );
                   })()}
                 </div>
 

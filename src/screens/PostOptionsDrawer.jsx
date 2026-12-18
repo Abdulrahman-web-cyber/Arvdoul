@@ -854,9 +854,9 @@ export default function PostOptionsDrawer({
     if (wasRequested) {
       dispatchUI({ type: 'SET_FOLLOW_REQUESTED', payload: false });
       try {
-        await userService.cancelFollowRequest(currentUser.uid, ownerId);
+        const cancelRes = await userService.cancelFollowRequest(currentUser.uid, ownerId);
         if (!isValidVersion('follow', version) || !mountedRef.current) return;
-        toast.success('Follow request withdrawn');
+        toast.success(cancelRes?.queued ? 'Cancellation queued — will sync when online' : 'Follow request withdrawn');
         debouncedAnalytics('post_option_click', { action: 'cancel_follow_request', postId: safePost.id });
       } catch {
         if (!isValidVersion('follow', version) || !mountedRef.current) return;
@@ -873,6 +873,13 @@ export default function PostOptionsDrawer({
     dispatchUI({ type: 'SET_FOLLOW_STATE', payload: newState });
     if (!navigator.onLine) {
       await addToOfflineQueue(newState ? 'follow' : 'unfollow', { userId: currentUser.uid, targetId: ownerId });
+      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+        detail: {
+          actorUserId: currentUser.uid,
+          targetUserId: ownerId,
+          followState: newState ? 'following' : 'none',
+        },
+      }));
       toast.info('Saved offline');
       dispatchUI({ type: 'SET_FOLLOW_LOADING', payload: false });
       dispatchUI({ type: 'SET_LOADING_ACTION', payload: null });
@@ -899,7 +906,7 @@ export default function PostOptionsDrawer({
     } catch (err) {
       if (!isValidVersion('follow', version) || !mountedRef.current) return;
       dispatchUI({ type: 'SET_FOLLOW_STATE', payload: !newState });
-      toast.error('Action failed');
+      toast.error(err?.message && /blocked|cannot/i.test(err.message) ? err.message : 'Action failed');
     } finally {
       dispatchUI({ type: 'SET_FOLLOW_LOADING', payload: false });
       dispatchUI({ type: 'SET_LOADING_ACTION', payload: null });
