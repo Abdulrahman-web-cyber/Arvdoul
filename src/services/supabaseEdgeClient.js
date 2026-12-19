@@ -59,6 +59,15 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   castAnswerVote: { fn: 'social-gateway', path: '/rpc/castAnswerVote' },
   acceptAnswer: { fn: 'social-gateway', path: '/rpc/acceptAnswer' },
 
+  // Progression, XP, Levels, Achievements, Titles, Creator Onboarding & Profile Views (`social-gateway`)
+  awardExperience: { fn: 'social-gateway', path: '/rpc/awardExperience' },
+  recordActiveDay: { fn: 'social-gateway', path: '/rpc/recordActiveDay' },
+  evaluateAchievements: { fn: 'social-gateway', path: '/rpc/evaluateAchievements' },
+  claimTitle: { fn: 'social-gateway', path: '/rpc/claimTitle' },
+  setActiveTitle: { fn: 'social-gateway', path: '/rpc/setActiveTitle' },
+  applyForCreator: { fn: 'social-gateway', path: '/rpc/applyForCreator' },
+  trackProfileView: { fn: 'social-gateway', path: '/rpc/trackProfileView' },
+
   // Post View Dedupe & Safety Reports (`social-gateway`)
   recordPostView: { fn: 'social-gateway', path: '/rpc/recordPostView' },
   reportPost: { fn: 'social-gateway', path: '/rpc/reportPost' },

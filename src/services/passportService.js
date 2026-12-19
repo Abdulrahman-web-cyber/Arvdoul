@@ -247,19 +247,23 @@ class PassportService {
   }) {
     const stamps = [];
 
-    // 1. Genesis / Founding Era Stamp
+    // 1. Account Registry / Founding Era Stamp (honest — never implies founder
+    // standing for a regular member).
     if (profile.createdAt || issueDate) {
+      const isFounding = Boolean(profile.isPioneer || profile.isFounder);
       stamps.push({
         id: 'stamp_genesis',
-        code: 'ARV-GEN-01',
-        title: 'Genesis Citizen',
-        ministry: 'Ministry of State Registry',
-        category: 'Founding',
+        code: isFounding ? 'ARV-GEN-01' : 'ARV-REG-01',
+        title: isFounding ? 'Founding Citizen' : 'Registered Member',
+        ministry: 'Arvdoul Digital Registry',
+        category: isFounding ? 'Founding' : 'Identity',
         issuedAt: issueDate,
         verified: true,
         sealType: 'gold',
         iconKey: 'landmark',
-        description: 'Certified founding citizen recorded in the national state registry.',
+        description: isFounding
+          ? 'Recognized founding member recorded during Arvdoul genesis.'
+          : 'Active member record created in the Arvdoul digital ecosystem.',
       });
     }
 

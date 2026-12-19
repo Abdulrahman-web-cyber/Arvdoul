@@ -153,6 +153,21 @@
   --arv-z-sheet: 70;
   --arv-z-toast: 80;
   --arv-z-max: 100;
+
+  /* Aether Glass layered depth tokens (additive — preserves canonical --arv-brand-* palette) */
+  --arv-aether-canvas-dark: #010220;
+  --arv-aether-surface-dark: #030633;
+  --arv-aether-elevated-dark: #0B0F45;
+  --arv-aether-glass-tint-dark: rgba(22, 23, 98, 0.56);
+  --arv-aether-border-dark: rgba(213, 215, 252, 0.14);
+  --arv-aether-ink-primary-dark: #E7E6FD;
+  --arv-aether-ink-secondary-dark: #D5D7FC;
+  --arv-aether-ink-muted-dark: #BFC5F9;
+  --arv-aether-accent-electric: #2477EE;
+  --arv-aether-accent-sky: #1EA8EB;
+  --arv-aether-accent-lavender: #A081E8;
+  --arv-aether-accent-teal: #158777;
+  --arv-aether-accent-gold: #E0A237;
 }
 
 .dark {

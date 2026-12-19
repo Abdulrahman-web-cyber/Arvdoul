@@ -178,6 +178,23 @@ export default function PassportScreen() {
   }, [loadPassport]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleProgressionSync = (event) => {
+      const updatedUid = event?.detail?.userId;
+      if (!updatedUid || (passportRef.current?.userId && updatedUid !== passportRef.current.userId)) {
+        return;
+      }
+      loadPassport();
+    };
+    window.addEventListener('arvdoul:xp_updated', handleProgressionSync);
+    window.addEventListener('arvdoul:level_up', handleProgressionSync);
+    return () => {
+      window.removeEventListener('arvdoul:xp_updated', handleProgressionSync);
+      window.removeEventListener('arvdoul:level_up', handleProgressionSync);
+    };
+  }, [loadPassport]);
+
+  useEffect(() => {
     let active = true;
     if (!passport?.passportUrl) {
       setQrDataUrl('');
@@ -429,6 +446,17 @@ export default function PassportScreen() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={loadPassport}
+              aria-label="Refresh Passport"
+              className={cn(
+                'min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-2xl border transition-colors cursor-pointer shrink-0',
+                isDark ? 'bg-white/[0.04] border-white/[0.1] hover:bg-white/[0.08] text-slate-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+              )}
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setShowQR(true)}
               aria-label="QR Pass"
               className={cn(
@@ -565,12 +593,25 @@ export default function PassportScreen() {
                     )}
                   </div>
 
-                  {/* Verification Shield */}
+                  {/* Standing Seal — only displays verification shield when actually verified */}
                   <div
-                    className="absolute -bottom-2 -right-2 text-white p-1.5 rounded-xl shadow-lg border border-white/25"
-                    style={{ background: BRAND_GRADIENT }}
+                    className={cn(
+                      'absolute -bottom-2 -right-2 p-1.5 rounded-xl shadow-lg border',
+                      passport.isVerified
+                        ? 'text-white border-white/25'
+                        : isDark
+                          ? 'bg-[#0B1230] text-slate-300 border-white/[0.16]'
+                          : 'bg-white text-slate-600 border-slate-200'
+                    )}
+                    style={passport.isVerified ? { background: BRAND_GRADIENT } : undefined}
+                    aria-label={passport.isVerified ? 'Verified Arvdoul account' : 'Arvdoul platform member'}
+                    title={passport.isVerified ? 'Verified Arvdoul account' : 'Platform identity (not a government ID)'}
                   >
-                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    {passport.isVerified ? (
+                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Landmark className="w-4 h-4" aria-hidden="true" />
+                    )}
                   </div>
                 </div>
 
@@ -614,13 +655,25 @@ export default function PassportScreen() {
 
                     <div className={cn('p-2.5 rounded-2xl border', glassSubCard)}>
                       <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-mono">
-                        National Status
+                        Account Status
                       </span>
-                      <span className="font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 block truncate">
-                        {passport.accountStatus
-                          ? String(passport.accountStatus).replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-                          : '—'}
-                      </span>
+                      {(() => {
+                        const rawStatus = passport.accountStatus ? String(passport.accountStatus).toLowerCase() : '';
+                        const statusTone = rawStatus === 'active' || rawStatus === 'good'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : rawStatus === 'suspended' || rawStatus === 'banned' || rawStatus === 'deleted'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : rawStatus
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-500 dark:text-slate-400';
+                        return (
+                          <span className={cn('font-bold mt-0.5 block truncate', statusTone)}>
+                            {passport.accountStatus
+                              ? String(passport.accountStatus).replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+                              : '—'}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <div className={cn('p-2.5 rounded-2xl border', glassSubCard)}>
@@ -664,13 +717,16 @@ export default function PassportScreen() {
                 </div>
               </div>
 
-              {/* Citizen identity strip (stylised, not an ICAO 9303 MRZ) */}
+              {/* Platform identity note + stylised registry strip (not a government ID or ICAO 9303 MRZ) */}
               <div className={cn(
                 'relative mt-5 pt-4 border-t font-mono text-[10px] sm:text-xs leading-relaxed tracking-[0.2em] select-all overflow-x-auto',
                 isDark ? 'border-white/[0.08] text-amber-400/85' : 'border-slate-200 text-slate-700'
               )}>
                 <p className="whitespace-pre">{passport.identityLines?.[0] || `ARVDOUL<${(passport.username || '').toUpperCase()}`}</p>
                 <p className="whitespace-pre">{passport.identityLines?.[1] || passport.citizenId}</p>
+                <p className="mt-2 font-sans text-[11px] tracking-normal text-slate-500 dark:text-slate-400">
+                  Arvdoul platform digital identity card — not a government-issued document or legal ID.
+                </p>
               </div>
             </div>
 

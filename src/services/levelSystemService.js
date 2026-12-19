@@ -225,7 +225,7 @@ class LevelSystemService {
     // so if the callable is unreachable the award is refused rather than
     // applied locally. Callers surface this as a retryable error.
     throw new Error(
-      'LEVEL_SERVER_UNAVAILABLE: XP awards require the awardExperience Cloud Function.'
+      'LEVEL_SERVER_UNAVAILABLE: XP awards require the server progression service.'
     );
   }
 
@@ -294,7 +294,7 @@ class LevelSystemService {
     // Active-day and streak counters are server-authoritative; the callable
     // above is the only permitted writer.
     throw new Error(
-      'LEVEL_SERVER_UNAVAILABLE: active-day recording requires the recordActiveDay Cloud Function.'
+      'LEVEL_SERVER_UNAVAILABLE: active-day recording requires the server progression service.'
     );
   }
 }

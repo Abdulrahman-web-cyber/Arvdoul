@@ -36,6 +36,15 @@ import {
   handleVotePostPoll,
 } from '../_shared/interactiveHandlers.ts';
 import {
+  handleApplyForCreator,
+  handleAwardExperience,
+  handleClaimTitle,
+  handleEvaluateAchievements,
+  handleRecordActiveDay,
+  handleSetActiveTitle,
+  handleTrackProfileView,
+} from '../_shared/progressionHandlers.ts';
+import {
   GatewayHttpError,
   assertActiveFirestoreAccount,
   authenticateFirebaseRequest,
@@ -497,6 +506,31 @@ Deno.serve(async (req: Request) => {
     }
     if (rpc === 'acceptAnswer') {
       return jsonResponse(await handleAcceptAnswer(supabase, caller, callerDoc, body), 200, req);
+    }
+
+    // ------------------------------------------------------------------
+    // Progression, XP, Levels, Active Days, Achievements, Titles, Creator & Profile Views
+    // ------------------------------------------------------------------
+    if (rpc === 'awardExperience') {
+      return jsonResponse(await handleAwardExperience(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'recordActiveDay') {
+      return jsonResponse(await handleRecordActiveDay(supabase, caller), 200, req);
+    }
+    if (rpc === 'evaluateAchievements') {
+      return jsonResponse(await handleEvaluateAchievements(supabase, caller), 200, req);
+    }
+    if (rpc === 'claimTitle') {
+      return jsonResponse(await handleClaimTitle(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'setActiveTitle') {
+      return jsonResponse(await handleSetActiveTitle(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'applyForCreator') {
+      return jsonResponse(await handleApplyForCreator(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'trackProfileView') {
+      return jsonResponse(await handleTrackProfileView(supabase, caller, body), 200, req);
     }
 
     // ------------------------------------------------------------------

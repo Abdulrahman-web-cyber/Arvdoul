@@ -471,9 +471,9 @@ export default function LevelRoadmapScreen() {
                       <Sparkles className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-bold truncate">Perks &amp; Rewards</div>
+                      <div className="text-sm font-bold truncate">Perks &amp; Privileges</div>
                       <div className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                        Claim level-up coin rewards &amp; privileges
+                        Explore unlocked features, titles &amp; civic privileges
                       </div>
                     </div>
                   </div>

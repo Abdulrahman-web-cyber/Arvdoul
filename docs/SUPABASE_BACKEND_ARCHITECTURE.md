@@ -1,15 +1,15 @@
 # Arvdoul Supabase Backend Architecture & Deployment Runbook
 
-**Status:** Source implementation complete; remote database migration (`20261219000001`), Edge Function deployment, Vault cron setup, and Firebase service-account secret provisioning are **pending external CLI/secret access** (Firebase Spark plan preserved — zero Firebase Cloud Functions required).
+**Status (Verified Live Probe — 2026-12-19):** All **7 Supabase Edge Functions**, **16/16 database tables**, **4/4 PostgreSQL RPCs**, and **22 Storage buckets (`7` public, `15` private)** are **LIVE** on `pnwyyaqgmghlwkyxrgsu` (Firebase Spark preserved — zero Firebase Cloud Functions required). Remaining live blockers are **unset Supabase Edge secrets** (`FIREBASE_SERVICE_ACCOUNT_JSON`, `OUTBOX_CRON_SECRET`, `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`, `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`), **pending redeploy** of the updated `social-gateway` containing the 7 newly wired progression & analytics RPCs, and **150/235** `FUNCTIONS.*` callables not yet migrated from Firebase Cloud Functions.
 
 ## 1. Authoritative Data Ownership Matrix
 
 | Data Domain | Authoritative Store | Derived / Coordination Copy | Notes |
 | --- | --- | --- | --- |
 | Identity & Auth sessions | Firebase Authentication (`arvdoul-8057b`) | Verified RS256 ID tokens in Edge Functions | Single canonical UID (`firebase_uid`) across all services |
-| User profiles, social graph, posts, comments, Vibes, Sparks, conversations, calls, settings | Firestore `(default)` | Read-only REST checks from Edge Functions | Existing app contracts preserved untouched |
-| Ephemeral typing / presence | Firebase Realtime Database | Capability channel IDs (`tc_<32 hex>`) in Firestore | Rotating on member removal |
-| Static SPA & PWA | Firebase Hosting | `dist/ads.txt` generated at build when configured | Never serves SPA HTML for API requests when `VITE_SUPABASE_URL` is set |
+| User profiles, social graph, posts, comments, Vibes, Sparks, conversations, calls, settings, progression, profile analytics | Firestore `(default)` | Read-only / Admin REST checks from Edge Functions | Existing app contracts preserved untouched (`activeTitle` object, `counter_shards`) |
+| Ephemeral typing / presence | Firebase Realtime Database | Capability channel IDs (`tc_<32 hex>`) in Firestore | Rotating on member removal; `database.rules.json` denies root read/write |
+| Static SPA & PWA | Firebase Hosting | `dist/ads.txt` generated at build when configured | Security headers configured (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`); **CSP header pending** |
 | Push transport | Firebase Cloud Messaging (HTTP v1) | Supabase `notification_dispatch_queue` + `push_device_tokens` | Never uses legacy FCM server keys |
 | In-app notification history | Firestore `users/{uid}/notifications` | Supabase `notification_dispatch_queue` (push retry/dedupe only) | Independent of push delivery |
 | New media objects (22 buckets: 7 public, 15 private) | Supabase Storage (`pnwyyaqgmghlwkyxrgsu`) | Supabase `media_assets` registry | Legacy Firebase Storage URLs stay readable |
@@ -17,19 +17,24 @@
 | Financial double-entry ledger & payment events | Supabase PostgreSQL | Firestore notifications on settlement | `wallet_balances`, `financial_ledger` (immutable), `payment_events` |
 | Internal Advertising Center | Supabase PostgreSQL | None (strictly separate from Google AdSense) | `ad_accounts`, `ad_campaigns`, `ad_delivery_events`, `ad_billing_ledger` |
 
-## 2. Supabase Edge Functions Suite
+## 2. Supabase Edge Functions Suite (Verified Live 2026-12-19)
 
-| Function | Responsibility | Auth Mechanism | Status |
+| Function | Responsibility | Auth Mechanism | Live `/health` Status |
 | --- | --- | --- | --- |
-| `media-gateway` | Signed uploads, confirm, signed download URLs, metadata, list, delete, temp cleanup | Firebase RS256 ID token + Firestore resource authz | Source ready / **Not deployed** (HTTP 404 live) |
-| `media-lifecycle` | `media_assets` registration/confirm/delete, account delete queuing, temp cleanup | Firebase RS256 ID token + account status check | Source ready / **Not deployed** (HTTP 404 live) |
-| `outbox-worker` | Outbox processing, `call.expire`, account deletion cleanup, FCM HTTP v1 queue drain, rate-limit pruning, `worker_runs` logging | Dedicated `OUTBOX_CRON_SECRET` (`x-outbox-secret` / Bearer) | Source ready / **Not deployed** (HTTP 404 live) |
-| `notify-gateway` | Authoritative notification writes (source-event verified), mentions, read/list/stats/delete, multi-device FCM token register/unregister/list | Firebase RS256 ID token + source-event check | Source ready / **Not deployed** (HTTP 404 live) |
-| `social-gateway` | `getAdminStatus`, SSRF-safe `scrapeLink`, calls lifecycle, Vibes reactions/replies/shares/insights/delete/highlights, group create/manage/settings/invites/join requests, Polls (`votePoll`, `votePostPoll`, `getMyPollVotes`), Q&A (`addAnswer`, `editAnswer`, `deleteAnswer`, `castAnswerVote`, `acceptAnswer`), `recordPostView`, `report*` aliases, `getMutualFriends`, `propagatePostPrivacy` | Firebase RS256 ID token + block/privacy/CAS checks | Source ready / **Not deployed** (HTTP 404 live) |
-| `community-events-gateway` | Events (`registerForEvent`, `cancelEventRegistration`, `getUserEventRegistrations`, `checkInEventAttendee`, `promoteEventWaitlist`, `submitEventFeedback`, `getEventAttendees`, `notifyEventAttendees`) & Communities (`createCommunity`, `updateCommunitySettings`, `deleteCommunity`, `joinCommunity`, `leaveCommunity`, `requestToJoin`, `approveJoinRequest`, `rejectJoinRequest`, `assignCommunityRole`, `communityModerate`, `getMyCommunities`) | Firebase RS256 ID token + role/capacity/CAS checks | Source ready / **Not deployed** (HTTP 404 live) |
-| `commerce-gateway` | Stripe HMAC webhook verification, atomic PostgreSQL wallet transfers/gifts, internal ad campaigns/delivery/billing, admin financial report | Stripe HMAC-SHA256 (webhook) / Firebase RS256 + revocation check (RPCs) | Source ready / **Not deployed** (HTTP 404 live) |
+| `media-gateway` | Signed uploads, confirm, signed download URLs, metadata, list, delete, temp cleanup | Firebase RS256 ID token + Firestore resource authz | **LIVE (`HTTP 200`)** — `configured: true`, `22` buckets (`7` public, `15` private) |
+| `media-lifecycle` | `media_assets` registration/confirm/delete, account delete queuing, temp cleanup | Firebase RS256 ID token + account status check | **LIVE** (deployed on Supabase) |
+| `outbox-worker` | Outbox processing, `call.expire`, account deletion cleanup, FCM HTTP v1 queue drain, rate-limit pruning, `worker_runs` logging | Dedicated `OUTBOX_CRON_SECRET` (`x-outbox-secret` / Bearer) | **LIVE (`HTTP 503` unauth fail-closed)** — `OUTBOX_CRON_SECRET` unset |
+| `notify-gateway` | Authoritative notification writes (source-event verified), mentions, read/list/stats/delete, multi-device FCM token register/unregister/list | Firebase RS256 ID token + source-event check | **LIVE (`HTTP 200`)** — `firebaseAdmin: "unconfigured"`, `fcmV1: "unconfigured"`, `outboxCronSecret: "unconfigured"` |
+| `social-gateway` | `getAdminStatus`, SSRF-safe `scrapeLink`, calls lifecycle, Vibes reactions/replies/shares/insights/delete/highlights, group create/manage/settings/invites/join requests, Polls (`votePoll`, `votePostPoll`, `getMyPollVotes`), Q&A (`addAnswer`, `editAnswer`, `deleteAnswer`, `castAnswerVote`, `acceptAnswer`), `recordPostView`, `report*` aliases, `getMutualFriends`, `propagatePostPrivacy`; **NEW (local, pending deploy):** `awardExperience`, `recordActiveDay`, `evaluateAchievements`, `claimTitle`, `setActiveTitle`, `applyForCreator`, `trackProfileView` | Firebase RS256 ID token + block/privacy/CAS checks | **LIVE (`HTTP 200`)** — `supabase: "configured"`, `firebaseAdmin: "unconfigured"`, `fcmV1: "unconfigured"`, `outboxCronSecret: "unconfigured"`, `turnRelay: "unconfigured"` |
+| `community-events-gateway` | Events (`registerForEvent`, `cancelEventRegistration`, `getUserEventRegistrations`, `checkInEventAttendee`, `promoteEventWaitlist`, `submitEventFeedback`, `getEventAttendees`, `notifyEventAttendees`) & Communities (`createCommunity`, `updateCommunitySettings`, `deleteCommunity`, `joinCommunity`, `leaveCommunity`, `requestToJoin`, `approveJoinRequest`, `rejectJoinRequest`, `assignCommunityRole`, `communityModerate`, `getMyCommunities`) | Firebase RS256 ID token + role/capacity/CAS checks | **LIVE (`HTTP 200`)** — `supabase: "configured"`, `firebaseAdmin: "unconfigured"` |
+| `commerce-gateway` | Stripe HMAC webhook verification, atomic PostgreSQL wallet transfers/gifts, internal ad campaigns/delivery/billing, admin financial report | Stripe HMAC-SHA256 (webhook) / Firebase RS256 + revocation check (RPCs) | **LIVE (`HTTP 200`)** — `ledger: "postgresql_atomic"`, `stripeApi: "unconfigured"`, `stripeWebhook: "unconfigured"`, `internalAdPlatform: "configured"` |
 
 All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because callers authenticate with Firebase Auth RS256 tokens verified inside `supabase/functions/_shared/firebaseAuth.ts`.
+
+### Migration Coverage (`FUNCTIONS.*` → `SUPABASE_EDGE_ROUTES`)
+- **Total `FUNCTIONS.*` keys:** `235`
+- **Migrated to Supabase Edge:** `85` (including the 7 progression & profile-analytics RPCs added locally in `supabase/functions/_shared/progressionHandlers.ts`)
+- **Remaining unmigrated:** `150` (admin/moderation, community channels, collaborations, video/Mux, Stripe Connect/payouts/affiliates, search/personalized feed, `deleteUserData`/`exportUserData`)
 
 ## 3. Environment Variable Matrix
 
@@ -37,14 +42,14 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 | --- | --- | --- | --- | --- |
 | `SUPABASE_URL` | Express / Edge (auto) | Yes | Server | Supabase project URL (`https://pnwyyaqgmghlwkyxrgsu.supabase.co`) |
 | `SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_ROLE_KEY` | Express / Edge | Yes | **Secret** | Privileged PostgreSQL & Storage server access |
-| `OUTBOX_CRON_SECRET` | Edge / pg_cron Vault | Yes | **Secret** | Dedicated secret for `outbox-worker` (never equal to service key) |
+| `OUTBOX_CRON_SECRET` | Edge / pg_cron Vault | Yes | **Secret** | Dedicated secret for `outbox-worker` (never equal to service key) — **currently unset live** |
 | `FIREBASE_PROJECT_ID` | Express / Edge | Yes | Server | `arvdoul-8057b` |
 | `FIREBASE_DATABASE_ID` | Express / Edge | Yes | Server | `(default)` |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | Edge Secrets | For Admin REST & FCM v1 | **Secret** | RS256 OAuth2 assertion for Firestore Admin REST & FCM HTTP v1 |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | Edge Secrets | For Admin REST & FCM v1 | **Secret** | RS256 OAuth2 assertion for Firestore Admin REST & FCM HTTP v1 — **currently unset live** |
 | `ALLOWED_ORIGINS` | Express / Edge | Optional | Server | Comma-separated extra CORS origins |
-| `STRIPE_SECRET_KEY` | Edge Secrets | For live payments | **Secret** | Live payment intent creation (fails closed `503` when unset) |
-| `STRIPE_WEBHOOK_SECRET` | Edge Secrets | For live webhooks | **Secret** | HMAC-SHA256 `Stripe-Signature` verification |
-| `TURN_URLS` | Edge Secrets | For NAT calling | Server | Optional TURN capability indicator on `/health` |
+| `STRIPE_SECRET_KEY` | Edge Secrets | For live payments | **Secret** | Live payment intent creation (fails closed `503` when unset) — **currently unset live** |
+| `STRIPE_WEBHOOK_SECRET` | Edge Secrets | For live webhooks | **Secret** | HMAC-SHA256 `Stripe-Signature` verification — **currently unset live** |
+| `TURN_URLS` / `TURN_USERNAME` / `TURN_CREDENTIAL` | Edge Secrets | For NAT calling | Server / **Secret** | TURN relay capability indicator on `/health` — **currently unset live** |
 | `VITE_SUPABASE_URL` | Frontend | Yes | Public | Base Supabase URL for `supabaseMediaClient` & `supabaseEdgeClient` |
 | `VITE_SUPABASE_FUNCTIONS_BASE_URL` | Frontend | Optional | Public | Overrides `${VITE_SUPABASE_URL}/functions/v1` |
 | `VITE_MEDIA_API_BASE_URL` | Frontend | Optional | Public | Overrides Express/Edge media gateway base URL |
@@ -65,37 +70,48 @@ File: `supabase/cron/schedule_workers.sql`
 # 1. Authenticate Supabase CLI (or set SUPABASE_ACCESS_TOKEN)
 supabase login
 
-# 2. Push migration + deploy all 7 Edge Functions + run live probe
-bash scripts/deploy-supabase.sh
-
-# 3. Set required secrets in Supabase Dashboard -> Edge Functions -> Secrets
+# 2. Set required secrets in Supabase Dashboard -> Edge Functions -> Secrets
 #    - OUTBOX_CRON_SECRET (random 32+ bytes, distinct from service key)
 #    - FIREBASE_SERVICE_ACCOUNT_JSON (for Firestore Admin REST + FCM HTTP v1)
+#    - TURN_URLS, TURN_USERNAME, TURN_CREDENTIAL (for reliable NAT calling)
 #    - ALLOWED_ORIGINS (if custom domains added)
 #    - STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET (when activating live payments)
+
+# 3. Redeploy updated Edge Functions (especially social-gateway for progression + trackProfileView)
+bash scripts/deploy-supabase.sh
 
 # 4. Run supabase/cron/schedule_workers.sql after adding Vault secrets.
 ```
 
-## 6. Rollback Procedure
+## 6. Security & Design Token Audit Notes (2026-12-19)
 
-- **Edge Functions:** Redeploy prior git commit via `supabase functions deploy <fn> --no-verify-jwt`. Frontend `callableService.js` automatically falls back cleanly when an Edge route returns `404`/`503`.
-- **Database Migration `20261219000001`:** Migration is purely additive and does not modify existing tables (`media_assets`, `cross_backend_outbox`, `cross_backend_inbox`, `notification_dispatch_queue`, `push_device_tokens`, `account_lifecycle_jobs`). Only revert new tables after exporting any `financial_ledger` or `payment_events` rows.
+- **`database.rules.json`:** Solid — denies root `.read`/`.write`, scopes user paths to `auth.uid == $userId`, and requires `tc_<32 hex>` capability tokens on typing/presence channels.
+- **`firebase.json`:** Includes `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, immutable `/assets/**`, and `sw.js` `no-cache`. **Planned hardening:** add a tested `Content-Security-Policy` header after auditing Firebase, Supabase, and AdSense origins.
+- **`outbox-worker`:** Verified fail-closed `HTTP 503` when `OUTBOX_CRON_SECRET` is unset (never falls back to `SUPABASE_SERVICE_ROLE_KEY`).
+- **Aether Glass tokens (`src/design-system/tokens.css`):** Added non-breaking additive `--arv-aether-*` tokens preserving canonical `--arv-brand-*` (`#8B1EF3 → #4431F7 → #055BFB`) guarded by `designTokenDriftGuard.test.js`. Note: no reference image was attached during the 2026-12-19 turn, so the canonical brand gradient was intentionally left untouched.
 
-## 7. Interactive Feature Functionality Matrix
+## 7. Rollback Procedure
+
+- **Edge Functions:** Redeploy prior git commit via `supabase functions deploy <fn> --no-verify-jwt`. Frontend `callableService.js` fails closed cleanly when an Edge route returns `404`/`503`.
+- **Database Migration `20261219000001`:** Purely additive; only revert new tables after exporting any `financial_ledger` or `payment_events` rows.
+
+## 8. Interactive & Progression Feature Functionality Matrix
 
 | Feature | Frontend Entry | Server Route (Supabase Edge) | Persistence | Status (Honest) |
 | --- | --- | --- | --- | --- |
-| Standalone Polls (create, list, refresh, vote, expiry, up to 10 options, duplicate rejection) | `PollsScreen.jsx`, `pollService.js` | `social-gateway`: `votePoll`, `getMyPollVotes` | Firestore `polls`, `poll_votes` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Post-Embedded Polls (single & multi-choice, expiry, sum-to-100%, already-voted reconciliation) | `CreatePoll.jsx`, `PollCard.jsx`, `PostCard.jsx`, `firestoreService.js` | `social-gateway`: `votePostPoll` | Firestore `posts/{id}`, `posts/{id}/poll_votes` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Q&A Posts (ask, answer w/ idempotency, edit, delete, up/down toggle, accept best, notifications) | `CreateQuestion.jsx`, `QuestionCard.jsx`, `PostCard.jsx`, `firestoreService.js` | `social-gateway`: `addAnswer`, `editAnswer`, `deleteAnswer`, `castAnswerVote`, `acceptAnswer` | Firestore `posts/{id}`, `answer_votes`, `answer_idempotency` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Events (RSVP, waitlist, cancel, check-in, promote, feedback, notify attendees; paid tickets fail closed) | `eventService.js`, `EventCard.jsx` | `community-events-gateway` | Firestore `events`, `event_feedback` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Communities (create, settings, soft delete, join/request/approve/reject, roles, ban/slow mode) | `communityService.js` | `community-events-gateway` | Firestore `communities` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Messaging Groups (create, manage members, settings, invites, join requests) | `messagesService.js` | `social-gateway` | Firestore `conversations`, `group_invites`, `group_join_requests` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Vibes / Stories (react, reply, share, insights, delete, highlights reorder) | `storyService.js` | `social-gateway` | Firestore `stories`, `highlights` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Post View Dedupe & Safety Reports (11 target types, deduped per reporter) | `firestoreService.js`, `PostCard.jsx`, `commentService.js`, `userService.js` | `social-gateway`: `recordPostView`, `report*` | Firestore `posts/{id}/views`, `reports` | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Calls Signaling & Expiry | `callService.js` | `social-gateway` + `outbox-worker` | Firestore `calls`, Supabase `cross_backend_outbox` | Source complete & unit-tested; **blocked live** until Edge deploy + `OUTBOX_CRON_SECRET` / `TURN_URLS` |
-| Notifications & FCM HTTP v1 Push | `notificationsService.js` | `notify-gateway` + `outbox-worker` | Firestore `users/{uid}/notifications`, Supabase queue | Source complete & unit-tested; **blocked live** until Edge deploy + `FIREBASE_SERVICE_ACCOUNT_JSON` |
-| Wallet / Gifts / Internal Ads / Stripe Webhooks | `monetizationService.js`, `advertisingService.js` | `commerce-gateway` | Supabase PostgreSQL ledger & ad tables | Source complete & unit-tested; **blocked live** until migration `20261219000001` + Edge deploy + `STRIPE_*` |
+| XP, Levels, Ranks, Active Days, Achievements, Titles, Creator Onboarding | `levelSystemService.js`, `titleService.js`, `achievementService.js`, `creatorService.js`, `LevelRoadmapScreen.jsx`, `PassportScreen.jsx` | `social-gateway`: `awardExperience`, `recordActiveDay`, `evaluateAchievements`, `claimTitle`, `setActiveTitle`, `applyForCreator` | Firestore `users`, `users_private`, `active_days_ledger`, `achievements`, `titles`, `creator_profiles`, `idempotency_ledger` | Source complete & parity-tested; **pending deploy** (`bash scripts/deploy-supabase.sh`) + `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| Profile View Analytics (`trackProfileView`) | `analyticsService.js` | `social-gateway`: `trackProfileView` | Firestore `profile_views`, `profile_analytics`, `counter_shards` | Source complete & hash-parity-tested; **pending deploy** + `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| Standalone Polls (create, list, refresh, vote, expiry, up to 10 options, duplicate rejection + `civic_vote_cast` XP) | `PollsScreen.jsx`, `pollService.js` | `social-gateway`: `votePoll`, `getMyPollVotes` | Firestore `polls`, `poll_votes` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` (XP hook pending redeploy) |
+| Post-Embedded Polls (single & multi-choice, expiry, sum-to-100%, reconciliation + `civic_vote_cast` XP) | `CreatePoll.jsx`, `PollCard.jsx`, `PostCard.jsx`, `firestoreService.js` | `social-gateway`: `votePostPoll` | Firestore `posts/{id}`, `posts/{id}/poll_votes` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` (XP hook pending redeploy) |
+| Q&A Posts (ask, answer w/ idempotency, edit, delete, up/down toggle, accept best + `answer_created`/`answer_accepted` XP) | `CreateQuestion.jsx`, `QuestionCard.jsx`, `PostCard.jsx`, `firestoreService.js` | `social-gateway`: `addAnswer`, `editAnswer`, `deleteAnswer`, `castAnswerVote`, `acceptAnswer` | Firestore `posts/{id}`, `answer_votes`, `answer_idempotency` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` (XP hooks pending redeploy) |
+| Events (RSVP, waitlist, cancel, check-in, promote, feedback, notify attendees; paid tickets fail closed) | `eventService.js`, `EventCard.jsx` | `community-events-gateway` | Firestore `events`, `event_feedback` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| Communities (create, settings, soft delete, join/request/approve/reject, roles, ban/slow mode) | `communityService.js` | `community-events-gateway` | Firestore `communities` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| Messaging Groups (create, manage members, settings, invites, join requests) | `messagesService.js` | `social-gateway` | Firestore `conversations`, `group_invites`, `group_join_requests` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| Vibes / Stories (react, reply, share, insights, delete, highlights reorder) | `storyService.js` | `social-gateway` | Firestore `stories`, `highlights` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| Post View Dedupe & Safety Reports (11 target types, deduped per reporter) | `firestoreService.js`, `PostCard.jsx`, `commentService.js`, `userService.js` | `social-gateway`: `recordPostView`, `report*` | Firestore `posts/{id}/views`, `reports` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| Calls Signaling & Expiry | `callService.js` | `social-gateway` + `outbox-worker` | Firestore `calls`, Supabase `cross_backend_outbox` | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON`, `OUTBOX_CRON_SECRET`, `TURN_*` |
+| Notifications & FCM HTTP v1 Push | `notificationsService.js` | `notify-gateway` + `outbox-worker` | Firestore `users/{uid}/notifications`, Supabase queue | Live on Supabase; **blocked by missing** `FIREBASE_SERVICE_ACCOUNT_JSON`, `OUTBOX_CRON_SECRET` |
+| Wallet / Gifts / Internal Ads / Stripe Webhooks | `monetizationService.js`, `advertisingService.js` | `commerce-gateway` | Supabase PostgreSQL ledger & ad tables (`16/16` live) | Live (`internalAdPlatform` + `postgresql_atomic` ready); **Stripe blocked by missing** `STRIPE_*` |
+| Media Uploads (22 buckets) | `supabaseMediaClient.js` | `media-gateway`, `media-lifecycle` | Supabase Storage (`7` public, `15` private) | **LIVE (`HTTP 200`, configured)** |
 | Direct Posts, Comments, Likes, Saves, Follows, Blocks, Mutes, Search (Spark Firestore) | `firestoreService.js`, `commentService.js`, `socialGraphService.js` | Direct Firestore (rules-enforced) | Firestore `(default)` | Operational under existing Spark rules |
-| Remaining Specialized Callables (collaboration milestones, paid event refunds, Mux video upload, payouts, bulk notification jobs, AI captioning) | `collaborationService.js`, `videoService.js`, `creatorEarningsService.js` | Not yet migrated to Supabase Edge | Mixed | **Partially implemented / blocked** pending external provider keys (Mux/Stripe Connect) & further Edge migration |
+| Remaining Specialized Callables (`150/235`) | `collaborationService.js`, `videoService.js`, `creatorEarningsService.js`, admin screens | Not yet migrated to Supabase Edge | Mixed | **Blocked under Spark** pending further Edge migration & external keys (Mux/Stripe Connect) |

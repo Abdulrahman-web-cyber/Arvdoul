@@ -21,6 +21,7 @@ import {
   isFirestoreConflictError,
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
+import { awardXpSafeInternal } from './progressionHandlers.ts';
 import {
   GatewayHttpError,
   checkBlockedPairServer,
@@ -313,6 +314,9 @@ export async function handleVotePoll(
     }).catch(() => null);
   }
 
+  // Best-effort server-authoritative civic vote XP (idempotent per poll).
+  await awardXpSafeInternal(supabase, caller.uid, 'civic_vote_cast', { source: `poll_${pollId}` });
+
   return { success: true, poll: outcome.poll };
 }
 
@@ -476,6 +480,9 @@ export async function handleVotePostPoll(
     }).catch(() => null);
   }
 
+  // Best-effort server-authoritative civic vote XP (idempotent per post poll).
+  await awardXpSafeInternal(supabase, caller.uid, 'civic_vote_cast', { source: `post_poll_${postId}` });
+
   return {
     success: true,
     options: outcome.options,
@@ -598,6 +605,10 @@ export async function handleAddAnswer(
       metadata: { postId, answerId: outcome.answerId, targetId: postId, targetType: 'post' },
       idempotencyKey: `question_answer_${outcome.answerId}`,
     }).catch(() => null);
+  }
+
+  if (!outcome.replayed) {
+    await awardXpSafeInternal(supabase, caller.uid, 'answer_created', { source: outcome.answerId });
   }
 
   return { success: true, answerId: outcome.answerId, replayed: outcome.replayed };
@@ -839,6 +850,12 @@ export async function handleAcceptAnswer(
       metadata: { postId, answerId, targetId: postId, targetType: 'post' },
       idempotencyKey: `answer_accepted_${postId}_${answerId}`,
     }).catch(() => null);
+  }
+
+  if (outcome.acceptedUserId && outcome.acceptedUserId !== caller.uid) {
+    await awardXpSafeInternal(supabase, outcome.acceptedUserId, 'answer_accepted', {
+      source: `${postId}_${answerId}`,
+    });
   }
 
   return { success: true };
