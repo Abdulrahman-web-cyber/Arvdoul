@@ -50,11 +50,15 @@ const ACTUAL_FUNCTIONS = {
 jest.unstable_mockModule('../services/callableService.js', () => ({
   FUNCTIONS: ACTUAL_FUNCTIONS,
   callFunction: callFunctionMock,
+  isCallableUnavailableError: jest.fn(() => false),
+  normalizeCallableError: jest.fn((err) => err),
   makeCallable: (name) => async (data) => ({ data: await callFunctionMock(name, data) }),
   fetchAdminStatus: jest.fn(async () => false),
   default: {
     FUNCTIONS: ACTUAL_FUNCTIONS,
     callFunction: callFunctionMock,
+    isCallableUnavailableError: jest.fn(() => false),
+    normalizeCallableError: jest.fn((err) => err),
   },
 }));
 

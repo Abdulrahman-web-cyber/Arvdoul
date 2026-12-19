@@ -68,6 +68,13 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   applyForCreator: { fn: 'social-gateway', path: '/rpc/applyForCreator' },
   trackProfileView: { fn: 'social-gateway', path: '/rpc/trackProfileView' },
 
+  // Multi-Device Security Sessions & GDPR Data Export (`social-gateway`)
+  registerDeviceSession: { fn: 'social-gateway', path: '/rpc/registerDeviceSession' },
+  listDeviceSessions: { fn: 'social-gateway', path: '/rpc/listDeviceSessions' },
+  revokeDeviceSession: { fn: 'social-gateway', path: '/rpc/revokeDeviceSession' },
+  revokeAllSessions: { fn: 'social-gateway', path: '/rpc/revokeAllSessions' },
+  exportUserData: { fn: 'social-gateway', path: '/rpc/exportUserData' },
+
   // Post View Dedupe & Safety Reports (`social-gateway`)
   recordPostView: { fn: 'social-gateway', path: '/rpc/recordPostView' },
   reportPost: { fn: 'social-gateway', path: '/rpc/reportPost' },
@@ -103,15 +110,32 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   communityModerate: { fn: 'community-events-gateway', path: '/rpc/communityModerate' },
   getMyCommunities: { fn: 'community-events-gateway', path: '/rpc/getMyCommunities' },
 
-  // Financial Ledger & Internal Advertising Center (`commerce-gateway`)
+  // Financial Ledger, Gifts/Tips/Boost & Internal Advertising Center (`commerce-gateway`)
   transferCoins: { fn: 'commerce-gateway', path: '/rpc/transferCoins' },
   sendGift: { fn: 'commerce-gateway', path: '/rpc/sendGift' },
+  sendCreatorTip: { fn: 'commerce-gateway', path: '/rpc/sendCreatorTip' },
+  sendMessageGift: { fn: 'commerce-gateway', path: '/rpc/sendMessageGift' },
+  sendVibeGift: { fn: 'commerce-gateway', path: '/rpc/sendVibeGift' },
+  sendLiveGift: { fn: 'commerce-gateway', path: '/rpc/sendLiveGift' },
+  sendLiveTip: { fn: 'commerce-gateway', path: '/rpc/sendLiveTip' },
+  boostPost: { fn: 'commerce-gateway', path: '/rpc/boostPost' },
   getCreatorCashBalance: { fn: 'commerce-gateway', path: '/rpc/getCreatorCashBalance' },
   getOrCreateAdAccount: { fn: 'commerce-gateway', path: '/rpc/getOrCreateAdAccount' },
+  createAdCampaign: { fn: 'commerce-gateway', path: '/rpc/createAdCampaign' },
+  updateAdCampaign: { fn: 'commerce-gateway', path: '/rpc/updateAdCampaign' },
+  setAdCampaignStatus: { fn: 'commerce-gateway', path: '/rpc/setAdCampaignStatus' },
+  submitAdCampaignForReview: { fn: 'commerce-gateway', path: '/rpc/submitAdCampaignForReview' },
   listAdCampaigns: { fn: 'commerce-gateway', path: '/rpc/listAdCampaigns' },
   getEligibleFeedAds: { fn: 'commerce-gateway', path: '/rpc/getEligibleFeedAds' },
+  getAdCampaignAnalytics: { fn: 'commerce-gateway', path: '/rpc/getAdCampaignAnalytics' },
   recordAdDeliveryEvent: { fn: 'commerce-gateway', path: '/rpc/recordAdDeliveryEvent' },
+  trackAdConversion: { fn: 'commerce-gateway', path: '/rpc/trackAdConversion' },
   getAdBillingLedger: { fn: 'commerce-gateway', path: '/rpc/getAdBillingLedger' },
+  listAdInvoices: { fn: 'commerce-gateway', path: '/rpc/listAdInvoices' },
+  requestAdRefundOrDispute: { fn: 'commerce-gateway', path: '/rpc/requestAdRefundOrDispute' },
+  listAdModerationQueue: { fn: 'commerce-gateway', path: '/rpc/listAdModerationQueue' },
+  reviewAdCampaign: { fn: 'commerce-gateway', path: '/rpc/reviewAdCampaign' },
+  adminResolveAdDispute: { fn: 'commerce-gateway', path: '/rpc/adminResolveAdDispute' },
   getFinancialHealthReport: { fn: 'commerce-gateway', path: '/rpc/getFinancialHealthReport' },
 });
 

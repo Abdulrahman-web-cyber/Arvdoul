@@ -39,6 +39,12 @@ import {
   pickHandle,
   resolveVerifiedFlag,
 } from "../services/profileReadModel.js";
+import {
+  bumpUserFollowerRecord,
+  computeFollowFollowerDelta,
+  getRecordUserId,
+  readFollowerCount,
+} from "../lib/followCountSync.js";
 import { formatCount } from "../lib/searchUtils";
 import { LazyImage } from "../components/Shared/LazyImage";
 import ProfileAvatar from "../components/profile/ProfileAvatar";
@@ -139,6 +145,7 @@ export default function ExploreScreen() {
   const [events, setEvents] = useState([]);
 
   const [followStates, setFollowStates] = useState({});
+  const followStatesRef = useRef({});
   const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
   const [vibeRingMap, setVibeRingMap] = useState(() => new Map());
   const loadSeqRef = useRef(0);
@@ -170,6 +177,7 @@ export default function ExploreScreen() {
                     ? "follow_back"
                     : "none";
             }
+            followStatesRef.current = { ...followStatesRef.current, ...next };
             setFollowStates((prev) => ({ ...prev, ...next }));
           })
           .catch(logIgnored('src/screens/ExploreScreen.jsx:174'))
@@ -285,24 +293,39 @@ export default function ExploreScreen() {
     loadDiscovery({ force: false });
   }, [loadDiscovery]);
 
+  const applyFollowTransition = useCallback((targetId, rawNextState, isFollowerFlag) => {
+    if (!targetId) return;
+    const prevState = followStatesRef.current[targetId] || "none";
+    const nextState =
+      rawNextState === "none" &&
+      typeof isFollowerFlag !== "boolean" &&
+      prevState === "follow_back"
+        ? "follow_back"
+        : rawNextState;
+
+    followStatesRef.current = {
+      ...followStatesRef.current,
+      [targetId]: nextState,
+    };
+    setFollowStates((prev) => ({
+      ...prev,
+      [targetId]: nextState,
+    }));
+
+    const delta = computeFollowFollowerDelta(prevState, nextState);
+    if (delta !== 0) {
+      setPeople((prev) =>
+        prev.map((p) => (getRecordUserId(p) === targetId ? bumpUserFollowerRecord(p, delta) : p))
+      );
+    }
+  }, []);
+
   useEffect(() => {
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail?.targetUserId || !detail?.followState) return;
       if (detail.actorUserId && viewerId && detail.actorUserId !== viewerId) return;
-      setFollowStates((prev) => {
-        const prevState = prev?.[detail.targetUserId];
-        const nextState =
-          detail.followState === "none" &&
-          typeof detail.isFollower !== "boolean" &&
-          prevState === "follow_back"
-            ? "follow_back"
-            : detail.followState;
-        return {
-          ...prev,
-          [detail.targetUserId]: nextState,
-        };
-      });
+      applyFollowTransition(detail.targetUserId, detail.followState, detail.isFollower);
     };
     const onAuthorHidden = (evt) => {
       const targetId = evt?.detail?.targetId;
@@ -317,7 +340,7 @@ export default function ExploreScreen() {
       window.removeEventListener("arvdoul:follow-changed", onFollowChanged);
       window.removeEventListener("arvdoul:author_hidden", onAuthorHidden);
     };
-  }, [viewerId]);
+  }, [viewerId, applyFollowTransition]);
 
   const handleToggleFollow = useCallback(async (targetId) => {
     if (!viewerId) {
@@ -326,16 +349,17 @@ export default function ExploreScreen() {
     }
     if (!targetId || targetId === viewerId || followBusyIds.has(targetId)) return;
 
-    const currentState = followStates[targetId] || "none";
+    const currentState = followStatesRef.current[targetId] || followStates[targetId] || "none";
     const wasFollowing = currentState === "following";
     const wasRequested = currentState === "requested";
     const wasFollower = currentState === "follow_back";
 
     setFollowBusyIds((prev) => new Set(prev).add(targetId));
-    setFollowStates((prev) => ({
-      ...prev,
-      [targetId]: wasFollowing || wasRequested ? (wasFollower ? "follow_back" : "none") : "following",
-    }));
+    applyFollowTransition(
+      targetId,
+      wasFollowing || wasRequested ? (wasFollower ? "follow_back" : "none") : "following",
+      wasFollower
+    );
 
     try {
       let finalState = wasFollower ? "follow_back" : "none";
@@ -357,7 +381,7 @@ export default function ExploreScreen() {
           toast.success("Following");
         }
       }
-      setFollowStates((prev) => ({ ...prev, [targetId]: finalState }));
+      applyFollowTransition(targetId, finalState, wasFollower);
       window.dispatchEvent(new CustomEvent("arvdoul:follow-changed", {
         detail: {
           actorUserId: viewerId,
@@ -367,7 +391,7 @@ export default function ExploreScreen() {
         },
       }));
     } catch (err) {
-      setFollowStates((prev) => ({ ...prev, [targetId]: currentState }));
+      applyFollowTransition(targetId, currentState, wasFollower);
       toast.error(err?.message || "Could not update follow");
     } finally {
       setFollowBusyIds((prev) => {
@@ -376,7 +400,7 @@ export default function ExploreScreen() {
         return next;
       });
     }
-  }, [viewerId, followStates, followBusyIds]);
+  }, [viewerId, followStates, followBusyIds, applyFollowTransition]);
 
   const handleQuickSearchSubmit = useCallback((e) => {
     e?.preventDefault?.();
@@ -590,7 +614,7 @@ export default function ExploreScreen() {
                       const displayName = resolveActorName([raw.displayName, raw.name, raw.username], pid);
                       const handle = pickHandle([raw.username, raw.handle]);
                       const isVerified = resolveVerifiedFlag(raw);
-                      const followers = Number(raw.followerCount ?? raw.followers ?? 0);
+                      const followers = readFollowerCount(raw);
                       const ring = pid && vibeRingMap instanceof Map ? vibeRingMap.get(pid) : null;
                       const state = followStates[pid] || "none";
                       const busy = followBusyIds.has(pid);

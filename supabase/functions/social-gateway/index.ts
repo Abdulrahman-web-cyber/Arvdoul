@@ -45,6 +45,13 @@ import {
   handleTrackProfileView,
 } from '../_shared/progressionHandlers.ts';
 import {
+  handleExportUserData,
+  handleListDeviceSessions,
+  handleRegisterDeviceSession,
+  handleRevokeAllSessions,
+  handleRevokeDeviceSession,
+} from '../_shared/sessionAndPrivacyHandlers.ts';
+import {
   GatewayHttpError,
   assertActiveFirestoreAccount,
   authenticateFirebaseRequest,
@@ -531,6 +538,25 @@ Deno.serve(async (req: Request) => {
     }
     if (rpc === 'trackProfileView') {
       return jsonResponse(await handleTrackProfileView(supabase, caller, body), 200, req);
+    }
+
+    // ------------------------------------------------------------------
+    // Multi-Device Security Sessions & GDPR Article 20 Export
+    // ------------------------------------------------------------------
+    if (rpc === 'registerDeviceSession') {
+      return jsonResponse(await handleRegisterDeviceSession(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'listDeviceSessions') {
+      return jsonResponse(await handleListDeviceSessions(supabase, caller), 200, req);
+    }
+    if (rpc === 'revokeDeviceSession') {
+      return jsonResponse(await handleRevokeDeviceSession(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'revokeAllSessions') {
+      return jsonResponse(await handleRevokeAllSessions(supabase, caller), 200, req);
+    }
+    if (rpc === 'exportUserData') {
+      return jsonResponse(await handleExportUserData(supabase, caller), 200, req);
     }
 
     // ------------------------------------------------------------------

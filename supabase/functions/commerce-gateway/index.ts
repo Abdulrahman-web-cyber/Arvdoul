@@ -14,6 +14,30 @@
 // Deploy with `--no-verify-jwt`.
 
 import { buildCorsHeaders, constantTimeEqual, jsonResponse } from '../_shared/firebaseAuth.ts';
+import {
+  handleAdminResolveAdDispute,
+  handleBoostPost,
+  handleCreateAdCampaign,
+  handleGetAdBillingLedger,
+  handleGetAdCampaignAnalytics,
+  handleGetEligibleFeedAds,
+  handleGetOrCreateAdAccount,
+  handleListAdCampaigns,
+  handleListAdInvoices,
+  handleListAdModerationQueue,
+  handleRecordAdDeliveryEvent,
+  handleRequestAdRefundOrDispute,
+  handleReviewAdCampaign,
+  handleSendCreatorTip,
+  handleSendLiveGift,
+  handleSendLiveTip,
+  handleSendMessageGift,
+  handleSendVibeGift,
+  handleSetAdCampaignStatus,
+  handleSubmitAdCampaignForReview,
+  handleTrackAdConversion,
+  handleUpdateAdCampaign,
+} from '../_shared/commerceHandlers.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
 import {
   GatewayHttpError,
@@ -186,8 +210,8 @@ Deno.serve(async (req: Request) => {
     // All RPC endpoints require verified Firebase user identity
     const caller = await authenticateFirebaseRequest(req, { requireVerified: true, checkRevocation: true });
     if (!caller) throw new GatewayHttpError(401, 'functions/unauthenticated', 'Authentication required.');
-    await assertActiveFirestoreAccount(caller.uid, caller.token);
-    const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+    const callerDoc = await assertActiveFirestoreAccount(caller.uid, caller.token);
+    const body = (req.method === 'POST' ? await req.json().catch(() => ({})) : {}) as Record<string, unknown>;
     const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
 
     // ------------------------------------------------------------------
@@ -209,7 +233,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // ------------------------------------------------------------------
-    // Atomic coin transfers, gifts, spending, withdrawals
+    // Atomic coin transfers, gifts, tips, boosts
     // ------------------------------------------------------------------
     if (rpc === 'transferCoins' || rpc === 'sendGift') {
       await enforceRateLimit(supabase, `wallet_tx:${caller.uid}`, 20, 60);
@@ -266,6 +290,25 @@ Deno.serve(async (req: Request) => {
       }, 200, req);
     }
 
+    if (rpc === 'sendCreatorTip') {
+      return jsonResponse(await handleSendCreatorTip(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'sendMessageGift') {
+      return jsonResponse(await handleSendMessageGift(supabase, caller, callerDoc, body), 200, req);
+    }
+    if (rpc === 'sendVibeGift') {
+      return jsonResponse(await handleSendVibeGift(supabase, caller, callerDoc, body), 200, req);
+    }
+    if (rpc === 'sendLiveGift') {
+      return jsonResponse(await handleSendLiveGift(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'sendLiveTip') {
+      return jsonResponse(await handleSendLiveTip(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'boostPost') {
+      return jsonResponse(await handleBoostPost(supabase, caller, body), 200, req);
+    }
+
     if (rpc === 'getCreatorCashBalance') {
       const { data } = await supabase
         .from('wallet_balances')
@@ -278,89 +321,52 @@ Deno.serve(async (req: Request) => {
     // Internal Advertising Center (distinct from Google AdSense)
     // ------------------------------------------------------------------
     if (rpc === 'getOrCreateAdAccount') {
-      const { data: existing } = await supabase
-        .from('ad_accounts')
-        .select('*')
-        .eq('owner_uid', caller.uid)
-        .maybeSingle();
-      if (existing) return jsonResponse({ success: true, adAccount: existing }, 200, req);
-      const { data: created, error } = await supabase
-        .from('ad_accounts')
-        .insert({ owner_uid: caller.uid, business_name: typeof body.businessName === 'string' ? body.businessName.slice(0, 120) : null })
-        .select('*')
-        .single();
-      if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
-      return jsonResponse({ success: true, adAccount: created }, 200, req);
+      return jsonResponse(await handleGetOrCreateAdAccount(supabase, caller, body), 200, req);
     }
-
+    if (rpc === 'createAdCampaign') {
+      return jsonResponse(await handleCreateAdCampaign(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'updateAdCampaign') {
+      return jsonResponse(await handleUpdateAdCampaign(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'setAdCampaignStatus') {
+      return jsonResponse(await handleSetAdCampaignStatus(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'submitAdCampaignForReview') {
+      return jsonResponse(await handleSubmitAdCampaignForReview(supabase, caller, body), 200, req);
+    }
     if (rpc === 'listAdCampaigns') {
-      const { data, error } = await supabase
-        .from('ad_campaigns')
-        .select('*')
-        .eq('owner_uid', caller.uid)
-        .order('created_at', { ascending: false })
-        .limit(50);
-      if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
-      return jsonResponse({ success: true, campaigns: data || [] }, 200, req);
+      return jsonResponse(await handleListAdCampaigns(supabase, caller, body), 200, req);
     }
-
     if (rpc === 'getEligibleFeedAds') {
-      const nowMs = Date.now();
-      const { data, error } = await supabase
-        .from('ad_campaigns')
-        .select('id, owner_uid, name, objective, creative, targeting, budget_total_minor, spent_minor, bid_cpm_minor, starts_at, ends_at')
-        .eq('status', 'active')
-        .order('bid_cpm_minor', { ascending: false })
-        .limit(50);
-      if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
-      const maxAds = Math.min(Math.max(1, Number(body.limit || 5)), 10);
-      const eligible = (data || []).filter((c) => {
-        if (Number(c.spent_minor || 0) >= Number(c.budget_total_minor || 0)) return false;
-        if (c.starts_at && Date.parse(String(c.starts_at)) > nowMs) return false;
-        if (c.ends_at && Date.parse(String(c.ends_at)) < nowMs) return false;
-        return true;
-      }).slice(0, maxAds);
-      return jsonResponse({ success: true, ads: eligible }, 200, req);
+      return jsonResponse(await handleGetEligibleFeedAds(supabase, caller, body), 200, req);
     }
-
+    if (rpc === 'getAdCampaignAnalytics') {
+      return jsonResponse(await handleGetAdCampaignAnalytics(supabase, caller, body), 200, req);
+    }
     if (rpc === 'recordAdDeliveryEvent') {
-      await enforceRateLimit(supabase, `ad_evt:${caller.uid}`, 120, 60);
-      const campaignId = String(body.campaignId || '').trim();
-      const eventType = String(body.eventType || '').toLowerCase();
-      const idempotencyKey = String(body.idempotencyKey || `${eventType}:${campaignId}:${caller.uid}:${Math.floor(Date.now() / 60000)}`).slice(0, 180);
-      if (!campaignId || !['impression', 'click', 'conversion'].includes(eventType)) {
-        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid campaignId and eventType required.');
-      }
-      const { error } = await supabase.from('ad_delivery_events').upsert(
-        {
-          idempotency_key: idempotencyKey,
-          campaign_id: campaignId,
-          viewer_uid: caller.uid,
-          event_type: eventType,
-          placement: String(body.placement || 'feed').slice(0, 40),
-          billed_minor: 0,
-        },
-        { onConflict: 'idempotency_key', ignoreDuplicates: true },
-      );
-      if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
-      return jsonResponse({ success: true, recorded: true, idempotencyKey }, 200, req);
+      return jsonResponse(await handleRecordAdDeliveryEvent(supabase, caller, body), 200, req);
     }
-
+    if (rpc === 'trackAdConversion') {
+      return jsonResponse(await handleTrackAdConversion(supabase, caller, body), 200, req);
+    }
     if (rpc === 'getAdBillingLedger') {
-      const { data: account } = await supabase
-        .from('ad_accounts')
-        .select('id')
-        .eq('owner_uid', caller.uid)
-        .maybeSingle();
-      if (!account) return jsonResponse({ success: true, entries: [] }, 200, req);
-      const { data, error } = await supabase
-        .from('ad_billing_ledger')
-        .select('*')
-        .eq('ad_account_id', account.id)
-        .order('created_at', { ascending: false })
-        .limit(100);
-      if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
-      return jsonResponse({ success: true, entries: data || [] }, 200, req);
+      return jsonResponse(await handleGetAdBillingLedger(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'listAdInvoices') {
+      return jsonResponse(await handleListAdInvoices(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'requestAdRefundOrDispute') {
+      return jsonResponse(await handleRequestAdRefundOrDispute(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'listAdModerationQueue') {
+      return jsonResponse(await handleListAdModerationQueue(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'reviewAdCampaign') {
+      return jsonResponse(await handleReviewAdCampaign(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminResolveAdDispute') {
+      return jsonResponse(await handleAdminResolveAdDispute(supabase, caller, body), 200, req);
     }
 
     // ------------------------------------------------------------------

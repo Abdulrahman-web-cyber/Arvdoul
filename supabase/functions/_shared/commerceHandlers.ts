@@ -1,0 +1,1965 @@
+// supabase/functions/_shared/commerceHandlers.ts
+//
+// Authoritative Advertising Center & Gift/Tip/Boost monetization handlers
+// executed inside `commerce-gateway`.
+//
+// Preserves exact client/server contracts from `advertising.js`, `monetization.js`,
+// `creatorFinance.js`, and `src/shared/levelConfig.cjs` while backing state in
+// Supabase PostgreSQL (`ad_accounts`, `ad_campaigns`, `ad_delivery_events`,
+// `ad_billing_ledger`, `arvdoul_apply_ledger_entry`) and syncing Firestore
+// content projections when `FIREBASE_SERVICE_ACCOUNT_JSON` is configured.
+
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import {
+  encodeFirestoreFields,
+  firestoreBatchGetDocs,
+  firestoreCommitWrites,
+  firestoreGetDoc,
+  firestorePatchDoc,
+  fullFirestoreDocResourceName,
+  getFirebaseAdminAvailability,
+} from './firebaseAdminRest.ts';
+import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
+import {
+  GatewayHttpError,
+  checkBlockedPairServer,
+  checkIsAdminCaller,
+  enforceRateLimit,
+  type VerifiedCaller,
+} from './supabaseClient.ts';
+
+// Keep synchronized with src/shared/levelConfig.cjs
+export const GIFT_VALUES: Record<string, number> = {
+  rose: 5,
+  heart: 10,
+  star: 25,
+  crown: 50,
+  diamond: 100,
+  rocket: 500,
+  galaxy: 1000,
+};
+
+export const BOOST_DAILY_RATE_COINS = 10;
+export const MAX_COIN_OPERATION = 10_000;
+export const CREATOR_SHARE_RATE = 0.8;
+const COIN_TO_MINOR_CENTS = 1; // 1 coin unit => 1 minor cent base when recording cash-equivalent share
+const LIVE_TIP_MIN = 1;
+const LIVE_TIP_MAX = 1000;
+
+const VALID_PROMOTION_KINDS = new Set(['post', 'profile', 'website', 'product', 'event', 'spark_video']);
+const VALID_CLIENT_OBJECTIVES = new Set(['reach', 'impressions', 'engagement', 'profile_visits', 'clicks', 'conversions']);
+const VALID_PLACEMENTS = new Set(['home', 'sparks', 'explore', 'search', 'messages']);
+const BLOCKED_PRIVATE_PLACEMENTS = new Set(['dm', 'chat', 'direct_messages', 'close_friends', 'private_thread']);
+const VALID_BUDGET_TYPES = new Set(['daily', 'lifetime']);
+const ADVERTISER_MUTABLE_STATUSES = new Set(['draft', 'active', 'paused', 'completed', 'cancelled', 'ended']);
+const MIN_AD_IMPRESSION_CENTS = 3;
+const MIN_AD_CLICK_CENTS = 15;
+const MIN_AD_BID_CAP_CENTS = 25;
+
+function cleanText(val: unknown, maxLen = 200): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, maxLen);
+}
+
+function safeKey(raw: unknown, prefix = 'key'): string {
+  const cleaned = String(raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  return cleaned || `${prefix}_${crypto.randomUUID()}`;
+}
+
+function toIsoOrNull(val: unknown): string | null {
+  if (!val) return null;
+  const d = new Date(String(val));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function getDateKey(date = new Date()): string {
+  const d = new Date(date);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function assertSafeAdUrl(raw: unknown, fieldName: string, required = false): string {
+  const cleaned = cleanText(raw, 1000);
+  if (!cleaned) {
+    if (required) throw new GatewayHttpError(400, 'functions/invalid-argument', `${fieldName} is required.`);
+    return '';
+  }
+  if (/[\r\n\t\0]/.test(cleaned) || Array.from(cleaned).some((ch) => ch.charCodeAt(0) < 32)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', `${fieldName} contains invalid control characters.`);
+  }
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//')) {
+    return cleaned;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(cleaned);
+  } catch {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', `${fieldName} must be a valid http(s) URL or internal path.`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', `${fieldName} must use http or https.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', `${fieldName} must not contain embedded credentials.`);
+  }
+  return parsed.href;
+}
+
+export function mapClientObjectiveToDb(objective: string): 'awareness' | 'traffic' | 'engagement' | 'conversion' | 'post_boost' {
+  switch (String(objective || '').toLowerCase()) {
+    case 'clicks':
+    case 'profile_visits':
+    case 'traffic':
+      return 'traffic';
+    case 'engagement':
+      return 'engagement';
+    case 'conversions':
+    case 'conversion':
+      return 'conversion';
+    case 'post_boost':
+      return 'post_boost';
+    default:
+      return 'awareness';
+  }
+}
+
+export function serializeAdAccount(row: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!row) return null;
+  const currency = String(row.currency || 'USD_CENTS').toUpperCase() === 'COIN' ? 'COIN' : 'USD';
+  const balanceCents = Math.max(0, Number(row.balance_minor ?? 0));
+  const totalDepositedCents = Math.max(0, Number(row.total_deposited_minor ?? 0));
+  const lifetimeSpendCents = Math.max(0, Number(row.total_spent_minor ?? 0));
+  return {
+    id: String(row.id || row.owner_uid || ''),
+    ownerId: String(row.owner_uid || ''),
+    businessName: typeof row.business_name === 'string' ? row.business_name : null,
+    verificationStatus: String(row.verification_status || 'unverified'),
+    currency,
+    balanceCents,
+    totalDepositedCents,
+    lifetimeSpendCents,
+    reservedCents: 0,
+    refundedCents: 0,
+    status: String(row.status || 'active'),
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+export function serializeAdCampaign(row: Record<string, unknown>): Record<string, unknown> {
+  const creative = (row.creative && typeof row.creative === 'object' ? row.creative : {}) as Record<string, unknown>;
+  const targeting = (row.targeting && typeof row.targeting === 'object' ? row.targeting : {}) as Record<string, unknown>;
+  const status = String(row.status || 'draft');
+  const reviewStatus = typeof creative.reviewStatus === 'string'
+    ? creative.reviewStatus
+    : status === 'active' || status === 'approved' || status === 'completed' || status === 'paused'
+      ? (status === 'draft' ? 'not_submitted' : 'approved')
+      : status === 'rejected'
+        ? 'rejected'
+        : status === 'pending_review'
+          ? 'pending_review'
+          : 'not_submitted';
+  const budgetType = creative.budgetType === 'lifetime' ? 'lifetime' : 'daily';
+  const budgetDailyCents = Number(row.budget_daily_minor || 0);
+  const budgetTotalCents = Number(row.budget_total_minor || 0);
+  const impressions = Number(row.impressions || 0);
+  const clicks = Number(row.clicks || 0);
+  const conversions = Number(row.conversions || 0);
+  const spendCents = Number(row.spent_minor || 0);
+
+  return {
+    id: String(row.id || ''),
+    campaignId: String(row.id || ''),
+    advertiserId: String(row.owner_uid || ''),
+    partnerCreatorId: typeof creative.partnerCreatorId === 'string' ? creative.partnerCreatorId : null,
+    adAuthorizationId: typeof creative.adAuthorizationId === 'string' ? creative.adAuthorizationId : null,
+    sourcePostId: typeof creative.sourcePostId === 'string' ? creative.sourcePostId : null,
+    preservesOriginalPost: Boolean(creative.sourcePostId),
+    promotionKind: typeof creative.promotionKind === 'string' ? creative.promotionKind : 'post',
+    objective: typeof creative.clientObjective === 'string' ? creative.clientObjective : String(row.objective || 'reach'),
+    title: String(row.name || 'Untitled Campaign'),
+    budgetType,
+    budgetCents: budgetType === 'daily' && budgetDailyCents > 0 ? budgetDailyCents : budgetTotalCents,
+    budgetTotalCents,
+    budgetDailyCents,
+    spentCents,
+    bidCapCents: Number(row.bid_cpm_minor || 150),
+    dailyFrequencyCap: Number(creative.dailyFrequencyCap || 3),
+    currency: 'USD',
+    durationDays: Number(creative.durationDays || 7),
+    placements: Array.isArray(creative.placements) ? creative.placements : ['home'],
+    targeting,
+    headline: typeof creative.headline === 'string' ? creative.headline : String(row.name || ''),
+    body: typeof creative.body === 'string' ? creative.body : '',
+    mediaUrl: typeof creative.mediaUrl === 'string' ? creative.mediaUrl : '',
+    destinationUrl: typeof creative.destinationUrl === 'string' ? creative.destinationUrl : '',
+    ctaLabel: typeof creative.ctaLabel === 'string' ? creative.ctaLabel : 'Learn More',
+    disclosureType: typeof creative.disclosureType === 'string' ? creative.disclosureType : 'sponsored_ad',
+    complianceNotes: typeof creative.complianceNotes === 'string' ? creative.complianceNotes : '',
+    sourcePostSnapshot: creative.sourcePostSnapshot || null,
+    status,
+    reviewStatus,
+    reviewNotes: typeof row.moderation_notes === 'string' ? row.moderation_notes : '',
+    metrics: {
+      impressions,
+      reach: impressions,
+      clicks,
+      conversions,
+      spendCents,
+    },
+    startDate: row.starts_at || null,
+    endDate: row.ends_at || null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+export function serializeBillingEntry(row: Record<string, unknown>): Record<string, unknown> {
+  const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>;
+  const entryType = String(row.entry_type || 'spend');
+  return {
+    id: String(row.id || ''),
+    type: entryType === 'dispute_hold' ? 'dispute' : entryType,
+    amountCents: Number(row.amount_minor || 0),
+    currency: String(row.currency || 'USD_CENTS') === 'COIN' ? 'COIN' : 'USD',
+    campaignId: row.campaign_id ? String(row.campaign_id) : null,
+    paymentReference: typeof row.external_ref === 'string' ? row.external_ref : (typeof meta.paymentReference === 'string' ? meta.paymentReference : null),
+    eventType: typeof meta.eventType === 'string' ? meta.eventType : null,
+    balanceAfterCents: typeof meta.balanceAfterCents === 'number' ? meta.balanceAfterCents : null,
+    status: String(row.status || 'settled'),
+    createdAt: row.created_at || null,
+  };
+}
+
+export function serializeDispute(row: Record<string, unknown>): Record<string, unknown> {
+  const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>;
+  const rawStatus = String(meta.disputeStatus || row.status || 'open');
+  const status = rawStatus === 'disputed' ? 'open' : rawStatus;
+  return {
+    id: String(row.id || ''),
+    advertiserId: typeof meta.advertiserId === 'string' ? meta.advertiserId : '',
+    campaignId: row.campaign_id ? String(row.campaign_id) : null,
+    reason: typeof meta.reason === 'string' ? meta.reason : '',
+    requestedAmountCents: Number(row.amount_minor || meta.requestedAmountCents || 0),
+    status,
+    resolutionNotes: typeof meta.resolutionNotes === 'string' ? meta.resolutionNotes : '',
+    resolvedBy: typeof meta.resolvedBy === 'string' ? meta.resolvedBy : null,
+    resolvedAt: typeof meta.resolvedAt === 'string' ? meta.resolvedAt : null,
+    createdAt: row.created_at || null,
+  };
+}
+
+async function ensureAdAccountRow(
+  supabase: SupabaseClient,
+  uid: string,
+  businessName?: string | null,
+): Promise<Record<string, unknown>> {
+  const { data: existing } = await supabase
+    .from('ad_accounts')
+    .select('*')
+    .eq('owner_uid', uid)
+    .maybeSingle();
+  if (existing) return existing as Record<string, unknown>;
+
+  const { data: created, error } = await supabase
+    .from('ad_accounts')
+    .insert({
+      owner_uid: uid,
+      business_name: typeof businessName === 'string' ? businessName.slice(0, 120) : null,
+    })
+    .select('*')
+    .single();
+  if (error || !created) {
+    throw new GatewayHttpError(500, 'functions/internal', error?.message || 'Could not initialize ad account.');
+  }
+  return created as Record<string, unknown>;
+}
+
+async function writeAdAuditLog(adminUid: string, action: string, targetId: string, details: Record<string, unknown>, targetType: string) {
+  if (!getFirebaseAdminAvailability().configured) return;
+  const logId = `audit_${crypto.randomUUID()}`;
+  await firestorePatchDoc(
+    `moderation_logs/${logId}`,
+    {
+      adminId: adminUid,
+      action,
+      targetId,
+      targetType,
+      details,
+      createdAt: new Date(),
+    },
+    { useAdmin: true },
+  ).catch(() => null);
+}
+
+// ---------------------------------------------------------------------------
+// Advertising Center Handlers
+// ---------------------------------------------------------------------------
+
+export async function handleGetOrCreateAdAccount(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_acc:${caller.uid}`, 60, 60);
+  const row = await ensureAdAccountRow(supabase, caller.uid, typeof body.businessName === 'string' ? body.businessName : null);
+  const account = serializeAdAccount(row);
+  return { success: true, account, adAccount: account };
+}
+
+export async function handleCreateAdCampaign(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_create:${caller.uid}`, 20, 60);
+
+  const promotionKind = VALID_PROMOTION_KINDS.has(String(body.promotionKind)) ? String(body.promotionKind) : 'post';
+  const clientObjective = VALID_CLIENT_OBJECTIVES.has(String(body.objective)) ? String(body.objective) : 'reach';
+  const budgetType = VALID_BUDGET_TYPES.has(String(body.budgetType)) ? String(body.budgetType) : 'daily';
+  const budgetCents = Number(body.budgetCents);
+  if (!Number.isInteger(budgetCents) || budgetCents < 100 || budgetCents > 50_000_000) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'budgetCents must be an integer >= 100.');
+  }
+
+  const placementsRaw = Array.isArray(body.placements) ? body.placements : ['home'];
+  if (placementsRaw.some((p) => BLOCKED_PRIVATE_PLACEMENTS.has(String(p || '').toLowerCase()))) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Private messaging and close-friends surfaces cannot be targeted by ads.');
+  }
+  const placements = [...new Set(placementsRaw.map((p) => String(p)).filter((p) => VALID_PLACEMENTS.has(p)))];
+  if (placements.length === 0) placements.push('home');
+
+  const sourcePostId = typeof body.sourcePostId === 'string' && body.sourcePostId.trim() ? body.sourcePostId.trim() : null;
+  let partnerCreatorId: string | null = null;
+  let adAuthorizationId: string | null = null;
+  let sourcePostSnapshot: Record<string, unknown> | null = null;
+
+  if (sourcePostId) {
+    const postDoc = await firestoreGetDoc(`posts/${sourcePostId}`, { callerToken: caller.token });
+    if (!postDoc || postDoc.isDeleted === true) {
+      throw new GatewayHttpError(404, 'functions/not-found', 'Source post not found or deleted.');
+    }
+    sourcePostSnapshot = {
+      type: postDoc.type || 'text',
+      contentPreview: cleanText(postDoc.content, 280),
+      thumbnailUrl: postDoc.thumbnailUrl || postDoc.mediaUrl || null,
+      authorId: postDoc.authorId || null,
+      authorName: postDoc.authorName || null,
+    };
+    const postAuthor = String(postDoc.authorId || '');
+    if (postAuthor && postAuthor !== caller.uid) {
+      const authCode = cleanText(body.adAuthorizationCode, 64);
+      if (!authCode) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Promoting another creator’s post requires an active ad authorization code.');
+      }
+      partnerCreatorId = postAuthor;
+      adAuthorizationId = authCode;
+    }
+  }
+
+  const title = cleanText(body.title || 'Untitled Campaign', 120) || 'Untitled Campaign';
+  const durationDays = Math.max(1, Math.min(Number(body.durationDays) || 7, 90));
+  const startsAt = toIsoOrNull(body.startDate) || new Date().toISOString();
+  const endsAt = toIsoOrNull(body.endDate) || new Date(Date.parse(startsAt) + durationDays * 86_400_000).toISOString();
+
+  const rawTargeting = (body.targeting && typeof body.targeting === 'object' ? body.targeting : {}) as Record<string, unknown>;
+  const targeting = {
+    locations: Array.isArray(rawTargeting.locations)
+      ? rawTargeting.locations.slice(0, 20).map((s) => cleanText(s, 80)).filter(Boolean)
+      : ['Global'],
+    ageMin: Math.max(13, Math.min(Number(rawTargeting.ageMin) || 18, 65)),
+    ageMax: Math.max(18, Math.min(Number(rawTargeting.ageMax) || 65, 99)),
+    interests: Array.isArray(rawTargeting.interests)
+      ? rawTargeting.interests.slice(0, 20).map((s) => cleanText(s, 60)).filter(Boolean)
+      : [],
+    keywords: Array.isArray(rawTargeting.keywords)
+      ? [...new Set(rawTargeting.keywords.slice(0, 25).map((s) => cleanText(s, 40).toLowerCase()).filter(Boolean))]
+      : [],
+    languages: Array.isArray(rawTargeting.languages)
+      ? rawTargeting.languages.slice(0, 10).map((s) => cleanText(s, 20)).filter(Boolean)
+      : ['en'],
+  };
+
+  const destinationUrl = assertSafeAdUrl(body.destinationUrl, 'destinationUrl');
+  const mediaUrl = assertSafeAdUrl(body.mediaUrl || sourcePostSnapshot?.thumbnailUrl || '', 'mediaUrl');
+  const submitNow = body.submitForReview === true;
+  const bidCapCents = Number.isInteger(Number(body.bidCapCents))
+    ? Math.min(Math.max(MIN_AD_BID_CAP_CENTS, Number(body.bidCapCents)), 100_000)
+    : 150;
+  const dailyFrequencyCap = Math.max(1, Math.min(Number(body.dailyFrequencyCap) || 3, 20));
+  const complianceNotes = cleanText(body.complianceNotes || '', 500);
+  const ctaLabel = cleanText(body.ctaLabel || 'Learn More', 48) || 'Learn More';
+
+  const accountRow = await ensureAdAccountRow(supabase, caller.uid);
+  const totalBudgetCents = budgetType === 'daily' ? budgetCents * durationDays : budgetCents;
+  const dailyBudgetCents = budgetType === 'daily' ? budgetCents : Math.max(100, Math.round(budgetCents / durationDays));
+
+  const creative = {
+    promotionKind,
+    clientObjective,
+    budgetType,
+    durationDays,
+    dailyFrequencyCap,
+    placements,
+    sourcePostId,
+    partnerCreatorId,
+    adAuthorizationId,
+    sourcePostSnapshot,
+    headline: cleanText(body.headline || title, 160),
+    body: cleanText(body.body || sourcePostSnapshot?.contentPreview || '', 1000),
+    ctaLabel,
+    destinationUrl,
+    mediaUrl,
+    disclosureType: body.disclosureType === 'paid_partnership'
+      ? 'paid_partnership'
+      : body.disclosureType === 'own_promotion'
+        ? 'own_promotion'
+        : 'sponsored_ad',
+    complianceNotes,
+    reviewStatus: submitNow ? 'pending_review' : 'not_submitted',
+  };
+
+  const { data: inserted, error } = await supabase
+    .from('ad_campaigns')
+    .insert({
+      ad_account_id: accountRow.id,
+      owner_uid: caller.uid,
+      name: title,
+      objective: mapClientObjectiveToDb(clientObjective),
+      status: submitNow ? 'pending_review' : 'draft',
+      budget_total_minor: totalBudgetCents,
+      budget_daily_minor: dailyBudgetCents,
+      bid_cpm_minor: bidCapCents,
+      targeting,
+      creative,
+      starts_at: startsAt,
+      ends_at: endsAt,
+    })
+    .select('*')
+    .single();
+
+  if (error || !inserted) {
+    throw new GatewayHttpError(500, 'functions/internal', error?.message || 'Failed to create ad campaign.');
+  }
+
+  if (sourcePostId && getFirebaseAdminAvailability().configured) {
+    await firestorePatchDoc(
+      `posts/${sourcePostId}`,
+      {
+        adCampaignId: inserted.id,
+        adReviewStatus: submitNow ? 'pending_review' : 'none',
+        updatedAt: new Date(),
+      },
+      { useAdmin: true, fieldPaths: ['adCampaignId', 'adReviewStatus', 'updatedAt'] },
+    ).catch(() => null);
+  }
+
+  return {
+    success: true,
+    campaignId: inserted.id,
+    status: inserted.status,
+    reviewStatus: creative.reviewStatus,
+    campaign: serializeAdCampaign(inserted as Record<string, unknown>),
+  };
+}
+
+export async function handleUpdateAdCampaign(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_upd:${caller.uid}`, 30, 60);
+  const campaignId = String(body.campaignId || '').trim();
+  const updates = (body.updates && typeof body.updates === 'object' ? body.updates : {}) as Record<string, unknown>;
+  if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
+
+  const { data: existing, error } = await supabase
+    .from('ad_campaigns')
+    .select('*')
+    .eq('id', campaignId)
+    .maybeSingle();
+  if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
+  if (!existing) throw new GatewayHttpError(404, 'functions/not-found', 'Campaign not found.');
+  if (existing.owner_uid !== caller.uid) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the campaign owner can update it.');
+  }
+
+  const prevCreative = (existing.creative && typeof existing.creative === 'object' ? existing.creative : {}) as Record<string, unknown>;
+  const nextCreative: Record<string, unknown> = { ...prevCreative };
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+
+  if (typeof updates.title === 'string' && updates.title.trim()) {
+    patch.name = cleanText(updates.title, 120);
+  }
+  if (VALID_CLIENT_OBJECTIVES.has(String(updates.objective))) {
+    const obj = String(updates.objective);
+    nextCreative.clientObjective = obj;
+    patch.objective = mapClientObjectiveToDb(obj);
+  }
+  if (VALID_BUDGET_TYPES.has(String(updates.budgetType))) {
+    nextCreative.budgetType = String(updates.budgetType);
+  }
+  if (updates.budgetCents !== undefined) {
+    const nextBudget = Number(updates.budgetCents);
+    if (!Number.isInteger(nextBudget) || nextBudget < 100 || nextBudget > 50_000_000) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'budgetCents must be an integer >= 100.');
+    }
+    if (nextBudget < Number(existing.spent_minor || 0)) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Campaign budget cannot be reduced below amount already spent.');
+    }
+    const durationDays = Math.max(1, Number(nextCreative.durationDays || 7));
+    const bt = nextCreative.budgetType === 'lifetime' ? 'lifetime' : 'daily';
+    patch.budget_total_minor = bt === 'daily' ? nextBudget * durationDays : nextBudget;
+    patch.budget_daily_minor = bt === 'daily' ? nextBudget : Math.max(100, Math.round(nextBudget / durationDays));
+  }
+  if (Array.isArray(updates.placements)) {
+    if (updates.placements.some((p) => BLOCKED_PRIVATE_PLACEMENTS.has(String(p || '').toLowerCase()))) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'Private messaging and close-friends surfaces cannot be targeted by ads.');
+    }
+    const cleanPlacements = [...new Set(updates.placements.map((p) => String(p)).filter((p) => VALID_PLACEMENTS.has(p)))];
+    if (cleanPlacements.length > 0) nextCreative.placements = cleanPlacements;
+  }
+  if (updates.targeting && typeof updates.targeting === 'object') {
+    const nextTgt = { ...(existing.targeting as Record<string, unknown> || {}), ...(updates.targeting as Record<string, unknown>) };
+    if (Array.isArray(nextTgt.keywords)) {
+      nextTgt.keywords = [...new Set(nextTgt.keywords.slice(0, 25).map((s) => cleanText(s, 40).toLowerCase()).filter(Boolean))];
+    }
+    patch.targeting = nextTgt;
+  }
+
+  let creativeChanged = false;
+  for (const field of ['headline', 'body', 'ctaLabel', 'destinationUrl', 'mediaUrl'] as const) {
+    if (typeof updates[field] === 'string') {
+      const val = field === 'destinationUrl' || field === 'mediaUrl'
+        ? assertSafeAdUrl(updates[field], field)
+        : cleanText(updates[field], field === 'body' ? 1000 : 160);
+      if (val !== prevCreative[field]) creativeChanged = true;
+      nextCreative[field] = val;
+    }
+  }
+  if (creativeChanged && (existing.status === 'active' || prevCreative.reviewStatus === 'approved')) {
+    patch.status = 'paused';
+    nextCreative.reviewStatus = 'pending_review';
+  }
+  patch.creative = nextCreative;
+
+  const { data: updated, error: updErr } = await supabase
+    .from('ad_campaigns')
+    .update(patch)
+    .eq('id', campaignId)
+    .select('*')
+    .single();
+  if (updErr || !updated) throw new GatewayHttpError(500, 'functions/internal', updErr?.message || 'Failed to update campaign.');
+
+  return { success: true, campaignId, campaign: serializeAdCampaign(updated as Record<string, unknown>) };
+}
+
+export async function handleSetAdCampaignStatus(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_status:${caller.uid}`, 30, 60);
+  const campaignId = String(body.campaignId || '').trim();
+  const rawStatus = String(body.status || '').trim().toLowerCase();
+  const mappedStatus = rawStatus === 'ended' ? 'completed' : rawStatus;
+  if (!campaignId || !ADVERTISER_MUTABLE_STATUSES.has(rawStatus)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid campaignId and advertiser-mutable status are required.');
+  }
+
+  const [{ data: campaign }, { data: account }] = await Promise.all([
+    supabase.from('ad_campaigns').select('*').eq('id', campaignId).maybeSingle(),
+    supabase.from('ad_accounts').select('*').eq('owner_uid', caller.uid).maybeSingle(),
+  ]);
+  if (!campaign) throw new GatewayHttpError(404, 'functions/not-found', 'Campaign not found.');
+  if (campaign.owner_uid !== caller.uid) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the advertiser can change campaign status.');
+  }
+
+  const creative = (campaign.creative && typeof campaign.creative === 'object' ? campaign.creative : {}) as Record<string, unknown>;
+  if (mappedStatus === 'active') {
+    const reviewStatus = String(creative.reviewStatus || '');
+    if (campaign.status === 'rejected' || (reviewStatus !== 'approved' && campaign.status !== 'approved' && campaign.status !== 'paused')) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Campaign must pass ad review before activation.');
+    }
+    const balanceCents = Math.max(0, Number(account?.balance_minor || 0));
+    if (balanceCents < 100) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Available unreserved ad account balance is insufficient to activate delivery.');
+    }
+  }
+
+  const { error: updErr } = await supabase
+    .from('ad_campaigns')
+    .update({ status: mappedStatus, updated_at: new Date().toISOString() })
+    .eq('id', campaignId);
+  if (updErr) throw new GatewayHttpError(500, 'functions/internal', updErr.message);
+
+  return { success: true, campaignId, status: rawStatus === 'ended' ? 'ended' : mappedStatus };
+}
+
+export async function handleSubmitAdCampaignForReview(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_submit:${caller.uid}`, 20, 60);
+  const campaignId = String(body.campaignId || '').trim();
+  const complianceNotes = cleanText(body.complianceNotes || '', 500);
+  if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
+
+  const { data: campaign } = await supabase
+    .from('ad_campaigns')
+    .select('*')
+    .eq('id', campaignId)
+    .maybeSingle();
+  if (!campaign) throw new GatewayHttpError(404, 'functions/not-found', 'Campaign not found.');
+  if (campaign.owner_uid !== caller.uid) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the campaign owner can submit for review.');
+  }
+
+  const prevCreative = (campaign.creative && typeof campaign.creative === 'object' ? campaign.creative : {}) as Record<string, unknown>;
+  const nextCreative = {
+    ...prevCreative,
+    complianceNotes: complianceNotes || prevCreative.complianceNotes || '',
+    reviewStatus: 'pending_review',
+  };
+
+  const { error } = await supabase
+    .from('ad_campaigns')
+    .update({
+      status: 'pending_review',
+      creative: nextCreative,
+      moderation_notes: complianceNotes || campaign.moderation_notes || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', campaignId);
+  if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
+
+  const sourcePostId = typeof prevCreative.sourcePostId === 'string' ? prevCreative.sourcePostId : null;
+  if (sourcePostId && getFirebaseAdminAvailability().configured) {
+    await firestorePatchDoc(
+      `posts/${sourcePostId}`,
+      { adReviewStatus: 'pending_review', updatedAt: new Date() },
+      { useAdmin: true, fieldPaths: ['adReviewStatus', 'updatedAt'] },
+    ).catch(() => null);
+  }
+
+  return { success: true, campaignId, reviewId: `rev_${campaignId}`, status: 'pending_review' };
+}
+
+export async function handleListAdCampaigns(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_list:${caller.uid}`, 60, 60);
+  const limitNum = Math.min(Math.max(1, Number(body.limit || 50)), 100);
+  const { data, error } = await supabase
+    .from('ad_campaigns')
+    .select('*')
+    .eq('owner_uid', caller.uid)
+    .order('created_at', { ascending: false })
+    .limit(limitNum);
+  if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
+  return {
+    success: true,
+    campaigns: (data || []).map((row) => serializeAdCampaign(row as Record<string, unknown>)),
+  };
+}
+
+export async function handleGetEligibleFeedAds(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_feed:${caller.uid}`, 60, 60);
+  const placement = VALID_PLACEMENTS.has(String(body.placement)) ? String(body.placement) : 'home';
+  const limitNum = Math.min(Math.max(1, Number(body.limit || 5)), 15);
+  const searchQuery = placement === 'search' ? cleanText(body.query || '', 160).toLowerCase() : '';
+  const searchTokens = searchQuery.split(/[^a-z0-9#]+/).filter((t) => t.length >= 2).slice(0, 8);
+  const nowMs = Date.now();
+
+  const { data, error } = await supabase
+    .from('ad_campaigns')
+    .select('*')
+    .eq('status', 'active')
+    .order('bid_cpm_minor', { ascending: false })
+    .limit(50);
+  if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
+
+  const candidates = (data || []).filter((c) => {
+    if (!c || c.owner_uid === caller.uid) return false;
+    if (Number(c.spent_minor || 0) >= Number(c.budget_total_minor || 0)) return false;
+    if (c.starts_at && Date.parse(String(c.starts_at)) > nowMs) return false;
+    if (c.ends_at && Date.parse(String(c.ends_at)) < nowMs) return false;
+    const creative = (c.creative && typeof c.creative === 'object' ? c.creative : {}) as Record<string, unknown>;
+    const placements = Array.isArray(creative.placements) ? creative.placements : ['home'];
+    if (!placements.includes(placement)) return false;
+    return true;
+  });
+
+  if (candidates.length === 0) return { success: true, ads: [] };
+
+  const ownerUids = [...new Set(candidates.map((c) => String(c.owner_uid)))];
+  const { data: accounts } = await supabase
+    .from('ad_accounts')
+    .select('owner_uid, business_name, balance_minor, status')
+    .in('owner_uid', ownerUids);
+  const accountByOwner = new Map<string, Record<string, unknown>>(
+    (accounts || []).map((a) => [String(a.owner_uid), a as Record<string, unknown>]),
+  );
+
+  // Batch check blocks against unique candidate owners
+  const blockedOwners = new Set<string>();
+  await Promise.all(
+    ownerUids.map(async (advId) => {
+      if (await checkBlockedPairServer(caller.uid, advId, caller.token)) {
+        blockedOwners.add(advId);
+      }
+    }),
+  );
+
+  let userProfiles: Record<string, Record<string, unknown> | null> = {};
+  if (ownerUids.length > 0) {
+    userProfiles = await firestoreBatchGetDocs(
+      ownerUids.slice(0, 20).map((id) => `users/${id}`),
+      { callerToken: caller.token },
+    ).catch(() => ({}));
+  }
+
+  const ads: Array<Record<string, unknown>> = [];
+  for (const row of candidates) {
+    const ownerId = String(row.owner_uid);
+    if (blockedOwners.has(ownerId)) continue;
+    const acc = accountByOwner.get(ownerId);
+    if (!acc || acc.status === 'suspended' || Number(acc.balance_minor || 0) < MIN_AD_IMPRESSION_CENTS) continue;
+
+    const creative = (row.creative && typeof row.creative === 'object' ? row.creative : {}) as Record<string, unknown>;
+    const targeting = (row.targeting && typeof row.targeting === 'object' ? row.targeting : {}) as Record<string, unknown>;
+    const headline = String(creative.headline || row.name || 'Sponsored');
+    const bodyText = String(creative.body || '');
+    const campKeywords = Array.isArray(targeting.keywords) ? targeting.keywords.map((k) => String(k || '').toLowerCase()) : [];
+
+    if (placement === 'search' && searchTokens.length > 0 && campKeywords.length > 0) {
+      const haystack = `${headline} ${bodyText} ${campKeywords.join(' ')}`.toLowerCase();
+      if (!searchTokens.some((tok) => haystack.includes(tok))) continue;
+    }
+
+    const advUser = userProfiles[`users/${ownerId}`] || {};
+    ads.push({
+      id: String(row.id),
+      campaignId: String(row.id),
+      advertiserId: ownerId,
+      advertiserName: String(advUser.displayName || advUser.username || acc.business_name || headline),
+      advertiserAvatar: typeof advUser.photoURL === 'string' ? advUser.photoURL : null,
+      partnerCreatorId: typeof creative.partnerCreatorId === 'string' ? creative.partnerCreatorId : null,
+      sourcePostId: typeof creative.sourcePostId === 'string' ? creative.sourcePostId : null,
+      promotionKind: String(creative.promotionKind || 'post'),
+      objective: String(creative.clientObjective || row.objective || 'reach'),
+      title: headline,
+      headline,
+      description: bodyText,
+      body: bodyText,
+      mediaUrl: typeof creative.mediaUrl === 'string' && creative.mediaUrl ? creative.mediaUrl : null,
+      thumbnailUrl: typeof creative.mediaUrl === 'string' && creative.mediaUrl ? creative.mediaUrl : null,
+      ctaLabel: String(creative.ctaLabel || 'Learn More'),
+      destinationUrl: typeof creative.destinationUrl === 'string' && creative.destinationUrl ? creative.destinationUrl : null,
+      disclosureType: String(creative.disclosureType || 'sponsored_ad'),
+      sourcePostSnapshot: creative.sourcePostSnapshot || null,
+      placements: Array.isArray(creative.placements) ? creative.placements : ['home'],
+      keywords: campKeywords,
+      targeting,
+    });
+    if (ads.length >= limitNum) break;
+  }
+
+  return { success: true, ads };
+}
+
+export async function handleGetAdCampaignAnalytics(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_analytics:${caller.uid}`, 60, 60);
+  const campaignId = String(body.campaignId || '').trim();
+  if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
+
+  const { data: campaignRow, error } = await supabase
+    .from('ad_campaigns')
+    .select('*')
+    .eq('id', campaignId)
+    .maybeSingle();
+  if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
+  if (!campaignRow) throw new GatewayHttpError(404, 'functions/not-found', 'Campaign not found.');
+
+  const serialized = serializeAdCampaign(campaignRow as Record<string, unknown>);
+  const isOwnerOrPartner =
+    serialized.advertiserId === caller.uid ||
+    serialized.partnerCreatorId === caller.uid ||
+    (await checkIsAdminCaller(caller));
+  if (!isOwnerOrPartner) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Access denied to campaign analytics.');
+  }
+
+  const { data: events, error: evtErr } = await supabase
+    .from('ad_delivery_events')
+    .select('event_type, viewer_uid, billed_minor, created_at')
+    .eq('campaign_id', campaignId)
+    .order('created_at', { ascending: false })
+    .limit(5000);
+  if (evtErr) throw new GatewayHttpError(500, 'functions/internal', evtErr.message);
+
+  const uniqueViewers = new Set<string>();
+  const dailyMap = new Map<string, { dateKey: string; impressions: number; clicks: number; conversions: number; spendCents: number }>();
+  let convCount = 0;
+
+  for (const evt of events || []) {
+    const dk = getDateKey(evt.created_at ? new Date(String(evt.created_at)) : new Date());
+    const bucket = dailyMap.get(dk) || { dateKey: dk, impressions: 0, clicks: 0, conversions: 0, spendCents: 0 };
+    if (evt.event_type === 'impression') {
+      bucket.impressions += 1;
+      if (evt.viewer_uid) uniqueViewers.add(String(evt.viewer_uid));
+    } else if (evt.event_type === 'click') {
+      bucket.clicks += 1;
+    } else if (evt.event_type === 'conversion') {
+      bucket.conversions += 1;
+      convCount += 1;
+    }
+    bucket.spendCents += Number(evt.billed_minor || 0);
+    dailyMap.set(dk, bucket);
+  }
+
+  const impressions = Number(campaignRow.impressions || 0);
+  const clicks = Number(campaignRow.clicks || 0);
+  const conversions = Math.max(Number(campaignRow.conversions || 0), convCount);
+  const spendCents = Number(campaignRow.spent_minor || 0);
+  const reach = Math.max(uniqueViewers.size, impressions > 0 ? 1 : 0);
+  const ctr = impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0;
+  const cpmCents = impressions > 0 ? Math.round((spendCents / impressions) * 1000) : 0;
+  const cpcCents = clicks > 0 ? Math.round(spendCents / clicks) : 0;
+
+  const daily = Array.from(dailyMap.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey)).slice(0, 60);
+
+  return {
+    success: true,
+    campaign: serialized,
+    summary: { impressions, reach, clicks, conversions, spendCents, ctr, cpmCents, cpcCents },
+    daily,
+    conversionsCount: conversions,
+  };
+}
+
+export async function handleRecordAdDeliveryEvent(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_evt:${caller.uid}`, 120, 60);
+  const campaignId = String(body.campaignId || '').trim();
+  const eventType = String(body.eventType || '').toLowerCase();
+  if (!campaignId || !['impression', 'click', 'conversion'].includes(eventType)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid campaignId and eventType required.');
+  }
+
+  const { data: campaign } = await supabase
+    .from('ad_campaigns')
+    .select('id, owner_uid, ad_account_id, status, budget_total_minor, spent_minor, bid_cpm_minor, impressions, clicks, conversions, starts_at, ends_at')
+    .eq('id', campaignId)
+    .maybeSingle();
+
+  if (!campaign) throw new GatewayHttpError(404, 'functions/not-found', 'Campaign not found.');
+  if (campaign.owner_uid === caller.uid) {
+    return { success: true, counted: false, reason: 'self_delivery', chargedCents: 0 };
+  }
+  if (campaign.status !== 'active') {
+    return { success: true, counted: false, reason: 'inactive_campaign', chargedCents: 0 };
+  }
+  const nowMs = Date.now();
+  if ((campaign.starts_at && Date.parse(String(campaign.starts_at)) > nowMs) || (campaign.ends_at && Date.parse(String(campaign.ends_at)) < nowMs)) {
+    return { success: true, counted: false, reason: 'outside_schedule', chargedCents: 0 };
+  }
+
+  const dateKey = getDateKey();
+  const placement = VALID_PLACEMENTS.has(String(body.placement)) ? String(body.placement) : 'home';
+  const defaultKey = eventType === 'conversion'
+    ? `conv_${caller.uid}_${campaignId}_${dateKey}`
+    : `${eventType}:${campaignId}:${caller.uid}:${Math.floor(nowMs / 60_000)}`;
+  const idempotencyKey = String(body.idempotencyKey || defaultKey).slice(0, 180);
+
+  const bidCap = Math.max(MIN_AD_BID_CAP_CENTS, Number(campaign.bid_cpm_minor || 150));
+  const rawCharge = eventType === 'click'
+    ? Math.min(bidCap, Math.max(MIN_AD_CLICK_CENTS, Math.round(bidCap * 0.25)))
+    : eventType === 'impression'
+      ? Math.min(bidCap, Math.max(MIN_AD_IMPRESSION_CENTS, Math.round(bidCap * 0.04)))
+      : 0;
+
+  const { data: acc } = await supabase
+    .from('ad_accounts')
+    .select('id, balance_minor, total_spent_minor, currency')
+    .eq('id', campaign.ad_account_id)
+    .maybeSingle();
+  const remainingBudget = Math.max(0, Number(campaign.budget_total_minor || 0) - Number(campaign.spent_minor || 0));
+  const currentBal = Math.max(0, Number(acc?.balance_minor || 0));
+  const billedMinor = rawCharge > 0 && currentBal >= rawCharge && remainingBudget >= rawCharge ? rawCharge : 0;
+
+  const { data: insertedEvt, error: evtErr } = await supabase
+    .from('ad_delivery_events')
+    .upsert(
+      {
+        idempotency_key: idempotencyKey,
+        campaign_id: campaignId,
+        viewer_uid: caller.uid,
+        event_type: eventType,
+        placement,
+        billed_minor: billedMinor,
+        metadata: body.valueCents ? { valueCents: Number(body.valueCents) || 0 } : {},
+      },
+      { onConflict: 'idempotency_key', ignoreDuplicates: true },
+    )
+    .select('id')
+    .maybeSingle();
+  if (evtErr) throw new GatewayHttpError(500, 'functions/internal', evtErr.message);
+
+  // Only mutate campaign & ledger counters when this event was newly inserted
+  if (insertedEvt?.id) {
+    const campUpdate: Record<string, unknown> = {
+      spent_minor: Number(campaign.spent_minor || 0) + billedMinor,
+      updated_at: new Date().toISOString(),
+    };
+    if (eventType === 'impression') campUpdate.impressions = Number(campaign.impressions || 0) + 1;
+    if (eventType === 'click') campUpdate.clicks = Number(campaign.clicks || 0) + 1;
+    if (eventType === 'conversion') campUpdate.conversions = Number(campaign.conversions || 0) + 1;
+    await supabase.from('ad_campaigns').update(campUpdate).eq('id', campaignId);
+
+    if (billedMinor > 0 && acc?.id) {
+      const nextBal = Math.max(0, currentBal - billedMinor);
+      await supabase
+        .from('ad_accounts')
+        .update({
+          balance_minor: nextBal,
+          total_spent_minor: Number(acc.total_spent_minor || 0) + billedMinor,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', acc.id);
+      await supabase.from('ad_billing_ledger').insert({
+        ad_account_id: acc.id,
+        campaign_id: campaignId,
+        entry_type: 'spend',
+        amount_minor: billedMinor,
+        currency: acc.currency || 'USD_CENTS',
+        status: 'settled',
+        metadata: { eventType, placement, balanceAfterCents: nextBal },
+      });
+    }
+  }
+
+  return { success: true, recorded: true, counted: Boolean(insertedEvt?.id), chargedCents: billedMinor, idempotencyKey };
+}
+
+export async function handleTrackAdConversion(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  const campaignId = String(body.campaignId || '').trim();
+  if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
+  const dateKey = getDateKey();
+  const safeType = cleanText(body.eventType || 'click', 32) || 'click';
+  const res = await handleRecordAdDeliveryEvent(supabase, caller, {
+    campaignId,
+    eventType: 'conversion',
+    valueCents: Number(body.valueCents || 0),
+    idempotencyKey: `conv_${caller.uid}_${campaignId}_${safeType}_${dateKey}`,
+  });
+  return { success: true, counted: res.counted, conversionId: res.idempotencyKey };
+}
+
+export async function handleGetAdBillingLedger(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_billing:${caller.uid}`, 60, 60);
+  const limitNum = Math.min(Math.max(1, Number(body.limit || 50)), 100);
+  const { data: accountRow } = await supabase
+    .from('ad_accounts')
+    .select('*')
+    .eq('owner_uid', caller.uid)
+    .maybeSingle();
+
+  if (!accountRow) {
+    return { success: true, account: null, entries: [], disputes: [] };
+  }
+
+  const { data, error } = await supabase
+    .from('ad_billing_ledger')
+    .select('*')
+    .eq('ad_account_id', accountRow.id)
+    .order('created_at', { ascending: false })
+    .limit(limitNum);
+  if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
+
+  const rows = (data || []) as Array<Record<string, unknown>>;
+  const entries = rows
+    .filter((r) => r.entry_type !== 'dispute_hold')
+    .map((r) => serializeBillingEntry(r));
+  const disputes = rows
+    .filter((r) => r.entry_type === 'dispute_hold' || (r.metadata as Record<string, unknown> | undefined)?.kind === 'dispute')
+    .map((r) => serializeDispute(r));
+
+  return {
+    success: true,
+    account: serializeAdAccount(accountRow as Record<string, unknown>),
+    entries,
+    disputes,
+  };
+}
+
+export async function handleListAdInvoices(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_inv:${caller.uid}`, 60, 60);
+  const limitNum = Math.min(Math.max(1, Number(body.limit || 50)), 100);
+  const { data: accountRow } = await supabase
+    .from('ad_accounts')
+    .select('*')
+    .eq('owner_uid', caller.uid)
+    .maybeSingle();
+
+  const account = serializeAdAccount((accountRow as Record<string, unknown>) || null);
+  if (!accountRow) {
+    return {
+      success: true,
+      account: null,
+      invoices: [],
+      summary: {
+        invoiceCount: 0,
+        totalDepositedCents: 0,
+        totalRefundedCents: 0,
+        lifetimeSpendCents: 0,
+        balanceCents: 0,
+        currency: 'USD',
+      },
+    };
+  }
+
+  const { data: rows, error } = await supabase
+    .from('ad_billing_ledger')
+    .select('*')
+    .eq('ad_account_id', accountRow.id)
+    .in('entry_type', ['deposit', 'refund'])
+    .order('created_at', { ascending: false })
+    .limit(limitNum);
+  if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
+
+  let totalDepositedCents = 0;
+  let totalRefundedCents = 0;
+  const invoices = (rows || []).map((r) => {
+    const meta = (r.metadata && typeof r.metadata === 'object' ? r.metadata : {}) as Record<string, unknown>;
+    const amt = Number(r.amount_minor || 0);
+    if (r.entry_type === 'refund') totalRefundedCents += amt;
+    else totalDepositedCents += amt;
+    return {
+      id: String(r.id),
+      invoiceNumber: `INV-AD-${String(r.id).slice(0, 8).toUpperCase()}`,
+      type: r.entry_type,
+      status: r.entry_type === 'refund' ? 'refunded' : 'paid',
+      amountCents: amt,
+      currency: String(r.currency || 'USD_CENTS') === 'COIN' ? 'COIN' : 'USD',
+      reference: r.external_ref || meta.paymentReference || meta.disputeId || null,
+      createdAt: r.created_at || null,
+    };
+  });
+
+  return {
+    success: true,
+    account,
+    invoices,
+    summary: {
+      invoiceCount: invoices.length,
+      totalDepositedCents,
+      totalRefundedCents,
+      lifetimeSpendCents: Number(account?.lifetimeSpendCents || 0),
+      balanceCents: Number(account?.balanceCents || 0),
+      currency: String(account?.currency || 'USD'),
+    },
+  };
+}
+
+export async function handleRequestAdRefundOrDispute(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `ad_dispute:${caller.uid}`, 10, 60);
+  const campaignId = typeof body.campaignId === 'string' && body.campaignId.trim() ? body.campaignId.trim() : null;
+  const reason = cleanText(body.reason, 500);
+  const amount = Number(body.requestedAmountCents);
+  if (!reason || !Number.isInteger(amount) || amount < 100) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid reason and requestedAmountCents (>= 100) are required.');
+  }
+
+  const accountRow = await ensureAdAccountRow(supabase, caller.uid);
+  if (campaignId) {
+    const { data: camp } = await supabase
+      .from('ad_campaigns')
+      .select('id, owner_uid')
+      .eq('id', campaignId)
+      .maybeSingle();
+    if (!camp || camp.owner_uid !== caller.uid) {
+      throw new GatewayHttpError(403, 'functions/permission-denied', 'Campaign does not belong to your ad account.');
+    }
+  }
+
+  const { data: inserted, error } = await supabase
+    .from('ad_billing_ledger')
+    .insert({
+      ad_account_id: accountRow.id,
+      campaign_id: campaignId,
+      entry_type: 'dispute_hold',
+      amount_minor: amount,
+      currency: accountRow.currency || 'USD_CENTS',
+      status: 'disputed',
+      metadata: {
+        kind: 'dispute',
+        advertiserId: caller.uid,
+        reason,
+        requestedAmountCents: amount,
+        disputeStatus: 'open',
+      },
+    })
+    .select('*')
+    .single();
+  if (error || !inserted) throw new GatewayHttpError(500, 'functions/internal', error?.message || 'Could not submit dispute.');
+
+  return { success: true, disputeId: inserted.id, status: 'open' };
+}
+
+export async function handleListAdModerationQueue(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  if (!(await checkIsAdminCaller(caller))) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
+  }
+  await enforceRateLimit(supabase, `ad_mod_q:${caller.uid}`, 60, 60);
+
+  const statusFilter = typeof body.status === 'string' && body.status.trim() ? body.status.trim() : 'pending_review';
+  const [{ data: campRows, error: cErr }, { data: disputeRows, error: dErr }] = await Promise.all([
+    supabase
+      .from('ad_campaigns')
+      .select('*')
+      .eq('status', statusFilter)
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('ad_billing_ledger')
+      .select('*')
+      .eq('entry_type', 'dispute_hold')
+      .eq('status', 'disputed')
+      .order('created_at', { ascending: false })
+      .limit(50),
+  ]);
+  if (cErr) throw new GatewayHttpError(500, 'functions/internal', cErr.message);
+  if (dErr) throw new GatewayHttpError(500, 'functions/internal', dErr.message);
+
+  const reviews = (campRows || []).map((row) => {
+    const camp = serializeAdCampaign(row as Record<string, unknown>);
+    return {
+      id: `rev_${camp.id}`,
+      campaignId: camp.id,
+      advertiserId: camp.advertiserId,
+      sourcePostId: camp.sourcePostId,
+      status: camp.status,
+      notes: camp.complianceNotes || '',
+      campaign: camp,
+      createdAt: camp.createdAt,
+    };
+  });
+
+  const disputes = (disputeRows || [])
+    .map((r) => serializeDispute(r as Record<string, unknown>))
+    .filter((d) => d.status === 'open');
+
+  return { success: true, reviews, disputes };
+}
+
+export async function handleReviewAdCampaign(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  if (!(await checkIsAdminCaller(caller))) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
+  }
+  await enforceRateLimit(supabase, `ad_review:${caller.uid}`, 60, 60);
+
+  const campaignId = String(body.campaignId || '').trim();
+  const decision = String(body.decision || '').trim();
+  const notes = cleanText(body.notes || '', 500);
+  if (!campaignId || (decision !== 'approved' && decision !== 'rejected')) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId and decision (approved|rejected) required.');
+  }
+
+  const { data: campaign } = await supabase
+    .from('ad_campaigns')
+    .select('*')
+    .eq('id', campaignId)
+    .maybeSingle();
+  if (!campaign) throw new GatewayHttpError(404, 'functions/not-found', 'Campaign not found.');
+
+  const { data: acc } = await supabase
+    .from('ad_accounts')
+    .select('balance_minor')
+    .eq('id', campaign.ad_account_id)
+    .maybeSingle();
+  const hasBalance = Number(acc?.balance_minor || 0) >= 100;
+  const resolvedStatus = decision === 'approved' ? (hasBalance ? 'active' : 'paused') : 'rejected';
+
+  const prevCreative = (campaign.creative && typeof campaign.creative === 'object' ? campaign.creative : {}) as Record<string, unknown>;
+  const { error: updErr } = await supabase
+    .from('ad_campaigns')
+    .update({
+      status: resolvedStatus,
+      moderation_notes: notes,
+      creative: { ...prevCreative, reviewStatus: decision, reviewedBy: caller.uid, reviewedAt: new Date().toISOString() },
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', campaignId);
+  if (updErr) throw new GatewayHttpError(500, 'functions/internal', updErr.message);
+
+  if (typeof prevCreative.sourcePostId === 'string' && getFirebaseAdminAvailability().configured) {
+    await firestorePatchDoc(
+      `posts/${prevCreative.sourcePostId}`,
+      { adReviewStatus: decision, updatedAt: new Date() },
+      { useAdmin: true, fieldPaths: ['adReviewStatus', 'updatedAt'] },
+    ).catch(() => null);
+  }
+
+  await writeAdAuditLog(
+    caller.uid,
+    `ad_campaign_${decision}`,
+    campaignId,
+    { advertiserId: campaign.owner_uid, notes, nextCampaignStatus: resolvedStatus },
+    'ad_campaign',
+  );
+
+  return { success: true, campaignId, decision, status: resolvedStatus };
+}
+
+export async function handleAdminResolveAdDispute(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  if (!(await checkIsAdminCaller(caller))) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
+  }
+  await enforceRateLimit(supabase, `ad_dispute_res:${caller.uid}`, 30, 60);
+
+  const disputeId = String(body.disputeId || '').trim();
+  const decision = String(body.decision || '').trim();
+  const resolutionNotes = cleanText(body.resolutionNotes || '', 500);
+  if (!disputeId || (decision !== 'approved' && decision !== 'rejected')) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'disputeId and decision (approved|rejected) required.');
+  }
+
+  const { data: disputeRow } = await supabase
+    .from('ad_billing_ledger')
+    .select('*')
+    .eq('id', disputeId)
+    .eq('entry_type', 'dispute_hold')
+    .maybeSingle();
+  if (!disputeRow) throw new GatewayHttpError(404, 'functions/not-found', 'Dispute not found.');
+
+  const meta = (disputeRow.metadata && typeof disputeRow.metadata === 'object' ? disputeRow.metadata : {}) as Record<string, unknown>;
+  if (meta.disputeStatus && meta.disputeStatus !== 'open') {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'Dispute has already been resolved.');
+  }
+
+  const { data: acc } = await supabase
+    .from('ad_accounts')
+    .select('*')
+    .eq('id', disputeRow.ad_account_id)
+    .maybeSingle();
+  if (!acc) throw new GatewayHttpError(404, 'functions/not-found', 'Ad account not found.');
+
+  let maxRefund = Math.min(Math.max(0, Number(disputeRow.amount_minor || 0)), Math.max(0, Number(acc.total_spent_minor || 0)));
+  if (disputeRow.campaign_id) {
+    const { data: camp } = await supabase
+      .from('ad_campaigns')
+      .select('spent_minor')
+      .eq('id', disputeRow.campaign_id)
+      .maybeSingle();
+    maxRefund = Math.min(maxRefund, Math.max(0, Number(camp?.spent_minor || 0)));
+  }
+
+  const refundAmount = decision === 'approved' ? Math.max(0, maxRefund) : 0;
+  let newBalanceCents: number | null = null;
+
+  if (decision === 'approved' && refundAmount > 0) {
+    newBalanceCents = Number(acc.balance_minor || 0) + refundAmount;
+    await supabase
+      .from('ad_accounts')
+      .update({ balance_minor: newBalanceCents, updated_at: new Date().toISOString() })
+      .eq('id', acc.id);
+    await supabase.from('ad_billing_ledger').insert({
+      ad_account_id: acc.id,
+      campaign_id: disputeRow.campaign_id || null,
+      entry_type: 'refund',
+      amount_minor: refundAmount,
+      currency: acc.currency || 'USD_CENTS',
+      status: 'refunded',
+      metadata: { disputeId, balanceAfterCents: newBalanceCents },
+    });
+  }
+
+  await supabase
+    .from('ad_billing_ledger')
+    .update({
+      status: decision === 'approved' ? 'refunded' : 'settled',
+      metadata: {
+        ...meta,
+        disputeStatus: decision,
+        resolutionNotes,
+        resolvedBy: caller.uid,
+        resolvedAt: new Date().toISOString(),
+      },
+    })
+    .eq('id', disputeId);
+
+  await writeAdAuditLog(
+    caller.uid,
+    `ad_dispute_${decision}`,
+    disputeId,
+    { refundAmount, resolutionNotes },
+    'ad_dispute',
+  );
+
+  return { success: true, disputeId, decision, refundAmount, newBalanceCents };
+}
+
+// ---------------------------------------------------------------------------
+// Gift, Tip & Boost Handlers (PostgreSQL Double-Entry Ledger + Firestore Sync)
+// ---------------------------------------------------------------------------
+
+async function applyCoinDebitToLedger(
+  supabase: SupabaseClient,
+  params: {
+    idempotencyKey: string;
+    entryType: string;
+    senderUid: string;
+    creditUid: string;
+    amountCoins: number;
+    referenceType: string;
+    referenceId: string | null;
+    metadata: Record<string, unknown>;
+  },
+): Promise<{ ledgerId: string | null; applied: boolean; newBalance: number | null }> {
+  const { data, error } = await supabase.rpc('arvdoul_apply_ledger_entry', {
+    p_idempotency_key: params.idempotencyKey,
+    p_entry_type: params.entryType,
+    p_currency: 'COIN',
+    p_debit_uid: params.senderUid,
+    p_credit_uid: params.creditUid,
+    p_amount_minor: params.amountCoins,
+    p_actor_uid: params.senderUid,
+    p_reference_type: params.referenceType,
+    p_reference_id: params.referenceId,
+    p_provider: 'internal',
+    p_provider_event_id: null,
+    p_metadata: params.metadata,
+  });
+  if (error) {
+    if (error.message.includes('INSUFFICIENT_BALANCE')) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Insufficient coin balance.');
+    }
+    throw new GatewayHttpError(500, 'functions/internal', error.message);
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  const newBalance = row?.debit_balance_after != null ? Number(row.debit_balance_after) : null;
+
+  // Keep Firestore users_private coin projection in sync when Service Account is configured
+  if (row?.applied && newBalance != null && getFirebaseAdminAvailability().configured) {
+    await firestorePatchDoc(
+      `users_private/${params.senderUid}`,
+      { coins: newBalance, updatedAt: new Date() },
+      { useAdmin: true, fieldPaths: ['coins', 'updatedAt'] },
+    ).catch(() => null);
+  }
+
+  return {
+    ledgerId: row?.ledger_id ? String(row.ledger_id) : null,
+    applied: Boolean(row?.applied),
+    newBalance,
+  };
+}
+
+function resolveGiftCoinCost(giftType: unknown): { giftType: string; giftValue: number } {
+  const key = String(giftType || '').trim();
+  const giftValue = GIFT_VALUES[key];
+  if (!key || !Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', `Unknown gift type: ${key || 'empty'}`);
+  }
+  return { giftType: key, giftValue };
+}
+
+async function assertRecipientGiftPolicy(recipientUid: string, senderUid: string, callerToken: string) {
+  if (await checkBlockedPairServer(senderUid, recipientUid, callerToken)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
+  }
+  const settings = await firestoreGetDoc(`user_settings/${recipientUid}`, { callerToken }).catch(() => null);
+  const privacy = settings?.privacy as Record<string, unknown> | undefined;
+  const policy = String(privacy?.whoCanSendGifts || 'everyone').toLowerCase();
+  if (policy === 'none' || policy === 'nobody') {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'This creator is not accepting gifts or tips.');
+  }
+  if (policy === 'friends' || policy === 'connections' || policy === 'followers') {
+    const f1 = await firestoreGetDoc(`follows/${senderUid}_${recipientUid}`, { callerToken }).catch(() => null);
+    if (!f1) {
+      throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient limits gifts to followers/connections.');
+    }
+    if (policy === 'friends' || policy === 'connections') {
+      const f2 = await firestoreGetDoc(`follows/${recipientUid}_${senderUid}`, { callerToken }).catch(() => null);
+      if (!f2) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient limits gifts to mutual friends.');
+      }
+    }
+  }
+}
+
+export async function handleSendCreatorTip(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `creator_tip:${caller.uid}`, 20, 60);
+  const recipientUid = String(body.recipientUid || '').trim();
+  const amount = Math.floor(Number(body.amount));
+  if (!recipientUid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'recipientUid is required.');
+  if (recipientUid === caller.uid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'You cannot tip yourself.');
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'amount must be between 1 and 100000 coins.');
+  }
+  await assertRecipientGiftPolicy(recipientUid, caller.uid, caller.token);
+
+  const key = safeKey(body.idempotencyKey, `tip_${caller.uid}_${recipientUid}`);
+  const contextType = cleanText(body.contextType || 'profile', 40) || 'profile';
+  const contextId = typeof body.contextId === 'string' ? body.contextId.slice(0, 200) : null;
+  const message = cleanText(body.message || '', 300);
+
+  const ledger = await applyCoinDebitToLedger(supabase, {
+    idempotencyKey: `tip_${key}`,
+    entryType: 'gift',
+    senderUid: caller.uid,
+    creditUid: recipientUid,
+    amountCoins: amount,
+    referenceType: 'creator_tip',
+    referenceId: contextId,
+    metadata: { contextType, contextId, message },
+  });
+
+  const creatorEarningsMinor = Math.floor(amount * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE);
+  const platformRevenueMinor = Math.max(0, amount * COIN_TO_MINOR_CENTS - creatorEarningsMinor);
+  const tipId = `tip_${key}`;
+
+  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+    await firestorePatchDoc(
+      `creator_tips/${tipId}`,
+      {
+        senderId: caller.uid,
+        recipientId: recipientUid,
+        coinUnits: amount,
+        creatorEarningsMinor,
+        platformRevenueMinor,
+        currency: 'USD',
+        contextType,
+        contextId,
+        message,
+        financialStatus: 'settled',
+        idempotencyKey: key,
+        createdAt: new Date(),
+      },
+      { useAdmin: true },
+    ).catch(() => null);
+
+    await dispatchAuthoritativeNotification(supabase, {
+      recipientId: recipientUid,
+      type: 'gift_received',
+      title: 'Tip received',
+      message: `You received a ${amount.toLocaleString()} coin tip.`,
+      senderId: caller.uid,
+      actionUrl: '/coins',
+      metadata: { tipId, amount, contextType },
+      idempotencyKey: `tip_notif_${key}`,
+    }).catch(() => null);
+  }
+
+  return {
+    success: true,
+    tip: {
+      id: tipId,
+      senderId: caller.uid,
+      recipientId: recipientUid,
+      coinUnits: amount,
+      creatorEarningsMinor,
+      platformRevenueMinor,
+      currency: 'USD',
+      financialStatus: 'settled',
+      newBalance: ledger.newBalance,
+    },
+  };
+}
+
+export async function handleSendMessageGift(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  callerDoc: Record<string, unknown> | null,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `msg_gift:${caller.uid}`, 10, 60);
+  const conversationId = String(body.conversationId || '').trim();
+  const recipientId = String(body.recipientId || '').trim();
+  if (!conversationId || !recipientId) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'conversationId, recipientId, and giftType are required.');
+  }
+  if (recipientId === caller.uid) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'You cannot send a chat gift to yourself.');
+  }
+  const { giftType, giftValue } = resolveGiftCoinCost(body.giftType);
+
+  const conv = await firestoreGetDoc(`conversations/${conversationId}`, { callerToken: caller.token });
+  if (!conv) throw new GatewayHttpError(404, 'functions/not-found', 'Conversation not found.');
+  const participants = Array.isArray(conv.participants) ? conv.participants.map(String) : [];
+  if (!participants.includes(caller.uid) || !participants.includes(recipientId)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Both sender and recipient must be participants in this conversation.');
+  }
+  await assertRecipientGiftPolicy(recipientId, caller.uid, caller.token);
+
+  const key = safeKey(body.idempotencyKey, `msg_gift_${caller.uid}`);
+  const note = cleanText(body.note || '', 140);
+  const ledger = await applyCoinDebitToLedger(supabase, {
+    idempotencyKey: `msggift_${key}`,
+    entryType: 'gift',
+    senderUid: caller.uid,
+    creditUid: recipientId,
+    amountCoins: giftValue,
+    referenceType: 'chat_gift',
+    referenceId: conversationId,
+    metadata: { conversationId, giftType, note },
+  });
+
+  const giftTxId = `gtx_${key}`;
+  const messageId = `gmsg_${key}`;
+  const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Citizen').slice(0, 80);
+
+  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+    const messageText = `Sent a ${giftType} gift (${giftValue} coins)`;
+    await firestoreCommitWrites([
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`conversations/${conversationId}/messages/${messageId}`),
+          fields: encodeFirestoreFields({
+            id: messageId,
+            conversationId,
+            senderId: caller.uid,
+            senderName,
+            senderPhoto: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null,
+            type: 'gift_message',
+            content: note || messageText,
+            giftData: {
+              giftTxId,
+              giftType,
+              coins: giftValue,
+              recipientId,
+              note,
+            },
+            giftTransactionId: giftTxId,
+            reactions: {},
+            isEdited: false,
+            isDeleted: false,
+            deletedFor: [],
+            readBy: [caller.uid],
+            deliveredTo: [caller.uid],
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          }),
+        },
+      },
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`last_messages/${conversationId}`),
+          fields: encodeFirestoreFields({
+            messageId,
+            senderId: caller.uid,
+            type: 'gift_message',
+            text: messageText.slice(0, 120),
+            timestamp: new Date(),
+            updatedAt: new Date(),
+          }),
+        },
+      },
+    ]).catch(() => null);
+
+    await dispatchAuthoritativeNotification(supabase, {
+      recipientId,
+      type: 'gift_received',
+      title: 'Chat gift received',
+      message: `${senderName} sent you a ${giftType} gift (${giftValue} coins)`,
+      senderId: caller.uid,
+      senderName,
+      actionUrl: `/messages/${conversationId}`,
+      metadata: { conversationId, giftType, coins: giftValue, giftTxId },
+      idempotencyKey: `msggift_notif_${key}`,
+    }).catch(() => null);
+  }
+
+  return {
+    success: true,
+    newBalance: ledger.newBalance,
+    giftTxId,
+    messageId,
+    receiverId: recipientId,
+    senderName,
+    creatorEarningsMinor: Math.floor(giftValue * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    currency: 'USD',
+  };
+}
+
+export async function handleSendVibeGift(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  callerDoc: Record<string, unknown> | null,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `vibe_gift:${caller.uid}`, 10, 60);
+  const vibeId = String(body.vibeId || body.storyId || '').trim();
+  if (!vibeId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'vibeId and giftType are required.');
+  const { giftType, giftValue } = resolveGiftCoinCost(body.giftType);
+
+  const story = await firestoreGetDoc(`stories/${vibeId}`, { callerToken: caller.token });
+  if (!story) throw new GatewayHttpError(404, 'functions/not-found', 'Vibe not found.');
+  const creatorUid = String(story.userId || story.authorId || '');
+  if (!creatorUid) throw new GatewayHttpError(500, 'functions/internal', 'Vibe has no creator.');
+  if (creatorUid === caller.uid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'You cannot gift your own Vibe.');
+  if (story.isDeleted || story.status === 'removed' || story.status === 'expired' || story.moderationStatus === 'rejected') {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'This Vibe is no longer active.');
+  }
+  if (story.allowGifts === false || story.whoCanSendGifts === 'nobody') {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Gifts are disabled on this Vibe.');
+  }
+  await assertRecipientGiftPolicy(creatorUid, caller.uid, caller.token);
+
+  const key = safeKey(body.idempotencyKey, `vibe_gift_${caller.uid}`);
+  const ledger = await applyCoinDebitToLedger(supabase, {
+    idempotencyKey: `vibegift_${key}`,
+    entryType: 'gift',
+    senderUid: caller.uid,
+    creditUid: creatorUid,
+    amountCoins: giftValue,
+    referenceType: 'vibe_gift',
+    referenceId: vibeId,
+    metadata: { vibeId, giftType },
+  });
+
+  const giftTxId = `vgtx_${key}`;
+  const giftId = `vg_${key}`;
+  const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+
+  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+    await firestoreCommitWrites([
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`stories/${vibeId}/gifts/${giftId}`),
+          fields: encodeFirestoreFields({
+            senderId: caller.uid,
+            senderName,
+            senderAvatar: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null,
+            recipientId: creatorUid,
+            vibeId,
+            giftType,
+            coins: giftValue,
+            coinUnits: giftValue,
+            financialStatus: 'settled',
+            idempotencyKey: key,
+            createdAt: new Date(),
+          }),
+        },
+      },
+      {
+        transform: {
+          document: fullFirestoreDocResourceName(`stories/${vibeId}`),
+          fieldTransforms: [
+            { fieldPath: 'stats.gifts', increment: { integerValue: '1' } },
+            { fieldPath: 'stats.giftCoins', increment: { integerValue: String(giftValue) } },
+          ],
+        },
+      },
+    ]).catch(() => null);
+
+    await dispatchAuthoritativeNotification(supabase, {
+      recipientId: creatorUid,
+      type: 'gift_received',
+      title: 'Vibe gift received',
+      message: `${senderName} sent a ${giftType} gift on your Vibe (${giftValue} coins)`,
+      senderId: caller.uid,
+      senderName,
+      actionUrl: `/vibes/${vibeId}`,
+      metadata: { vibeId, giftType, coins: giftValue, giftTxId },
+      idempotencyKey: `vibegift_notif_${key}`,
+    }).catch(() => null);
+  }
+
+  return {
+    success: true,
+    newBalance: ledger.newBalance,
+    giftTxId,
+    giftId,
+    receiverId: creatorUid,
+    vibeId,
+    giftType,
+    coinValue: giftValue,
+    creatorEarningsMinor: Math.floor(giftValue * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    currency: 'USD',
+  };
+}
+
+export async function handleSendLiveGift(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `live_gift:${caller.uid}`, 30, 60);
+  const streamId = String(body.streamId || '').trim();
+  if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
+  const { giftType, giftValue } = resolveGiftCoinCost(body.giftType);
+
+  const stream = await firestoreGetDoc(`live_streams/${streamId}`, { callerToken: caller.token });
+  if (!stream) throw new GatewayHttpError(404, 'functions/not-found', 'Stream not found.');
+  if (stream.status !== 'live') throw new GatewayHttpError(409, 'functions/failed-precondition', 'Stream is not live.');
+  const monetization = (stream.monetization && typeof stream.monetization === 'object' ? stream.monetization : {}) as Record<string, unknown>;
+  if (!monetization.giftsEnabled) throw new GatewayHttpError(409, 'functions/failed-precondition', 'Gifts are disabled for this stream.');
+
+  const recipientUid = String(stream.userId || stream.hostId || '');
+  if (!recipientUid) throw new GatewayHttpError(500, 'functions/internal', 'Stream has no owner.');
+  if (recipientUid === caller.uid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Cannot gift your own stream.');
+  await assertRecipientGiftPolicy(recipientUid, caller.uid, caller.token);
+
+  const key = safeKey(body.idempotencyKey, `live_gift_${caller.uid}`);
+  const ledger = await applyCoinDebitToLedger(supabase, {
+    idempotencyKey: `livegift_${key}`,
+    entryType: 'gift',
+    senderUid: caller.uid,
+    creditUid: recipientUid,
+    amountCoins: giftValue,
+    referenceType: 'live_gift',
+    referenceId: streamId,
+    metadata: { streamId, giftType },
+  });
+
+  const giftId = `lg_${key}`;
+  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+    await firestoreCommitWrites([
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`live_gifts/${giftId}`),
+          fields: encodeFirestoreFields({
+            streamId,
+            senderId: caller.uid,
+            recipientId: recipientUid,
+            giftType,
+            coinValue: giftValue,
+            coinUnits: giftValue,
+            financialStatus: 'settled',
+            idempotencyKey: key,
+            createdAt: new Date(),
+          }),
+        },
+      },
+      {
+        transform: {
+          document: fullFirestoreDocResourceName(`live_streams/${streamId}`),
+          fieldTransforms: [
+            { fieldPath: 'stats.totalGifts', increment: { integerValue: '1' } },
+            { fieldPath: 'stats.coinsEarned', increment: { integerValue: String(giftValue) } },
+          ],
+        },
+      },
+    ]).catch(() => null);
+  }
+
+  return {
+    success: true,
+    newBalance: ledger.newBalance,
+    giftId,
+    recipientId: recipientUid,
+    coinValue: giftValue,
+    creatorEarningsMinor: Math.floor(giftValue * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    currency: 'USD',
+  };
+}
+
+export async function handleSendLiveTip(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `live_tip:${caller.uid}`, 10, 60);
+  const streamId = String(body.streamId || '').trim();
+  const amount = Number(body.amount);
+  if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
+  if (!Number.isInteger(amount) || amount < LIVE_TIP_MIN || amount > LIVE_TIP_MAX) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', `amount must be an integer between ${LIVE_TIP_MIN} and ${LIVE_TIP_MAX}.`);
+  }
+
+  const stream = await firestoreGetDoc(`live_streams/${streamId}`, { callerToken: caller.token });
+  if (!stream) throw new GatewayHttpError(404, 'functions/not-found', 'Stream not found.');
+  if (stream.status !== 'live') throw new GatewayHttpError(409, 'functions/failed-precondition', 'Stream is not live.');
+  const monetization = (stream.monetization && typeof stream.monetization === 'object' ? stream.monetization : {}) as Record<string, unknown>;
+  if (!monetization.tipsEnabled) throw new GatewayHttpError(409, 'functions/failed-precondition', 'Tips are disabled for this stream.');
+
+  const recipientUid = String(stream.userId || stream.hostId || '');
+  if (!recipientUid) throw new GatewayHttpError(500, 'functions/internal', 'Stream has no owner.');
+  if (recipientUid === caller.uid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Cannot tip your own stream.');
+  await assertRecipientGiftPolicy(recipientUid, caller.uid, caller.token);
+
+  const key = safeKey(body.idempotencyKey, `live_tip_${caller.uid}`);
+  const ledger = await applyCoinDebitToLedger(supabase, {
+    idempotencyKey: `livetip_${key}`,
+    entryType: 'gift',
+    senderUid: caller.uid,
+    creditUid: recipientUid,
+    amountCoins: amount,
+    referenceType: 'live_tip',
+    referenceId: streamId,
+    metadata: { streamId },
+  });
+
+  const tipId = `lt_${key}`;
+  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+    await firestoreCommitWrites([
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`live_tips/${tipId}`),
+          fields: encodeFirestoreFields({
+            streamId,
+            senderId: caller.uid,
+            recipientId: recipientUid,
+            amount,
+            coinUnits: amount,
+            financialStatus: 'settled',
+            idempotencyKey: key,
+            createdAt: new Date(),
+          }),
+        },
+      },
+      {
+        transform: {
+          document: fullFirestoreDocResourceName(`live_streams/${streamId}`),
+          fieldTransforms: [
+            { fieldPath: 'stats.totalTips', increment: { integerValue: '1' } },
+            { fieldPath: 'stats.coinsEarned', increment: { integerValue: String(amount) } },
+          ],
+        },
+      },
+    ]).catch(() => null);
+  }
+
+  return {
+    success: true,
+    newBalance: ledger.newBalance,
+    tipId,
+    recipientId: recipientUid,
+    amount,
+    creatorEarningsMinor: Math.floor(amount * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    currency: 'USD',
+  };
+}
+
+export async function handleBoostPost(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+) {
+  await enforceRateLimit(supabase, `boost_post:${caller.uid}`, 5, 60);
+  const postId = String(body.postId || '').trim();
+  const days = Number(body.days);
+  if (!postId || !Number.isInteger(days) || days <= 0 || days > 30) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'postId and days (1-30) required.');
+  }
+  const totalCost = BOOST_DAILY_RATE_COINS * days;
+  if (totalCost > MAX_COIN_OPERATION) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Boost cost exceeds maximum allowed.');
+  }
+
+  const postDoc = await firestoreGetDoc(`posts/${postId}`, { callerToken: caller.token });
+  if (!postDoc) throw new GatewayHttpError(404, 'functions/not-found', 'Post does not exist.');
+  const authorId = String(postDoc.authorId || postDoc.userId || '');
+  if (authorId !== caller.uid) throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the post owner can boost.');
+  if (postDoc.isDeleted === true || postDoc.status === 'deleted') {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'Deleted posts cannot be boosted.');
+  }
+  if (postDoc.visibility === 'private') {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'Private posts cannot be boosted.');
+  }
+
+  const boostData = (postDoc.boostData && typeof postDoc.boostData === 'object' ? postDoc.boostData : {}) as Record<string, unknown>;
+  const existingExp = Number(boostData.boostExpiresAt || 0);
+  if (boostData.isBoosted === true && (!existingExp || existingExp > Date.now())) {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'Post is already boosted.');
+  }
+
+  const key = safeKey(body.idempotencyKey, `boost_${postId}`);
+  const ledger = await applyCoinDebitToLedger(supabase, {
+    idempotencyKey: `boost_${key}`,
+    entryType: 'post_boost',
+    senderUid: caller.uid,
+    creditUid: 'system:boost_revenue',
+    amountCoins: totalCost,
+    referenceType: 'post_boost',
+    referenceId: postId,
+    metadata: { postId, days },
+  });
+
+  const boostedExpiresAt = Date.now() + days * 86_400_000;
+  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+    await firestoreCommitWrites([
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`posts/${postId}`),
+          fields: encodeFirestoreFields({
+            boostData: {
+              isBoosted: true,
+              boostedBy: caller.uid,
+              boostExpiresAt: boostedExpiresAt,
+            },
+            updatedAt: new Date(),
+          }),
+        },
+        updateMask: { fieldPaths: ['boostData', 'updatedAt'] },
+      },
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`boosted_posts/${postId}`),
+          fields: encodeFirestoreFields({
+            postId,
+            userId: authorId,
+            boostedBy: caller.uid,
+            expiresAt: boostedExpiresAt,
+            expireAt: new Date(boostedExpiresAt),
+            createdAt: new Date(),
+          }),
+        },
+      },
+    ]).catch(() => null);
+  }
+
+  return {
+    success: true,
+    newBalance: ledger.newBalance,
+    boostedExpiresAt,
+  };
+}

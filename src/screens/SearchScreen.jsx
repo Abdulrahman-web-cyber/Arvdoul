@@ -18,6 +18,11 @@ import { getStoryService } from '../services/storyService.js';
 import { toast } from 'sonner';
 import { useSearch } from '../hooks/useSearch';
 import { useSearchStore } from '../store/searchStore';
+import {
+  applyFollowerDeltaToSearchResults,
+  bumpUserFollowerRecord,
+  computeFollowFollowerDelta,
+} from '../lib/followCountSync.js';
 import { cn } from '../lib/utils';
 import SearchSuggestions from '../components/search/SearchSuggestions';
 import SearchResults from '../components/search/SearchResults';
@@ -103,6 +108,9 @@ const SearchScreen = memo(() => {
   const [isListening, setIsListening] = useState(false);
   const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
   const [followStateByUserId, setFollowStateByUserId] = useState({});
+  const followStateRef = useRef({});
+  const trendingCreatorsRef = useRef([]);
+  trendingCreatorsRef.current = Array.isArray(trending?.creators) ? trending.creators : [];
   const [vibeRingMap, setVibeRingMap] = useState(() => new Map());
   const vibeRingCheckedRef = useRef(new Set());
 
@@ -274,6 +282,7 @@ const SearchScreen = memo(() => {
                 ? 'follow_back'
                 : 'none';
         }
+        followStateRef.current = { ...followStateRef.current, ...mapped };
         setFollowStateByUserId((prev) => ({ ...prev, ...mapped }));
       } catch (err) {
         __log.warn('[SearchScreen] result follow-state hydration failed', err?.message);
@@ -321,41 +330,76 @@ const SearchScreen = memo(() => {
     return () => { cancelled = true; };
   }, [user?.uid, trendingCreatorIds, searchResultUserIds, resultAuthorIds]);
 
+  const applySearchFollowTransition = useCallback((targetUserId, rawNextState, isFollowerFlag) => {
+    if (!targetUserId || !rawNextState) return;
+    let prevState = followStateRef.current?.[targetUserId];
+    if (!prevState) {
+      const existingCreator = trendingCreatorsRef.current.find((c) => (c.id || c.uid) === targetUserId);
+      if (existingCreator) {
+        prevState = existingCreator.isFollowing
+          ? 'following'
+          : existingCreator.requestStatus === 'pending'
+            ? 'requested'
+            : existingCreator.isFollower
+              ? 'follow_back'
+              : 'none';
+      } else {
+        prevState = 'none';
+      }
+    }
+
+    const nextState =
+      rawNextState === 'none' &&
+      typeof isFollowerFlag !== 'boolean' &&
+      prevState === 'follow_back'
+        ? 'follow_back'
+        : rawNextState;
+
+    const delta = computeFollowFollowerDelta(prevState, nextState);
+    const isFollowing = nextState === 'following';
+    const requestStatus = nextState === 'requested' ? 'pending' : null;
+
+    followStateRef.current = {
+      ...followStateRef.current,
+      [targetUserId]: nextState,
+    };
+    setFollowStateByUserId((prev) => ({
+      ...prev,
+      [targetUserId]: nextState,
+    }));
+
+    setTrending((prev) => {
+      if (!prev || !Array.isArray(prev.creators)) return prev;
+      let touched = false;
+      const nextCreators = prev.creators.map((c) => {
+        if ((c.id || c.uid) !== targetUserId) return c;
+        touched = true;
+        const base = delta !== 0 ? bumpUserFollowerRecord(c, delta) : c;
+        return {
+          ...base,
+          isFollowing,
+          requestStatus,
+          ...(typeof isFollowerFlag === 'boolean' ? { isFollower: isFollowerFlag } : {}),
+        };
+      });
+      return touched ? { ...prev, creators: nextCreators } : prev;
+    });
+
+    if (delta !== 0) {
+      const store = useSearchStore.getState();
+      const updatedResults = applyFollowerDeltaToSearchResults(store.results, targetUserId, delta);
+      if (updatedResults !== store.results) {
+        store.setResults(updatedResults);
+      }
+    }
+  }, [setTrending]);
+
   useEffect(() => {
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail?.targetUserId || !detail?.followState) return;
       if (detail.actorUserId && user?.uid && detail.actorUserId !== user.uid) return;
-      const isFollowing = detail.followState === 'following';
-      const requestStatus = detail.followState === 'requested' ? 'pending' : null;
-      setFollowStateByUserId((prev) => {
-        const prevState = prev?.[detail.targetUserId];
-        const nextState =
-          detail.followState === 'none' &&
-          typeof detail.isFollower !== 'boolean' &&
-          prevState === 'follow_back'
-            ? 'follow_back'
-            : detail.followState;
-        return {
-          ...prev,
-          [detail.targetUserId]: nextState,
-        };
-      });
-      setTrending((prev) => {
-        if (!prev || !Array.isArray(prev.creators)) return prev;
-        let touched = false;
-        const nextCreators = prev.creators.map((c) => {
-          if ((c.id || c.uid) !== detail.targetUserId) return c;
-          touched = true;
-          return {
-            ...c,
-            isFollowing,
-            requestStatus,
-            ...(typeof detail.isFollower === 'boolean' ? { isFollower: detail.isFollower } : {}),
-          };
-        });
-        return touched ? { ...prev, creators: nextCreators } : prev;
-      });
+      applySearchFollowTransition(detail.targetUserId, detail.followState, detail.isFollower);
     };
     const onAuthorHidden = (evt) => {
       const detail = evt?.detail || {};
@@ -386,7 +430,7 @@ const SearchScreen = memo(() => {
       window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
       window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);
     };
-  }, [setTrending, user?.uid]);
+  }, [setTrending, user?.uid, applySearchFollowTransition]);
 
   const handleSearch = useCallback((searchQuery = query) => {
     if (searchQuery.trim() || selectedTab !== 'all') {
@@ -557,52 +601,44 @@ const SearchScreen = memo(() => {
 
     const creators = Array.isArray(trending?.creators) ? trending.creators : [];
     const targetCreator = creators.find((c) => (c.id || c.uid) === creatorId);
-    const currentSearchFollow = followStateByUserId?.[creatorId];
+    const currentSearchFollow =
+      followStateRef.current?.[creatorId] ||
+      followStateByUserId?.[creatorId] ||
+      (targetCreator?.isFollowing
+        ? 'following'
+        : targetCreator?.requestStatus === 'pending'
+          ? 'requested'
+          : targetCreator?.isFollower
+            ? 'follow_back'
+            : 'none');
 
-    const wasFollowing = targetCreator
-      ? Boolean(targetCreator.isFollowing)
-      : currentSearchFollow === 'following';
-    const wasRequested = targetCreator
-      ? Boolean(targetCreator.requestStatus === 'pending')
-      : currentSearchFollow === 'requested';
+    const wasFollowing = currentSearchFollow === 'following';
+    const wasRequested = currentSearchFollow === 'requested';
     const wasFollower = Boolean(targetCreator?.isFollower || currentSearchFollow === 'follow_back');
 
-    const applyState = (following, requestStatus = null, explicitFollowState = null) => {
-      const nextFollowStr = explicitFollowState || (following ? 'following' : requestStatus === 'pending' ? 'requested' : wasFollower ? 'follow_back' : 'none');
-      setFollowStateByUserId((prev) => ({
-        ...prev,
-        [creatorId]: nextFollowStr,
-      }));
-      setTrending((prev) => {
-        if (!prev || !Array.isArray(prev.creators)) return prev;
-        return {
-          ...prev,
-          creators: prev.creators.map((c) => ((c.id || c.uid) === creatorId
-            ? { ...c, isFollowing: following, requestStatus }
-            : c)),
-        };
-      });
-    };
-
     setFollowBusyIds((prev) => new Set(prev).add(creatorId));
-    applyState(!wasFollowing && !wasRequested, null);
+    applySearchFollowTransition(
+      creatorId,
+      wasFollowing || wasRequested ? (wasFollower ? 'follow_back' : 'none') : 'following',
+      wasFollower
+    );
     try {
       let finalFollowState = wasFollower ? 'follow_back' : 'none';
       if (wasFollowing || wasRequested) {
         if (wasRequested) await getUserService().cancelFollowRequest(user.uid, creatorId);
         else await getUserService().unfollowUser(user.uid, creatorId);
         finalFollowState = wasFollower ? 'follow_back' : 'none';
-        applyState(false, null, finalFollowState);
+        applySearchFollowTransition(creatorId, finalFollowState, wasFollower);
         toast.success(wasRequested ? 'Request withdrawn' : 'Unfollowed');
       } else {
         const res = await getUserService().followUser(user.uid, creatorId);
         if (res?.requested || res?.requestStatus === 'pending') {
           finalFollowState = 'requested';
-          applyState(false, 'pending', 'requested');
+          applySearchFollowTransition(creatorId, 'requested', wasFollower);
           toast.success('Follow request sent');
         } else {
           finalFollowState = 'following';
-          applyState(true, null, 'following');
+          applySearchFollowTransition(creatorId, 'following', wasFollower);
           toast.success('Following');
         }
       }
@@ -615,7 +651,7 @@ const SearchScreen = memo(() => {
         },
       }));
     } catch (err) {
-      applyState(wasFollowing, wasRequested ? 'pending' : null, currentSearchFollow);
+      applySearchFollowTransition(creatorId, currentSearchFollow, wasFollower);
       toast.error(err?.message || 'Could not update follow');
     } finally {
       setFollowBusyIds((prev) => {
@@ -624,7 +660,7 @@ const SearchScreen = memo(() => {
         return next;
       });
     }
-  }, [user?.uid, trending?.creators, followStateByUserId, followBusyIds, setTrending]);
+  }, [user?.uid, trending?.creators, followStateByUserId, followBusyIds, applySearchFollowTransition]);
 
   const renderContent = () => {
     if (showingResults) {

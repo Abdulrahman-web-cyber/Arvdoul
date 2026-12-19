@@ -114,7 +114,7 @@ export default function DataUsageScreen() {
     }
   }, [clearing]);
 
-  // GDPR export: calls the exportUserData Cloud Function and offers a
+  // GDPR export: calls the exportUserData Supabase Edge route and offers a
   // JSON download of the returned data. No fake "email will arrive".
   const handleExportData = useCallback(async () => {
     if (!user?.uid) {
@@ -143,7 +143,7 @@ export default function DataUsageScreen() {
       toast.success('Your data has been exported and downloaded');
     } catch (err) {
       __log.error('Data export failed:', err);
-      toast.error(err?.message || 'Export failed. Is the exportUserData Cloud Function deployed?');
+      toast.error(err?.message || 'Export failed. Please try again in a moment.');
     } finally {
       setExporting(false);
     }
@@ -281,7 +281,7 @@ export default function DataUsageScreen() {
           </p>
         </div>
 
-        {/* Data Export — REAL GDPR export via Cloud Function */}
+        {/* Data Export — REAL GDPR export via Supabase Edge */}
         <div>
           <h2 className={cn("text-base font-bold mb-3", primaryText)}>
             Your Data
@@ -292,7 +292,7 @@ export default function DataUsageScreen() {
               <div>
                 <p className={cn("font-bold text-sm", primaryText)}>Download Your Data</p>
                 <p className={cn("text-xs mt-1 leading-relaxed", mutedText)}>
-                  Calls the exportUserData Cloud Function and downloads the returned JSON (account, posts, reels, stories and more).
+                  Generates a portable JSON archive of your account, profile, posts, reels, stories, and connections.
                 </p>
               </div>
             </div>

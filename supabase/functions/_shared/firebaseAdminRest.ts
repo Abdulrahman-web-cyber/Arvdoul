@@ -529,6 +529,32 @@ export async function lookupFirebaseAuthUser(uid: string): Promise<{
   };
 }
 
+export async function revokeFirebaseRefreshTokens(uid: string): Promise<{ validSinceSec: number }> {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED');
+  }
+  const token = await getGoogleAccessToken([FIREBASE_SCOPES.IDENTITY]);
+  const projectId = getFirebaseProjectId();
+  const validSinceSec = Math.floor(Date.now() / 1000);
+  const url = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:update`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      localId: uid,
+      validSince: String(validSinceSec),
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Identity Toolkit accounts:update failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+  return { validSinceSec };
+}
+
 // ---------------------------------------------------------------------------
 // Firebase Cloud Messaging HTTP v1 (never legacy server keys)
 // ---------------------------------------------------------------------------
