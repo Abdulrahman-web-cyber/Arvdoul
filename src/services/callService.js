@@ -37,6 +37,35 @@ const DEFAULT_STUN_ICE_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
 
+function serializeSessionDescription(sdp) {
+  if (!sdp) return null;
+  if (typeof sdp.toJSON === 'function') {
+    const json = sdp.toJSON();
+    return { type: json?.type || sdp.type || 'offer', sdp: String(json?.sdp || sdp.sdp || '') };
+  }
+  return {
+    type: sdp.type || 'offer',
+    sdp: String(sdp.sdp || ''),
+  };
+}
+
+function serializeIceCandidate(candidate) {
+  if (!candidate) return null;
+  if (typeof candidate.toJSON === 'function') {
+    const json = candidate.toJSON();
+    const out = { candidate: String(json?.candidate || '') };
+    if (json?.sdpMid !== undefined && json?.sdpMid !== null) out.sdpMid = json.sdpMid;
+    if (json?.sdpMLineIndex !== undefined && json?.sdpMLineIndex !== null) out.sdpMLineIndex = json.sdpMLineIndex;
+    if (json?.usernameFragment !== undefined && json?.usernameFragment !== null) out.usernameFragment = json.usernameFragment;
+    return out;
+  }
+  const out = { candidate: String(candidate.candidate || '') };
+  if (candidate.sdpMid !== undefined && candidate.sdpMid !== null) out.sdpMid = candidate.sdpMid;
+  if (candidate.sdpMLineIndex !== undefined && candidate.sdpMLineIndex !== null) out.sdpMLineIndex = candidate.sdpMLineIndex;
+  if (candidate.usernameFragment !== undefined && candidate.usernameFragment !== null) out.usernameFragment = candidate.usernameFragment;
+  return out;
+}
+
 class CallService {
   async _firestore() {
     const { getFirestoreInstance } = await import('../firebase/firebase.js');
@@ -122,12 +151,29 @@ class CallService {
         // `uid() in resource.data.participants` read rule; a bare `calleeId`
         // filter would be rejected as an unsafe list query ("rules are not
         // filters"). calleeId is filtered here in code instead.
-        const snap = await getDocs(query(
-          collection(db, 'calls'),
-          where('participants', 'array-contains', selfUid),
-          where('status', '==', CALL_STATUS.RINGING),
-          limit(5),
-        ));
+        let snap;
+        try {
+          snap = await getDocs(query(
+            collection(db, 'calls'),
+            where('participants', 'array-contains', selfUid),
+            where('status', '==', CALL_STATUS.RINGING),
+            limit(5),
+          ));
+        } catch (indexErr) {
+          const code = String(indexErr?.code || '').toLowerCase();
+          const msg = String(indexErr?.message || '').toLowerCase();
+          if (!code.includes('failed-precondition') && !msg.includes('index')) {
+            throw indexErr;
+          }
+          const fallbackSnap = await getDocs(query(
+            collection(db, 'calls'),
+            where('participants', 'array-contains', selfUid),
+            limit(15),
+          ));
+          snap = {
+            docs: fallbackSnap.docs.filter((d) => d.data()?.status === CALL_STATUS.RINGING),
+          };
+        }
         const live = new Set(snap.docs.map((d) => d.id));
         snap.docs.forEach((d) => {
           const data = d.data();
@@ -185,11 +231,15 @@ class CallService {
   }
 
   async setOffer(callId, offer) {
-    return this.updateCall(callId, { offer });
+    const serialized = serializeSessionDescription(offer);
+    if (!serialized || !serialized.sdp) throw new Error('Invalid call offer.');
+    return this.updateCall(callId, { offer: serialized });
   }
 
   async setAnswer(callId, answer) {
-    return this.updateCall(callId, { answer });
+    const serialized = serializeSessionDescription(answer);
+    if (!serialized || !serialized.sdp) throw new Error('Invalid call answer.');
+    return this.updateCall(callId, { answer: serialized });
   }
 
   async markActive(callId) {
@@ -281,11 +331,23 @@ class CallService {
     // The server owns the call id: one document per attempt keeps call history
     // and call-log messages from overwriting each other. A live ringing call
     // for the same pair is reused inside `initiateCall`.
-    const result = await this.initiateCall({
-      conversationId,
-      recipientIds: [peerId],
-      callType,
-    });
+    let result;
+    try {
+      result = await this.initiateCall({
+        conversationId,
+        recipientIds: [peerId],
+        callType,
+      });
+    } catch (err) {
+      if (!isCallableUnavailableError(err)) {
+        throw err;
+      }
+      logger.warn('[callService] initiateCall unavailable; attempting policy-checked direct signaling', {
+        code: err?.code,
+        error: err?.message,
+      });
+      return this._startCallDirectFallback({ conversationId, selfUid, peerId, callType });
+    }
     const callId = result?.call?.id;
     if (!callId) throw new Error('The call could not be started.');
     return {
@@ -293,6 +355,80 @@ class CallService {
       reused: Boolean(result?.reused),
       call: result?.call || null,
       iceServers: Array.isArray(result?.iceServers) ? result.iceServers : null,
+    };
+  }
+
+  async _startCallDirectFallback({ conversationId, selfUid, peerId, callType = 'audio' }) {
+    // Enforce the same mutual-block and whoCanCall checks the callable enforces
+    // before opening a direct signaling document when Cloud Functions are unavailable.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const rel = await getSocialGraphService().getRelationship(selfUid, peerId).catch(() => null);
+    if (rel?.isBlocked || rel?.isBlockedBy) {
+      throw new Error('Calls are unavailable between blocked accounts.');
+    }
+
+    const db = await this._firestore();
+    const { doc, getDoc, collection, addDoc, serverTimestamp, Timestamp } = await this._fs();
+
+    const [callerSnap, targetSnap] = await Promise.all([
+      getDoc(doc(db, 'users', selfUid)).catch(() => null),
+      getDoc(doc(db, 'users', peerId)).catch(() => null),
+    ]);
+    if (!targetSnap?.exists()) {
+      throw new Error('Recipient account not found.');
+    }
+    const targetData = targetSnap.data() || {};
+    const whoCanCall = targetData?.settings?.privacy?.whoCanCall || 'everyone';
+    if (whoCanCall === 'none') {
+      throw new Error('Recipient has disabled incoming calls.');
+    }
+    if (whoCanCall === 'friends') {
+      if (!rel?.isFollowing || !rel?.isFollowedBy) {
+        throw new Error('Recipient only accepts calls from friends.');
+      }
+    } else if (whoCanCall === 'followers') {
+      if (!rel?.isFollowedBy) {
+        throw new Error('Recipient only accepts calls from accounts they follow.');
+      }
+    }
+
+    const callerData = callerSnap?.exists() ? (callerSnap.data() || {}) : {};
+    const callerName = pickDisplayName([callerData.displayName, callerData.username], {
+      fallback: `user ${selfUid.slice(0, 6)}`,
+    });
+    const { getDefaultRingTimeoutMs } = await import('../config/messagingContracts.js');
+    const timeoutMs = Number(getDefaultRingTimeoutMs()) || 45000;
+    const ice = this.getIceConfiguration();
+    const targetList = [peerId];
+    const callPayload = {
+      conversationId: conversationId || null,
+      callerId: selfUid,
+      callerName,
+      callerPhoto: callerData.photoURL || null,
+      calleeIds: targetList,
+      participants: [selfUid, peerId],
+      acceptedBy: [selfUid],
+      callType: callType === 'video' ? 'video' : 'audio',
+      isGroup: false,
+      status: CALL_STATUS.RINGING,
+      ringTimeoutMs: timeoutMs,
+      initiatedAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + timeoutMs),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      endedAt: null,
+      durationSeconds: 0,
+      turnConfigured: Boolean(ice.turnConfigured),
+      sfuConfigured: Boolean(ice.sfuConfigured),
+    };
+
+    const callRef = await addDoc(collection(db, 'calls'), callPayload);
+    return {
+      callId: callRef.id,
+      reused: false,
+      call: { id: callRef.id, ...callPayload },
+      iceServers: ice.iceServers,
+      fallback: true,
     };
   }
 
@@ -315,7 +451,7 @@ class CallService {
       // A terminal call rejects a second terminal transition. That is not a
       // transport failure: the server already recorded rejected/missed/
       // cancelled/timed_out, and a local `ended` write would erase it.
-      const code = err?.code || '';
+      const code = String(err?.code || '').toLowerCase().replace(/^functions\//, '');
       terminalOutcomeRejected = code === 'failed-precondition'
         || code === 'permission-denied'
         || code === 'not-found'
@@ -329,7 +465,23 @@ class CallService {
     }
     // Only fall back when the callable was unreachable and the server outcome
     // is not already terminal.
-    if (!serverTransitioned && !terminalOutcomeRejected) await this.endCall(callId, selfUid);
+    if (!serverTransitioned && !terminalOutcomeRejected) {
+      try {
+        const db = await this._firestore();
+        const { doc, updateDoc, serverTimestamp } = await this._fs();
+        const status = connected
+          ? CALL_STATUS.ENDED
+          : (isCaller ? CALL_STATUS.CANCELLED : CALL_STATUS.REJECTED);
+        await updateDoc(doc(db, 'calls', callId), {
+          status,
+          endedAt: serverTimestamp(),
+          endedBy: selfUid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        await this.endCall(callId, selfUid);
+      }
+    }
     await this.clearIceCandidates(callId).catch((err) => {
       logger.debug('[callService] ICE cleanup skipped', { callId, error: err?.message });
     });
@@ -337,12 +489,58 @@ class CallService {
 
   async respondToCall(callId, action) {
     if (!callId) throw new Error('callId is required');
-    return callFunction(FUNCTIONS.RESPOND_TO_CALL, { callId, action });
+    try {
+      return await callFunction(FUNCTIONS.RESPOND_TO_CALL, { callId, action });
+    } catch (err) {
+      if (!isCallableUnavailableError(err)) throw err;
+      const statusMap = {
+        accept: CALL_STATUS.ACCEPTED,
+        reject: CALL_STATUS.REJECTED,
+        cancel: CALL_STATUS.CANCELLED,
+        miss: CALL_STATUS.MISSED,
+        timeout: CALL_STATUS.TIMED_OUT,
+      };
+      const nextStatus = statusMap[action];
+      if (!nextStatus) throw err;
+      const { getAuthInstance } = await import('../firebase/firebase.js');
+      const auth = await getAuthInstance().catch(() => null);
+      const uid = auth?.currentUser?.uid || null;
+      const db = await this._firestore();
+      const { doc, updateDoc, serverTimestamp, arrayUnion } = await this._fs();
+      const patch = { status: nextStatus, updatedAt: serverTimestamp() };
+      if (action === 'accept') {
+        patch.acceptedAt = serverTimestamp();
+        if (uid) patch.acceptedBy = arrayUnion(uid);
+      } else {
+        patch.endedAt = serverTimestamp();
+        if (uid) patch.endedBy = uid;
+      }
+      await updateDoc(doc(db, 'calls', callId), patch);
+      return { success: true, callId, status: nextStatus, fallback: true, ...this.getIceConfiguration() };
+    }
   }
 
   async updateCallSessionState(callId, state, reason = '') {
     if (!callId || !CALL_STATES.includes(state)) return { success: false };
-    return callFunction(FUNCTIONS.UPDATE_CALL_SESSION_STATE, { callId, state, reason });
+    try {
+      return await callFunction(FUNCTIONS.UPDATE_CALL_SESSION_STATE, { callId, state, reason });
+    } catch (err) {
+      if (!isCallableUnavailableError(err)) throw err;
+      const { getAuthInstance } = await import('../firebase/firebase.js');
+      const auth = await getAuthInstance().catch(() => null);
+      const uid = auth?.currentUser?.uid || null;
+      const db = await this._firestore();
+      const { doc, updateDoc, serverTimestamp } = await this._fs();
+      const patch = { status: state, updatedAt: serverTimestamp() };
+      if (state === CALL_STATUS.CONNECTED) patch.connectedAt = serverTimestamp();
+      if (CALL_TERMINAL_STATES.has(state)) {
+        patch.endedAt = serverTimestamp();
+        if (uid) patch.endedBy = uid;
+        if (reason && typeof reason === 'string') patch.endReason = reason.slice(0, 120);
+      }
+      await updateDoc(doc(db, 'calls', callId), patch);
+      return { success: true, callId, status: state, fallback: true };
+    }
   }
 
   async getCallHistory(limitCount = 25) {
@@ -479,9 +677,11 @@ class CallService {
   }
 
   async addIceCandidate(callId, candidate, fromUid) {
+    const serialized = serializeIceCandidate(candidate);
+    if (!serialized || !serialized.candidate) return;
     const db = await this._firestore();
     const { collection, addDoc } = await this._fs();
-    await addDoc(collection(db, 'calls', callId, 'ice'), { candidate, from: fromUid });
+    await addDoc(collection(db, 'calls', callId, 'ice'), { candidate: serialized, from: fromUid });
   }
 
   /** Delete this call's signaling candidates after the call is over. */

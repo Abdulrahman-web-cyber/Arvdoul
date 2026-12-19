@@ -42,9 +42,9 @@ export function validateServerConfig({ cwd = process.cwd() } = {}) {
   ).trim();
 
   if (!supabaseUrl || !supabaseSecret) {
-    const msg = 'Supabase media storage backend is not fully configured (SUPABASE_URL and SUPABASE_SECRET_KEY).';
-    if (isProd) warnings.push(msg);
-    else warnings.push(msg);
+    warnings.push(
+      'Supabase media storage backend is not fully configured (SUPABASE_URL and SUPABASE_SECRET_KEY).'
+    );
   } else {
     try {
       const parsed = new URL(supabaseUrl);
@@ -60,9 +60,12 @@ export function validateServerConfig({ cwd = process.cwd() } = {}) {
     errors.push('ALLOW_INSECURE_MEDIA_FALLBACK=true is forbidden in production.');
   }
 
-  // 3. Optional AI / CORS advisories
+  // 3. Optional AI / background worker advisories
   if (!process.env.GEMINI_API_KEY) {
     warnings.push('GEMINI_API_KEY is unset; /api/ai/* endpoints will return 503 ai_unconfigured.');
+  }
+  if (!String(process.env.OUTBOX_CRON_SECRET || '').trim()) {
+    warnings.push('OUTBOX_CRON_SECRET is unset; Supabase outbox-worker requires a dedicated cron secret.');
   }
 
   return {

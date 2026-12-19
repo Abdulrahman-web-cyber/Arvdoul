@@ -13,15 +13,78 @@ export function isCallableUnavailableError(error) {
     code === 'functions/internal' ||
     code === 'functions/unavailable' ||
     code === 'functions/not-found' ||
+    code === 'functions/unimplemented' ||
     code === 'internal' ||
     code === 'unavailable' ||
     code === 'not-found' ||
+    code === 'unimplemented' ||
     /^internal\b/.test(msg) ||
     /^unavailable\b/.test(msg) ||
     msg.includes('failed to fetch') ||
     msg.includes('networkerror') ||
-    msg.includes('load failed')
+    msg.includes('load failed') ||
+    msg.includes('cors') ||
+    msg.includes('access-control-allow-origin')
   );
+}
+
+/**
+ * Normalize raw Firebase Functions errors so bare strings like "internal" or
+ * "unavailable" are never surfaced verbatim to users while preserving the
+ * original code/details for callers that branch on error codes.
+ */
+export function normalizeCallableError(error, functionName = '') {
+  if (!error) return error;
+  const rawCode = String(error?.code || '');
+  const normCode = rawCode.toLowerCase().replace(/^functions\//, '');
+  const rawMsg = String(error?.message || '').trim();
+  const lowerMsg = rawMsg.toLowerCase();
+  const isGenericInternalMsg =
+    !rawMsg ||
+    lowerMsg === 'internal' ||
+    lowerMsg === 'functions/internal' ||
+    lowerMsg === 'internal error' ||
+    lowerMsg === 'internal server error' ||
+    lowerMsg === 'unavailable' ||
+    lowerMsg === 'functions/unavailable' ||
+    lowerMsg === 'unknown' ||
+    lowerMsg === 'not-found' ||
+    lowerMsg === 'functions/not-found' ||
+    lowerMsg === 'unimplemented' ||
+    lowerMsg === 'functions/unimplemented' ||
+    lowerMsg === 'deadline-exceeded' ||
+    lowerMsg.includes('failed to fetch') ||
+    lowerMsg.includes('networkerror') ||
+    lowerMsg.includes('load failed') ||
+    lowerMsg.includes('cors') ||
+    lowerMsg.includes('access-control-allow-origin');
+
+  if (!isGenericInternalMsg) {
+    return error;
+  }
+
+  let friendly = 'This service is temporarily unavailable. Please try again in a moment.';
+  if (normCode === 'deadline-exceeded') {
+    friendly = 'The request took too long. Please check your connection and try again.';
+  } else if (normCode === 'unauthenticated') {
+    friendly = 'Please sign in again to continue.';
+  } else if (normCode === 'permission-denied') {
+    friendly = 'You do not have permission to perform this action.';
+  } else if (normCode === 'resource-exhausted') {
+    friendly = 'Too many requests. Please wait a moment and try again.';
+  } else if (normCode === 'not-found' || normCode === 'unimplemented') {
+    friendly = 'This service is currently unavailable. Please try again shortly.';
+  }
+
+  const normalized = new Error(friendly);
+  normalized.code = rawCode || 'functions/unavailable';
+  normalized.originalCode = rawCode || null;
+  normalized.originalMessage = rawMsg || null;
+  normalized.details = error?.details ?? null;
+  normalized.originalError = error;
+  normalized.functionName = functionName || null;
+  normalized.isUnavailable = isCallableUnavailableError(error);
+  return normalized;
 }
 
 export const FUNCTIONS = {
@@ -361,6 +424,7 @@ export async function callFunction(functionName, data = {}) {
         logger.debug('[callableService] /api/link-preview fallback failed', { error: fallbackErr?.message });
       }
     }
+    const normalizedError = normalizeCallableError(error, functionName);
     if (isCallableUnavailableError(error)) {
       logger.warn(`[callableService] Function ${functionName} unavailable`, {
         code: error?.code || null,
@@ -369,7 +433,7 @@ export async function callFunction(functionName, data = {}) {
     } else {
       logger.error(`[callableService] Error calling ${functionName}`, { error: error?.message });
     }
-    throw error;
+    throw normalizedError;
   }
 }
 

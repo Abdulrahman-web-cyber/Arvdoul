@@ -361,7 +361,9 @@ async function objectExists(supabaseUrl: string, serviceKey: string, bucket: str
     method: 'HEAD',
     headers: await resolveStorageHeaders(serviceKey),
   });
-  return res.status === 200;
+  if (res.status === 200) return true;
+  if (res.status === 404 || res.status === 400) return false;
+  throw new HttpError(502, 'storage/unavailable', `Storage existence check failed (${res.status}).`);
 }
 
 async function deleteObject(supabaseUrl: string, serviceKey: string, bucket: string, key: string) {
@@ -444,22 +446,33 @@ async function markMediaAssetStatus(supabaseUrl: string, serviceKey: string, buc
   }).catch(() => null);
 }
 
-async function enqueueDeleteOutbox(supabaseUrl: string, serviceKey: string, bucket: string, objectKey: string, uid: string) {
-  await fetch(`${supabaseUrl}/rest/v1/cross_backend_outbox?on_conflict=event_id`, {
-    method: 'POST',
-    headers: await resolveStorageHeaders(serviceKey, {
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=ignore-duplicates',
-    }),
-    body: JSON.stringify({
-      event_id: `media_delete:${bucket}:${objectKey}`,
-      aggregate_type: 'media_asset',
-      aggregate_id: `${bucket}/${objectKey}`,
-      event_type: 'media.object.delete',
-      payload: { bucketId: bucket, objectKey, firebaseUid: uid },
-      status: 'pending',
-    }),
-  }).catch(() => null);
+async function enqueueDeleteOutbox(
+  supabaseUrl: string,
+  serviceKey: string,
+  bucket: string,
+  objectKey: string,
+  uid: string,
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${supabaseUrl}/rest/v1/cross_backend_outbox?on_conflict=event_id`, {
+      method: 'POST',
+      headers: await resolveStorageHeaders(serviceKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=ignore-duplicates',
+      }),
+      body: JSON.stringify({
+        event_id: `media_delete:${bucket}:${objectKey}`,
+        aggregate_type: 'media_asset',
+        aggregate_id: `${bucket}/${objectKey}`,
+        event_type: 'media.object.delete',
+        payload: { bucketId: bucket, objectKey, firebaseUid: uid },
+        status: 'pending',
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function createSignedDownloadUrl(supabaseUrl: string, serviceKey: string, bucket: string, key: string, expiresIn = 1800, download = false) {
@@ -802,13 +815,21 @@ Deno.serve(async (req: Request) => {
 
     if (route === '/confirm' && req.method === 'POST') {
       if (!caller) return jsonResponse({ success: false, error: 'Authentication required.', code: 'storage/unauthenticated' }, 401, req);
+      if (!isVerifiedSessionClaims(caller.claims)) throw new HttpError(403, 'storage/unauthorized', 'Verify your account before confirming media.');
       const body = await req.json().catch(() => ({}));
       const parsed = parseMediaPath(body.path, String(body.bucket || ''));
       const rule = BUCKET_RULES[parsed.bucket];
+      await assertActiveUser(reader, caller.uid);
       if (rule?.scope === 'conversation') {
         const conv = await reader.getDoc(`conversations/${parsed.segments[0]}`);
         const participants = Array.isArray(conv?.participants) ? conv.participants : [];
         if (!conv || !participants.includes(caller.uid)) throw new HttpError(403, 'storage/unauthorized', 'Forbidden.');
+        if (conv.type === 'direct') {
+          const other = participants.find((p) => p && p !== caller.uid);
+          if (typeof other === 'string' && await checkBlockedPair(reader, caller.uid, other)) {
+            throw new HttpError(403, 'storage/unauthorized', 'Media confirm blocked between these users.');
+          }
+        }
       } else if (parsed.segments[0] !== caller.uid && !(await checkIsAdmin(reader, caller))) {
         throw new HttpError(403, 'storage/unauthorized', 'Forbidden.');
       }
@@ -955,8 +976,14 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ success: true, ...result }, 200, req);
       } catch (err) {
         await markMediaAssetStatus(supabaseUrl, serviceKey, authz.bucket, authz.objectKey, 'pending_delete');
-        await enqueueDeleteOutbox(supabaseUrl, serviceKey, authz.bucket, authz.objectKey, caller.uid);
-        throw err;
+        const outboxQueued = await enqueueDeleteOutbox(supabaseUrl, serviceKey, authz.bucket, authz.objectKey, caller.uid);
+        return jsonResponse({
+          success: false,
+          error: (err as Error)?.message || 'Failed to delete object.',
+          code: (err as HttpError)?.code || 'storage/delete-failed',
+          pendingRetry: outboxQueued,
+          outboxQueued,
+        }, (err as HttpError)?.status >= 400 && (err as HttpError)?.status < 600 ? (err as HttpError).status : 500, req);
       }
     }
 
@@ -968,7 +995,7 @@ Deno.serve(async (req: Request) => {
         throw new HttpError(400, 'storage/invalid-argument', 'paths array must contain 1 to 100 items.');
       }
       const results: Array<{ path: string; success: boolean }> = [];
-      const errors: Array<{ path: string; error: string; code?: string }> = [];
+      const errors: Array<{ path: string; error: string; code?: string; pendingRetry?: boolean; outboxQueued?: boolean }> = [];
       for (const rawPath of paths) {
         try {
           const authz = await authorizeDelete(caller, reader, rawPath);
@@ -978,8 +1005,14 @@ Deno.serve(async (req: Request) => {
             results.push({ path: authz.storagePath, success: true });
           } catch (delErr) {
             await markMediaAssetStatus(supabaseUrl, serviceKey, authz.bucket, authz.objectKey, 'pending_delete');
-            await enqueueDeleteOutbox(supabaseUrl, serviceKey, authz.bucket, authz.objectKey, caller.uid);
-            throw delErr;
+            const outboxQueued = await enqueueDeleteOutbox(supabaseUrl, serviceKey, authz.bucket, authz.objectKey, caller.uid);
+            errors.push({
+              path: authz.storagePath,
+              error: (delErr as Error).message,
+              code: (delErr as HttpError).code,
+              pendingRetry: outboxQueued,
+              outboxQueued,
+            });
           }
         } catch (err) {
           errors.push({ path: String(rawPath || ''), error: (err as Error).message, code: (err as HttpError).code });

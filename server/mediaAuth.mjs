@@ -486,14 +486,14 @@ function toMs(val) {
   return null;
 }
 
-async function checkIsAdmin(fsReader, caller) {
+export async function checkIsAdmin(fsReader, caller) {
   if (!caller?.uid) return false;
   if (caller.claims?.admin === true) return true;
   if (!fsReader) return false;
   return fsReader.exists(`admins/${caller.uid}`);
 }
 
-async function assertActiveAccountStatus(fsReader, uid) {
+export async function assertActiveAccountStatus(fsReader, uid) {
   if (!fsReader || !uid) return null;
   const userDoc = await fsReader.getDoc(`users/${uid}`);
   const status = String(userDoc?.accountStatus || '').toLowerCase();
@@ -503,7 +503,7 @@ async function assertActiveAccountStatus(fsReader, uid) {
   return userDoc;
 }
 
-async function checkBidirectionalBlock(fsReader, uidA, uidB) {
+export async function checkBidirectionalBlock(fsReader, uidA, uidB) {
   if (!fsReader || !uidA || !uidB || uidA === uidB) return false;
   const [ab, ba] = await Promise.all([
     fsReader.exists(`blocks/${uidA}_${uidB}`),

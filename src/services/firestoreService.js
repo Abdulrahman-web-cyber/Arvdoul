@@ -57,7 +57,7 @@ function enhanceError(error, defaultMessage) {
     'deadline-exceeded': 'Request timeout.',
     'aborted': 'Operation aborted.',
     'unavailable': 'Service temporarily unavailable.',
-    'internal': 'Internal server error.',
+    'internal': 'Something went wrong. Please try again.',
     'invalid-argument': 'Invalid data provided.',
     'out-of-range': 'Value out of acceptable range.',
     'unimplemented': 'Operation not available.',
@@ -65,8 +65,15 @@ function enhanceError(error, defaultMessage) {
     'cancelled': 'Operation cancelled.'
   };
   const code = error?.code || 'unknown';
-  let message = errorMap[code] || (!error?.code && error?.message ? error.message : null) || defaultMessage || 'Database operation failed';
-  if (code === 'failed-precondition' && error.message?.includes('index')) {
+  const normalizedCode = String(code).replace(/^functions\//, '');
+  const rawMsg = String(error?.message || '').trim();
+  const isBareInternal = rawMsg.toLowerCase() === 'internal' || rawMsg.toLowerCase() === 'functions/internal';
+  let message =
+    errorMap[normalizedCode] ||
+    (!error?.code && rawMsg && !isBareInternal ? rawMsg : null) ||
+    defaultMessage ||
+    'Database operation failed';
+  if (normalizedCode === 'failed-precondition' && error.message?.includes('index')) {
     const match = error.message.match(/https:\/\/console\.firebase\.google\.com[^\s]*/);
     const url = match ? match[0] : 'Check Firebase console';
     logger.error(`[FirestoreService] Missing index: ${url}`);

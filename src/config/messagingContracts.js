@@ -615,6 +615,10 @@ export const CALL_LIMITS = Object.freeze({
   RING_TIMEOUT_MS: 45000,
 });
 
+export function getDefaultRingTimeoutMs() {
+  return CALL_LIMITS.RING_TIMEOUT_MS;
+}
+
 /**
  * Extract unique lowercase @usernames mentioned in message text.
  */

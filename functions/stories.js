@@ -2154,8 +2154,16 @@ exports.reactToVibe = functions.https.onCall(async (data, context) => {
 //  14. replyToVibe – send a direct reply referencing the Vibe into 1:1 chat
 // ----------------------------------------------------------------------
 exports.replyToVibe = functions.https.onCall(async (data, context) => {
+  try {
   const uid = getUserIdFromContext(context);
-  await checkRateLimit(uid, 'replyToVibe', 20, 60000);
+  try {
+    await checkRateLimit(uid, 'replyToVibe', 20, 60000);
+  } catch (rlErr) {
+    if (rlErr instanceof functions.https.HttpsError && rlErr.code === 'resource-exhausted') {
+      throw rlErr;
+    }
+    log('warn', 'replyToVibe checkRateLimit non-fatal failure', { error: rlErr?.message });
+  }
 
   const vibeId = typeof data?.vibeId === 'string' ? data.vibeId.trim() : (typeof data?.storyId === 'string' ? data.storyId.trim() : '');
   const cleanText = stripVibeText(data?.text ?? data?.reply ?? '', 500);
@@ -2291,13 +2299,22 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
       createdAt: nowTs,
     });
 
-    t.update(storyRef, {
-      'stats.replies': FieldValue.increment(1),
-      updatedAt: nowTs,
-    });
+    const existingStats = (freshStory.stats && typeof freshStory.stats === 'object') ? freshStory.stats : null;
+    const nextReplyCount = (Number(existingStats?.replies) || 0) + 1;
+    if (existingStats) {
+      t.update(storyRef, {
+        'stats.replies': FieldValue.increment(1),
+        updatedAt: nowTs,
+      });
+    } else {
+      t.set(storyRef, {
+        stats: { replies: nextReplyCount },
+        updatedAt: nowTs,
+      }, { merge: true });
+    }
 
     return {
-      replyCount: (Number(freshStory.stats?.replies) || 0) + 1,
+      replyCount: nextReplyCount,
     };
   });
 
@@ -2320,7 +2337,9 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
     storyVisibility: story.visibility || 'public',
   }).catch((e) => log('warn', 'vibe_reply notification failed', { vibeId, error: e.message }));
 
-  await awardXpSafe(uid, 'vibe_reply_sent', { source: `${vibeId}_${messageId}` });
+  await awardXpSafe(uid, 'vibe_reply_sent', { source: `${vibeId}_${messageId}` }).catch((e) => {
+    log('warn', 'vibe_reply XP award skipped', { vibeId, error: e?.message });
+  });
   try {
     const { evaluateAchievementsForUser } = require('./levelSystem');
     await evaluateAchievementsForUser(uid);
@@ -2335,6 +2354,11 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
     conversationId,
     replyCount: txResult.replyCount,
   };
+  } catch (err) {
+    if (err instanceof functions.https.HttpsError) throw err;
+    log('error', 'replyToVibe failed', { error: err?.message || String(err) });
+    throw new functions.https.HttpsError('unavailable', 'Reply could not be sent right now. Please try again.');
+  }
 });
 
 // ----------------------------------------------------------------------

@@ -274,9 +274,35 @@ async function canCallerReachRecipient(callerId, recipientId) {
   return { allowed: true };
 }
 
+function serializeCallForClient(id, data = {}) {
+  return {
+    ...data,
+    id,
+    initiatedAt: toIsoSafe(data.initiatedAt),
+    acceptedAt: toIsoSafe(data.acceptedAt),
+    connectedAt: toIsoSafe(data.connectedAt),
+    endedAt: toIsoSafe(data.endedAt),
+    expiresAt: toIsoSafe(data.expiresAt),
+    createdAt: toIsoSafe(data.createdAt),
+    updatedAt: toIsoSafe(data.updatedAt),
+  };
+}
+
+async function safeRateLimit(uid, action, maxOps, windowMs) {
+  try {
+    await checkRateLimit(uid, action, maxOps, windowMs);
+  } catch (rlErr) {
+    if (rlErr instanceof functions.https.HttpsError && rlErr.code === 'resource-exhausted') {
+      throw rlErr;
+    }
+    logger.warn(`[calls] checkRateLimit non-fatal failure in ${action}`, { error: rlErr?.message });
+  }
+}
+
 exports.initiateCall = functions.https.onCall(async (data, context) => {
+  try {
   const uid = getUserIdFromContext(context);
-  await checkRateLimit(uid, 'initiateCall', 10, 60000);
+  await safeRateLimit(uid, 'initiateCall', 10, 60000);
 
   const { conversationId = null, recipientIds = [], callType = 'audio', callId: requestedCallId = null } = data || {};
   if (!['audio', 'video'].includes(callType)) {
@@ -341,7 +367,7 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
       return {
         success: true,
         reused: true,
-        call: { id: requested, ...requestedSnap.data() },
+        call: serializeCallForClient(requested, requestedSnap.data()),
         ...iceConfig,
       };
     }
@@ -351,17 +377,33 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
   // preserves prior call history; reusing the deterministic pair id used to
   // overwrite the previous call document and its call-log message.
   if (!isGroup && !requested) {
-    const liveSnap = await db.collection('calls')
-      .where('participants', 'array-contains', uid)
-      .where('status', '==', 'ringing')
-      .limit(10)
-      .get();
-    const live = liveSnap.docs.find((docSnap) => sameAttempt(docSnap.data()));
+    let liveDocs = [];
+    try {
+      const liveSnap = await db.collection('calls')
+        .where('participants', 'array-contains', uid)
+        .where('status', '==', 'ringing')
+        .limit(10)
+        .get();
+      liveDocs = liveSnap.docs;
+    } catch (idxErr) {
+      const msg = String(idxErr?.message || '').toLowerCase();
+      const code = String(idxErr?.code || '').toLowerCase();
+      if (code.includes('failed-precondition') || code.includes('failed_precondition') || idxErr?.code === 9 || msg.includes('index')) {
+        const fbSnap = await db.collection('calls')
+          .where('participants', 'array-contains', uid)
+          .limit(20)
+          .get();
+        liveDocs = fbSnap.docs.filter((docSnap) => docSnap.data()?.status === 'ringing');
+      } else {
+        throw idxErr;
+      }
+    }
+    const live = liveDocs.find((docSnap) => sameAttempt(docSnap.data()));
     if (live) {
       return {
         success: true,
         reused: true,
-        call: { id: live.id, ...live.data() },
+        call: serializeCallForClient(live.id, live.data()),
         ...iceConfig,
       };
     }
@@ -446,14 +488,26 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
   return {
     success: true,
     reused: false,
-    call: { ...callDoc, initiatedAt: new Date(nowMs).toISOString(), createdAt: new Date(nowMs).toISOString() },
+    call: {
+      ...callDoc,
+      initiatedAt: new Date(nowMs).toISOString(),
+      createdAt: new Date(nowMs).toISOString(),
+      updatedAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + RING_TIMEOUT_MS).toISOString(),
+    },
     ...iceConfig,
   };
+  } catch (err) {
+    if (err instanceof functions.https.HttpsError) throw err;
+    logger.error('[calls] initiateCall failed', { error: err?.message || String(err) });
+    throw httpError('unavailable', 'Could not start the call right now. Please try again.');
+  }
 });
 
 exports.respondToCall = functions.https.onCall(async (data, context) => {
+  try {
   const uid = getUserIdFromContext(context);
-  await checkRateLimit(uid, 'respondToCall', 30, 60000);
+  await safeRateLimit(uid, 'respondToCall', 30, 60000);
 
   const { callId, action } = data || {};
   const allowedActions = ['accept', 'reject', 'cancel', 'miss', 'timeout'];
@@ -530,6 +584,11 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
   }
 
   return { success: true, callId, status: outcome.nextStatus, ...getIceConfiguration() };
+  } catch (err) {
+    if (err instanceof functions.https.HttpsError) throw err;
+    logger.error('[calls] respondToCall failed', { error: err?.message || String(err) });
+    throw httpError('unavailable', 'Could not update call status right now. Please try again.');
+  }
 });
 
 /**
@@ -585,8 +644,9 @@ exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes').onRun(as
 });
 
 exports.updateCallSessionState = functions.https.onCall(async (data, context) => {
+  try {
   const uid = getUserIdFromContext(context);
-  await checkRateLimit(uid, 'updateCallSessionState', 60, 60000);
+  await safeRateLimit(uid, 'updateCallSessionState', 60, 60000);
 
   const { callId, state, reason = '' } = data || {};
   if (!callId || typeof callId !== 'string' || !VALID_TRANSITIONS[state]) {
@@ -641,6 +701,11 @@ exports.updateCallSessionState = functions.https.onCall(async (data, context) =>
   }
 
   return { success: true, callId, status: result.status, durationSeconds: result.durationSeconds };
+  } catch (err) {
+    if (err instanceof functions.https.HttpsError) throw err;
+    logger.error('[calls] updateCallSessionState failed', { error: err?.message || String(err) });
+    throw httpError('unavailable', 'Could not update call state right now. Please try again.');
+  }
 });
 
 function toIsoSafe(ts) {

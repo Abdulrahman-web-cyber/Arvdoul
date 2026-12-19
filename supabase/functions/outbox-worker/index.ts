@@ -2,7 +2,8 @@
 //
 // Protected background worker processing durable `cross_backend_outbox` events,
 // stale temp/pending_delete media cleanup, and Supabase portions of account
-// deletion jobs with idempotent inbox deduplication and exponential backoff.
+// deletion jobs with idempotent inbox deduplication, stale-lock recovery,
+// paginated deletions, strict error checking, and exponential backoff.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import {
@@ -13,6 +14,9 @@ import {
 } from '../_shared/firebaseAuth.ts';
 
 const MAX_BATCH_SIZE = 25;
+const DELETE_PAGE_SIZE = 100;
+const MAX_DELETE_PAGES_PER_RUN = 10;
+const STALE_LOCK_MS = 10 * 60 * 1000;
 
 function computeNextRetryIso(attempts: number): string {
   const backoffSec = Math.min(3600, Math.pow(2, Math.max(1, attempts)) * 15);
@@ -30,18 +34,122 @@ async function deleteStorageObjectViaRest(
     .map((s) => encodeURIComponent(s))
     .join('/');
   const endpoint = `${supabaseUrl.replace(/\/+$/, '')}/storage/v1/object/${encodeURIComponent(bucketId)}/${encodedKey}`;
-  const res = await fetch(endpoint, {
-    method: 'DELETE',
-    headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-    },
-  });
-  if (res.ok || res.status === 404) {
-    return { ok: true, status: res.status };
+  try {
+    const res = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+    });
+    if (res.ok || res.status === 404) {
+      return { ok: true, status: res.status };
+    }
+    const errText = await res.text().catch(() => '');
+    return { ok: false, status: res.status, message: errText.slice(0, 300) };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      message: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+    };
   }
-  const errText = await res.text().catch(() => '');
-  return { ok: false, status: res.status, message: errText.slice(0, 300) };
+}
+
+interface PaginatedUserDeletionResult {
+  deletedCount: number;
+  failedCount: number;
+  remainingLikely: boolean;
+  lastError: string | null;
+}
+
+async function deleteUserMediaAssetsPaginated(
+  supabase: ReturnType<typeof createClient>,
+  supabaseUrl: string,
+  serviceKey: string,
+  targetUid: string,
+): Promise<PaginatedUserDeletionResult> {
+  let deletedCount = 0;
+  let failedCount = 0;
+  let lastError: string | null = null;
+  let remainingLikely = false;
+  const failedIds = new Set<string>();
+
+  for (let page = 0; page < MAX_DELETE_PAGES_PER_RUN; page += 1) {
+    const { data: userAssets, error: queryErr } = await supabase
+      .from('media_assets')
+      .select('id, bucket_id, object_key')
+      .eq('firebase_uid', targetUid)
+      .neq('status', 'deleted')
+      .order('id', { ascending: true })
+      .limit(DELETE_PAGE_SIZE);
+
+    if (queryErr) {
+      throw new Error(`Failed querying media_assets for account deletion: ${queryErr.message}`);
+    }
+
+    const batch = (userAssets || []).filter((asset) => !failedIds.has(String(asset.id)));
+    if (batch.length === 0) {
+      remainingLikely = (userAssets || []).length > 0 && failedIds.size > 0;
+      break;
+    }
+
+    let madeProgress = false;
+    for (const asset of batch) {
+      const delRes = await deleteStorageObjectViaRest(
+        supabaseUrl,
+        serviceKey,
+        asset.bucket_id,
+        asset.object_key,
+      );
+      if (!delRes.ok) {
+        failedCount += 1;
+        failedIds.add(String(asset.id));
+        lastError = `Storage delete failed (${delRes.status}) for ${asset.bucket_id}/${asset.object_key}: ${delRes.message || 'unknown'}`;
+        continue;
+      }
+
+      const { error: updErr } = await supabase
+        .from('media_assets')
+        .update({ status: 'deleted', deleted_at: new Date().toISOString() })
+        .eq('id', asset.id);
+
+      if (updErr) {
+        failedCount += 1;
+        failedIds.add(String(asset.id));
+        lastError = `media_assets update failed for ${asset.id}: ${updErr.message}`;
+        continue;
+      }
+
+      deletedCount += 1;
+      madeProgress = true;
+    }
+
+    if ((userAssets || []).length < DELETE_PAGE_SIZE) {
+      remainingLikely = failedIds.size > 0;
+      break;
+    }
+
+    if (!madeProgress) {
+      remainingLikely = true;
+      break;
+    }
+
+    if (page === MAX_DELETE_PAGES_PER_RUN - 1) {
+      const { data: probe, error: probeErr } = await supabase
+        .from('media_assets')
+        .select('id')
+        .eq('firebase_uid', targetUid)
+        .neq('status', 'deleted')
+        .limit(1);
+      if (probeErr) {
+        throw new Error(`Failed probing remaining media_assets: ${probeErr.message}`);
+      }
+      remainingLikely = (probe || []).length > 0;
+    }
+  }
+
+  return { deletedCount, failedCount, remainingLikely, lastError };
 }
 
 Deno.serve(async (req: Request) => {
@@ -52,16 +160,26 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ success: false, error: 'Method not allowed' }, 405, req);
   }
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const cronSecret = Deno.env.get('OUTBOX_CRON_SECRET') || serviceKey || '';
+  const supabaseUrl = String(Deno.env.get('SUPABASE_URL') || '').trim();
+  const serviceKey = String(
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || '',
+  ).trim();
+  // Security requirement: NEVER fall back to SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEY.
+  const cronSecret = String(Deno.env.get('OUTBOX_CRON_SECRET') || '').trim();
 
-  if (!supabaseUrl || !serviceKey || !cronSecret) {
-    return jsonResponse({ success: false, error: 'Worker environment unconfigured' }, 500, req);
+  if (!supabaseUrl || !serviceKey) {
+    return jsonResponse({ success: false, error: 'Worker Supabase environment unconfigured' }, 503, req);
+  }
+  if (!cronSecret || cronSecret === serviceKey) {
+    return jsonResponse(
+      { success: false, error: 'OUTBOX_CRON_SECRET must be configured as a dedicated secret' },
+      503,
+      req,
+    );
   }
 
   const bearer = extractBearerToken(req);
-  const headerSecret = req.headers.get('x-outbox-secret') || bearer;
+  const headerSecret = (req.headers.get('x-outbox-secret') || bearer).trim();
   if (!headerSecret || !constantTimeEqual(headerSecret, cronSecret)) {
     return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
   }
@@ -71,12 +189,50 @@ Deno.serve(async (req: Request) => {
   });
 
   const nowIso = new Date().toISOString();
-  const staleLockIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  await supabase
+  const staleLockIso = new Date(Date.now() - STALE_LOCK_MS).toISOString();
+  const warnings: string[] = [];
+
+  // Recover stale processing claims (including rows missing locked_at) and
+  // enforce max_attempts so chronically crashing events move to dead_letter.
+  let staleRecovered = 0;
+  let staleDeadLettered = 0;
+  const { data: staleRows, error: staleQueryErr } = await supabase
     .from('cross_backend_outbox')
-    .update({ status: 'failed', next_retry_at: nowIso, last_error: 'Recovered stale processing lock' })
+    .select('id, attempts, max_attempts')
     .eq('status', 'processing')
-    .lt('locked_at', staleLockIso);
+    .or(`locked_at.lt.${staleLockIso},locked_at.is.null`)
+    .limit(50);
+
+  if (staleQueryErr) {
+    warnings.push(`Stale lock scan failed: ${staleQueryErr.message}`);
+  } else {
+    for (const stale of staleRows || []) {
+      const nextAttempts = Number(stale.attempts || 0) + 1;
+      const maxAttempts = Number(stale.max_attempts || 5);
+      const isDead = nextAttempts >= maxAttempts;
+      const { error: recoverErr } = await supabase
+        .from('cross_backend_outbox')
+        .update({
+          status: isDead ? 'dead_letter' : 'failed',
+          attempts: nextAttempts,
+          next_retry_at: isDead ? nowIso : computeNextRetryIso(nextAttempts),
+          locked_at: null,
+          last_error: isDead
+            ? 'Dead-lettered after repeated stale processing locks'
+            : 'Recovered stale processing lock',
+        })
+        .eq('id', stale.id)
+        .eq('status', 'processing');
+
+      if (recoverErr) {
+        warnings.push(`Stale lock recovery failed for ${stale.id}: ${recoverErr.message}`);
+      } else if (isDead) {
+        staleDeadLettered += 1;
+      } else {
+        staleRecovered += 1;
+      }
+    }
+  }
 
   const { data: pendingEvents, error: queryErr } = await supabase
     .from('cross_backend_outbox')
@@ -93,11 +249,11 @@ Deno.serve(async (req: Request) => {
   let completed = 0;
   let skipped = 0;
   let retried = 0;
-  let deadLettered = 0;
+  let deadLettered = staleDeadLettered;
 
   for (const row of pendingEvents || []) {
-    // Optimistically claim the event
-    const { data: claimed } = await supabase
+    // Atomically claim the event
+    const { data: claimed, error: claimErr } = await supabase
       .from('cross_backend_outbox')
       .update({ status: 'processing', locked_at: new Date().toISOString() })
       .eq('id', row.id)
@@ -105,36 +261,66 @@ Deno.serve(async (req: Request) => {
       .select('id')
       .maybeSingle();
 
+    if (claimErr) {
+      warnings.push(`Claim failed for ${row.id}: ${claimErr.message}`);
+      skipped += 1;
+      continue;
+    }
     if (!claimed) {
       skipped += 1;
       continue;
     }
 
     // Idempotency guard via cross_backend_inbox
-    const { data: alreadyProcessed } = await supabase
+    const { data: alreadyProcessed, error: inboxLookupErr } = await supabase
       .from('cross_backend_inbox')
       .select('event_id')
       .eq('event_id', row.event_id)
       .maybeSingle();
 
-    if (alreadyProcessed) {
+    if (inboxLookupErr) {
+      const nextAttempts = Number(row.attempts || 0) + 1;
+      const maxAttempts = Number(row.max_attempts || 5);
+      const isDead = nextAttempts >= maxAttempts;
       await supabase
         .from('cross_backend_outbox')
-        .update({ status: 'completed', processed_at: new Date().toISOString() })
+        .update({
+          status: isDead ? 'dead_letter' : 'failed',
+          attempts: nextAttempts,
+          next_retry_at: isDead ? nowIso : computeNextRetryIso(nextAttempts),
+          locked_at: null,
+          last_error: `Inbox lookup failed: ${inboxLookupErr.message}`.slice(0, 500),
+        })
         .eq('id', row.id);
-      skipped += 1;
+      if (isDead) deadLettered += 1;
+      else retried += 1;
+      continue;
+    }
+
+    if (alreadyProcessed) {
+      const { error: ackErr } = await supabase
+        .from('cross_backend_outbox')
+        .update({ status: 'completed', processed_at: new Date().toISOString(), locked_at: null })
+        .eq('id', row.id);
+      if (ackErr) {
+        warnings.push(`Idempotent ack failed for ${row.id}: ${ackErr.message}`);
+      } else {
+        skipped += 1;
+      }
       continue;
     }
 
     try {
       const payload = (row.payload || {}) as Record<string, unknown>;
+      let resultSummary: Record<string, unknown> = { event_type: row.event_type };
+
       if (
         row.event_type === 'media.object.delete' ||
         row.event_type === 'temp.expired.cleanup' ||
         row.event_type === 'vibe.expired.cleanup'
       ) {
-        const bucketId = String(payload.bucketId || '');
-        const objectKey = String(payload.objectKey || '');
+        const bucketId = String(payload.bucketId || '').trim();
+        const objectKey = String(payload.objectKey || '').trim();
         if (!bucketId || !objectKey) {
           throw new Error(`Malformed ${row.event_type} payload`);
         }
@@ -142,43 +328,72 @@ Deno.serve(async (req: Request) => {
         if (!delRes.ok) {
           throw new Error(`Storage delete failed (${delRes.status}): ${delRes.message || 'unknown'}`);
         }
-        await supabase
+        const { error: updErr } = await supabase
           .from('media_assets')
           .update({ status: 'deleted', deleted_at: new Date().toISOString() })
           .eq('bucket_id', bucketId)
           .eq('object_key', objectKey);
-      } else if (row.event_type === 'account.delete') {
-        const targetUid = String(payload.firebaseUid || '');
-        if (!targetUid) throw new Error('Malformed account.delete payload');
-        const { data: userAssets } = await supabase
-          .from('media_assets')
-          .select('id, bucket_id, object_key')
-          .eq('firebase_uid', targetUid)
-          .neq('status', 'deleted')
-          .limit(200);
-        for (const asset of userAssets || []) {
-          await deleteStorageObjectViaRest(supabaseUrl, serviceKey, asset.bucket_id, asset.object_key);
-          await supabase
-            .from('media_assets')
-            .update({ status: 'deleted', deleted_at: new Date().toISOString() })
-            .eq('id', asset.id);
+        if (updErr) {
+          throw new Error(`media_assets update failed: ${updErr.message}`);
         }
-        await supabase
+        resultSummary = { ...resultSummary, bucketId, objectKey };
+      } else if (row.event_type === 'account.delete') {
+        const targetUid = String(payload.firebaseUid || '').trim();
+        if (!targetUid) throw new Error('Malformed account.delete payload');
+
+        const delResult = await deleteUserMediaAssetsPaginated(
+          supabase,
+          supabaseUrl,
+          serviceKey,
+          targetUid,
+        );
+
+        const { error: tokErr } = await supabase
           .from('push_device_tokens')
-          .update({ is_active: false })
-          .eq('firebase_uid', targetUid);
+          .update({ is_active: false, invalidated_at: new Date().toISOString() })
+          .eq('firebase_uid', targetUid)
+          .eq('is_active', true);
+
+        if (tokErr) {
+          throw new Error(`push_device_tokens deactivation failed: ${tokErr.message}`);
+        }
+
+        if (delResult.failedCount > 0 || delResult.remainingLikely) {
+          throw new Error(
+            `Account delete incomplete (deleted=${delResult.deletedCount}, failed=${delResult.failedCount}, remaining=${delResult.remainingLikely}): ${delResult.lastError || 'more pages pending'}`,
+          );
+        }
+
+        resultSummary = {
+          ...resultSummary,
+          firebaseUid: targetUid,
+          deletedCount: delResult.deletedCount,
+        };
       }
 
-      await supabase.from('cross_backend_inbox').insert({
+      const { error: inboxErr } = await supabase.from('cross_backend_inbox').insert({
         event_id: row.event_id,
         consumer_name: 'outbox-worker',
-        result_summary: { event_type: row.event_type },
+        result_summary: resultSummary,
       });
 
-      await supabase
+      if (inboxErr && inboxErr.code !== '23505') {
+        throw new Error(`cross_backend_inbox insert failed: ${inboxErr.message}`);
+      }
+
+      const { error: doneErr } = await supabase
         .from('cross_backend_outbox')
-        .update({ status: 'completed', processed_at: new Date().toISOString(), last_error: null })
+        .update({
+          status: 'completed',
+          processed_at: new Date().toISOString(),
+          locked_at: null,
+          last_error: null,
+        })
         .eq('id', row.id);
+
+      if (doneErr) {
+        throw new Error(`cross_backend_outbox completion update failed: ${doneErr.message}`);
+      }
 
       completed += 1;
     } catch (err) {
@@ -187,15 +402,20 @@ Deno.serve(async (req: Request) => {
       const isDead = nextAttempts >= maxAttempts;
       const errorMsg = err instanceof Error ? err.message : String(err);
 
-      await supabase
+      const { error: failUpdErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: isDead ? 'dead_letter' : 'failed',
           attempts: nextAttempts,
           next_retry_at: isDead ? nowIso : computeNextRetryIso(nextAttempts),
+          locked_at: null,
           last_error: errorMsg.slice(0, 500),
         })
         .eq('id', row.id);
+
+      if (failUpdErr) {
+        warnings.push(`Retry state update failed for ${row.id}: ${failUpdErr.message}`);
+      }
 
       if (isDead) deadLettered += 1;
       else retried += 1;
@@ -204,85 +424,162 @@ Deno.serve(async (req: Request) => {
 
   // Sweep expired temp uploads & stale pending_upload rows
   let expiredTempSwept = 0;
-  try {
-    const stalePendingCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const { data: expiredAssets } = await supabase
-      .from('media_assets')
-      .select('id, bucket_id, object_key')
-      .or(`and(expires_at.not.is.null,expires_at.lt.${nowIso}),and(status.eq.pending_upload,created_at.lt.${stalePendingCutoff})`)
-      .neq('status', 'deleted')
-      .limit(20);
+  let expiredTempFailed = 0;
+  const stalePendingCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data: expiredAssets, error: expiredQueryErr } = await supabase
+    .from('media_assets')
+    .select('id, bucket_id, object_key')
+    .or(
+      `and(expires_at.not.is.null,expires_at.lt.${nowIso}),and(status.eq.pending_upload,created_at.lt.${stalePendingCutoff})`,
+    )
+    .neq('status', 'deleted')
+    .limit(20);
+
+  if (expiredQueryErr) {
+    warnings.push(`Expired temp scan failed: ${expiredQueryErr.message}`);
+  } else {
     for (const asset of expiredAssets || []) {
-      const delRes = await deleteStorageObjectViaRest(supabaseUrl, serviceKey, asset.bucket_id, asset.object_key);
-      if (delRes.ok) {
-        await supabase
-          .from('media_assets')
-          .update({ status: 'deleted', deleted_at: new Date().toISOString() })
-          .eq('id', asset.id);
-        expiredTempSwept += 1;
+      const delRes = await deleteStorageObjectViaRest(
+        supabaseUrl,
+        serviceKey,
+        asset.bucket_id,
+        asset.object_key,
+      );
+      if (!delRes.ok) {
+        expiredTempFailed += 1;
+        warnings.push(`Expired asset delete failed (${delRes.status}) for ${asset.id}`);
+        continue;
       }
-    }
-  } catch {
-    // Non-fatal sweep failure
-  }
-
-  // Process queued account deletion lifecycle jobs
-  let lifecycleJobsCompleted = 0;
-  try {
-    const { data: jobs } = await supabase
-      .from('account_lifecycle_jobs')
-      .select('id, firebase_uid, job_type')
-      .eq('status', 'queued')
-      .eq('job_type', 'delete')
-      .limit(10);
-    for (const job of jobs || []) {
-      const { data: assets } = await supabase
+      const { error: updErr } = await supabase
         .from('media_assets')
-        .select('id, bucket_id, object_key')
-        .eq('firebase_uid', job.firebase_uid)
-        .neq('status', 'deleted')
-        .limit(200);
-      for (const asset of assets || []) {
-        await deleteStorageObjectViaRest(supabaseUrl, serviceKey, asset.bucket_id, asset.object_key);
-        await supabase
-          .from('media_assets')
-          .update({ status: 'deleted', deleted_at: new Date().toISOString() })
-          .eq('id', asset.id);
+        .update({ status: 'deleted', deleted_at: new Date().toISOString() })
+        .eq('id', asset.id);
+      if (updErr) {
+        expiredTempFailed += 1;
+        warnings.push(`Expired asset DB update failed for ${asset.id}: ${updErr.message}`);
+        continue;
       }
-      await supabase
-        .from('push_device_tokens')
-        .update({ is_active: false })
-        .eq('firebase_uid', job.firebase_uid);
-      await supabase
-        .from('account_lifecycle_jobs')
-        .update({ status: 'completed', updated_at: new Date().toISOString() })
-        .eq('id', job.id);
-      lifecycleJobsCompleted += 1;
+      expiredTempSwept += 1;
     }
-  } catch {
-    // Non-fatal lifecycle sweep
   }
 
-  // Clean up old completed notification dispatch queue entries (> 7 days)
-  try {
-    const notifCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    await supabase
-      .from('notification_dispatch_queue')
-      .delete()
-      .eq('status', 'dispatched')
-      .lt('created_at', notifCutoff);
-  } catch {
-    // Optional table may not be provisioned yet
+  // Process queued & partial account deletion lifecycle jobs with atomic claim + pagination
+  let lifecycleJobsCompleted = 0;
+  let lifecycleJobsPartial = 0;
+  let lifecycleJobsFailed = 0;
+
+  const { data: jobs, error: jobsQueryErr } = await supabase
+    .from('account_lifecycle_jobs')
+    .select('id, firebase_uid, job_type, status, deleted_object_count')
+    .in('status', ['queued', 'partial'])
+    .eq('job_type', 'delete')
+    .order('updated_at', { ascending: true })
+    .limit(10);
+
+  if (jobsQueryErr) {
+    warnings.push(`account_lifecycle_jobs scan failed: ${jobsQueryErr.message}`);
+  } else {
+    for (const job of jobs || []) {
+      const { data: claimedJob, error: jobClaimErr } = await supabase
+        .from('account_lifecycle_jobs')
+        .update({ status: 'in_progress' })
+        .eq('id', job.id)
+        .in('status', ['queued', 'partial'])
+        .select('id, deleted_object_count')
+        .maybeSingle();
+
+      if (jobClaimErr) {
+        warnings.push(`Lifecycle job claim failed for ${job.id}: ${jobClaimErr.message}`);
+        continue;
+      }
+      if (!claimedJob) continue;
+
+      try {
+        const delResult = await deleteUserMediaAssetsPaginated(
+          supabase,
+          supabaseUrl,
+          serviceKey,
+          job.firebase_uid,
+        );
+
+        const { error: tokErr } = await supabase
+          .from('push_device_tokens')
+          .update({ is_active: false, invalidated_at: new Date().toISOString() })
+          .eq('firebase_uid', job.firebase_uid)
+          .eq('is_active', true);
+
+        const totalDeleted = Number(claimedJob.deleted_object_count || 0) + delResult.deletedCount;
+        const fullyCleaned =
+          delResult.failedCount === 0 && !delResult.remainingLikely && !tokErr;
+        const combinedError = tokErr
+          ? `push_device_tokens update failed: ${tokErr.message}`
+          : delResult.lastError;
+
+        const { error: jobUpdErr } = await supabase
+          .from('account_lifecycle_jobs')
+          .update({
+            status: fullyCleaned ? 'completed' : 'partial',
+            supabase_media_cleaned: fullyCleaned,
+            deleted_object_count: totalDeleted,
+            last_error: fullyCleaned ? null : (combinedError || 'Additional pages pending').slice(0, 500),
+            completed_at: fullyCleaned ? new Date().toISOString() : null,
+          })
+          .eq('id', job.id);
+
+        if (jobUpdErr) {
+          warnings.push(`Lifecycle job status update failed for ${job.id}: ${jobUpdErr.message}`);
+          lifecycleJobsFailed += 1;
+        } else if (fullyCleaned) {
+          lifecycleJobsCompleted += 1;
+        } else {
+          lifecycleJobsPartial += 1;
+        }
+      } catch (err) {
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        await supabase
+          .from('account_lifecycle_jobs')
+          .update({
+            status: 'failed',
+            supabase_media_cleaned: false,
+            last_error: errorMsg.slice(0, 500),
+          })
+          .eq('id', job.id);
+        lifecycleJobsFailed += 1;
+      }
+    }
+  }
+
+  // Clean up old terminal notification dispatch queue entries (> 7 days).
+  // Matches schema CHECK constraint: ('queued','processing','sent','failed','dead_letter','skipped').
+  let notificationsPruned = false;
+  const notifCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const { error: pruneErr } = await supabase
+    .from('notification_dispatch_queue')
+    .delete()
+    .in('status', ['sent', 'skipped'])
+    .lt('created_at', notifCutoff);
+
+  if (pruneErr) {
+    warnings.push(`notification_dispatch_queue cleanup failed: ${pruneErr.message}`);
+  } else {
+    notificationsPruned = true;
   }
 
   return jsonResponse({
     success: true,
+    staleRecovered,
     processed: (pendingEvents || []).length,
     completed,
     skipped,
     retried,
     deadLettered,
     expiredTempSwept,
+    expiredTempFailed,
     lifecycleJobsCompleted,
+    lifecycleJobsPartial,
+    lifecycleJobsFailed,
+    notificationsPruned,
+    warningsCount: warnings.length,
+    warnings: warnings.slice(0, 10),
   }, 200, req);
 });

@@ -2170,13 +2170,16 @@ class UltimateCommentService {
       'cancelled': 'Operation was cancelled.',
       'data-loss': 'Unrecoverable data loss or corruption.',
       'out-of-range': 'Operation was attempted past the valid range.',
-      'internal': 'Internal server error.',
+      'internal': 'Something went wrong. Please try again.',
       'unknown': 'An unknown error occurred.'
     };
 
+    const normalizedCode = String(error?.code || '').replace(/^functions\//, '');
+    const rawMsg = String(error?.message || '').trim();
+    const isBareInternal = rawMsg.toLowerCase() === 'internal' || rawMsg.toLowerCase() === 'functions/internal';
     const enhanced = new Error(
-      errorMap[error?.code] ||
-      (!error?.code && error?.message ? error.message : null) ||
+      errorMap[normalizedCode] ||
+      (!error?.code && rawMsg && !isBareInternal ? rawMsg : null) ||
       defaultMessage ||
       'Comment operation failed'
     );

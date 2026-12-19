@@ -151,7 +151,10 @@ export function createSupabaseStorageClient(configOverride = null) {
       });
       if (res.status === 200) return true;
       if (res.status === 404 || res.status === 400) return false;
-      return false;
+      const err = new Error(`Storage existence check failed (${res.status})`);
+      err.status = 502;
+      err.code = 'storage/unavailable';
+      throw err;
     },
 
     async getObjectMetadata(bucket, objectKey) {

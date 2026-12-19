@@ -74,6 +74,17 @@ export default function CallScreen() {
   const endedRef = useRef(false);
   const connectedRef = useRef(false);
   const isCallerRef = useRef(false);
+  const handlingOfferRef = useRef(false);
+  const handlingAnswerRef = useRef(false);
+
+  useEffect(() => {
+    if (isAudioCall || !localRef.current) return;
+    const activeStream = screenSharing ? screenStreamRef.current : localStreamRef.current;
+    if (activeStream && localRef.current.srcObject !== activeStream) {
+      localRef.current.srcObject = activeStream;
+      localRef.current.play?.().catch(logIgnored('src/screens/CallScreen.jsx:localPlay'));
+    }
+  }, [mediaReady, screenSharing, isAudioCall, status]);
 
   const stopRingTone = useCallback(() => {
     if (ringTimerRef.current) {
@@ -177,6 +188,9 @@ export default function CallScreen() {
     if (!user?.uid || !conversationId) return undefined;
     endedRef.current = false;
     connectedRef.current = false;
+    handlingOfferRef.current = false;
+    handlingAnswerRef.current = false;
+    pendingIceRef.current = [];
     callIdRef.current = null;
     setError(null);
     setEndReason(null);
@@ -192,9 +206,34 @@ export default function CallScreen() {
         if (cancelled) return;
         setPeer(peerInfo);
 
-        const stream = await navigator.mediaDevices.getUserMedia(
-          isAudioCall ? { audio: true, video: false } : { video: { facingMode: 'user' }, audio: true }
-        );
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Calls are not supported in this browser or require HTTPS.');
+        }
+
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(
+            isAudioCall ? { audio: true, video: false } : { video: { facingMode: 'user' }, audio: true }
+          );
+        } catch (mediaErr) {
+          const mediaName = String(mediaErr?.name || '');
+          // Desktop/device without camera: gracefully degrade video calls to audio-only.
+          if (!isAudioCall && (mediaName === 'NotFoundError' || mediaName === 'OverconstrainedError' || mediaName === 'DevicesNotFoundError')) {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            setCameraOff(true);
+            toast.info('No camera detected — joining with audio only.');
+          } else if (mediaName === 'NotAllowedError' || mediaName === 'PermissionDeniedError') {
+            throw new Error(isAudioCall
+              ? 'Microphone access was denied. Enable it in your browser settings to call.'
+              : 'Camera or microphone access was denied. Enable permissions in your browser settings.');
+          } else if (mediaName === 'NotFoundError' || mediaName === 'DevicesNotFoundError') {
+            throw new Error('No microphone or camera was found on this device.');
+          } else if (mediaName === 'NotReadableError' || mediaName === 'TrackStartError') {
+            throw new Error('Your microphone or camera is busy in another app.');
+          } else {
+            throw mediaErr;
+          }
+        }
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -317,12 +356,30 @@ export default function CallScreen() {
             __log.warn('ICE candidate publish failed', err?.message);
           });
         };
+        const toRtcIce = (raw) => {
+          if (!raw) return null;
+          try {
+            return typeof RTCIceCandidate === 'function' ? new RTCIceCandidate(raw) : raw;
+          } catch {
+            return raw;
+          }
+        };
+        const toRtcSdp = (raw) => {
+          if (!raw) return null;
+          try {
+            return typeof RTCSessionDescription === 'function' ? new RTCSessionDescription(raw) : raw;
+          } catch {
+            return raw;
+          }
+        };
         const flushPendingIce = async () => {
           if (!pc.remoteDescription || pendingIceRef.current.length === 0) return;
           const queued = pendingIceRef.current;
           pendingIceRef.current = [];
           for (const candidate of queued) {
-            try { await pc.addIceCandidate(candidate); } catch { /* stale/duplicate candidate */ }
+            const rtcCandidate = toRtcIce(candidate);
+            if (!rtcCandidate) continue;
+            try { await pc.addIceCandidate(rtcCandidate); } catch { /* stale/duplicate candidate */ }
           }
         };
         iceUnsubRef.current = await svc.subscribeToIce(callId, user.uid, async (candidate) => {
@@ -332,10 +389,13 @@ export default function CallScreen() {
             pendingIceRef.current.push(candidate);
             return;
           }
-          try { await pc.addIceCandidate(candidate); } catch { /* stale/duplicate candidate */ }
+          const rtcCandidate = toRtcIce(candidate);
+          if (!rtcCandidate) return;
+          try { await pc.addIceCandidate(rtcCandidate); } catch { /* stale/duplicate candidate */ }
         });
 
         unsubRef.current = await svc.subscribe(callId, async (data) => {
+          if (cancelled || endedRef.current) return;
           if (CALL_TERMINAL_STATES.includes(data.status) && !endedRef.current) {
             const label =
               data.status === CALL_STATUS.REJECTED
@@ -349,24 +409,35 @@ export default function CallScreen() {
             toast.info(label);
             return;
           }
-          if (data.offer && !isCaller && !pc.currentRemoteDescription) {
-            await pc.setRemoteDescription(data.offer);
-            await flushPendingIce();
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            // Record server accept transition BEFORE/independently of SDP answer so
-            // `ringing -> accepted -> connected` never triggers failed-precondition.
-            await svc.respondToCall(callId, 'accept').catch((err) => {
-              __log.warn('Call accept could not be recorded', err?.message);
-            });
-            await svc.setAnswer(callId, answer);
-            stopRingTone();
-            setStatus('connecting');
-          } else if (data.answer && isCaller && !pc.currentRemoteDescription) {
-            await pc.setRemoteDescription(data.answer);
-            await flushPendingIce();
-            stopRingTone();
-            setStatus('connecting');
+          try {
+            if (data.offer && !isCaller && !pc.currentRemoteDescription && !handlingOfferRef.current) {
+              handlingOfferRef.current = true;
+              const remoteOffer = toRtcSdp(data.offer);
+              await pc.setRemoteDescription(remoteOffer);
+              await flushPendingIce();
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              // Record server accept transition BEFORE/independently of SDP answer so
+              // `ringing -> accepted -> connected` never triggers failed-precondition.
+              await svc.respondToCall(callId, 'accept').catch((err) => {
+                __log.warn('Call accept could not be recorded', err?.message);
+              });
+              await svc.setAnswer(callId, answer);
+              stopRingTone();
+              setStatus('connecting');
+            } else if (data.answer && isCaller && !pc.currentRemoteDescription && !handlingAnswerRef.current) {
+              handlingAnswerRef.current = true;
+              const remoteAnswer = toRtcSdp(data.answer);
+              await pc.setRemoteDescription(remoteAnswer);
+              await flushPendingIce();
+              stopRingTone();
+              setStatus('connecting');
+            }
+          } catch (signalErr) {
+            __log.warn('[Call] SDP signaling error:', signalErr?.message);
+            if (!endedRef.current) {
+              setError('Could not establish call connection. Please try again.');
+            }
           }
         });
 

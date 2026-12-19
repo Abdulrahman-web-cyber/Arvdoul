@@ -81,7 +81,14 @@ async function checkConversationParticipant(
   }
 }
 
-async function checkFirestoreAccountRestricted(uid: string, callerToken: string): Promise<boolean> {
+const ALLOWED_VISIBILITIES = new Set([
+  'public', 'followers', 'friends', 'connections', 'close_circle', 'selected', 'only_me', 'private',
+]);
+
+async function checkFirestoreAccountRestricted(
+  uid: string,
+  callerToken: string,
+): Promise<{ restricted: boolean; unavailable: boolean }> {
   const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'arvdoul-8057b';
   const databaseId = Deno.env.get('FIREBASE_DATABASE_ID') || '(default)';
   const endpoint =
@@ -91,12 +98,21 @@ async function checkFirestoreAccountRestricted(uid: string, callerToken: string)
     const res = await fetch(endpoint, {
       headers: { Authorization: `Bearer ${callerToken}` },
     });
-    if (!res.ok) return false;
+    if (res.status === 404) {
+      // Freshly created account without user profile doc yet is allowed.
+      return { restricted: false, unavailable: false };
+    }
+    if (!res.ok) {
+      return { restricted: false, unavailable: true };
+    }
     const json = (await res.json()) as { fields?: { accountStatus?: { stringValue?: string } } };
     const status = String(json?.fields?.accountStatus?.stringValue || '').toLowerCase();
-    return status === 'banned' || status === 'suspended' || status === 'deleted';
+    return {
+      restricted: status === 'banned' || status === 'suspended' || status === 'deleted',
+      unavailable: false,
+    };
   } catch {
-    return false;
+    return { restricted: false, unavailable: true };
   }
 }
 
@@ -122,7 +138,11 @@ Deno.serve(async (req: Request) => {
   if (!isVerifiedSessionClaims(caller.claims)) {
     return jsonResponse({ success: false, error: 'Verified account required', code: 'storage/unauthorized' }, 403, req);
   }
-  if (await checkFirestoreAccountRestricted(caller.uid, token)) {
+  const accountCheck = await checkFirestoreAccountRestricted(caller.uid, token);
+  if (accountCheck.unavailable) {
+    return jsonResponse({ success: false, error: 'Unable to verify account status', code: 'storage/unavailable' }, 503, req);
+  }
+  if (accountCheck.restricted) {
     return jsonResponse({ success: false, error: 'Account is suspended, banned, or deleted', code: 'storage/unauthorized' }, 403, req);
   }
 
@@ -165,19 +185,23 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ success: false, error: 'File size exceeds 50 MiB Supabase ceiling' }, 413, req);
     }
 
-    const { data: existingRow } = await supabase
+    const { data: existingRow, error: existingErr } = await supabase
       .from('media_assets')
       .select('firebase_uid')
       .eq('bucket_id', bucketId)
       .eq('object_key', objectKey)
       .maybeSingle();
+    if (existingErr) {
+      return jsonResponse({ success: false, error: existingErr.message }, 500, req);
+    }
     if (existingRow && existingRow.firebase_uid !== caller.uid) {
       return jsonResponse({ success: false, error: 'Forbidden: asset owned by another user', code: 'storage/unauthorized' }, 403, req);
     }
 
     const entityType = ENTITY_BUCKET_MAP[bucketId];
     const entityId = typeof body.entityId === 'string' ? body.entityId.slice(0, 128) : null;
-    const visibility = typeof body.visibility === 'string' ? body.visibility.toLowerCase() : 'public';
+    const rawVisibility = typeof body.visibility === 'string' ? body.visibility.toLowerCase().trim() : 'public';
+    const visibility = ALLOWED_VISIBILITIES.has(rawVisibility) ? rawVisibility : 'public';
     const mimeType = typeof body.mimeType === 'string' ? body.mimeType.slice(0, 128) : null;
     const status = action === 'confirm_upload' ? 'active' : 'pending_upload';
 
@@ -292,6 +316,7 @@ Deno.serve(async (req: Request) => {
     }
 
     let queuedCount = 0;
+    let failedCount = 0;
     for (const item of staleTemp || []) {
       const eventId = `temp_cleanup:${item.bucket_id}:${item.object_key}`;
       const { error: insErr } = await supabase.from('cross_backend_outbox').upsert(
@@ -305,9 +330,10 @@ Deno.serve(async (req: Request) => {
         },
         { onConflict: 'event_id', ignoreDuplicates: true },
       );
-      if (!insErr) queuedCount += 1;
+      if (insErr) failedCount += 1;
+      else queuedCount += 1;
     }
-    return jsonResponse({ success: true, queuedCount }, 200, req);
+    return jsonResponse({ success: failedCount === 0, queuedCount, failedCount }, failedCount === 0 ? 200 : 500, req);
   }
 
   return jsonResponse({ success: false, error: `Unsupported action: ${action}` }, 400, req);

@@ -310,7 +310,7 @@ export function validateVibeMedia(file, { durationSec = null, expectedKind = nul
     return { valid: false, kind: 'video', error: `Unsupported video format (${mime}). Use MP4, WebM, or MOV.` };
   }
   if (typeof file.size === 'number' && file.size > VIBE_LIMITS.VIDEO_MAX_BYTES) {
-    return { valid: false, kind: 'video', error: 'Video must be 100 MB or smaller.' };
+    return { valid: false, kind: 'video', error: 'Video must be 50 MB or smaller.' };
   }
   if (typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec <= 0) {
     return { valid: false, kind: 'video', error: 'Video duration could not be read.' };

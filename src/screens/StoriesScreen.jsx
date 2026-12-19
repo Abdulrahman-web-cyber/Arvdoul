@@ -1752,6 +1752,15 @@ export default function StoriesScreen() {
     }));
   }, [currentStory?.id]);
 
+  const formatVibeReplyError = (err, fallback) => {
+    const raw = String(err?.message || '').trim();
+    const lower = raw.toLowerCase();
+    if (!raw || lower === 'internal' || lower === 'functions/internal' || lower.includes('internal server error')) {
+      return fallback;
+    }
+    return raw;
+  };
+
   const handleSendReply = async (e) => {
     e.preventDefault();
     const text = replyText.trim();
@@ -1764,19 +1773,23 @@ export default function StoriesScreen() {
     setReplying(true);
     try {
       const res = await getStoryService().replyToStory(currentItem.id, text);
-      bumpStoryReplyStat(currentItem.id);
-      toast.success(`Reply sent to ${currentStory?.user?.name}`, res?.conversationId ? {
-        action: {
-          label: 'Open chat',
-          onClick: () => {
-            handleCloseStory();
-            navigate(`/chat/${res.conversationId}`);
+      if (res?.requested) {
+        toast.info(`Message request sent to ${currentStory?.user?.name || 'creator'}`);
+      } else {
+        bumpStoryReplyStat(currentItem.id);
+        toast.success(`Reply sent to ${currentStory?.user?.name || 'creator'}`, res?.conversationId ? {
+          action: {
+            label: 'Open chat',
+            onClick: () => {
+              handleCloseStory();
+              navigate(`/chat/${res.conversationId}`);
+            },
           },
-        },
-      } : undefined);
+        } : undefined);
+      }
       setReplyText('');
     } catch (err) {
-      toast.error(err?.message || 'Reply could not be sent');
+      toast.error(formatVibeReplyError(err, 'Reply could not be sent. Please try again.'));
     } finally {
       setReplying(false);
     }
@@ -1794,19 +1807,23 @@ export default function StoriesScreen() {
     try {
       const promptTitle = questionSticker?.data?.prompt || 'Q&A';
       const res = await getStoryService().replyToStory(currentItem.id, `[Q&A: ${promptTitle}] ${answer}`);
-      bumpStoryReplyStat(currentItem.id);
-      setQuestionAnswer('');
-      toast.success('Answer sent!', res?.conversationId ? {
-        action: {
-          label: 'Open chat',
-          onClick: () => {
-            handleCloseStory();
-            navigate(`/chat/${res.conversationId}`);
+      if (res?.requested) {
+        toast.info(`Message request sent to ${currentStory?.user?.name || 'creator'}`);
+      } else {
+        bumpStoryReplyStat(currentItem.id);
+        toast.success('Answer sent!', res?.conversationId ? {
+          action: {
+            label: 'Open chat',
+            onClick: () => {
+              handleCloseStory();
+              navigate(`/chat/${res.conversationId}`);
+            },
           },
-        },
-      } : undefined);
+        } : undefined);
+      }
+      setQuestionAnswer('');
     } catch (err) {
-      toast.error(err?.message || 'Could not send Q&A answer');
+      toast.error(formatVibeReplyError(err, 'Could not send Q&A answer. Please try again.'));
     } finally {
       setSubmittingQuestion(false);
     }
@@ -2811,10 +2828,13 @@ export default function StoriesScreen() {
               </div>
 
               {/* Bottom Action Rail */}
-              <div className={cn(
-                'absolute bottom-0 left-0 right-0 z-30 p-3.5 bg-gradient-to-t from-black via-black/85 to-transparent flex flex-col gap-2.5 transition-opacity',
-                isHoldingChromeHidden ? 'opacity-0 pointer-events-none' : 'opacity-100'
-              )}>
+              <div
+                {...stopStageProps}
+                className={cn(
+                  'absolute bottom-0 left-0 right-0 z-30 p-3.5 bg-gradient-to-t from-black via-black/85 to-transparent flex flex-col gap-2.5 transition-opacity',
+                  isHoldingChromeHidden ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                )}
+              >
                 {currentStory?.isSponsored && (() => {
                   const sponsorCtaUrl = currentItem?.ctaUrl || currentStory.ctaUrl || '';
                   const sponsorCampaignId = currentItem?.campaignId || currentStory.campaignId || null;
@@ -2935,21 +2955,24 @@ export default function StoriesScreen() {
                         <input
                           aria-label="Send a reply"
                           type="text"
-                          placeholder={`Reply to ${currentStory.user.name}...`}
+                          placeholder={`Reply to ${currentStory?.user?.name || 'creator'}...`}
                           value={replyText}
                           onChange={(e) => setReplyText(e.target.value)}
                           onFocus={() => setIsPaused(true)}
-                          onBlur={() => setIsPaused(false)}
+                          onBlur={() => {
+                            if (!replying) setIsPaused(false);
+                          }}
                           className="flex-1 bg-white/10 backdrop-blur-md border border-white/20 rounded-full px-4 py-2.5 text-sm text-white placeholder:text-white/60 focus:outline-none focus:border-white/50"
                         />
                         <button
                           type="submit"
+                          onMouseDown={(e) => e.preventDefault()}
                           disabled={!replyText.trim() || replying}
                           aria-label="Send reply"
-                          className="w-11 h-11 rounded-full flex items-center justify-center text-white disabled:opacity-40 transition-opacity shadow-lg cursor-pointer"
+                          className="w-11 h-11 rounded-full flex items-center justify-center text-white disabled:opacity-40 transition-opacity shadow-lg cursor-pointer shrink-0"
                           style={{ background: BRAND_GRADIENT }}
                         >
-                          <Send className="w-4 h-4" />
+                          {replying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                         </button>
                       </form>
                     ) : !isOwnStory ? (

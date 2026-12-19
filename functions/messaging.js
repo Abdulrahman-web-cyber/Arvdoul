@@ -296,8 +296,9 @@ exports.searchMessages = functions.https.onCall(async (data, context) => {
     log('INFO', 'Search completed via Firestore', { userId, conversationId, hitCount: results.length });
     return { success: true, results };
   } catch (error) {
+    if (error instanceof functions.https.HttpsError) throw error;
     log('ERROR', 'Search failed', { userId, error: error.message });
-    throw new functions.https.HttpsError('internal', error.message);
+    throw new functions.https.HttpsError('unavailable', 'Message search is temporarily unavailable. Please try again.');
   }
 });
 
@@ -564,8 +565,9 @@ exports.callSignaling = functions.https.onCall(async (data, context) => {
     log('INFO', 'Signalling message stored', { callId, type, userId });
     return { success: true };
   } catch (error) {
+    if (error instanceof functions.https.HttpsError) throw error;
     log('ERROR', 'Call signalling failed', { callId, error: error.message });
-    throw new functions.https.HttpsError('internal', error.message);
+    throw new functions.https.HttpsError('unavailable', 'Call signaling is temporarily unavailable. Please try again.');
   }
 });
 

@@ -199,4 +199,73 @@ describe('Dual-Backend Hardening & Production Contracts', () => {
       )
     ).rejects.toMatchObject({ code: 'storage/quota-exceeded' });
   });
+
+  test('outbox-worker requires dedicated OUTBOX_CRON_SECRET, recovers stale locks, paginates deletes, and uses valid notification status', () => {
+    const workerSrc = read('supabase/functions/outbox-worker/index.ts');
+    const lifecycleSrc = read('supabase/functions/media-lifecycle/index.ts');
+
+    // Dedicated secret only — never fall back to SUPABASE_SERVICE_ROLE_KEY
+    expect(workerSrc).not.toMatch(/OUTBOX_CRON_SECRET.*\|\|\s*serviceKey/);
+    expect(workerSrc).toContain('!cronSecret || cronSecret === serviceKey');
+    expect(workerSrc).toContain('locked_at.is.null');
+    expect(workerSrc).toContain('deleteUserMediaAssetsPaginated');
+    expect(workerSrc).toContain("status: fullyCleaned ? 'completed' : 'partial'");
+    expect(workerSrc).toContain(".in('status', ['sent', 'skipped'])");
+    expect(workerSrc).not.toContain("'dispatched'");
+
+    // media-lifecycle fails closed when account status lookup is unavailable
+    expect(lifecycleSrc).toContain('accountCheck.unavailable');
+    expect(lifecycleSrc).toContain('storage/unavailable');
+    expect(lifecycleSrc).toContain('ALLOWED_VISIBILITIES');
+  });
+
+  test('Express /api/media/confirm enforces verified session, propagates transient objectExists errors, and DELETE reports outboxQueued', async () => {
+    const mediaRoutes = await import('../../server/mediaRoutes.mjs');
+    const app = express();
+    app.use(express.json());
+    const verifyTokenClaims = async (tok) => {
+      if (tok === 'verified-u1') return { uid: 'u1', email_verified: true };
+      if (tok === 'unverified-u2') return { uid: 'u2', email_verified: false, firebase: { sign_in_provider: 'password' } };
+      return null;
+    };
+    const storageClient = {
+      isConfigured: () => true,
+      objectExists: async () => {
+        const err = new Error('Storage existence check failed (503)');
+        err.status = 502;
+        err.code = 'storage/unavailable';
+        throw err;
+      },
+      deleteObject: async () => {
+        const err = new Error('Upstream storage outage');
+        err.status = 503;
+        err.code = 'storage/delete-failed';
+        throw err;
+      },
+      markMediaAssetDeleted: async () => true,
+      enqueueOutboxEvent: async () => false,
+    };
+    app.use('/api/media', mediaRoutes.createMediaRouter({ verifyTokenClaims, storageClient }));
+
+    const unverifiedRes = await requestApp(app, 'POST', '/api/media/confirm', {
+      token: 'unverified-u2',
+      body: { path: 'stories/u2/a.jpg' },
+    });
+    expect(unverifiedRes.status).toBe(403);
+
+    const transientRes = await requestApp(app, 'POST', '/api/media/confirm', {
+      token: 'verified-u1',
+      body: { path: 'stories/u1/a.jpg' },
+    });
+    expect(transientRes.status).toBe(502);
+
+    const deleteFailRes = await requestApp(app, 'DELETE', '/api/media/object', {
+      token: 'verified-u1',
+      body: { path: 'stories/u1/a.jpg' },
+    });
+    expect(deleteFailRes.status).toBe(503);
+    expect(deleteFailRes.json.success).toBe(false);
+    expect(deleteFailRes.json.outboxQueued).toBe(false);
+    expect(deleteFailRes.json.pendingRetry).toBe(false);
+  });
 });

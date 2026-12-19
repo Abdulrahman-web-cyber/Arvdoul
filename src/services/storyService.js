@@ -2027,19 +2027,157 @@ class UltimateStoryService {
     const cleanText = String(message || '').trim();
     if (!cleanText) throw new Error('Reply text cannot be empty');
 
-    const { callFunction, FUNCTIONS } = await import('./callableService.js');
-    const res = await callFunction(FUNCTIONS.REPLY_TO_VIBE, {
-      vibeId: storyId,
-      text: cleanText,
-      idempotencyKey: options.idempotencyKey || createVibeIdempotencyKey(currentUser.uid),
-    });
+    const { callFunction, FUNCTIONS, isCallableUnavailableError } = await import('./callableService.js');
+    let res = null;
+    try {
+      res = await callFunction(FUNCTIONS.REPLY_TO_VIBE, {
+        vibeId: storyId,
+        text: cleanText,
+        idempotencyKey: options.idempotencyKey || createVibeIdempotencyKey(currentUser.uid),
+      });
+    } catch (callableErr) {
+      if (!isCallableUnavailableError(callableErr)) {
+        throw callableErr;
+      }
+      logger.warn('[StoryService] replyToVibe unavailable; attempting direct chat reply fallback', {
+        storyId,
+        code: callableErr?.code || null,
+        error: callableErr?.message,
+      });
+      res = await this._replyToStoryDirectFallback(storyId, cleanText, currentUser, options);
+    }
 
     this.storyCache.delete(storyId);
     auditLogger.log('story.replied', {
       userId: currentUser.uid,
-      meta: { storyId, conversationId: res?.conversationId || null },
+      meta: { storyId, conversationId: res?.conversationId || null, requested: Boolean(res?.requested) },
     });
     return { success: true, ...(res || {}) };
+  }
+
+  async _replyToStoryDirectFallback(storyId, cleanText, currentUser, options = {}) {
+    const storySnap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId));
+    if (!storySnap.exists()) {
+      throw enhanceError({ code: 'not-found' }, 'This Vibe is no longer available.');
+    }
+    const story = { id: storySnap.id, ...storySnap.data() };
+    if (story.isDeleted || story.status === 'removed' || story.moderationStatus === 'rejected') {
+      throw new Error('This Vibe is no longer available.');
+    }
+    const creatorId = story.userId;
+    if (!creatorId) throw new Error('This Vibe is no longer available.');
+    if (creatorId === currentUser.uid) {
+      throw new Error('You cannot reply to your own Vibe.');
+    }
+    if (story.allowReplies === false || story.allowComments === false || story.whoCanReply === 'nobody' || story.whoCanReply === 'private') {
+      throw new Error('Replies are restricted on this Vibe.');
+    }
+
+    // Check mutual block & reply audience scope before sending anything.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const rel = await getSocialGraphService().getRelationship(currentUser.uid, creatorId).catch(() => null);
+    if (rel?.isBlocked || rel?.isBlockedBy) {
+      throw new Error('Replies are unavailable for this account.');
+    }
+    const replyPolicy = String(story.whoCanReply || 'everyone').toLowerCase();
+    if (replyPolicy === 'followers' && !rel?.isFollowing) {
+      throw new Error('Only followers can reply to this Vibe.');
+    }
+    if (replyPolicy === 'connections' && !(rel?.isFollowing && rel?.isFollowedBy)) {
+      throw new Error('Only connections can reply to this Vibe.');
+    }
+
+    const { getMessagesService } = await import('./messagesService.js');
+    const msgSvc = getMessagesService();
+    const convOutcome = await msgSvc.startDirectConversation(creatorId, currentUser.uid);
+    if (convOutcome?.status === 'blocked') {
+      throw new Error('Replies are unavailable for this account.');
+    }
+    if (convOutcome?.status === 'request' || !convOutcome?.conversationId) {
+      return {
+        success: true,
+        requested: true,
+        vibeId: storyId,
+        conversationId: null,
+        message: 'Message request sent.',
+      };
+    }
+
+    const conversationId = convOutcome.conversationId;
+    const previewUrl =
+      story.media?.coverUrl ||
+      (story.type === 'image' ? story.media?.url : null) ||
+      story.media?.thumbnailUrl ||
+      null;
+    const previewText = String(story.content || '').replace(/<[^>]*>/g, '').trim().slice(0, 120);
+    const expiresAtMs = story.expiresAt?.toMillis?.() || null;
+
+    let sendRes;
+    try {
+      sendRes = await msgSvc.sendMessage(
+        conversationId,
+        {
+          type: 'text',
+          content: cleanText.slice(0, 500),
+          attachment: {
+            type: 'vibe',
+            vibeId: storyId,
+            storyId,
+            creatorId,
+            mediaType: story.type || 'image',
+            previewUrl,
+            caption: previewText,
+            backgroundColor: story.backgroundColor || null,
+            expiresAtMs,
+          },
+          metadata: {
+            type: 'vibe_reply',
+            storyId,
+            vibeId: storyId,
+            creatorId,
+            previewText,
+          },
+        },
+        { idempotencyKey: options.idempotencyKey },
+      );
+    } catch (sendErr) {
+      if (sendErr?.code === 'messaging/request-sent') {
+        return {
+          success: true,
+          requested: true,
+          vibeId: storyId,
+          conversationId: null,
+          message: 'Message request sent.',
+        };
+      }
+      throw sendErr;
+    }
+
+    const messageId = sendRes?.messageId || sendRes?.message?.id || createVibeIdempotencyKey(currentUser.uid);
+    // Best-effort reply log for creator insights (permitted by story_replies create rule).
+    await this.fs.setDoc(this.fs.doc(this.firestore, 'story_replies', messageId), {
+      id: messageId,
+      storyId,
+      vibeId: storyId,
+      userId: currentUser.uid,
+      authorId: currentUser.uid,
+      toUserId: creatorId,
+      conversationId,
+      text: cleanText.slice(0, 500),
+      createdAt: serverTimestamp(),
+    }).catch((err) => {
+      logger.debug('[StoryService] story_replies log write skipped', { storyId, error: err?.message });
+    });
+
+    await this._incrementAnalyticsShard(storyId, 'replies', 1);
+
+    return {
+      success: true,
+      vibeId: storyId,
+      messageId,
+      conversationId,
+      fallback: true,
+    };
   }
 
   async deleteStory(storyId) {
