@@ -1768,8 +1768,16 @@ service cloud.firestore {
             'pinnedBy', 'hiddenFor', 'pinnedMessages', 'isActive',
             'disableReadReceipts', 'ephemeral', 'disappearAfter',
             'participants', 'participantCount', 'updatedAt',
-            'lastMessage', 'lastActivity', 'clearedAt'
+            'lastMessage', 'lastActivity', 'clearedAt', 'typingChannelId'
           ]) &&
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['typingChannelId']) ||
+            (
+              !('typingChannelId' in resource.data) &&
+              request.resource.data.typingChannelId is string &&
+              request.resource.data.typingChannelId.matches('^tc_[a-f0-9]{32}$')
+            )
+          ) &&
           // A member may advance their own read/clear watermark only. Without
           // the own-key diff a member could forge another participant's
           // lastRead (hide their unread) or clear their chat.

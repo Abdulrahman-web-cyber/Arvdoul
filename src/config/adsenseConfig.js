@@ -80,9 +80,8 @@ export function readAdSenseGovernanceConfig({
   const hostname = isBrowser ? String(window.location?.hostname || '').trim().toLowerCase() : '';
   const hostAllowed =
     !hostname ||
-    hostAllowlist.some(
-      (allowed) => hostname === allowed || hostname.endsWith(`.${allowed}`) || hostname.endsWith('.run.app')
-    );
+    /^ais-(?:dev|pre)-ewysuhfqac5junoz7v4opx-148964734599\.europe-west2\.run\.app$/.test(hostname) ||
+    hostAllowlist.some((allowed) => hostname === allowed || hostname.endsWith(`.${allowed}`));
 
   let standalonePwa = false;
   if (isBrowser) {

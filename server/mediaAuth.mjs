@@ -800,7 +800,46 @@ export async function authorizeReadRequest({
       return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
     }
 
-    // Legacy `stories/{ownerUid}/{fileName}` requires verified session, no block, and approved follow if owner is private
+    // Legacy `stories/{ownerUid}/{fileName}`: when linked to a story record via entity_id,
+    // enforce full per-story expiry, restriction, and audience checks; otherwise require
+    // verified session, no block, and approved follow if owner is private.
+    const linkedStoryId = String(assetRecord?.entity_id || '').trim();
+    if (linkedStoryId) {
+      const storyDoc = await fsReader?.getDoc(`stories/${linkedStoryId}`);
+      if (!storyDoc || storyDoc.isDeleted === true || storyDoc.status === 'expired' || storyDoc.status === 'removed' || storyDoc.moderationStatus === 'rejected') {
+        throw makeHttpError(403, 'storage/unauthorized', 'Story media is unavailable.');
+      }
+      if (storyDoc.userId && storyDoc.userId !== ownerUid) {
+        throw makeHttpError(403, 'storage/unauthorized', 'Story ownership mismatch.');
+      }
+      const expRaw = storyDoc.expiresAt;
+      const expMs = typeof expRaw === 'number' ? expRaw : (expRaw && typeof expRaw === 'string' ? Date.parse(expRaw) : (expRaw?.seconds ? expRaw.seconds * 1000 : NaN));
+      if (Number.isFinite(expMs) && expMs <= Date.now()) {
+        throw makeHttpError(403, 'storage/unauthorized', 'Story has expired.');
+      }
+      if (await fsReader?.exists(`restricts/${ownerUid}_${uid}`)) {
+        throw makeHttpError(403, 'storage/unauthorized', 'Access restricted by owner.');
+      }
+      const vis = String(storyDoc.visibility || 'public').toLowerCase();
+      if (vis === 'private' || vis === 'only_me') {
+        throw makeHttpError(403, 'storage/unauthorized', 'Private story media denied.');
+      } else if (vis === 'followers') {
+        const follows = await fsReader?.exists(`follows/${uid}_${ownerUid}`);
+        if (!follows) throw makeHttpError(403, 'storage/unauthorized', 'Followers-only story.');
+      } else if (vis === 'connections' || vis === 'friends') {
+        const connected = await checkMutualFriendsOrPair(fsReader, uid, ownerUid);
+        if (!connected) throw makeHttpError(403, 'storage/unauthorized', 'Connections-only story.');
+      } else if (vis === 'close_circle') {
+        const inCircle = await fsReader?.exists(`users/${ownerUid}/close_circle/${uid}`);
+        if (!inCircle) throw makeHttpError(403, 'storage/unauthorized', 'Close-circle-only story.');
+      } else if (vis === 'selected') {
+        const selectedIds = Array.isArray(storyDoc.selectedUserIds) ? storyDoc.selectedUserIds : [];
+        if (!selectedIds.includes(uid)) {
+          throw makeHttpError(403, 'storage/unauthorized', 'Selected-audience-only story.');
+        }
+      }
+      return { allowed: true, isPublic: false, bucket, objectKey, storagePath: fullPath };
+    }
     const ownerDoc = await fsReader?.getDoc(`users/${ownerUid}`);
     if (ownerDoc?.isPrivate === true) {
       const follows = await fsReader?.exists(`follows/${uid}_${ownerUid}`);

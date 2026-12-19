@@ -5,6 +5,11 @@
 
 import { getFunctionsInstance } from '../firebase/firebase.js';
 import { logger } from '../utils/Logger.js';
+import {
+  invokeSupabaseEdgeRpc,
+  isSupabaseEdgeRoutingEnabled,
+  resolveEdgeRoute,
+} from './supabaseEdgeClient.js';
 
 export function isCallableUnavailableError(error) {
   const code = String(error?.code || '').toLowerCase();
@@ -372,6 +377,34 @@ export const FUNCTIONS = {
   LIST_AD_INVOICES: 'listAdInvoices',
 };
 
+const _unavailableCircuit = new Map();
+const HARD_UNAVAILABLE_TTL_MS = 180_000;
+const SOFT_UNAVAILABLE_TTL_MS = 60_000;
+const SOFT_CIRCUIT_FUNCTIONS = new Set([
+  'getEligibleFeedAds',
+  'getUserNotifications',
+  'getNotificationStats',
+  'getCallHistory',
+  'searchGlobalUsers',
+  'getAdminStatus',
+  'getPersonalizedVibes',
+]);
+
+export function resetCallableCircuitBreaker(functionName = null) {
+  if (functionName) _unavailableCircuit.delete(functionName);
+  else _unavailableCircuit.clear();
+}
+
+export function isCallableCircuitOpen(functionName) {
+  const entry = _unavailableCircuit.get(functionName);
+  if (!entry) return false;
+  if (Date.now() >= entry.expiresAt) {
+    _unavailableCircuit.delete(functionName);
+    return false;
+  }
+  return true;
+}
+
 /**
  * Invoke a Firebase callable function by name
  * @param {string} functionName
@@ -379,12 +412,52 @@ export const FUNCTIONS = {
  * @returns {Promise<any>} the callable's `data` payload
  */
 export async function callFunction(functionName, data = {}) {
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  const isTestEnv = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
+  if (!isTestEnv && isOnline && isCallableCircuitOpen(functionName)) {
+    const entry = _unavailableCircuit.get(functionName);
+    const cachedErr = new Error('This service is currently unavailable. Please try again shortly.');
+    cachedErr.code = entry?.code || 'functions/not-found';
+    cachedErr.isUnavailable = true;
+    cachedErr.circuitOpen = true;
+    cachedErr.functionName = functionName;
+    throw cachedErr;
+  }
+
+  const shouldTryEdge = isSupabaseEdgeRoutingEnabled() && Boolean(resolveEdgeRoute(functionName));
+  if (shouldTryEdge) {
+    try {
+      const edgeRes = await invokeSupabaseEdgeRpc(functionName, data);
+      _unavailableCircuit.delete(functionName);
+      return edgeRes;
+    } catch (edgeErr) {
+      const edgeCode = String(edgeErr?.code || '').toLowerCase();
+      const isEdgeHardFail =
+        edgeCode === 'functions/unauthenticated' ||
+        edgeCode === 'functions/permission-denied' ||
+        edgeCode === 'functions/invalid-argument' ||
+        edgeCode === 'functions/resource-exhausted';
+      // Authoritative business/auth rejections MUST surface immediately rather
+      // than falling through to another backend.
+      if (isEdgeHardFail) {
+        throw normalizeCallableError(edgeErr, functionName);
+      }
+      // Edge function not yet deployed or unreachable — fall through cleanly to
+      // existing Spark client fallback / circuit breaker path.
+      logger.debug(`[callableService] Edge route ${functionName} unavailable; falling back`, {
+        code: edgeErr?.code || null,
+        status: edgeErr?.status || null,
+      });
+    }
+  }
+
   try {
     const { httpsCallable } = await import('firebase/functions');
     const functions = await getFunctionsInstance();
     const callable = httpsCallable(functions, functionName);
     try {
       const result = await callable(data);
+      _unavailableCircuit.delete(functionName);
       return result?.data;
     } catch (firstErr) {
       const code = String(firstErr?.code || '').toLowerCase();
@@ -395,6 +468,7 @@ export async function callFunction(functionName, data = {}) {
           if (auth?.currentUser?.getIdToken) {
             await auth.currentUser.getIdToken(true);
             const retryResult = await callable(data);
+            _unavailableCircuit.delete(functionName);
             return retryResult?.data;
           }
         } catch { /* fall through and surface the failure */ }
@@ -402,6 +476,25 @@ export async function callFunction(functionName, data = {}) {
       throw firstErr;
     }
   } catch (error) {
+    if (!isTestEnv && isOnline && isCallableUnavailableError(error)) {
+      const code = String(error?.code || '').toLowerCase();
+      const isHardMissing =
+        code === 'functions/not-found' ||
+        code === 'functions/unimplemented' ||
+        code === 'not-found' ||
+        code === 'unimplemented';
+      if (isHardMissing) {
+        _unavailableCircuit.set(functionName, {
+          expiresAt: Date.now() + HARD_UNAVAILABLE_TTL_MS,
+          code: error?.code || 'functions/not-found',
+        });
+      } else if (SOFT_CIRCUIT_FUNCTIONS.has(functionName)) {
+        _unavailableCircuit.set(functionName, {
+          expiresAt: Date.now() + SOFT_UNAVAILABLE_TTL_MS,
+          code: error?.code || 'functions/unavailable',
+        });
+      }
+    }
     if (functionName === FUNCTIONS.SCRAPE_LINK && isCallableUnavailableError(error) && data?.url) {
       try {
         const { getAuthInstance } = await import('../firebase/firebase.js');

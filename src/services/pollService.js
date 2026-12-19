@@ -194,7 +194,7 @@ class PollService {
       const lowerMsg = msg.toLowerCase();
       const lowerCode = code.toLowerCase();
       if (lowerCode.includes('not-found') && (lowerMsg.includes('votepoll') || !lowerMsg.includes('poll not found'))) {
-        throw new Error('Voting requires the votePoll Cloud Function to be deployed.');
+        throw new Error('Voting service is currently unavailable. Please try again shortly.');
       }
       if (lowerCode.includes('resource-exhausted') || lowerMsg.includes('rate_limit')) {
         throw new Error('You are voting too quickly. Please wait a moment.');
@@ -212,19 +212,11 @@ class PollService {
     }
   }
 
-  async createPoll({ question, category = 'General', options = [], creator }) {
+  async createPoll({ question, category = 'General', options = [], creator, durationHours = 168 }) {
     log.info('Creating poll in Firestore', { question });
-    // Validate before touching the network so a bad payload fails fast and is
-    // testable without a Firestore instance.
-    // Honest creator identity: real user fields only. Never fabricate an
-    // id/name/avatar — anonymous fallbacks are explicit, not invented people.
     if (!creator?.uid) {
       throw new Error('Sign in to create a poll');
     }
-    // Mirror the `polls` create rule: the document is read by the whole poll
-    // feed, so an unbounded question or option list is a 1 MiB document and a
-    // read-cost amplifier. Fail here with an actionable message instead of
-    // surfacing a raw `permission-denied`.
     const questionText = typeof question === 'string' ? question.trim() : '';
     if (!questionText || questionText.length > 300) {
       throw new Error('A poll question must be between 1 and 300 characters.');
@@ -238,15 +230,18 @@ class PollService {
     if (cleanOptions.some((opt) => opt.length > 120)) {
       throw new Error('Poll options are limited to 120 characters each.');
     }
+    const normalizedOptions = cleanOptions.map((opt) => opt.toLowerCase().replace(/\s+/g, ' '));
+    if (new Set(normalizedOptions).size !== normalizedOptions.length) {
+      throw new Error('Poll options must be unique.');
+    }
+    const safeHours = Math.min(720, Math.max(1, Number(durationHours) || 168));
     const firestore = await getFirestoreInstance();
     const { collection, addDoc } = await import('firebase/firestore');
     const now = new Date();
-    const POLL_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+    const pollDurationMs = safeHours * 60 * 60 * 1000;
     const newPoll = {
       question: questionText,
       category,
-      // Top-level creatorId is REQUIRED by firestore.rules
-      // (match /polls/{pollId} create: creatorId == uid()).
       creatorId: creator.uid,
       creator: {
         id: creator?.uid || null,
@@ -255,9 +250,8 @@ class PollService {
         avatar: creator?.photoURL || null
       },
       totalVotes: 0,
-      // Real end timestamp (computed, not a hardcoded label). The UI derives
-      // the human label from this value.
-      endsAt: new Date(now.getTime() + POLL_DURATION_MS).toISOString(),
+      status: 'open',
+      endsAt: new Date(now.getTime() + pollDurationMs).toISOString(),
       options: cleanOptions.map((optText, idx) => ({
         id: `opt-${idx}`,
         text: optText,

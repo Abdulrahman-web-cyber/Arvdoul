@@ -1,0 +1,32 @@
+# supabase/config.toml
+#
+# Arvdoul Supabase Edge Functions deployment configuration.
+# Target project ref: pnwyyaqgmghlwkyxrgsu
+#
+# Every function sets `verify_jwt = false` because Arvdoul authenticates callers
+# with Firebase Auth RS256 ID tokens verified inside `_shared/firebaseAuth.ts`,
+# `outbox-worker` verifies dedicated `OUTBOX_CRON_SECRET`, and
+# `commerce-gateway /webhooks/stripe` verifies Stripe HMAC-SHA256 signatures.
+
+project_id = "pnwyyaqgmghlwkyxrgsu"
+
+[functions.media-gateway]
+verify_jwt = false
+
+[functions.media-lifecycle]
+verify_jwt = false
+
+[functions.outbox-worker]
+verify_jwt = false
+
+[functions.notify-gateway]
+verify_jwt = false
+
+[functions.social-gateway]
+verify_jwt = false
+
+[functions.commerce-gateway]
+verify_jwt = false
+
+[functions.community-events-gateway]
+verify_jwt = false

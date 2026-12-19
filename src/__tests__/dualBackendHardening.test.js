@@ -268,4 +268,56 @@ describe('Dual-Backend Hardening & Production Contracts', () => {
     expect(deleteFailRes.json.outboxQueued).toBe(false);
     expect(deleteFailRes.json.pendingRetry).toBe(false);
   });
+
+  test('Phase 1 hardening: RTDB typing channel, legacy story rules, SW origin check, CORS allowlist, and health 503', async () => {
+    const dbRules = JSON.parse(read('database.rules.json'));
+    const storageRules = read('storage.rules');
+    const fcmSw = read('public/firebase-messaging-sw.js');
+    const serverSrc = read('server.ts');
+    const fbAuthTs = read('supabase/functions/_shared/firebaseAuth.ts');
+    const mediaAuth = await import('../../server/mediaAuth.mjs');
+
+    // RTDB typing requires unguessable tc_<32 hex> channel ID on both read and write
+    expect(dbRules.rules.typing.$conversationId['.read']).toContain('matches(/^tc_[a-f0-9]{32}$/)');
+    expect(dbRules.rules.typing.$conversationId.$userId['.write']).toContain('matches(/^tc_[a-f0-9]{32}$/)');
+
+    // Legacy 2-segment story path refuses new writes
+    expect(storageRules).toMatch(/match\s+\/stories\/\{userId\}\/\{fileName\}\s*\{[\s\S]*?allow write:\s*if false;/);
+
+    // FCM SW checks event.origin before handling SHOW_NOTIFICATION
+    expect(fcmSw).toContain('if (event.origin && event.origin !== self.location.origin) return;');
+
+    // Broad *.run.app wildcard removed from Express, Edge Function, and AdSense allowlists
+    const adsenseCfgSrc = read('src/config/adsenseConfig.js');
+    const messagingSrc = read('src/services/messagesService.js');
+    expect(serverSrc).not.toContain("host.endsWith('.run.app')");
+    expect(fbAuthTs).not.toContain("host.endsWith('.run.app')");
+    expect(adsenseCfgSrc).not.toContain("hostname.endsWith('.run.app')");
+    expect(serverSrc).toContain('res.status(healthy ? 200 : 503)');
+
+    // Typing capability channel rotates on member removal and clears on session cache reset
+    expect(messagingSrc).toContain('this.typingChannelCache?.clear()');
+    expect(messagingSrc).toContain('{ typingChannelId: rotated }');
+
+    // Linked legacy story record enforces per-story expiry and visibility
+    const linkedFsReader = {
+      async getDoc(p) {
+        if (p === 'stories/s_expired') {
+          return { userId: 'owner_u', visibility: 'public', expiresAt: Date.now() - 60_000 };
+        }
+        return null;
+      },
+      async exists() {
+        return false;
+      },
+    };
+    await expect(
+      mediaAuth.authorizeReadRequest({
+        caller: { uid: 'viewer_u', claims: { email_verified: true } },
+        fsReader: linkedFsReader,
+        rawPath: 'stories/owner_u/old.jpg',
+        assetRecord: { entity_id: 's_expired' },
+      })
+    ).rejects.toMatchObject({ status: 403 });
+  });
 });

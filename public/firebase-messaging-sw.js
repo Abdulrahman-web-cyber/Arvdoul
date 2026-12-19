@@ -16,6 +16,7 @@ function safeNotificationUrl(value) {
 }
 
 self.addEventListener('message', (event) => {
+  if (event.origin && event.origin !== self.location.origin) return;
   if (event.data?.type !== 'SHOW_NOTIFICATION') return;
   const payload = event.data.payload || {};
   const options = {

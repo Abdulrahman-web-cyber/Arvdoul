@@ -12,6 +12,15 @@ import {
   extractBearerToken,
   jsonResponse,
 } from '../_shared/firebaseAuth.ts';
+import {
+  firestoreGetDoc,
+  firestorePatchDoc,
+  getFirebaseAdminAvailability,
+} from '../_shared/firebaseAdminRest.ts';
+import {
+  dispatchAuthoritativeNotification,
+  drainNotificationPushQueue,
+} from '../_shared/notificationPipeline.ts';
 
 const MAX_BATCH_SIZE = 25;
 const DELETE_PAGE_SIZE = 100;
@@ -188,6 +197,7 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  const runStartedMs = Date.now();
   const nowIso = new Date().toISOString();
   const staleLockIso = new Date(Date.now() - STALE_LOCK_MS).toISOString();
   const warnings: string[] = [];
@@ -369,6 +379,41 @@ Deno.serve(async (req: Request) => {
           firebaseUid: targetUid,
           deletedCount: delResult.deletedCount,
         };
+      } else if (row.event_type === 'call.expire') {
+        const callId = String(payload.callId || '').trim();
+        if (!callId) throw new Error('Malformed call.expire payload');
+        if (getFirebaseAdminAvailability().configured) {
+          const callDoc = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true });
+          const status = String(callDoc?.status || '').toLowerCase();
+          if (callDoc && status === 'ringing' && !callDoc.connectedAt) {
+            await firestorePatchDoc(
+              `calls/${callId}`,
+              { status: 'timed_out', endedAt: new Date(), updatedAt: new Date() },
+              { useAdmin: true, fieldPaths: ['status', 'endedAt', 'updatedAt'] },
+            );
+            const callees = Array.isArray(callDoc.calleeIds) ? callDoc.calleeIds : [];
+            for (const calleeId of callees) {
+              if (typeof calleeId !== 'string' || !calleeId) continue;
+              await dispatchAuthoritativeNotification(supabase, {
+                recipientId: calleeId,
+                type: 'missed_call',
+                title: 'Missed call',
+                message: `You missed a ${callDoc.callType === 'video' ? 'video' : 'voice'} call from ${String(callDoc.callerName || 'Someone')}`,
+                senderId: typeof callDoc.callerId === 'string' ? callDoc.callerId : null,
+                senderName: String(callDoc.callerName || 'Someone'),
+                actionUrl: `/messages/${String(callDoc.conversationId || callId)}`,
+                metadata: { callId, conversationId: String(callDoc.conversationId || callId), callType: String(callDoc.callType || 'audio') },
+                priority: 'high',
+                idempotencyKey: `missed_call_${callId}_${calleeId}`,
+              }).catch(() => null);
+            }
+            resultSummary = { ...resultSummary, callId, expired: true };
+          } else {
+            resultSummary = { ...resultSummary, callId, expired: false, status };
+          }
+        } else {
+          resultSummary = { ...resultSummary, callId, skippedReason: 'firebase_admin_unconfigured' };
+        }
       }
 
       const { error: inboxErr } = await supabase.from('cross_backend_inbox').insert({
@@ -565,7 +610,20 @@ Deno.serve(async (req: Request) => {
     notificationsPruned = true;
   }
 
-  return jsonResponse({
+  // Drain pending FCM HTTP v1 push notifications (runs honestly only when
+  // FIREBASE_SERVICE_ACCOUNT_JSON is configured in Supabase secrets).
+  const pushDrain = await drainNotificationPushQueue(supabase, MAX_BATCH_SIZE).catch((err) => {
+    warnings.push(`push drain failed: ${err instanceof Error ? err.message : String(err)}`);
+    return { claimed: 0, sent: 0, skipped: 0, retried: 0, deadLettered: 0, invalidTokensDeactivated: 0 };
+  });
+
+  // Prune expired API rate limit rows so the table stays compact.
+  await supabase.from('api_rate_limits').delete().lt('expires_at', nowIso).then(({ error: rlErr }) => {
+    if (rlErr) warnings.push(`api_rate_limits prune skipped: ${rlErr.message}`);
+  });
+
+  const durationMs = Math.max(0, Date.now() - runStartedMs);
+  const summaryPayload = {
     success: true,
     staleRecovered,
     processed: (pendingEvents || []).length,
@@ -579,7 +637,20 @@ Deno.serve(async (req: Request) => {
     lifecycleJobsPartial,
     lifecycleJobsFailed,
     notificationsPruned,
+    pushDrain,
+    durationMs,
     warningsCount: warnings.length,
     warnings: warnings.slice(0, 10),
-  }, 200, req);
+  };
+
+  // Best-effort worker run telemetry (does not fail worker if migration pending).
+  await supabase.from('worker_runs').insert({
+    worker_name: 'outbox-worker',
+    status: warnings.length > 0 ? 'partial' : 'ok',
+    duration_ms: durationMs,
+    summary: summaryPayload,
+    warnings: warnings.slice(0, 10),
+  }).then(() => null, () => null);
+
+  return jsonResponse(summaryPayload, 200, req);
 });

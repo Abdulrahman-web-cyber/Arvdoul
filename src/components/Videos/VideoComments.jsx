@@ -258,7 +258,7 @@ const VideoComments = memo(({
         }
       }
     }
-  }, [canonicalTargetId, expectedCommentsCount, mapComment, sortBy, targetType]);
+  }, [canonicalTargetId, expectedCommentsCount, mapComment, sortBy, targetType, video?.pinnedCommentId]);
 
   useEffect(() => {
     if (!isOpen || !canonicalTargetId) return undefined;

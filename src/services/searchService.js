@@ -1433,7 +1433,7 @@ class UltimateSearchService {
       // not yield enough matches so cross-region/legacy accounts remain reachable.
       let effectiveScan = scan;
       if (tokens.length > 0 && scan?.size === scanPageSize) {
-        const preMoreMatched = countMatched() + (scan.docs || []).filter(doesUserDocMatch).length;
+        const preMoreMatched = countMatched() + (scan.docs || []).filter((d) => !docMap.has(d?.id) && doesUserDocMatch(d)).length;
         if (preMoreMatched < limitCount) {
           const more = await scanDirectoryPages(
             scan.lastId,

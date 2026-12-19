@@ -138,11 +138,20 @@ class CallService {
    * `limit()` keeps each read bounded. The caller never matches (calleeId is
    * the peer, not self), so only the callee rings.
    */
-  async watchIncomingCalls(selfUid, onRing, { intervalMs = 4000 } = {}) {
+  async watchIncomingCalls(selfUid, onRing, { intervalMs = 4000, onClear = null } = {}) {
     const db = await this._firestore();
     const { collection, query, where, limit, getDocs } = await this._fs();
     let stopped = false;
     let seen = new Set();
+
+    const toEpochMs = (val) => {
+      if (!val) return null;
+      if (typeof val === 'number' && Number.isFinite(val)) return val;
+      if (typeof val.toMillis === 'function') return val.toMillis();
+      if (typeof val.seconds === 'number') return val.seconds * 1000;
+      const parsed = Date.parse(val);
+      return Number.isFinite(parsed) ? parsed : null;
+    };
 
     const tick = async () => {
       if (stopped) return;
@@ -174,22 +183,19 @@ class CallService {
             docs: fallbackSnap.docs.filter((d) => d.data()?.status === CALL_STATUS.RINGING),
           };
         }
-        const live = new Set(snap.docs.map((d) => d.id));
+        const live = new Set();
         snap.docs.forEach((d) => {
           const data = d.data();
-          // `initiateCall` (server) stores `calleeIds` as an array while the
-          // legacy client writer stored `calleeId`; checking only the singular
-          // field made every server-created call look like the caller's own,
-          // so the banner never rang.
           const callees = Array.isArray(data.calleeIds)
             ? data.calleeIds
             : (data.calleeId ? [data.calleeId] : []);
           if (!callees.includes(selfUid)) return; // our own outgoing call
-          if (seen.has(d.id)) return;
-          const expiresAtMs = data.expiresAt?.toMillis?.() || null;
+          const expiresAtMs = toEpochMs(data.expiresAt);
           // A call past its ring deadline is over even before the sweeper
           // rewrites it; never ring a dead call.
           if (expiresAtMs && expiresAtMs < Date.now()) return;
+          live.add(d.id);
+          if (seen.has(d.id)) return;
           seen.add(d.id);
           onRing({
             callId: d.id,
@@ -200,7 +206,12 @@ class CallService {
             expiresAtMs,
           });
         });
-        // Forget calls that stopped ringing so a later re-ring surfaces again.
+        // Dismiss calls that stopped ringing (caller hung up / expired / answered elsewhere)
+        if (typeof onClear === 'function') {
+          for (const prevId of seen) {
+            if (!live.has(prevId)) onClear(prevId);
+          }
+        }
         seen = new Set([...seen].filter((id) => live.has(id)));
       } catch (e) {
         logger.warn('[callService] incoming-call poll failed', { error: e?.message });

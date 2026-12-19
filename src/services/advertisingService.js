@@ -2,7 +2,7 @@
 // Dedicated client service for the Arvdoul Advertising Center.
 // Strictly separated from Virtual Coins Wallet and Creator Earnings.
 
-import { callFunction, FUNCTIONS } from './callableService.js';
+import { callFunction, FUNCTIONS, isCallableUnavailableError } from './callableService.js';
 
 function newIdempotencyKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -167,8 +167,16 @@ class AdvertisingService {
       ...(cleanQuery ? { query: cleanQuery } : {}),
     })
       .then((res) => {
-        adFeedCache.set(cacheKey, { ts: Date.now(), data: res });
+        adFeedCache.set(cacheKey, { ts: Date.now(), data: res, ttl: AD_FEED_CACHE_TTL_MS });
         return res;
+      })
+      .catch((err) => {
+        if (isCallableUnavailableError(err)) {
+          const fallback = { ads: [], unavailable: true };
+          adFeedCache.set(cacheKey, { ts: Date.now(), data: fallback, ttl: AD_FEED_CACHE_TTL_MS });
+          return fallback;
+        }
+        throw err;
       })
       .finally(() => {
         if (adFeedInflight.get(cacheKey) === req) {

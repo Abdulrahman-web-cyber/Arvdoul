@@ -2569,7 +2569,7 @@ export default function ChatScreen() {
       if (ms > 0 && (!latest || ms > latest)) latest = ms;
     }
     return latest;
-  }, [conversation?.lastRead, uid]);
+  }, [isDirectConversation, conversation?.lastRead, uid]);
 
   const peerLastDeliveredAt = useMemo(() => {
     if (!isDirectConversation || !conversation?.lastDelivered || !uid) return null;
@@ -2580,7 +2580,7 @@ export default function ChatScreen() {
       if (ms > 0 && (!latest || ms > latest)) latest = ms;
     }
     return latest;
-  }, [conversation?.lastDelivered, uid]);
+  }, [isDirectConversation, conversation?.lastDelivered, uid]);
 
   const deletedMessageIds = useMemo(() => {
     const set = new Set();

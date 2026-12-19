@@ -33,6 +33,7 @@ describe('Realtime subscription lifecycle', () => {
     svc.rtdbListeners = new Map();
     svc.firestoreListeners = new Map();
     svc.typingTimers = new Map();
+    svc.typingChannelCache = new Map();
     svc.rt = { ref: jest.fn(() => ({})), onValue: jest.fn(() => jest.fn()) };
     svc.fs = {
       collection: jest.fn(() => ({})),
@@ -41,6 +42,10 @@ describe('Realtime subscription lifecycle', () => {
       orderBy: jest.fn(() => ({})),
       limit: jest.fn(() => ({})),
       doc: jest.fn(() => ({})),
+      getDoc: jest.fn(async () => ({
+        exists: () => true,
+        data: () => ({ typingChannelId: 'tc_0123456789abcdef0123456789abcdef' }),
+      })),
       onSnapshot: jest.fn(() => jest.fn()),
     };
   });

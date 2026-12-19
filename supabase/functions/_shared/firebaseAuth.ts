@@ -55,7 +55,7 @@ function isAllowedOrigin(origin: string, allowed: string[]): boolean {
         host.endsWith('.arvdoul.com') ||
         host === 'arvdoul-8057b.web.app' ||
         /^arvdoul-8057b--[a-z0-9-]+\.web\.app$/.test(host) ||
-        host.endsWith('.run.app')
+        /^ais-(?:dev|pre)-ewysuhfqac5junoz7v4opx-148964734599\.europe-west2\.run\.app$/.test(host)
       ) {
         return true;
       }

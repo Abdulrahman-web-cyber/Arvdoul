@@ -3691,7 +3691,8 @@ describe('CreatePost media upload fails closed — never persists a session-scop
 
   test('a generated blob: thumbnail is uploaded or dropped, never persisted', () => {
     expect(src).toContain('generateVideoThumbnailBlob');
-    expect(src).toContain('thumbUrl = uploadedThumb.downloadURL');
+    expect(src).toContain('return uploadedThumb.downloadURL;');
+    expect(src).toContain('thumbnail: thumbUrl || uploadRes.downloadURL');
   });
 
   test('firestoreService.createPost drops blob:/data: media as defense in depth', () => {

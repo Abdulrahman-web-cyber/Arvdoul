@@ -329,7 +329,7 @@ async function startServer() {
           host.endsWith('.arvdoul.com') ||
           host === 'arvdoul-8057b.web.app' ||
           /^arvdoul-8057b--[a-z0-9-]+\.web\.app$/.test(host) ||
-          host.endsWith('.run.app')
+          /^ais-(?:dev|pre)-ewysuhfqac5junoz7v4opx-148964734599\.europe-west2\.run\.app$/.test(host)
         ) {
           return true;
         }
@@ -365,9 +365,24 @@ async function startServer() {
   app.get('/api/health', (_req: Request, res: Response) => {
     const supabaseCfg = getSupabaseConfig();
     const configValidation = validateServerConfig({ cwd: process.cwd() });
-    res.json({
-      status: configValidation.ok ? 'ok' : 'degraded',
+    const isProd = process.env.NODE_ENV === 'production';
+    const outboxSecretConfigured = Boolean(
+      process.env.OUTBOX_CRON_SECRET &&
+      process.env.OUTBOX_CRON_SECRET.trim() &&
+      process.env.OUTBOX_CRON_SECRET !== process.env.SUPABASE_SECRET_KEY &&
+      process.env.OUTBOX_CRON_SECRET !== process.env.SUPABASE_SERVICE_ROLE_KEY
+    );
+    const healthy = configValidation.ok && (!isProd || supabaseCfg.configured);
+    res.status(healthy ? 200 : 503).json({
+      status: healthy ? 'ok' : 'degraded',
       uptimeSeconds: Math.round(process.uptime()),
+      components: {
+        process: 'ok',
+        config: configValidation.ok ? 'ok' : 'error',
+        supabaseMedia: supabaseCfg.configured ? 'configured' : 'unconfigured',
+        ai: process.env.GEMINI_API_KEY ? 'configured' : 'unconfigured',
+        outboxCronSecret: outboxSecretConfigured ? 'configured' : 'unconfigured',
+      },
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
       supabaseMediaConfigured: supabaseCfg.configured,
       configValidation,

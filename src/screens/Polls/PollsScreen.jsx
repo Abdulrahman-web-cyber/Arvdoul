@@ -6,14 +6,22 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Plus, Vote, Clock, Sparkles, Users, X } from "lucide-react";
+import { Check, Plus, RefreshCw, Vote, Clock, Sparkles, Users, X } from "lucide-react";
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import pollService from '../../services/pollService';
 import { resolveActorName } from '../../services/profileReadModel';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 const CATEGORIES = ['All', 'General', 'Tech & Trends', 'Gear & Studio', 'Creator Economy'];
+const DURATION_OPTIONS = [
+  { label: '1 day', hours: 24 },
+  { label: '3 days', hours: 72 },
+  { label: '7 days', hours: 168 },
+  { label: '14 days', hours: 336 },
+  { label: '30 days', hours: 720 },
+];
 
 /** Honest countdown label derived from the poll's real endsAt timestamp.
  *  Returns '' when the poll has no endsAt (data unavailable) — never invents
@@ -76,7 +84,9 @@ export default function PollsScreen() {
   const [isCreating, setIsCreating] = useState(false);
   const [newQuestion, setNewQuestion] = useState('');
   const [newCategory, setNewCategory] = useState('Tech & Trends');
+  const [newDurationHours, setNewDurationHours] = useState(168);
   const [optionsList, setOptionsList] = useState(['', '']);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const loadPolls = useCallback(async ({ silent = false } = {}) => {
     const warm = readWarmPolls(selectedCategory, user?.uid);
@@ -146,6 +156,21 @@ export default function PollsScreen() {
     }
   };
 
+  const handleRefresh = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      const data = await pollService.getPolls(selectedCategory, user?.uid);
+      setPolls(data);
+      writeWarmPolls(selectedCategory, user?.uid, data);
+      setLoadError(null);
+    } catch {
+      toast.error('Could not refresh polls');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   const handleCreatePollSubmit = async (e) => {
     e.preventDefault();
     if (isCreating) return;
@@ -158,6 +183,11 @@ export default function PollsScreen() {
       toast.error('Please enter a question and at least 2 options.');
       return;
     }
+    const normalized = cleanOptions.map((o) => o.toLowerCase().replace(/\s+/g, ' '));
+    if (new Set(normalized).size !== normalized.length) {
+      toast.error('Each poll option must be unique.');
+      return;
+    }
 
     setIsCreating(true);
     try {
@@ -165,15 +195,21 @@ export default function PollsScreen() {
         question: newQuestion.trim(),
         category: newCategory,
         options: cleanOptions,
-        creator: user
+        creator: user,
+        durationHours: newDurationHours,
       });
       if (selectedCategory === 'All' || selectedCategory === newCategory) {
-        setPolls((prev) => [created, ...prev]);
+        setPolls((prev) => {
+          const next = [created, ...prev];
+          writeWarmPolls(selectedCategory, user?.uid, next);
+          return next;
+        });
       } else {
         setSelectedCategory(newCategory);
       }
       setIsCreateOpen(false);
       setNewQuestion('');
+      setNewDurationHours(168);
       setOptionsList(['', '']);
       toast.success('Your poll is now live!');
     } catch (err) {
@@ -201,13 +237,25 @@ export default function PollsScreen() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsCreateOpen(true)}
-            className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-xl shadow-blue-500/25 hover:scale-105 transition-all whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Create a Poll
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              aria-label="Refresh polls"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 text-white transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsCreateOpen(true)}
+              style={{ background: BRAND_GRADIENT }}
+              className="min-h-[44px] flex items-center gap-2 px-5 py-3 rounded-2xl text-white font-bold text-sm shadow-xl hover:opacity-95 transition-opacity whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Create a Poll
+            </button>
+          </div>
         </div>
       </div>
 
@@ -218,9 +266,10 @@ export default function PollsScreen() {
             type="button"
             key={cat}
             onClick={() => setSelectedCategory(cat)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            style={selectedCategory === cat ? { background: BRAND_GRADIENT } : undefined}
+            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               selectedCategory === cat
-                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
+                ? 'text-white shadow-md'
                 : isDark ? 'bg-gray-800/80 text-gray-400 hover:text-white' : 'bg-white text-gray-700 shadow-sm'
             }`}
           >
@@ -434,31 +483,63 @@ export default function PollsScreen() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Options</label>
+                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Duration</label>
+                  <select
+                    aria-label="Poll duration"
+                    value={newDurationHours}
+                    onChange={(e) => setNewDurationHours(Number(e.target.value))}
+                    className={`w-full p-3 rounded-xl text-xs border ${
+                      isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                    }`}
+                  >
+                    {DURATION_OPTIONS.map((opt) => (
+                      <option key={opt.hours} value={opt.hours}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                    Options ({optionsList.length}/10)
+                  </label>
                   {optionsList.map((opt, idx) => (
-                    <input aria-label={`Option ${idx + 1}`}
-                      key={idx}
-                      type="text"
-                      maxLength={120}
-                      placeholder={`Option ${idx + 1}`}
-                      value={opt}
-                      onChange={(e) => {
-                        const copy = [...optionsList];
-                        copy[idx] = e.target.value;
-                        setOptionsList(copy);
-                      }}
-                      className={`w-full p-3 rounded-xl text-xs border ${
-                        isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50'
-                      }`}
-                    />
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        aria-label={`Option ${idx + 1}`}
+                        type="text"
+                        maxLength={120}
+                        placeholder={`Option ${idx + 1}`}
+                        value={opt}
+                        onChange={(e) => {
+                          const copy = [...optionsList];
+                          copy[idx] = e.target.value;
+                          setOptionsList(copy);
+                        }}
+                        className={`flex-1 p-3 rounded-xl text-xs border ${
+                          isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                        }`}
+                      />
+                      {optionsList.length > 2 && (
+                        <button
+                          type="button"
+                          aria-label={`Remove option ${idx + 1}`}
+                          onClick={() => setOptionsList(optionsList.filter((_, i) => i !== idx))}
+                          className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                            isDark ? 'text-gray-400 hover:text-rose-400 hover:bg-rose-500/10' : 'text-gray-500 hover:text-rose-600 hover:bg-rose-50'
+                          }`}
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   ))}
-                  {optionsList.length < 4 && (
+                  {optionsList.length < 10 && (
                     <button
                       type="button"
                       onClick={() => setOptionsList([...optionsList, ''])}
-                      className="text-xs text-blue-400 font-semibold hover:underline flex items-center gap-1"
+                      className="text-xs text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer min-h-[36px]"
                     >
-                      + Add Option
+                      <Plus className="w-3.5 h-3.5" /> Add Option
                     </button>
                   )}
                 </div>
@@ -466,7 +547,8 @@ export default function PollsScreen() {
                 <button
                   type="submit"
                   disabled={isCreating}
-                  className="w-full py-4 rounded-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xl shadow-blue-500/25 hover:opacity-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                  className="w-full min-h-[48px] py-3.5 rounded-2xl font-bold text-white shadow-xl hover:opacity-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer transition-opacity"
                 >
                   {isCreating ? 'Publishing Poll…' : 'Publish Poll'}
                 </button>

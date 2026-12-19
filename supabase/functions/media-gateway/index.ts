@@ -598,6 +598,31 @@ async function authorizeRead(
       }
       return { isPublic: false, bucket, objectKey, storagePath: fullPath };
     }
+    const linkedStoryId = String(assetRecord?.entity_id || '').trim();
+    if (linkedStoryId) {
+      const storyDoc = await reader.getDoc(`stories/${linkedStoryId}`);
+      if (!storyDoc || storyDoc.isDeleted === true || storyDoc.status === 'expired' || storyDoc.status === 'removed' || storyDoc.moderationStatus === 'rejected') {
+        throw new HttpError(403, 'storage/unauthorized', 'Story unavailable.');
+      }
+      if (storyDoc.userId && storyDoc.userId !== ownerUid) throw new HttpError(403, 'storage/unauthorized', 'Story ownership mismatch.');
+      const expMs = toMs(storyDoc.expiresAt);
+      if (expMs !== null && expMs <= Date.now()) throw new HttpError(403, 'storage/unauthorized', 'Story has expired.');
+      if (await reader.exists(`restricts/${ownerUid}_${uid}`)) throw new HttpError(403, 'storage/unauthorized', 'Access restricted.');
+      const vis = String(storyDoc.visibility || 'public').toLowerCase();
+      if (vis === 'private' || vis === 'only_me') throw new HttpError(403, 'storage/unauthorized', 'Private story.');
+      if (vis === 'followers' && !(await reader.exists(`follows/${uid}_${ownerUid}`))) throw new HttpError(403, 'storage/unauthorized', 'Followers only.');
+      if ((vis === 'connections' || vis === 'friends') && !(await checkMutualFriends(reader, uid, ownerUid))) {
+        throw new HttpError(403, 'storage/unauthorized', 'Connections only.');
+      }
+      if (vis === 'close_circle' && !(await reader.exists(`users/${ownerUid}/close_circle/${uid}`))) {
+        throw new HttpError(403, 'storage/unauthorized', 'Close circle only.');
+      }
+      if (vis === 'selected') {
+        const selectedIds = Array.isArray(storyDoc.selectedUserIds) ? storyDoc.selectedUserIds : [];
+        if (!selectedIds.includes(uid)) throw new HttpError(403, 'storage/unauthorized', 'Selected audience only.');
+      }
+      return { isPublic: false, bucket, objectKey, storagePath: fullPath };
+    }
     const ownerDoc = await reader.getDoc(`users/${ownerUid}`);
     if (ownerDoc?.isPrivate === true && !(await reader.exists(`follows/${uid}_${ownerUid}`))) {
       throw new HttpError(403, 'storage/unauthorized', 'Approved follow required.');

@@ -1,0 +1,255 @@
+// src/services/supabaseEdgeClient.js
+//
+// Single source of truth for invoking Arvdoul's Supabase Edge Functions from
+// the browser with verified Firebase Auth RS256 ID tokens.
+//
+// Preserves full compatibility with `callableService.js`:
+//   - Never hardcodes localhost or privileged keys.
+//   - Never trusts browser-supplied UIDs or roles.
+//   - Maps every migrated Firebase Cloud Function name to its authoritative
+//     Supabase Edge Function gateway (`notify-gateway`, `social-gateway`,
+//     `commerce-gateway`).
+//   - Fails cleanly with normalized Firebase-style error codes so existing
+//     Spark client fallbacks and circuit breakers work seamlessly.
+
+import { logger } from '../utils/Logger.js';
+
+export const SUPABASE_EDGE_ROUTES = Object.freeze({
+  // Notifications & FCM device lifecycle (`notify-gateway`)
+  sendNotification: { fn: 'notify-gateway', path: '/rpc/sendNotification' },
+  sendMentionNotifications: { fn: 'notify-gateway', path: '/rpc/sendMentionNotifications' },
+  getUserNotifications: { fn: 'notify-gateway', path: '/rpc/getUserNotifications' },
+  getNotificationStats: { fn: 'notify-gateway', path: '/rpc/getNotificationStats' },
+  markNotificationRead: { fn: 'notify-gateway', path: '/rpc/markNotificationRead' },
+  markAllNotificationsRead: { fn: 'notify-gateway', path: '/rpc/markAllNotificationsRead' },
+  deleteNotification: { fn: 'notify-gateway', path: '/rpc/deleteNotification' },
+
+  // Social, Calls, Vibes/Stories, Messaging & Utilities (`social-gateway`)
+  getAdminStatus: { fn: 'social-gateway', path: '/rpc/getAdminStatus' },
+  scrapeLink: { fn: 'social-gateway', path: '/rpc/scrapeLink' },
+  initiateCall: { fn: 'social-gateway', path: '/rpc/initiateCall' },
+  respondToCall: { fn: 'social-gateway', path: '/rpc/respondToCall' },
+  updateCallSessionState: { fn: 'social-gateway', path: '/rpc/updateCallSessionState' },
+  getCallHistory: { fn: 'social-gateway', path: '/rpc/getCallHistory' },
+  reactToVibe: { fn: 'social-gateway', path: '/rpc/reactToVibe' },
+  replyToVibe: { fn: 'social-gateway', path: '/rpc/replyToVibe' },
+  shareVibe: { fn: 'social-gateway', path: '/rpc/shareVibe' },
+  recordVibeEngagement: { fn: 'social-gateway', path: '/rpc/recordVibeEngagement' },
+  getVibeInsights: { fn: 'social-gateway', path: '/rpc/getVibeInsights' },
+  createGroupConversation: { fn: 'social-gateway', path: '/rpc/createGroupConversation' },
+  manageGroupMember: { fn: 'social-gateway', path: '/rpc/manageGroupMember' },
+  updateGroupSettings: { fn: 'social-gateway', path: '/rpc/updateGroupSettings' },
+  createGroupInvite: { fn: 'social-gateway', path: '/rpc/createGroupInvite' },
+  revokeGroupInvite: { fn: 'social-gateway', path: '/rpc/revokeGroupInvite' },
+  requestGroupJoin: { fn: 'social-gateway', path: '/rpc/requestGroupJoin' },
+  respondGroupJoinRequest: { fn: 'social-gateway', path: '/rpc/respondGroupJoinRequest' },
+  joinGroupViaInvite: { fn: 'social-gateway', path: '/rpc/joinGroupViaInvite' },
+  deleteVibe: { fn: 'social-gateway', path: '/rpc/deleteVibe' },
+  reorderHighlights: { fn: 'social-gateway', path: '/rpc/reorderHighlights' },
+  getMutualFriends: { fn: 'social-gateway', path: '/rpc/getMutualFriends' },
+  propagatePostPrivacy: { fn: 'social-gateway', path: '/rpc/propagatePostPrivacy' },
+
+  // Interactive Polls & Q&A (`social-gateway`)
+  votePoll: { fn: 'social-gateway', path: '/rpc/votePoll' },
+  votePostPoll: { fn: 'social-gateway', path: '/rpc/votePostPoll' },
+  getMyPollVotes: { fn: 'social-gateway', path: '/rpc/getMyPollVotes' },
+  addAnswer: { fn: 'social-gateway', path: '/rpc/addAnswer' },
+  editAnswer: { fn: 'social-gateway', path: '/rpc/editAnswer' },
+  deleteAnswer: { fn: 'social-gateway', path: '/rpc/deleteAnswer' },
+  castAnswerVote: { fn: 'social-gateway', path: '/rpc/castAnswerVote' },
+  acceptAnswer: { fn: 'social-gateway', path: '/rpc/acceptAnswer' },
+
+  // Post View Dedupe & Safety Reports (`social-gateway`)
+  recordPostView: { fn: 'social-gateway', path: '/rpc/recordPostView' },
+  reportPost: { fn: 'social-gateway', path: '/rpc/reportPost' },
+  reportComment: { fn: 'social-gateway', path: '/rpc/reportComment' },
+  reportUser: { fn: 'social-gateway', path: '/rpc/reportUser' },
+  reportVideo: { fn: 'social-gateway', path: '/rpc/reportVideo' },
+  reportStory: { fn: 'social-gateway', path: '/rpc/reportStory' },
+  reportVibeReply: { fn: 'social-gateway', path: '/rpc/reportVibeReply' },
+  reportMessage: { fn: 'social-gateway', path: '/rpc/reportMessage' },
+  reportGroup: { fn: 'social-gateway', path: '/rpc/reportGroup' },
+  reportCommunity: { fn: 'social-gateway', path: '/rpc/reportCommunity' },
+  reportChannel: { fn: 'social-gateway', path: '/rpc/reportChannel' },
+  reportCall: { fn: 'social-gateway', path: '/rpc/reportCall' },
+
+  // Events & Communities (`community-events-gateway`)
+  registerForEvent: { fn: 'community-events-gateway', path: '/rpc/registerForEvent' },
+  cancelEventRegistration: { fn: 'community-events-gateway', path: '/rpc/cancelEventRegistration' },
+  getUserEventRegistrations: { fn: 'community-events-gateway', path: '/rpc/getUserEventRegistrations' },
+  checkInEventAttendee: { fn: 'community-events-gateway', path: '/rpc/checkInEventAttendee' },
+  promoteEventWaitlist: { fn: 'community-events-gateway', path: '/rpc/promoteEventWaitlist' },
+  submitEventFeedback: { fn: 'community-events-gateway', path: '/rpc/submitEventFeedback' },
+  getEventAttendees: { fn: 'community-events-gateway', path: '/rpc/getEventAttendees' },
+  notifyEventAttendees: { fn: 'community-events-gateway', path: '/rpc/notifyEventAttendees' },
+  createCommunity: { fn: 'community-events-gateway', path: '/rpc/createCommunity' },
+  updateCommunitySettings: { fn: 'community-events-gateway', path: '/rpc/updateCommunitySettings' },
+  deleteCommunity: { fn: 'community-events-gateway', path: '/rpc/deleteCommunity' },
+  joinCommunity: { fn: 'community-events-gateway', path: '/rpc/joinCommunity' },
+  leaveCommunity: { fn: 'community-events-gateway', path: '/rpc/leaveCommunity' },
+  requestToJoin: { fn: 'community-events-gateway', path: '/rpc/requestToJoin' },
+  approveJoinRequest: { fn: 'community-events-gateway', path: '/rpc/approveJoinRequest' },
+  rejectJoinRequest: { fn: 'community-events-gateway', path: '/rpc/rejectJoinRequest' },
+  assignCommunityRole: { fn: 'community-events-gateway', path: '/rpc/assignCommunityRole' },
+  communityModerate: { fn: 'community-events-gateway', path: '/rpc/communityModerate' },
+  getMyCommunities: { fn: 'community-events-gateway', path: '/rpc/getMyCommunities' },
+
+  // Financial Ledger & Internal Advertising Center (`commerce-gateway`)
+  transferCoins: { fn: 'commerce-gateway', path: '/rpc/transferCoins' },
+  sendGift: { fn: 'commerce-gateway', path: '/rpc/sendGift' },
+  getCreatorCashBalance: { fn: 'commerce-gateway', path: '/rpc/getCreatorCashBalance' },
+  getOrCreateAdAccount: { fn: 'commerce-gateway', path: '/rpc/getOrCreateAdAccount' },
+  listAdCampaigns: { fn: 'commerce-gateway', path: '/rpc/listAdCampaigns' },
+  getEligibleFeedAds: { fn: 'commerce-gateway', path: '/rpc/getEligibleFeedAds' },
+  recordAdDeliveryEvent: { fn: 'commerce-gateway', path: '/rpc/recordAdDeliveryEvent' },
+  getAdBillingLedger: { fn: 'commerce-gateway', path: '/rpc/getAdBillingLedger' },
+  getFinancialHealthReport: { fn: 'commerce-gateway', path: '/rpc/getFinancialHealthReport' },
+});
+
+export function getSupabaseFunctionsBaseUrl() {
+  try {
+    const explicit = String(import.meta.env?.VITE_SUPABASE_FUNCTIONS_BASE_URL || '').trim().replace(/\/+$/, '');
+    if (explicit) return explicit;
+    const supabaseUrl = String(import.meta.env?.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    return supabaseUrl ? `${supabaseUrl}/functions/v1` : '';
+  } catch {
+    return '';
+  }
+}
+
+export function resolveEdgeRoute(functionName) {
+  return SUPABASE_EDGE_ROUTES[functionName] || null;
+}
+
+export function isSupabaseEdgeRoutingEnabled() {
+  try {
+    if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {
+      return Boolean(process.env?.ENABLE_SUPABASE_EDGE_IN_TEST);
+    }
+    return Boolean(getSupabaseFunctionsBaseUrl());
+  } catch {
+    return false;
+  }
+}
+
+async function getCallerFirebaseIdToken(forceRefresh = false) {
+  try {
+    const { getAuthInstance } = await import('../firebase/firebase.js');
+    const auth = await getAuthInstance().catch(() => null);
+    if (!auth?.currentUser?.getIdToken) return null;
+    return await auth.currentUser.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
+
+function buildEdgeError(status, payload, functionName) {
+  const rawCode = payload?.error?.code || payload?.code || '';
+  let code = rawCode;
+  if (!code) {
+    if (status === 401) code = 'functions/unauthenticated';
+    else if (status === 403) code = 'functions/permission-denied';
+    else if (status === 404) code = 'functions/not-found';
+    else if (status === 409) code = 'functions/failed-precondition';
+    else if (status === 429) code = 'functions/resource-exhausted';
+    else if (status === 503) code = 'functions/unavailable';
+    else code = 'functions/internal';
+  }
+  const msg = payload?.error?.message || payload?.error || payload?.message || `Edge function ${functionName} failed (${status})`;
+  const err = new Error(String(msg));
+  err.code = code;
+  err.status = status;
+  err.functionName = functionName;
+  err.viaSupabaseEdge = true;
+  return err;
+}
+
+export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {}) {
+  const route = resolveEdgeRoute(functionName);
+  const baseUrl = getSupabaseFunctionsBaseUrl();
+  if (!route || !baseUrl) {
+    const err = new Error(`No Supabase Edge route configured for ${functionName}`);
+    err.code = 'functions/unimplemented';
+    err.viaSupabaseEdge = true;
+    throw err;
+  }
+  const endpoint = `${baseUrl}/${route.fn}${route.path}`;
+  const token = options.token || await getCallerFirebaseIdToken(false);
+  if (!token) {
+    const err = new Error('Please sign in again to continue.');
+    err.code = 'functions/unauthenticated';
+    err.viaSupabaseEdge = true;
+    throw err;
+  }
+
+  const perform = async (bearer) => {
+    const controller = new AbortController();
+    const timeoutMs = Math.max(1500, Number(options.timeoutMs || 10_000));
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify(data || {}),
+        signal: controller.signal,
+      });
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      const payload = ct.includes('application/json')
+        ? await res.json().catch(() => null)
+        : null;
+      return { res, payload };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let { res, payload } = await perform(token);
+  if (res.status === 401 && !options.token) {
+    const refreshed = await getCallerFirebaseIdToken(true);
+    if (refreshed) {
+      ({ res, payload } = await perform(refreshed));
+    }
+  }
+
+  if (!res.ok) {
+    throw buildEdgeError(res.status, payload, functionName);
+  }
+  return payload;
+}
+
+export async function syncPushDeviceToSupabase({ deviceId, token, platform = 'web', action = 'register' }) {
+  const baseUrl = getSupabaseFunctionsBaseUrl();
+  if (!baseUrl || !deviceId) return { synced: false, reason: 'unconfigured' };
+  const idToken = await getCallerFirebaseIdToken(false);
+  if (!idToken) return { synced: false, reason: 'unauthenticated' };
+  const subpath = action === 'unregister' ? '/devices/unregister' : '/devices/register';
+  try {
+    const res = await fetch(`${baseUrl}/notify-gateway${subpath}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(action === 'unregister' ? { deviceId } : { deviceId, token, platform }),
+    });
+    if (!res.ok) {
+      return { synced: false, status: res.status };
+    }
+    return { synced: true, status: res.status };
+  } catch (err) {
+    logger.debug('[supabaseEdgeClient] push device sync skipped', { error: err?.message });
+    return { synced: false, reason: 'network' };
+  }
+}
+
+export default {
+  SUPABASE_EDGE_ROUTES,
+  getSupabaseFunctionsBaseUrl,
+  resolveEdgeRoute,
+  isSupabaseEdgeRoutingEnabled,
+  invokeSupabaseEdgeRpc,
+  syncPushDeviceToSupabase,
+};

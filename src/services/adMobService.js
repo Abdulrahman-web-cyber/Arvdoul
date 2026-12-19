@@ -104,6 +104,11 @@ class AdMobService {
     this._firebaseSyncPromise = null;
     this._remoteConfigSynced = false;
     this._syncedForUid = undefined;
+    this._lastSyncFailedAt = 0;
+  }
+
+  isSyncInCooldown(cooldownMs = 60_000) {
+    return this._lastSyncFailedAt > 0 && Date.now() - this._lastSyncFailedAt < cooldownMs;
   }
 
   subscribeConfigChange(listener) {
@@ -120,6 +125,9 @@ class AdMobService {
       const authInst = typeof fb.getAuthInstance === 'function' ? await fb.getAuthInstance().catch(() => null) : null;
       currentUid = authInst?.currentUser?.uid || null;
       if (!force && this._remoteConfigSynced && this._syncedForUid === currentUid) {
+        return { ..._remoteAdConfigOverrides };
+      }
+      if (!force && this.isSyncInCooldown()) {
         return { ..._remoteAdConfigOverrides };
       }
     } catch {
@@ -186,7 +194,9 @@ class AdMobService {
         }
         this._remoteConfigSynced = true;
         this._syncedForUid = currentUid;
+        this._lastSyncFailedAt = 0;
       } catch (err) {
+        this._lastSyncFailedAt = Date.now();
         logger.debug('[AdMobService] Firebase ad config sync skipped:', err?.message);
       }
 

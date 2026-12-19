@@ -35,11 +35,20 @@ export default function IncomingCallBanner() {
     let cancelled = false;
     let stop = null;
     getCallService()
-      .watchIncomingCalls(uid, (call) => {
-        // Already on the call route for this call — the CallScreen owns it.
-        if (cancelled || onCallRouteRef.current) return;
-        setIncoming(call);
-      })
+      .watchIncomingCalls(
+        uid,
+        (call) => {
+          // Already on the call route for this call — the CallScreen owns it.
+          if (cancelled || onCallRouteRef.current) return;
+          setIncoming(call);
+        },
+        {
+          onClear: (clearedCallId) => {
+            if (cancelled) return;
+            setIncoming((prev) => (prev?.callId === clearedCallId ? null : prev));
+          },
+        }
+      )
       .then((stopFn) => {
         if (cancelled) stopFn();
         else stop = stopFn;

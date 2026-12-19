@@ -9,6 +9,7 @@ import { openDB } from 'idb';
 import QuickLRU from 'quick-lru';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { playUiSound } from '../hooks/useSound.js';
+import { syncPushDeviceToSupabase } from './supabaseEdgeClient.js';
 
 // SAFE BROWSER GLOBALS
 const hasWindow = typeof window !== 'undefined';
@@ -142,7 +143,15 @@ class OfflineNotificationQueue {
           const payload = item.params?.notificationData ? item.params : { notificationData: item.params, options: {} };
           await this.service._sendNotificationViaCF(payload);
         } else if (item.operation === 'markAsRead') {
-          await this.service._markReadViaCF(item.params);
+          try {
+            await this.service._markReadViaCF(item.params);
+          } catch (markErr) {
+            if (this.service._isCallableUnavailableError?.(markErr) && item.params?.notificationId && item.params?.userId) {
+              await this.service._fallbackMarkNotificationAsRead(item.params.notificationId, item.params.userId);
+            } else {
+              throw markErr;
+            }
+          }
         }
         await this.delete(item.id);
       } catch (err) {
@@ -152,7 +161,8 @@ class OfflineNotificationQueue {
           code.includes('invalid-argument') ||
           code.includes('unauthenticated') ||
           code.includes('failed-precondition') ||
-          code.includes('not-found');
+          code.includes('not-found') ||
+          code.includes('unimplemented');
         if (permanent || Date.now() - item.timestamp > 7 * 24 * 60 * 60 * 1000) {
           await this.delete(item.id);
         }
@@ -536,7 +546,8 @@ class UltimateNotificationsService {
         code.includes('invalid-argument') ||
         code.includes('unauthenticated') ||
         code.includes('failed-precondition') ||
-        code.includes('not-found');
+        code.includes('not-found') ||
+        code.includes('unimplemented');
       if (!nonRetryable) {
         await this.offlineQueue.add('sendNotification', { notificationData, options });
       }
@@ -648,7 +659,8 @@ class UltimateNotificationsService {
         code.includes('invalid-argument') ||
         code.includes('unauthenticated') ||
         code.includes('failed-precondition') ||
-        code.includes('not-found');
+        code.includes('not-found') ||
+        code.includes('unimplemented');
       if (!nonRetryable) {
         await this.offlineQueue.add('markAsRead', { notificationId, userId });
       }
@@ -1031,6 +1043,14 @@ class UltimateNotificationsService {
       updatedAt: this.fs.serverTimestamp(),
       lastUsed: this.fs.serverTimestamp(),
     }, { merge: true });
+    // Best-effort sync to Supabase `push_device_tokens` for FCM HTTP v1 worker drain.
+    // In-app Firestore notifications remain fully independent if push/edge sync is offline.
+    syncPushDeviceToSupabase({
+      deviceId,
+      token,
+      platform: this._getPlatform(),
+      action: 'register',
+    }).catch(() => {});
   }
 
   async _cleanupOldTokens(userId) {

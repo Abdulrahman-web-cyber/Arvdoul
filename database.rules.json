@@ -4,9 +4,9 @@
     ".write": false,
     "typing": {
       "$conversationId": {
-        ".read": "auth != null",
+        ".read": "auth != null && $conversationId.matches(/^tc_[a-f0-9]{32}$/)",
         "$userId": {
-          ".write": "auth != null && auth.uid == $userId && (!newData.exists() || (newData.hasChildren(['isTyping', 'timestamp']) && newData.child('isTyping').isBoolean() && newData.child('timestamp').isNumber()))"
+          ".write": "auth != null && auth.uid == $userId && $conversationId.matches(/^tc_[a-f0-9]{32}$/) && (!newData.exists() || (newData.hasChildren(['isTyping', 'timestamp']) && newData.child('isTyping').isBoolean() && newData.child('timestamp').isNumber()))"
         }
       }
     }

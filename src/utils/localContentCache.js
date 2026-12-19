@@ -231,7 +231,8 @@ export function sweepStaleWarmCaches({
         key.startsWith(LOCAL_SAVED_WARM_PREFIX) ||
         key.startsWith(LOCAL_MARKETPLACE_WARM_PREFIX) ||
         key.startsWith(LOCAL_SPACES_WARM_PREFIX)) &&
-      !key.includes(`_${currentUid}`) &&
+      !key.endsWith(`_${currentUid}`) &&
+      !key.includes(`_${currentUid}_`) &&
       !key.startsWith(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${currentUid}_`) &&
       !key.startsWith(`${LOCAL_PROFILE_POSTS_WARM_PREFIX}${currentUid}_`)
     ) {

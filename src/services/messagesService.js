@@ -618,6 +618,7 @@ class UltimateMessagingService {
     );
     this.typingTimers = new Map();
     this.lastTypingWriteAt = new Map();
+    this.typingChannelCache = new Map();
     this.lastDeliveredWriteAt = new Map();
     this.rtdbListeners = new Map();
     this.firestoreListeners = new Map();
@@ -856,9 +857,67 @@ class UltimateMessagingService {
     return key;
   }
 
+  _generateTypingChannelId() {
+    const bytes = new Uint8Array(16);
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      globalThis.crypto.getRandomValues(bytes);
+    } else {
+      return null;
+    }
+    return `tc_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  }
+
+  async _resolveTypingChannelId(conversationId, { createIfMissing = false } = {}) {
+    if (!conversationId || typeof conversationId !== 'string') return null;
+    if (/^tc_[a-f0-9]{32}$/.test(conversationId)) return conversationId;
+
+    const cached = this.typingChannelCache?.get(conversationId);
+    if (cached && /^tc_[a-f0-9]{32}$/.test(cached)) return cached;
+
+    if (typeof this.fs?.doc !== 'function' || typeof this.fs?.getDoc !== 'function') {
+      return null;
+    }
+
+    try {
+      const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
+      const snap = await this.fs.getDoc(convRef);
+      const existing = snap?.exists?.() ? snap.data()?.typingChannelId : null;
+      if (typeof existing === 'string' && /^tc_[a-f0-9]{32}$/.test(existing)) {
+        if (!this.typingChannelCache) this.typingChannelCache = new Map();
+        this.typingChannelCache.set(conversationId, existing);
+        return existing;
+      }
+
+      if (createIfMissing && snap?.exists?.() && typeof this.fs?.updateDoc === 'function') {
+        const candidate = this._generateTypingChannelId();
+        if (!candidate) return null;
+        try {
+          await this.fs.updateDoc(convRef, { typingChannelId: candidate });
+          if (!this.typingChannelCache) this.typingChannelCache = new Map();
+          this.typingChannelCache.set(conversationId, candidate);
+          return candidate;
+        } catch {
+          // Another participant may have initialized typingChannelId concurrently; re-read once.
+          const retrySnap = await this.fs.getDoc(convRef);
+          const won = retrySnap?.exists?.() ? retrySnap.data()?.typingChannelId : null;
+          if (typeof won === 'string' && /^tc_[a-f0-9]{32}$/.test(won)) {
+            if (!this.typingChannelCache) this.typingChannelCache = new Map();
+            this.typingChannelCache.set(conversationId, won);
+            return won;
+          }
+        }
+      }
+    } catch (err) {
+      logger.debug('[messagesService] typing channel lookup failed', { conversationId, error: err?.message });
+    }
+    return null;
+  }
+
   async sendTypingIndicator(conversationId, userId, isTyping = true) {
     await this.ensureInitialized();
-    const typingRef = this.rt.ref(this.rtdb, `${MESSAGING_CONFIG.RTDB_PATHS.TYPING}/${conversationId}/${userId}`);
+    const channelId = await this._resolveTypingChannelId(conversationId, { createIfMissing: Boolean(isTyping) });
+    if (!channelId) return;
+    const typingRef = this.rt.ref(this.rtdb, `${MESSAGING_CONFIG.RTDB_PATHS.TYPING}/${channelId}/${userId}`);
     const timerKey = `${conversationId}_${userId}`;
     const existing = this.typingTimers.get(timerKey);
     if (existing) { clearTimeout(existing); this.typingTimers.delete(timerKey); }
@@ -897,9 +956,11 @@ class UltimateMessagingService {
   subscribeToTyping(conversationId, userId, callback) {
     let unsubscribe = null;
     let cancelled = false;
-    this.ensureInitialized().then(() => {
+    this.ensureInitialized().then(async () => {
       if (cancelled) return; // torn down before init resolved — do not leak
-      const typingRef = this.rt.ref(this.rtdb, `${MESSAGING_CONFIG.RTDB_PATHS.TYPING}/${conversationId}`);
+      const channelId = await this._resolveTypingChannelId(conversationId, { createIfMissing: false });
+      if (cancelled || !channelId) return;
+      const typingRef = this.rt.ref(this.rtdb, `${MESSAGING_CONFIG.RTDB_PATHS.TYPING}/${channelId}`);
       unsubscribe = this.rt.onValue(typingRef, snap => {
         const data = snap.val() || {};
         const filtered = Object.entries(data).reduce((acc, [uid, val]) => {
@@ -3558,6 +3619,26 @@ class UltimateMessagingService {
     if (removed === 0 && lastError) {
       throw lastError;
     }
+    if (removed > 0 && typeof this.fs?.doc === 'function' && typeof this.fs?.updateDoc === 'function') {
+      const rotated = this._generateTypingChannelId?.();
+      if (rotated) {
+        try {
+          await this.fs.updateDoc(
+            this.fs.doc(this.firestore, 'conversations', conversationId),
+            { typingChannelId: rotated }
+          );
+          this.typingChannelCache?.set(conversationId, rotated);
+        } catch (rotateErr) {
+          this.typingChannelCache?.delete(conversationId);
+          logger.debug('[messagesService] typing channel rotation skipped', {
+            conversationId,
+            error: rotateErr?.message,
+          });
+        }
+      } else {
+        this.typingChannelCache?.delete(conversationId);
+      }
+    }
     this.conversationsCache.delete(conversationId);
     this._invalidateConversationMessagesCache(conversationId);
     if (adminId || this.auth?.currentUser?.uid) {
@@ -5549,6 +5630,7 @@ class UltimateMessagingService {
     this.messageKeysByConversation.clear();
     this.lastDeliveredWriteAt?.clear();
     this.lastTypingWriteAt?.clear();
+    this.typingChannelCache?.clear();
     this.unlockedPrivateKeys?.clear();
     this._inflightRequests?.clear();
   }

@@ -304,6 +304,8 @@ export async function selectAdForPlacement({
       || safePlacement === 'messages'
       || isTestEnv
       || adMobService.isGoogleAdsConfigured(safePlacement)
+      || adMobService._remoteConfigSynced
+      || adMobService.isSyncInCooldown?.()
       || typeof adMobService.syncFirebaseAdConfig !== 'function'
     ) {
       return;

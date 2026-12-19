@@ -124,7 +124,7 @@ const MessageBubble = React.memo(
     currentUid = null,
     peerLastReadAt = null,
     peerLastDeliveredAt = null,
-    groupReceipts = null,
+    groupReceipts: _groupReceipts = null,
     deletedMessageIds = null,
     onReaction,
     onReply,

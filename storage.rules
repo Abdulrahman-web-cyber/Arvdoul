@@ -122,15 +122,11 @@ service firebase.storage {
           request.resource.contentType.matches('audio/.*'));
     }
     // Legacy public stories uploaded before the story-id media path existed.
-    // This exact one-segment match cannot overlap private/ or audience/ paths.
+    // New uploads always use stories/{userId}/private|audience/{storyId}/{fileName}.
     match /stories/{userId}/{fileName} {
       allow read: if isVerifiedSession();
       allow delete: if isOwner(userId);
-      allow write: if isOwner(userId) &&
-        request.resource.size < 100 * 1024 * 1024 &&
-        (isSafeImage() ||
-          request.resource.contentType.matches('video/.*') ||
-          request.resource.contentType.matches('audio/.*'));
+      allow write: if false;
     }
 
     // Message media — participant read/write only (chat privacy), max 25 MB.

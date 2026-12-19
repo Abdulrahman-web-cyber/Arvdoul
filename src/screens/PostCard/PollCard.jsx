@@ -218,6 +218,12 @@ function userFacingError(err) {
   const text = String(err?.message || '').toLowerCase();
   if (code.includes('unauthenticated')) return { message: 'Sign in to vote.', code: 'unauthenticated' };
   if (code.includes('permission')) return { message: 'You can’t vote in this poll.', code: 'permission-denied' };
+  if (code.includes('already-exists') || text.includes('already voted')) {
+    return { message: 'You’ve already voted in this poll.', code: 'already-exists' };
+  }
+  if (text.includes('closed') || text.includes('ended')) {
+    return { message: 'This poll is closed.', code: 'poll-closed' };
+  }
   if (code.includes('unavailable') || code.includes('network') || /network|offline|failed to fetch|timeout/.test(text)) {
     return { message: 'Network problem. Check your connection and try again.', code: 'network' };
   }
