@@ -171,6 +171,15 @@ export default defineConfig({
           if (id.includes('node_modules/@stripe')) {
             return 'stripe-vendor';
           }
+          if (id.includes('node_modules/framer-motion')) {
+            return 'motion-vendor';
+          }
+          if (id.includes('node_modules/zustand') || id.includes('node_modules/immer')) {
+            return 'state-vendor';
+          }
+          if (id.includes('node_modules/i18next') || id.includes('node_modules/react-i18next')) {
+            return 'i18n-vendor';
+          }
           if (id.includes('node_modules/hls.js')) {
             return 'hls-vendor';
           }

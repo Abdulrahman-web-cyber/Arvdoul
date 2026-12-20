@@ -36,6 +36,7 @@ import EmptyState from '../../design-system/EmptyState.jsx';
 import LoadingSpinner from '../Shared/LoadingSpinner';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import SponsoredPostCard from '../Ads/SponsoredPostCard';
+import { prefetchRoute } from '../../utils/routePrefetcher.js';
 
 /**
  * Search Results Tabs
@@ -200,13 +201,20 @@ const SearchResults = memo(({
       {/* Sticky Underline Category Rail & Summary */}
       <div
         className={cn(
-          'sticky top-0 z-10 -mx-4 px-4 pt-1 border-b',
+          'sticky top-0 z-10 -mx-4 px-4 pt-1 border-b relative overflow-hidden',
           blurEnabled && 'backdrop-blur-2xl',
           isDark
             ? blurEnabled ? 'bg-[#03071B]/90 border-white/10' : 'bg-[#03071B] border-white/10'
             : blurEnabled ? 'bg-[#F6F8FC]/92 border-slate-200/80' : 'bg-[#F6F8FC] border-slate-200'
         )}
       >
+        {loading && (
+          <div
+            aria-hidden="true"
+            className="absolute top-0 left-0 right-0 h-[2px] animate-pulse"
+            style={{ background: BRAND_GRADIENT }}
+          />
+        )}
         <div className="max-w-5xl mx-auto">
           <nav aria-label="Result categories" className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             {TABS.map((tab) => {
@@ -463,6 +471,22 @@ const ResultCard = memo(({
     }
   };
 
+  const targetId = result.canonicalPostId || result.id || result.objectID;
+  const prefetchTarget = () => {
+    if (!targetId) return;
+    if (['user', 'users', 'people', 'citizen', 'profile'].includes(type)) {
+      prefetchRoute(`/profile/${targetId}`);
+    } else if (['video', 'videos', 'spark', 'sparks', 'reel', 'reels'].includes(type)) {
+      prefetchRoute(`/sparks/${targetId}`);
+    } else if (['community', 'communities', 'group'].includes(type)) {
+      prefetchRoute(`/community/${targetId}`);
+    } else if (['event', 'events'].includes(type) && !result._isPostEvent && !result.authorId) {
+      prefetchRoute(`/event/${targetId}`);
+    } else if (type !== 'hashtag' && type !== 'live') {
+      prefetchRoute(`/post/${targetId}`);
+    }
+  };
+
   return (
     <motion.div
       role="button"
@@ -472,6 +496,9 @@ const ResultCard = memo(({
       transition={motionEnabled ? { delay: Math.min(index, 10) * 0.02 } : { duration: 0 }}
       whileHover={motionEnabled ? { y: -1 } : undefined}
       whileTap={motionEnabled ? { scale: 0.99 } : undefined}
+      onMouseEnter={prefetchTarget}
+      onTouchStart={prefetchTarget}
+      onFocus={prefetchTarget}
       onClick={(e) => {
         if (e.target instanceof Element && e.target.closest('button, a')) return;
         onClick?.();

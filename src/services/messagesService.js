@@ -1338,7 +1338,7 @@ class UltimateMessagingService {
     }
 
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    if (!isGroup && !isChannel) {
+    if (!isGroup && !isChannel && !options.skipExistingCheck) {
       try {
         const existingSnap = await this.fs.getDoc(convRef);
         if (existingSnap.exists()) {
@@ -1379,7 +1379,14 @@ class UltimateMessagingService {
       });
     }
 
-    this.conversationsCache.set(conversationId, conversationData);
+    if (options.participantDetails && typeof options.participantDetails === 'object') {
+      this.conversationsCache.set(conversationId, {
+        ...conversationData,
+        participantDetails: options.participantDetails,
+      });
+    } else {
+      this.conversationsCache.set(conversationId, conversationData);
+    }
     this._invalidateUserConversationsCache(currentUser.uid);
     return { success: true, conversation: conversationData };
   }
@@ -4396,7 +4403,7 @@ class UltimateMessagingService {
    * the outcomes apart.
    * @returns {Promise<{status:'conversation'|'request', conversationId?:string, requestStatus?:string}>}
    */
-  async startDirectConversation(recipientId, senderId) {
+  async startDirectConversation(recipientId, senderId, options = {}) {
     await this.ensureInitialized();
     if (!recipientId || !senderId || recipientId === senderId) throw new Error('Invalid request');
 
@@ -4410,16 +4417,26 @@ class UltimateMessagingService {
         const needsRevive = existingData?.isActive === false;
         if (isHidden) {
           await this.unhideConversation(directId, senderId).catch(logIgnored('src/services/messagesService.js:3312'));
+          existingData.hiddenFor = hiddenFor.filter((id) => id !== senderId);
         }
         if (needsRevive && typeof this.fs.updateDoc === 'function') {
           await this.fs.updateDoc(this.fs.doc(this.firestore, 'conversations', directId), {
             isActive: true,
             updatedAt: this.fs.serverTimestamp(),
           }).catch(logIgnored('src/services/messagesService.js:3331'));
+          existingData.isActive = true;
         }
         if (isHidden || needsRevive) {
           this.conversationsCache.delete(directId);
           this._invalidateUserConversationsCache(senderId);
+        } else {
+          this.conversationsCache.set(directId, {
+            id: directId,
+            ...existingData,
+            ...(options.participantDetails && !existingData.participantDetails
+              ? { participantDetails: options.participantDetails }
+              : {}),
+          });
         }
         return { status: 'conversation', conversationId: directId };
       }
@@ -4430,7 +4447,10 @@ class UltimateMessagingService {
     }
 
     try {
-      const conv = await this.createConversation([senderId, recipientId]);
+      const conv = await this.createConversation([senderId, recipientId], {
+        skipExistingCheck: true,
+        ...(options.participantDetails ? { participantDetails: options.participantDetails } : {}),
+      });
       if (conv?.success && conv.conversation?.id) {
         return { status: 'conversation', conversationId: conv.conversation.id };
       }

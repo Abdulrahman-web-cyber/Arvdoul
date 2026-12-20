@@ -6,6 +6,7 @@ import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAuth } from '../../context/AuthContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { settingsService } from '../../services/settingsService.js';
 import {
   Send,
@@ -30,6 +31,7 @@ import {
   Pause,
   Play,
   Plus,
+  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
@@ -67,6 +69,7 @@ const MessageInput = React.memo(
     onTyping,
     onOpenGift,
     mentionCandidates = [],
+    recentMessages = [],
     keyboardOpen = false,
     theme,
     hasCustomBackdrop = false,
@@ -101,6 +104,10 @@ const MessageInput = React.memo(
     const { user: currentUser } = useAuth();
     const uid = currentUser?.uid || null;
     const { tier, blurEnabled } = useAdaptiveMaterial();
+    const aiStudioEnabled = useFeatureFlag('ai.studio');
+    const [showAiBar, setShowAiBar] = useState(false);
+    const [aiAssistBusy, setAiAssistBusy] = useState(false);
+    const [aiSuggestedReplies, setAiSuggestedReplies] = useState([]);
     const isTouchDevice = useMemo(() => {
       if (typeof window === 'undefined') return false;
       const coarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
@@ -1195,6 +1202,46 @@ const MessageInput = React.memo(
                   GIF
                 </button>
               )}
+
+              {aiStudioEnabled && !editingMessage && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextOpen = !showAiBar;
+                    setShowAiBar(nextOpen);
+                    if (nextOpen && !text.trim() && Array.isArray(recentMessages) && recentMessages.length > 0 && aiSuggestedReplies.length === 0) {
+                      setAiAssistBusy(true);
+                      try {
+                        const { aiStudioService } = await import('../../services/aiStudioService.js');
+                        const suggestions = await aiStudioService.suggestChatReplies({
+                          recentMessages,
+                          currentDraft: text,
+                        });
+                        if (Array.isArray(suggestions) && suggestions.length > 0) {
+                          setAiSuggestedReplies(suggestions);
+                        }
+                      } catch {
+                        // Silent fallback — chip bar stays usable for draft polish
+                      } finally {
+                        setAiAssistBusy(false);
+                      }
+                    }
+                  }}
+                  disabled={disabled || isVoiceMode}
+                  className={cn(
+                    'min-h-[44px] min-w-[44px] rounded-full transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    showAiBar
+                      ? 'text-purple-400'
+                      : isDark
+                        ? 'hover:bg-white/10 text-slate-400 hover:text-white disabled:opacity-40'
+                        : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-40'
+                  )}
+                  aria-label="AI message assist"
+                  title="AI Assist"
+                >
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -1247,6 +1294,80 @@ const MessageInput = React.memo(
             >
               {text.length} / {MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH}
             </span>
+          </div>
+        )}
+
+        {aiStudioEnabled && showAiBar && (
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            {text.trim() ? (
+              [
+                { id: 'polish', label: 'Polish' },
+                { id: 'friendly', label: 'Friendly' },
+                { id: 'professional', label: 'Clear & Pro' },
+                { id: 'shorten', label: 'Shorten' },
+              ].map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={aiAssistBusy}
+                  onClick={async () => {
+                    setAiAssistBusy(true);
+                    try {
+                      const { aiStudioService } = await import('../../services/aiStudioService.js');
+                      const rewritten = await aiStudioService.polishDraft({
+                        text,
+                        mode: preset.id,
+                        surface: 'chat',
+                      });
+                      if (!rewritten) {
+                        toast.error('AI Assist is unavailable right now');
+                        return;
+                      }
+                      const clipped = rewritten.slice(0, MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH);
+                      setText(clipped);
+                      if (uid && conversationId) saveScopedDraft(uid, conversationId, { text: clipped, replyTo });
+                    } catch {
+                      toast.error('AI Assist is unavailable right now');
+                    } finally {
+                      setAiAssistBusy(false);
+                    }
+                  }}
+                  className={cn(
+                    'min-h-[32px] px-2.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50',
+                    isDark
+                      ? 'border-white/10 bg-white/5 text-slate-200 hover:border-purple-400'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-500'
+                  )}
+                >
+                  {aiAssistBusy ? 'Refining...' : preset.label}
+                </button>
+              ))
+            ) : aiAssistBusy ? (
+              <span className="text-xs text-slate-400 px-2 py-1">Suggesting replies...</span>
+            ) : aiSuggestedReplies.length > 0 ? (
+              aiSuggestedReplies.map((reply) => (
+                <button
+                  key={reply}
+                  type="button"
+                  onClick={() => {
+                    const clipped = reply.slice(0, MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH);
+                    setText(clipped);
+                    if (uid && conversationId) saveScopedDraft(uid, conversationId, { text: clipped, replyTo });
+                    setShowAiBar(false);
+                  }}
+                  className={cn(
+                    'min-h-[32px] px-2.5 rounded-lg text-xs font-medium border transition-colors',
+                    isDark
+                      ? 'border-white/10 bg-white/5 text-slate-200 hover:border-purple-400'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-500'
+                  )}
+                >
+                  {reply}
+                </button>
+              ))
+            ) : (
+              <span className="text-xs text-slate-400 px-2 py-1">Type a draft to polish or shorten with AI.</span>
+            )}
           </div>
         )}
 

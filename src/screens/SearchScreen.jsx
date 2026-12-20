@@ -33,6 +33,7 @@ import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
 import { BRAND_GRADIENT, brandRgba } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
+import { prefetchRoute } from '../utils/routePrefetcher.js';
 
 const ARVDOUL_GRADIENT = BRAND_GRADIENT;
 
@@ -202,6 +203,15 @@ const SearchScreen = memo(() => {
       window.removeEventListener('arvdoul:search_input_focus', onTopBarFocus);
       window.removeEventListener('arvdoul:search_input_blur', onTopBarBlur);
     };
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      prefetchRoute('/explore');
+      prefetchRoute('/profile/view');
+      prefetchRoute('/post/view');
+    }, 150);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -874,6 +884,8 @@ const SearchScreen = memo(() => {
             <button
               type="button"
               onClick={() => navigate('/explore')}
+              onMouseEnter={() => prefetchRoute('/explore')}
+              onTouchStart={() => prefetchRoute('/explore')}
               className={cn(
                 'min-h-[44px] px-3.5 rounded-xl border transition-all flex items-center gap-1.5 justify-center shrink-0 whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark

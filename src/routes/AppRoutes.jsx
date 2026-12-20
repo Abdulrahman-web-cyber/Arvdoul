@@ -6,7 +6,6 @@ import AppStateGuard from "../app/AppStateGuard.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import SplashScreen from "../screens/SplashScreen.jsx";
 import logger from "../utils/Logger.js";
-import metricsService from "../services/metricsService.js";
 import { lazyWithRetry } from "../utils/lazyWithRetry.js";
 
 import { useTheme } from "../context/ThemeContext.jsx";
@@ -350,12 +349,17 @@ export default function AppRoutes() {
         <PublicRoute>
           <SplashScreen
             onMetrics={(m) => {
-              if (typeof m.msToReady === "number") {
-                metricsService.recordHistogram("splash_ms_to_ready", m.msToReady);
-              }
-              if (typeof m.msToHandoff === "number") {
-                metricsService.recordHistogram("splash_ms_to_handoff", m.msToHandoff);
-              }
+              if (typeof m.msToReady !== "number" && typeof m.msToHandoff !== "number") return;
+              import("../services/metricsService.js")
+                .then(({ default: metrics }) => {
+                  if (typeof m.msToReady === "number") {
+                    metrics.recordHistogram("splash_ms_to_ready", m.msToReady);
+                  }
+                  if (typeof m.msToHandoff === "number") {
+                    metrics.recordHistogram("splash_ms_to_handoff", m.msToHandoff);
+                  }
+                })
+                .catch(() => {});
             }}
             onRenderError={(error, info) =>
               logger.error("Splash render error", {

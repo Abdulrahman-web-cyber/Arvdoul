@@ -403,7 +403,32 @@ function prepareUpdates(form, opts) {
     showStreak: form.showStreak === true,
     defaultTab: form.defaultTab,
   };
-  if (form.locationPrivacy !== 'hidden') raw.location = singleLine(form.location);
+  if (form.locationPrivacy !== 'hidden') {
+    const cleanLoc = singleLine(form.location);
+    raw.location = cleanLoc;
+    const locParts = cleanLoc.split(',').map((s) => s.trim()).filter(Boolean);
+    if (form.locationPrivacy === 'country_only') {
+      raw.city = null;
+      raw.state = null;
+      raw.country = locParts.length > 0 ? locParts[locParts.length - 1] : null;
+    } else if (locParts.length === 1) {
+      raw.city = locParts[0];
+      raw.state = null;
+      raw.country = null;
+    } else if (locParts.length === 2) {
+      raw.city = locParts[0];
+      raw.state = null;
+      raw.country = locParts[1];
+    } else if (locParts.length >= 3) {
+      raw.city = locParts[0];
+      raw.state = locParts.slice(1, -1).find((p) => !/^\d+$/.test(p)) || null;
+      raw.country = locParts[locParts.length - 1];
+    } else {
+      raw.city = null;
+      raw.state = null;
+      raw.country = null;
+    }
+  }
 
   if (creatorUnlocked) {
     const email = singleLine(form.inquiriesEmail);

@@ -83,13 +83,21 @@ function extractLocationTokens(profile = {}) {
     return country ? [country] : [];
   }
 
-  return [
+  const base = [
     profile.country,
     profile.state,
     profile.city,
     ...commaParts,
     rawLocation,
   ].filter(Boolean);
+
+  const lowerJoin = base.join(' ').toLowerCase();
+  if (lowerJoin.includes('abuja') || lowerJoin.includes('federal capital territory')) {
+    base.push('abuja', 'fct');
+  } else if (/\bfct\b/.test(lowerJoin)) {
+    base.push('abuja');
+  }
+  return base;
 }
 
 export function buildUserSearchTokens(profile = {}, { includeIdentity = true, includeCreatorInfo = true } = {}) {

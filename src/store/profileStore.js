@@ -31,13 +31,55 @@ import { immer } from 'zustand/middleware/immer';
 import { toast } from 'sonner';
 import { useAppStore } from './appStore.js';
 import { pickDisplayName, pickHandle, deriveHandle, resolveActorName } from '../services/profileReadModel.js';
-import { getUserService } from '../services/userService.js';
-import { socialGraphService } from '../services/socialGraphService.js';
-import { getMonetizationService } from '../services/monetizationService.js';
-import { getAnalyticsService } from '../services/analyticsService.js';
-import { firestoreService } from '../services/firestoreService.js';
-import { getStoryService } from '../services/storyService.js';
 import { countersManager } from '../utils/CountersManager.js';
+
+let _userServicePromise = null;
+async function loadUserService() {
+  if (!_userServicePromise) {
+    _userServicePromise = import('../services/userService.js').then((m) => m.getUserService());
+  }
+  return _userServicePromise;
+}
+
+let _socialGraphServicePromise = null;
+async function loadSocialGraphService() {
+  if (!_socialGraphServicePromise) {
+    _socialGraphServicePromise = import('../services/socialGraphService.js').then((m) => m.socialGraphService);
+  }
+  return _socialGraphServicePromise;
+}
+
+let _monetizationServicePromise = null;
+async function loadMonetizationService() {
+  if (!_monetizationServicePromise) {
+    _monetizationServicePromise = import('../services/monetizationService.js').then((m) => m.getMonetizationService());
+  }
+  return _monetizationServicePromise;
+}
+
+let _analyticsServicePromise = null;
+async function loadAnalyticsService() {
+  if (!_analyticsServicePromise) {
+    _analyticsServicePromise = import('../services/analyticsService.js').then((m) => m.getAnalyticsService());
+  }
+  return _analyticsServicePromise;
+}
+
+let _firestoreServicePromise = null;
+async function loadFirestoreService() {
+  if (!_firestoreServicePromise) {
+    _firestoreServicePromise = import('../services/firestoreService.js').then((m) => m.firestoreService);
+  }
+  return _firestoreServicePromise;
+}
+
+let _storyServicePromise = null;
+async function loadStoryService() {
+  if (!_storyServicePromise) {
+    _storyServicePromise = import('../services/storyService.js').then((m) => m.getStoryService());
+  }
+  return _storyServicePromise;
+}
 
 /**
  * Whether a profile grid read must use the approved-follower query shape — i.e.
@@ -698,7 +740,8 @@ export const useProfileStore = create(
             if (!_trackedProfileViews.has(viewKey)) {
               if (_trackedProfileViews.size > 200) _trackedProfileViews.clear();
               _trackedProfileViews.add(viewKey);
-              getAnalyticsService().trackProfileView(currentUserId, cachedUid)
+              loadAnalyticsService()
+                .then((analyticsService) => analyticsService.trackProfileView(currentUserId, cachedUid))
                 .then((ok) => { if (ok === false) _trackedProfileViews.delete(viewKey); })
                 .catch((e) => {
                   _trackedProfileViews.delete(viewKey);
@@ -773,9 +816,11 @@ export const useProfileStore = create(
       const runLoad = (async () => {
       
       try {
-        const userService = getUserService();
-        const monetizationService = getMonetizationService();
-        const analyticsService = getAnalyticsService();
+        const [userService, monetizationService, analyticsService] = await Promise.all([
+          loadUserService(),
+          loadMonetizationService(),
+          loadAnalyticsService(),
+        ]);
 
         const isOwner = userId === currentUserId;
 
@@ -998,9 +1043,11 @@ export const useProfileStore = create(
                 (baseResolvedProfile.friendCount > 0 ||
                   !(Number(baseResolvedProfile.followerCount) > 0 && Number(baseResolvedProfile.followingCount) > 0)))
                 ? Promise.resolve(baseResolvedProfile.friendCount)
-                : (typeof socialGraphService.getFriendCount === 'function'
-                    ? withStoreTimeout(socialGraphService.getFriendCount(resolvedUid), 4500, 'friendCount')
-                    : Promise.resolve(null)))
+                : loadSocialGraphService().then((sg) =>
+                    typeof sg?.getFriendCount === 'function'
+                      ? withStoreTimeout(sg.getFriendCount(resolvedUid), 4500, 'friendCount')
+                      : null
+                  ))
             : Promise.resolve(null),
           isOwner
             ? (initialBalance !== null && !options?.force
@@ -1335,6 +1382,7 @@ export const useProfileStore = create(
             constrainAuthorIsPrivate,
             ...(options.force ? { cacheFirst: false, forceRefresh: true } : {}),
           };
+          const firestoreService = await loadFirestoreService();
           const result = await withStoreTimeout(
             firestoreService.getPostsByUser(userId, queryOpts),
             12000,
@@ -1713,7 +1761,7 @@ export const useProfileStore = create(
 
       const task = (async () => {
         try {
-          const storyService = getStoryService();
+          const storyService = await loadStoryService();
           const highlightsRes = await withStoreTimeout(storyService.getHighlights(userId), 6000, 'highlights');
           const highlights = Array.isArray(highlightsRes)
             ? highlightsRes
@@ -1873,7 +1921,7 @@ export const useProfileStore = create(
 
       const task = (async () => {
         try {
-          const storyService = getStoryService();
+          const storyService = await loadStoryService();
           const viewerUid = get().viewerUid || useAppStore.getState().currentUser?.uid || null;
           const storiesRes = await withStoreTimeout(
             typeof storyService.getUserStories === 'function'
@@ -2053,7 +2101,7 @@ export const useProfileStore = create(
       });
       
       try {
-        const userService = getUserService();
+        const userService = await loadUserService();
         const result = await userService.getMutualFriends(userId, otherUserId);
         if (!get()._isLoadCurrent('mutualFriends', __seq)) return;
         set((state) => {

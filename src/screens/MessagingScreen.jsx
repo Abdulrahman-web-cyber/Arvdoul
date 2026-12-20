@@ -66,6 +66,7 @@ import {
   writeWarmConversations,
 } from '../utils/localContentCache.js';
 import { ConversationsSkeleton } from '../components/UI/Skeleton.jsx';
+import { prefetchRoute } from '../utils/routePrefetcher.js';
 
 function formatInboxTimestamp(ms) {
   if (!ms || !Number.isFinite(ms) || ms <= 0) return '';
@@ -619,6 +620,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     };
 
     if (user?.uid) {
+      prefetchRoute('/messages/new');
+      prefetchRoute('/messages/chat');
       const warm = warmSnapshotOnMount;
       if (warm) {
         if (conversationsRef.current.length === 0 && Array.isArray(warm.conversations) && warm.conversations.length > 0) {
@@ -1653,6 +1656,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 <button
                   type="button"
                   aria-label="New message"
+                  onMouseEnter={() => prefetchRoute('/messages/new')}
+                  onTouchStart={() => prefetchRoute('/messages/new')}
                   onClick={() => navigate('/messages/new')}
                   className="min-h-[44px] min-w-[44px] px-3.5 rounded-2xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
@@ -1700,6 +1705,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 <button
                   type="button"
                   aria-label="New message"
+                  onMouseEnter={() => prefetchRoute('/messages/new')}
+                  onTouchStart={() => prefetchRoute('/messages/new')}
                   onClick={() => navigate('/messages/new')}
                   className="min-h-[44px] min-w-[44px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
@@ -2439,7 +2446,30 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   )}
                   <button
                     type="button"
-                    onClick={() => navigate(`/messages/${item.id}`)}
+                    onMouseEnter={() => prefetchRoute('/messages/chat')}
+                    onTouchStart={() => prefetchRoute('/messages/chat')}
+                    onClick={() => navigate(`/messages/${item.id}`, {
+                      state: {
+                        seedConversation: {
+                          id: item.id,
+                          type: item.type || 'direct',
+                          name: item.type === 'group' || item.type === 'channel' ? item.name : undefined,
+                          photoURL: item.type === 'group' || item.type === 'channel' ? item.avatar : undefined,
+                          isActive: true,
+                          ...(item.peerId ? {
+                            participants: [user?.uid, item.peerId].filter(Boolean),
+                            participantDetails: {
+                              [item.peerId]: {
+                                uid: item.peerId,
+                                displayName: item.name,
+                                photoURL: item.avatar,
+                                isVerified: Boolean(item.verified),
+                              },
+                            },
+                          } : {}),
+                        },
+                      },
+                    })}
                     className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <div
@@ -2994,6 +3024,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       {!sidebarMode && hasTopAppBar && (
         <button
           type="button"
+          onMouseEnter={() => prefetchRoute('/messages/new')}
+          onTouchStart={() => prefetchRoute('/messages/new')}
           onClick={() => navigate('/messages/new')}
           aria-label="Start new conversation"
           style={{ background: BRAND_GRADIENT }}

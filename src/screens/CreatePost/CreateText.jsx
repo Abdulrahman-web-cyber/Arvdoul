@@ -10,10 +10,11 @@ import Placeholder from '@tiptap/extension-placeholder';
 import LinkExtension from '@tiptap/extension-link';
 import CharacterCount from '@tiptap/extension-character-count';
 import DOMPurify from 'dompurify';
-import { Bold, CheckCircle2, Edit3, Eye, Heading1, Heading2, Italic, Link2, List, ListOrdered, Quote, Redo2, Save, Strikethrough, Underline as UnderlineIcon, Undo2, Volume2, VolumeX } from 'lucide-react';
+import { Bold, CheckCircle2, Edit3, Eye, Heading1, Heading2, Italic, Link2, List, ListOrdered, Quote, Redo2, Save, Sparkles, Strikethrough, Underline as UnderlineIcon, Undo2, Volume2, VolumeX } from 'lucide-react';
 import 'tippy.js/dist/tippy.css';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
 import { SURFACE_GLASS_CLASS, SURFACE_WELL_CLASS, INPUT_CLASS } from './createPostConstants.js';
 import {
@@ -338,6 +339,54 @@ export default function CreateText() {
     [editor]
   );
 
+  const aiStudioEnabled = useFeatureFlag('ai.studio');
+  const [aiAssistOpen, setAiAssistOpen] = useState(false);
+  const [aiWorkingMode, setAiWorkingMode] = useState(null);
+
+  const runAiAssist = useCallback(
+    async (mode) => {
+      const currentText = (editor?.getText() || state.content || '').trim();
+      if (!currentText) {
+        toast.info('Write a quick draft first so AI Assist can refine it');
+        return;
+      }
+      if (aiWorkingMode) return;
+      setAiWorkingMode(mode);
+      try {
+        const { aiStudioService } = await import('../../services/aiStudioService.js');
+        const nextText = await aiStudioService.polishDraft({
+          text: currentText,
+          mode,
+          surface: 'post',
+        });
+        if (!nextText) {
+          toast.error('AI Assist is unavailable right now');
+          return;
+        }
+        if (editor) {
+          const escaped = nextText
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .split(/\n{2,}/)
+            .map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`)
+            .join('');
+          editor.commands.setContent(escaped || `<p>${nextText}</p>`, true);
+        } else {
+          dispatch({ type: 'SET_CONTENT', payload: nextText });
+          dispatch({ type: 'SET_CONTENT_READY', payload: nextText.trim().length > 0 });
+        }
+        toast.success('Draft updated');
+      } catch (err) {
+        __log.warn('CreateText AI assist failed', err?.message);
+        toast.error('AI Assist is unavailable right now');
+      } finally {
+        setAiWorkingMode(null);
+      }
+    },
+    [aiWorkingMode, dispatch, editor, state.content]
+  );
+
   const charCount = editor?.storage.characterCount.characters?.() ?? (state.content?.length || 0);
   const wordCount = editor?.storage.characterCount.words?.() ?? 0;
 
@@ -431,7 +480,45 @@ export default function CreateText() {
               </button>
             );
           })}
+          {aiStudioEnabled && (
+            <button
+              type="button"
+              onClick={() => setAiAssistOpen((v) => !v)}
+              aria-label="Toggle AI writing assist"
+              aria-expanded={aiAssistOpen}
+              style={aiAssistOpen ? { background: BRAND_GRADIENT } : undefined}
+              className={`ml-auto min-h-[40px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                aiAssistOpen
+                  ? 'text-white shadow-sm'
+                  : 'text-arvdoul-purple dark:text-[#C4B5FD] hover:bg-slate-100 dark:hover:bg-[#132252]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>AI Assist</span>
+            </button>
+          )}
         </div>
+
+        {aiStudioEnabled && aiAssistOpen && (
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
+            {[
+              { id: 'polish', label: 'Polish' },
+              { id: 'hook', label: 'Add Hook' },
+              { id: 'shorten', label: 'Shorten' },
+              { id: 'hashtags', label: 'Hashtags' },
+            ].map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                disabled={Boolean(aiWorkingMode)}
+                onClick={() => runAiAssist(action.id)}
+                className="min-h-[34px] px-3 rounded-lg text-xs font-semibold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 hover:border-arvdoul-purple disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {aiWorkingMode === action.id ? 'Working...' : action.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {previewOpen ? (
           <LocalPostPreview htmlContent={editor?.getHTML() || ''} />

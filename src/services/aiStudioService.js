@@ -7,6 +7,9 @@ import localforage from 'localforage';
 
 const log = svcLogger('aiStudioService');
 
+const _isJestEnvironment = () =>
+  typeof process !== 'undefined' && Boolean(process.env?.JEST_WORKER_ID);
+
 const TONES = {
   hype: { label: '🔥 Hype & Viral', emojis: ['🚀', '💥', '🔥', '⚡️', '🤯'] },
   casual: { label: '☕️ Casual & Friendly', emojis: ['✨', '🤙', '💯', '😊'] },
@@ -133,10 +136,34 @@ class AIStudioService {
   }
 
   /**
-   * Executing chat completion with budget enforcement, caching, and fallback.
+   * Persist token/cost usage log entry.
    * @private
    */
-  async _callOpenAI(prompt, systemPrompt = "You are a world-class creator AI assistant.") {
+  async _recordUsage({ usage, gateway }) {
+    const promptTokens = usage?.prompt_tokens || 0;
+    const completionTokens = usage?.completion_tokens || 0;
+    const totalTokens = usage?.total_tokens || promptTokens + completionTokens;
+    const estimatedCost = usage?.cost || totalTokens * this.costPerToken;
+
+    this._enforceLogsLimit();
+    this.usageLogs.push({
+      timestamp: Date.now(),
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      estimatedCost,
+      gateway,
+    });
+    await this._persistLogs();
+  }
+
+  /**
+   * Execute text generation via Express /api/ai/generate (or configured gateway) with static-hosting callable fallback.
+   * @private
+   */
+  async _callOpenAI(prompt, systemPrompt = 'You are a world-class creator AI assistant.', options = {}) {
+    if (_isJestEnvironment()) return null;
+
     // 1. Budget enforcement
     const currentSpend = this.getDailySpendUSD();
     if (currentSpend >= this.dailyBudgetLimitUSD) {
@@ -144,68 +171,64 @@ class AIStudioService {
       return null;
     }
 
-    // 2. Prompt Cache check
-    const cacheKey = `${systemPrompt}:${prompt}`;
-    if (this.promptCache.has(cacheKey)) {
+    // 2. Prompt Cache check (skip when live search grounding is requested)
+    const cacheKey = `${systemPrompt}:${options?.modelTier || 'balanced'}:${prompt}`;
+    if (!options?.useWebSearch && this.promptCache.has(cacheKey)) {
       log.info('Prompt Cache hit.');
       return this.promptCache.get(cacheKey);
     }
 
-    // The provider key is server-side only, so generation goes through the
-    // `generateAIContent` callable (auth, rate limit, transactional budget).
-    // `VITE_AI_GATEWAY_URL` remains an opt-in for a self-hosted gateway; there is
-    // no built-in relative URL fallback, because a hosting deploy serves
-    // index.html on every path and the call would silently parse HTML.
-    const gatewayUrl = import.meta.env?.VITE_AI_GATEWAY_URL || null;
+    const customGatewayUrl = import.meta.env?.VITE_AI_GATEWAY_URL || null;
+    const endpoint = customGatewayUrl || '/api/ai/generate';
 
     const executeRequest = async () => {
       let content = null;
       let usage = null;
-      let transport = gatewayUrl || 'callable:generateAIContent';
+      let transport = endpoint;
 
-      if (gatewayUrl) {
-        const headers = await this._buildGatewayHeaders();
-        const response = await fetch(gatewayUrl, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ prompt, systemPrompt, capability: 'chat' }),
-          credentials: 'include',
-        });
-        if (!response.ok) {
-          throw new Error(`AI gateway error: ${response.status} ${response.statusText}`);
-        }
-        const data = await response.json();
-        content = data.content || data.text || data.choices?.[0]?.message?.content || null;
-        usage = data.usage || null;
-      } else {
-        const { callFunction, FUNCTIONS } = await import('./callableService.js');
-        const data = await callFunction(FUNCTIONS.GENERATE_AI_CONTENT, {
+      const headers = await this._buildGatewayHeaders();
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
           prompt,
           systemPrompt,
-          capability: 'chat',
-        });
-        content = data?.content || null;
+          capability: options?.capability || 'chat',
+          modelTier: options?.modelTier || 'balanced',
+          responseMimeType: options?.responseMimeType,
+          useWebSearch: Boolean(options?.useWebSearch),
+        }),
+        credentials: 'include',
+      });
+
+      const contentType = response.headers?.get?.('content-type') || '';
+      const isJson = contentType.includes('application/json');
+
+      if (!response.ok || !isJson) {
+        // Only fall back to Cloud Function callable when relative /api/ai/generate hits static hosting (404/HTML).
+        if (!customGatewayUrl && (response.status === 404 || !isJson)) {
+          const { callFunction, FUNCTIONS } = await import('./callableService.js');
+          const data = await callFunction(FUNCTIONS.GENERATE_AI_CONTENT, {
+            prompt,
+            systemPrompt,
+            capability: options?.capability || 'chat',
+          });
+          content = data?.content || null;
+          usage = data?.usage || null;
+          transport = 'callable:generateAIContent';
+        } else {
+          const errBody = isJson ? await response.json().catch(() => null) : null;
+          throw new Error(errBody?.error || `AI gateway error: ${response.status} ${response.statusText}`);
+        }
+      } else {
+        const data = await response.json();
+        content = data?.content || data?.text || data?.choices?.[0]?.message?.content || null;
         usage = data?.usage || null;
       }
 
-      // Server-reported usage/cost is authoritative; local estimate is a fallback.
-      const promptTokens = usage?.prompt_tokens || 0;
-      const completionTokens = usage?.completion_tokens || 0;
-      const totalTokens = promptTokens + completionTokens;
-      const estimatedCost = usage?.cost || totalTokens * this.costPerToken;
+      await this._recordUsage({ usage, gateway: transport });
 
-      this._enforceLogsLimit();
-      this.usageLogs.push({
-        timestamp: Date.now(),
-        promptTokens,
-        completionTokens,
-        totalTokens,
-        estimatedCost,
-        gateway: transport,
-      });
-      await this._persistLogs();
-
-      if (content) {
+      if (content && !options?.useWebSearch) {
         this.promptCache.set(cacheKey, content);
       }
 
@@ -215,8 +238,193 @@ class AIStudioService {
     try {
       return await this._queueRequest(executeRequest);
     } catch (err) {
-      log.error('OpenAI fetch failed, falling back gracefully:', err);
+      log.error('AI generation failed:', err);
       return null;
+    }
+  }
+
+  /**
+   * Stream multi-turn AI Co-Pilot response over SSE (/api/ai/stream) with /api/ai/chat fallback.
+   */
+  async streamChatCoPilot({
+    prompt,
+    history = [],
+    systemPrompt = 'You are Arvdoul Creator Co-Pilot — concise, practical, high-signal, and grounded.',
+    modelTier = 'balanced',
+    useWebSearch = false,
+    signal,
+    onDelta,
+  } = {}) {
+    if (_isJestEnvironment() || !prompt?.trim()) return null;
+
+    const cleanPrompt = prompt.trim();
+    const headers = await this._buildGatewayHeaders();
+    const payload = JSON.stringify({
+      prompt: cleanPrompt,
+      history,
+      systemPrompt,
+      modelTier,
+      useWebSearch: Boolean(useWebSearch),
+    });
+
+    const response = await fetch('/api/ai/stream', {
+      method: 'POST',
+      headers,
+      body: payload,
+      credentials: 'include',
+      signal,
+    });
+
+    const contentType = response.headers?.get?.('content-type') || '';
+    if (!response.ok || !contentType.includes('text/event-stream') || !response.body) {
+      if (contentType.includes('application/json')) {
+        const errData = await response.json().catch(() => null);
+        throw new Error(errData?.error || `AI Co-Pilot error (${response.status})`);
+      }
+      // Graceful fallback to non-streaming /api/ai/chat if SSE is unavailable
+      const chatRes = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers,
+        body: payload,
+        credentials: 'include',
+        signal,
+      });
+      if (!chatRes.ok) {
+        const errData = await chatRes.json().catch(() => null);
+        throw new Error(errData?.error || `AI Co-Pilot unavailable (${chatRes.status})`);
+      }
+      const data = await chatRes.json();
+      if (data?.content && typeof onDelta === 'function') onDelta(data.content);
+      await this._recordUsage({ usage: data?.usage, gateway: '/api/ai/chat' });
+      return {
+        text: data?.content || '',
+        citations: Array.isArray(data?.citations) ? data.citations : [],
+        model: data?.model || null,
+        usage: data?.usage || null,
+      };
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullText = '';
+    let citations = [];
+    let model = null;
+    let usage = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() || '';
+      for (const block of blocks) {
+        const dataLines = block
+          .split('\n')
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).trim());
+        if (dataLines.length === 0) continue;
+        try {
+          const evt = JSON.parse(dataLines.join('\n'));
+          if (evt.type === 'delta' && typeof evt.text === 'string' && evt.text) {
+            fullText += evt.text;
+            onDelta?.(evt.text);
+          } else if (evt.type === 'done') {
+            if (Array.isArray(evt.citations)) citations = evt.citations;
+            if (evt.model) model = evt.model;
+            if (evt.usage) usage = evt.usage;
+          } else if (evt.type === 'error') {
+            throw new Error(evt.error || 'AI stream interrupted');
+          }
+        } catch (parseErr) {
+          if (parseErr instanceof Error && parseErr.message !== 'Unexpected end of JSON input') {
+            throw parseErr;
+          }
+        }
+      }
+    }
+
+    await this._recordUsage({ usage, gateway: '/api/ai/stream' });
+    return { text: fullText, citations, model, usage };
+  }
+
+  /**
+   * Subtle contextual post/message polish helper.
+   */
+  async polishDraft({ text, mode = 'polish', surface = 'post' } = {}) {
+    const clean = typeof text === 'string' ? text.trim() : '';
+    if (_isJestEnvironment() || !clean) return null;
+
+    const instructions = {
+      polish: 'Polish grammar, clarity, and rhythm while preserving the author voice and intent. Return only the improved text.',
+      hook: 'Add a sharp, authentic opening hook to capture attention while keeping the message concise. Return only the rewritten post.',
+      shorten: 'Make this tighter and punchier with zero fluff while preserving every key detail. Return only the shortened text.',
+      hashtags: 'Keep the post intact and append 4–6 relevant, clean hashtags at the end. Return only the updated post.',
+      friendly: 'Rewrite warmly and naturally for a chat message without sounding robotic. Return only the rewritten message.',
+      professional: 'Rewrite cleanly, politely, and clearly for a direct message. Return only the rewritten message.',
+    };
+
+    const systemPrompt =
+      surface === 'chat'
+        ? 'You help Arvdoul users refine direct messages naturally. Output ONLY the final message text without quotes or commentary.'
+        : 'You help Arvdoul creators refine posts naturally. Output ONLY the final post text without quotes, markdown labels, or commentary.';
+
+    const prompt = `${instructions[mode] || instructions.polish}\n\nDraft:\n${clean}`;
+    const result = await this._callOpenAI(prompt, systemPrompt, {
+      capability: 'polish',
+      modelTier: 'fast',
+    });
+    if (!result) return null;
+    const modCheck = this.moderateOutput(result);
+    return modCheck.flagged ? null : result.trim();
+  }
+
+  /**
+   * Suggest 3 natural quick-reply options from recent chat context.
+   */
+  async suggestChatReplies({ recentMessages = [], currentDraft = '' } = {}) {
+    if (_isJestEnvironment()) return null;
+    const contextLines = (Array.isArray(recentMessages) ? recentMessages : [])
+      .slice(-6)
+      .map((m) => {
+        const sender = m?.senderName || m?.authorName || (m?.isMe ? 'Me' : 'Friend');
+        const body = String(m?.content || m?.text || '').trim();
+        return body ? `${sender}: ${body}` : null;
+      })
+      .filter(Boolean);
+
+    if (contextLines.length === 0 && !currentDraft?.trim()) return [];
+
+    const prompt = [
+      'Generate 3 short, natural reply suggestions (under 14 words each) for the user to send next.',
+      'Return strictly JSON: {"replies":["...","...","..."]}',
+      contextLines.length ? `Recent chat:\n${contextLines.join('\n')}` : '',
+      currentDraft?.trim() ? `Partial draft: ${currentDraft.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const raw = await this._callOpenAI(
+      prompt,
+      'You suggest brief, natural human replies in a messaging app. Return JSON only.',
+      {
+        capability: 'smart_replies',
+        modelTier: 'fast',
+        responseMimeType: 'application/json',
+      }
+    );
+    if (!raw) return null;
+
+    try {
+      const cleaned = raw.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+      const list = Array.isArray(parsed?.replies) ? parsed.replies : Array.isArray(parsed) ? parsed : [];
+      return list
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter((item) => Boolean(item) && !this.moderateOutput(item).flagged)
+        .slice(0, 3);
+    } catch {
+      return [];
     }
   }
 
@@ -399,9 +607,10 @@ class AIStudioService {
   /**
    * Synthesize creator speech/voiceover via Express /api/ai/tts
    */
-  async generateVoiceover({ text, voiceName = 'Kore', style = '', multiSpeaker = false, dialogue = [] } = {}) {
-    const isJest = typeof process !== 'undefined' && Boolean(process.env?.JEST_WORKER_ID);
-    if (isJest || !text?.trim()) return null;
+  async generateVoiceover({ text = '', voiceName = 'Kore', style = '', multiSpeaker = false, dialogue = [] } = {}) {
+    const hasDialogue = multiSpeaker && Array.isArray(dialogue) && dialogue.length === 2
+      && dialogue.every((d) => typeof d?.text === 'string' && d.text.trim());
+    if (_isJestEnvironment() || (!hasDialogue && !text?.trim())) return null;
 
     try {
       const headers = await this._buildGatewayHeaders();

@@ -378,8 +378,9 @@ export const FUNCTIONS = {
 };
 
 const _unavailableCircuit = new Map();
-const HARD_UNAVAILABLE_TTL_MS = 180_000;
-const SOFT_UNAVAILABLE_TTL_MS = 60_000;
+const CALLABLE_CIRCUIT_STORAGE_KEY = 'arvdoul_callable_circuit_v1';
+const HARD_UNAVAILABLE_TTL_MS = 300_000;
+const SOFT_UNAVAILABLE_TTL_MS = 180_000;
 const SOFT_CIRCUIT_FUNCTIONS = new Set([
   'getEligibleFeedAds',
   'getUserNotifications',
@@ -387,19 +388,64 @@ const SOFT_CIRCUIT_FUNCTIONS = new Set([
   'getCallHistory',
   'searchGlobalUsers',
   'getAdminStatus',
+  'personalizeFeed',
   'getPersonalizedVibes',
+  'getPersonalizedFeedML',
+  'getVideoRecommendations',
+  'scrapeLink',
+  'trackProfileView',
+  'recordPostView',
+  'getMutualFriends',
+  'getMyPollVotes',
 ]);
+
+function _syncCircuitStorage(map) {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    if (map.size === 0) {
+      window.sessionStorage.removeItem(CALLABLE_CIRCUIT_STORAGE_KEY);
+      return;
+    }
+    const now = Date.now();
+    const obj = {};
+    for (const [fn, entry] of map.entries()) {
+      if (entry && entry.expiresAt > now) obj[fn] = entry;
+    }
+    window.sessionStorage.setItem(CALLABLE_CIRCUIT_STORAGE_KEY, JSON.stringify(obj));
+  } catch { /* ignore storage limits */ }
+}
+
+function _readCircuitEntry(functionName) {
+  const mem = _unavailableCircuit.get(functionName);
+  if (mem) return mem;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(CALLABLE_CIRCUIT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const entry = parsed?.[functionName];
+        if (entry && Number(entry.expiresAt) > Date.now()) {
+          _unavailableCircuit.set(functionName, entry);
+          return entry;
+        }
+      }
+    }
+  } catch { /* ignore */ }
+  return null;
+}
 
 export function resetCallableCircuitBreaker(functionName = null) {
   if (functionName) _unavailableCircuit.delete(functionName);
   else _unavailableCircuit.clear();
+  _syncCircuitStorage(_unavailableCircuit);
 }
 
 export function isCallableCircuitOpen(functionName) {
-  const entry = _unavailableCircuit.get(functionName);
+  const entry = _readCircuitEntry(functionName);
   if (!entry) return false;
   if (Date.now() >= entry.expiresAt) {
     _unavailableCircuit.delete(functionName);
+    _syncCircuitStorage(_unavailableCircuit);
     return false;
   }
   return true;
@@ -415,7 +461,7 @@ export async function callFunction(functionName, data = {}) {
   const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
   const isTestEnv = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
   if (!isTestEnv && isOnline && isCallableCircuitOpen(functionName)) {
-    const entry = _unavailableCircuit.get(functionName);
+    const entry = _readCircuitEntry(functionName);
     const cachedErr = new Error('This service is currently unavailable. Please try again shortly.');
     cachedErr.code = entry?.code || 'functions/not-found';
     cachedErr.isUnavailable = true;
@@ -428,7 +474,10 @@ export async function callFunction(functionName, data = {}) {
   if (shouldTryEdge) {
     try {
       const edgeRes = await invokeSupabaseEdgeRpc(functionName, data);
-      _unavailableCircuit.delete(functionName);
+      if (_unavailableCircuit.has(functionName)) {
+        _unavailableCircuit.delete(functionName);
+        _syncCircuitStorage(_unavailableCircuit);
+      }
       return edgeRes;
     } catch (edgeErr) {
       const edgeCode = String(edgeErr?.code || '').toLowerCase();
@@ -457,7 +506,10 @@ export async function callFunction(functionName, data = {}) {
     const callable = httpsCallable(functions, functionName);
     try {
       const result = await callable(data);
-      _unavailableCircuit.delete(functionName);
+      if (_unavailableCircuit.has(functionName)) {
+        _unavailableCircuit.delete(functionName);
+        _syncCircuitStorage(_unavailableCircuit);
+      }
       return result?.data;
     } catch (firstErr) {
       const code = String(firstErr?.code || '').toLowerCase();
@@ -468,7 +520,10 @@ export async function callFunction(functionName, data = {}) {
           if (auth?.currentUser?.getIdToken) {
             await auth.currentUser.getIdToken(true);
             const retryResult = await callable(data);
-            _unavailableCircuit.delete(functionName);
+            if (_unavailableCircuit.has(functionName)) {
+              _unavailableCircuit.delete(functionName);
+              _syncCircuitStorage(_unavailableCircuit);
+            }
             return retryResult?.data;
           }
         } catch { /* fall through and surface the failure */ }
@@ -488,11 +543,13 @@ export async function callFunction(functionName, data = {}) {
           expiresAt: Date.now() + HARD_UNAVAILABLE_TTL_MS,
           code: error?.code || 'functions/not-found',
         });
+        _syncCircuitStorage(_unavailableCircuit);
       } else if (SOFT_CIRCUIT_FUNCTIONS.has(functionName)) {
         _unavailableCircuit.set(functionName, {
           expiresAt: Date.now() + SOFT_UNAVAILABLE_TTL_MS,
           code: error?.code || 'functions/unavailable',
         });
+        _syncCircuitStorage(_unavailableCircuit);
       }
     }
     if (functionName === FUNCTIONS.SCRAPE_LINK && isCallableUnavailableError(error) && data?.url) {

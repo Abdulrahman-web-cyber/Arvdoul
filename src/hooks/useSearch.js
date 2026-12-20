@@ -107,6 +107,7 @@ export function useSearch() {
 
     const effectiveFilters = options.filters || filters;
     const effectiveViewer = options.userId ?? viewerId;
+    const warmScopeKey = effectiveViewer || 'public';
     const isInitialPage = (!options.page || options.page === 0) && !options.cursor;
     const hasCustomFilters = Boolean(
       (effectiveFilters?.contentType && effectiveFilters.contentType !== 'all') ||
@@ -117,10 +118,19 @@ export function useSearch() {
       ? `q:${category}:${normalizedQuery.slice(0, 60)}`
       : null;
 
-    if (warmScope && effectiveViewer && !options.background) {
-      const warm = readWarmSearch(effectiveViewer, warmScope);
+    if (warmScope && !options.background) {
+      const warm = readWarmSearch(warmScopeKey, warmScope);
       if (warm && Array.isArray(warm.items) && warm.items.length > 0) {
         setResults(warm.items);
+      } else if (isInitialPage && !options.preserveExisting) {
+        // Also check the broader 'all' warm snapshot for the same query so
+        // switching to a sub-tab renders matching cached items on Frame 1.
+        const allWarm = category !== 'all'
+          ? readWarmSearch(warmScopeKey, `q:all:${normalizedQuery.slice(0, 60)}`)
+          : null;
+        if (allWarm && Array.isArray(allWarm.items) && allWarm.items.length > 0) {
+          setResults(allWarm.items);
+        }
       }
     }
 
@@ -155,8 +165,8 @@ export function useSearch() {
         setHasMore(response.hasMore || false);
         setCursor(response.nextCursor || null);
         setSearchError(null);
-        if (warmScope && effectiveViewer && items.length > 0) {
-          writeWarmSearch(effectiveViewer, warmScope, {
+        if (warmScope && items.length > 0) {
+          writeWarmSearch(warmScopeKey, warmScope, {
             items: items.slice(0, 20).map((it) => ({
               id: it.id,
               type: it.type,
@@ -311,7 +321,7 @@ export function useSearch() {
         creators: normalizedCreators,
       };
       setTrending(nextTrending);
-      writeWarmSearch(viewerId, 'trending', nextTrending);
+      writeWarmSearch(viewerId || 'public', 'trending', nextTrending);
     } catch (error) {
       __log.error('[useSearch] Load trending error:', error);
     } finally {
@@ -381,11 +391,11 @@ export function useSearch() {
   // Seed the trending rail from the device cache before the network call so
   // Search paints on frame 1.
   useEffect(() => {
-    if (!viewerId) return;
+    const scopeKey = viewerId || 'public';
     const cur = useSearchStore.getState().trending;
     const hasTrending = Boolean(cur?.hashtags?.length || cur?.creators?.length);
     if (hasTrending) return;
-    const warm = readWarmSearch(viewerId, 'trending');
+    const warm = readWarmSearch(scopeKey, 'trending');
     if (warm && (warm.hashtags?.length || warm.creators?.length)) setTrending(warm);
   }, [viewerId, setTrending]);
 

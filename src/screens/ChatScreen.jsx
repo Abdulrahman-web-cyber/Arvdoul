@@ -4157,6 +4157,7 @@ export default function ChatScreen() {
           onTyping={handleTyping}
           onOpenGift={otherParticipants.length === 1 ? () => navigate(`/gift/${otherParticipants[0]}`) : undefined}
           mentionCandidates={mentionCandidates}
+          recentMessages={messages.slice(-6)}
           keyboardOpen={keyboardOpen}
           hasCustomBackdrop={hasActiveBackdrop}
           theme={isDark ? 'dark' : 'light'}

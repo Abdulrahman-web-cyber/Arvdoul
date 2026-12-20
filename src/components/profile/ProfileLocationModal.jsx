@@ -30,7 +30,14 @@ const POPULAR_LOCATIONS = [
   { city: 'Tokyo', country: 'Japan', code: 'JP' },
   { city: 'Paris', country: 'France', code: 'FR' },
   { city: 'Dubai', country: 'United Arab Emirates', code: 'AE' },
-  { city: 'Lagos', country: 'Nigeria', code: 'NG' },
+  { city: 'Lagos', state: 'Lagos', country: 'Nigeria', code: 'NG' },
+  { city: 'Abuja', state: 'FCT', country: 'Nigeria', code: 'NG' },
+  { city: 'Port Harcourt', state: 'Rivers', country: 'Nigeria', code: 'NG' },
+  { city: 'Kano', state: 'Kano', country: 'Nigeria', code: 'NG' },
+  { city: 'Ibadan', state: 'Oyo', country: 'Nigeria', code: 'NG' },
+  { city: 'Kaduna', state: 'Kaduna', country: 'Nigeria', code: 'NG' },
+  { city: 'Enugu', state: 'Enugu', country: 'Nigeria', code: 'NG' },
+  { city: 'Benin City', state: 'Edo', country: 'Nigeria', code: 'NG' },
   { city: 'Toronto', country: 'Canada', code: 'CA' },
   { city: 'Berlin', country: 'Germany', code: 'DE' },
   { city: 'Sydney', country: 'Australia', code: 'AU' },
@@ -42,6 +49,32 @@ const POPULAR_LOCATIONS = [
   { city: 'Cairo', country: 'Egypt', code: 'EG' },
   { city: 'Nairobi', country: 'Kenya', code: 'KE' },
 ];
+
+function parseLocationFields(rawLocation, fallback = {}) {
+  const parts = String(rawLocation || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let city = fallback.city || '';
+  let state = fallback.state || '';
+  let country = fallback.country || '';
+  if (!city && !state && !country && parts.length > 0) {
+    if (parts.length === 1) {
+      city = parts[0];
+    } else if (parts.length === 2) {
+      [city, country] = parts;
+    } else {
+      city = parts[0];
+      country = parts[parts.length - 1];
+      state = parts.slice(1, -1).find((p) => !/^\d+$/.test(p)) || '';
+    }
+  }
+  return {
+    city: city || null,
+    state: state || null,
+    country: country || null,
+  };
+}
 
 const ProfileLocationModal = memo(({
   isOpen,
@@ -60,6 +93,7 @@ const ProfileLocationModal = memo(({
   const [isSaving, setIsSaving] = useState(false);
   const [coords, setCoords] = useState(null);
   const [detectedCountry, setDetectedCountry] = useState('');
+  const [detectedParts, setDetectedParts] = useState({ city: '', state: '', country: '' });
 
   const {
     suggestions: remoteSuggestions,
@@ -73,6 +107,7 @@ const ProfileLocationModal = memo(({
       setPrivacy(currentPrivacy || 'public');
       setCoords(null);
       setDetectedCountry('');
+      setDetectedParts({ city: '', state: '', country: '' });
     }
   }, [isOpen, currentLocation, currentPrivacy]);
 
@@ -124,11 +159,14 @@ const ProfileLocationModal = memo(({
           if (response.ok) {
             const data = await response.json();
             const addr = data.address || {};
-            const city = addr.city || addr.town || addr.village || addr.municipality || addr.state_district || addr.county || 'Local Area';
+            const city = addr.city || addr.town || addr.village || addr.municipality || addr.state_district || addr.county || '';
+            const state = addr.state || addr.region || '';
             const country = addr.country || '';
-            const detectedStr = country ? `${city}, ${country}` : city;
+            const segments = [city, state && state.toLowerCase() !== city.toLowerCase() ? state : '', country].filter(Boolean);
+            const detectedStr = segments.join(', ') || 'Local Area';
 
             setDetectedCountry(country);
+            setDetectedParts({ city, state, country });
             setSelectedLocation(detectedStr);
             toast.success(`Location detected: ${detectedStr}`, { id: toastId });
           } else {
@@ -184,9 +222,13 @@ const ProfileLocationModal = memo(({
         finalLocation = finalLocation.slice(0, maxLen);
       }
 
+      const parsed = parseLocationFields(finalLocation, detectedParts);
       const payload = {
         location: finalLocation,
         locationPrivacy: privacy,
+        city: privacy === 'public' ? parsed.city : null,
+        state: privacy === 'public' ? parsed.state : null,
+        country: privacy === 'hidden' ? null : (privacy === 'country_only' ? (finalLocation || parsed.country || null) : parsed.country),
         updatedAt: new Date().toISOString(),
       };
 
@@ -387,7 +429,9 @@ const ProfileLocationModal = memo(({
 
           <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1">
             {filteredLocations.map((item) => {
-              const fullStr = `${item.city}, ${item.country}`;
+              const fullStr = item.state && item.state.toLowerCase() !== item.city.toLowerCase()
+                ? `${item.city}, ${item.state}, ${item.country}`
+                : `${item.city}, ${item.country}`;
               const isSelected = selectedLocation === fullStr;
 
               return (
@@ -396,6 +440,8 @@ const ProfileLocationModal = memo(({
                   type="button"
                   onClick={() => {
                     setSelectedLocation(fullStr);
+                    setDetectedParts({ city: item.city, state: item.state || '', country: item.country });
+                    setDetectedCountry(item.country || '');
                     setCoords(null);
                   }}
                   style={isSelected ? { background: BRAND_GRADIENT } : undefined}
@@ -416,7 +462,7 @@ const ProfileLocationModal = memo(({
                   </span>
                   <div className="truncate flex-1">
                     <div className="font-semibold truncate">{item.city}</div>
-                    <div className="text-[10px] opacity-70 truncate">{item.country}</div>
+                    <div className="text-[10px] opacity-70 truncate">{item.state ? `${item.state}, ${item.country}` : item.country}</div>
                   </div>
                   {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                 </button>
@@ -429,7 +475,13 @@ const ProfileLocationModal = memo(({
             )}
             {remoteSuggestions.map((item, idx) => {
               const parts = String(item.displayName || '').split(',').map((s) => s.trim()).filter(Boolean);
-              const compact = parts.length >= 2 ? `${parts[0]}, ${parts[parts.length - 1]}` : (item.displayName || '');
+              const countryPart = parts.length >= 2 ? parts[parts.length - 1] : '';
+              const stateCandidate = parts.length >= 3
+                ? ([...parts.slice(1, -1)].reverse().find((p) => !/^\d+$/.test(p) && p.toLowerCase() !== parts[0].toLowerCase()) || '')
+                : '';
+              const compact = parts.length >= 2
+                ? [parts[0], stateCandidate, countryPart].filter(Boolean).join(', ')
+                : (item.displayName || '');
               const maxLen = PROFILE_CONSTRAINTS?.LOCATION?.MAX_LENGTH || 100;
               const formatted = compact.slice(0, maxLen);
               const isSelected = selectedLocation === formatted;
@@ -439,6 +491,8 @@ const ProfileLocationModal = memo(({
                   type="button"
                   onClick={() => {
                     setSelectedLocation(formatted);
+                    setDetectedParts({ city: parts[0] || '', state: stateCandidate, country: countryPart });
+                    setDetectedCountry(countryPart);
                     if (Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
                       setCoords({ lat: item.lat, lng: item.lon });
                     } else {

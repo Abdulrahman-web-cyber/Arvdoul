@@ -35,6 +35,7 @@ jest.mock('../context/AuthContext.jsx', () => ({
 }));
 
 jest.mock('../utils/Logger.js', () => ({
+  __esModule: true,
   logger: {
     debug: jest.fn(),
     info: jest.fn(),
@@ -47,6 +48,24 @@ jest.mock('../utils/Logger.js', () => ({
 }));
 
 jest.mock('../services/socialGraphService.js', () => ({
+  __esModule: true,
+  socialGraphService: {
+    getFriendCount: (...args) => mockGetFriendCount(...args),
+    getRelationship: jest.fn(async () => ({
+      isFollowing: false,
+      requestStatus: 'none',
+      friendshipStatus: 'none',
+      isBlocked: false,
+      isBlockedBy: false,
+      isMuted: false,
+      isRestricted: false,
+    })),
+  },
+  default: {
+    getFriendCount: (...args) => mockGetFriendCount(...args),
+  },
+}));
+jest.unstable_mockModule('../services/socialGraphService.js', () => ({
   __esModule: true,
   socialGraphService: {
     getFriendCount: (...args) => mockGetFriendCount(...args),
@@ -107,6 +126,13 @@ jest.mock('../services/monetizationService.js', () => ({
     getUserPosition: (...args) => mockGetUserPosition(...args),
   }),
 }));
+jest.unstable_mockModule('../services/monetizationService.js', () => ({
+  __esModule: true,
+  getMonetizationService: () => ({
+    getBalance: (...args) => mockGetBalance(...args),
+    getUserPosition: (...args) => mockGetUserPosition(...args),
+  }),
+}));
 
 jest.mock('../services/analyticsService.js', () => ({
   __esModule: true,
@@ -115,8 +141,22 @@ jest.mock('../services/analyticsService.js', () => ({
     trackProfileView: jest.fn(async () => {}),
   }),
 }));
+jest.unstable_mockModule('../services/analyticsService.js', () => ({
+  __esModule: true,
+  getAnalyticsService: () => ({
+    getUserRank: (...args) => mockGetUserRank(...args),
+    trackProfileView: jest.fn(async () => {}),
+  }),
+}));
 
 jest.mock('../services/storyService.js', () => ({
+  __esModule: true,
+  getStoryService: () => ({
+    getUserStories: (...args) => mockGetUserStories(...args),
+    getHighlights: (...args) => mockGetHighlights(...args),
+  }),
+}));
+jest.unstable_mockModule('../services/storyService.js', () => ({
   __esModule: true,
   getStoryService: () => ({
     getUserStories: (...args) => mockGetUserStories(...args),

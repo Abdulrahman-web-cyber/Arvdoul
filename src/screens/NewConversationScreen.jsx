@@ -37,6 +37,7 @@ import { LazyImage } from '../components/Shared/LazyImage';
 import { pickDisplayName } from '../services/profileReadModel.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { readWarmConnections, readWarmConversations } from '../utils/localContentCache.js';
+import { prefetchRoute } from '../utils/routePrefetcher.js';
 import {
   isSupportedImageFile,
   normalizeImageFile,
@@ -199,18 +200,62 @@ const NewConversationScreen = () => {
     [sharePostId, shareProfileId]
   );
 
+  // Prefetch ChatScreen chunk immediately so opening any conversation never stalls on lazy bundle fetch.
+  useEffect(() => {
+    prefetchRoute('/messages/chat');
+  }, []);
+
+  const buildSeedConversation = useCallback(
+    (conversationId, targetUid, peerInfo = null) => {
+      if (!conversationId || !user?.uid || !targetUid) return null;
+      return {
+        id: conversationId,
+        type: 'direct',
+        participants: [user.uid, targetUid].sort(),
+        isActive: true,
+        participantDetails: {
+          [targetUid]: {
+            uid: targetUid,
+            displayName: peerInfo?.displayName || peerInfo?.name || peerInfo?.username || undefined,
+            username: peerInfo?.username || undefined,
+            photoURL: peerInfo?.photoURL || peerInfo?.avatar || undefined,
+            isVerified: Boolean(peerInfo?.isVerified || peerInfo?.verified),
+          },
+        },
+      };
+    },
+    [user?.uid]
+  );
+
   // If a specific recipient UID was passed (e.g. from a user's profile "Message" button),
-  // immediately create/retrieve the direct conversation and navigate straight to the chat.
+  // check known active threads for instant navigation or open directly without redundant profile awaits.
   useEffect(() => {
     if (!user?.uid || !toUserId) return;
     let cancelled = false;
+    const directId = `direct_${[user.uid, toUserId].sort().join('_')}`;
+    const storeConvs = useMessagingStore.getState()?.conversations || [];
+    const warmConvs = readWarmConversations(user.uid)?.conversations || [];
+    const knownConv = [...storeConvs, ...warmConvs].find(
+      (c) => c && c.id === directId && c.isActive !== false
+    );
+
+    if (knownConv && !sharePostId && !shareProfileId) {
+      const seedConversation = buildSeedConversation(directId, toUserId, {
+        displayName: knownConv.name,
+        photoURL: knownConv.avatar || knownConv.photoURL,
+        verified: knownConv.verified,
+      });
+      void messagingService.startDirectConversation(toUserId, user.uid).catch(() => {});
+      void loadConversations(user.uid, { force: true });
+      navigate(`/messages/${directId}`, { replace: true, state: { seedConversation } });
+      return undefined;
+    }
 
     const openDirectChat = async () => {
       try {
         setLoading(true);
-        await userService.getUserProfile(toUserId);
-        if (cancelled) return;
         const result = await messagingService.startDirectConversation(toUserId, user.uid);
+        if (cancelled) return;
         if (result.status === 'blocked') {
           toast.error('You cannot message this user.');
           setLoading(false);
@@ -223,9 +268,13 @@ const NewConversationScreen = () => {
           return;
         }
         if (result.status === 'conversation' && result.conversationId) {
-          await deliverSharedPayloads(result.conversationId);
+          const seedConversation = buildSeedConversation(result.conversationId, toUserId);
+          void deliverSharedPayloads(result.conversationId);
           void loadConversations(user.uid, { force: true });
-          navigate(`/messages/${result.conversationId}`, { replace: true });
+          navigate(`/messages/${result.conversationId}`, {
+            replace: true,
+            state: { seedConversation },
+          });
         } else {
           toast.error('Could not start conversation');
           setLoading(false);
@@ -242,7 +291,7 @@ const NewConversationScreen = () => {
     return () => {
       cancelled = true;
     };
-  }, [user?.uid, toUserId, deliverSharedPayloads, loadConversations, navigate]);
+  }, [user?.uid, toUserId, sharePostId, shareProfileId, buildSeedConversation, deliverSharedPayloads, loadConversations, navigate]);
 
   // Load Friends + Following/Suggestions via socialGraphService/userService and hydrate live presence
   useEffect(() => {
@@ -412,9 +461,30 @@ const NewConversationScreen = () => {
       const targetUid = targetUser.uid || targetUser.id;
       if (!targetUid || openingUserId) return;
 
+      prefetchRoute('/messages/chat');
+      const directId = `direct_${[user.uid, targetUid].sort().join('_')}`;
+      const seedConversation = buildSeedConversation(directId, targetUid, targetUser);
+      const storeConvs = useMessagingStore.getState()?.conversations || [];
+      const warmConvs = readWarmConversations(user.uid)?.conversations || [];
+      const knownConv = [...storeConvs, ...warmConvs].find(
+        (c) => c && c.id === directId && c.isActive !== false
+      );
+
+      // Instant fast-path for already-active direct conversations (and when no share payload requires waiting)
+      if (knownConv && !sharePostId && !shareProfileId) {
+        void messagingService.startDirectConversation(targetUid, user.uid, {
+          participantDetails: seedConversation?.participantDetails,
+        }).catch(() => {});
+        void loadConversations(user.uid, { force: true });
+        navigate(`/messages/${directId}`, { state: { seedConversation } });
+        return;
+      }
+
       setOpeningUserId(targetUid);
       try {
-        const direct = await messagingService.startDirectConversation(targetUid, user.uid);
+        const direct = await messagingService.startDirectConversation(targetUid, user.uid, {
+          participantDetails: seedConversation?.participantDetails,
+        });
         if (direct.status === 'blocked') {
           toast.error('You cannot message this user.');
           return;
@@ -425,9 +495,9 @@ const NewConversationScreen = () => {
           return;
         }
         if (direct.conversationId) {
-          await deliverSharedPayloads(direct.conversationId);
+          void deliverSharedPayloads(direct.conversationId);
           void loadConversations(user.uid, { force: true });
-          navigate(`/messages/${direct.conversationId}`);
+          navigate(`/messages/${direct.conversationId}`, { state: { seedConversation } });
         } else {
           toast.error('Could not start conversation');
         }
@@ -437,7 +507,7 @@ const NewConversationScreen = () => {
         setOpeningUserId(null);
       }
     },
-    [user?.uid, openingUserId, deliverSharedPayloads, loadConversations, navigate]
+    [user?.uid, openingUserId, sharePostId, shareProfileId, buildSeedConversation, deliverSharedPayloads, loadConversations, navigate]
   );
 
   const handleGroupPhotoSelect = async (e) => {
@@ -680,6 +750,8 @@ const NewConversationScreen = () => {
         key={uid}
         type="button"
         disabled={Boolean(openingUserId)}
+        onMouseEnter={() => prefetchRoute('/messages/chat')}
+        onTouchStart={() => prefetchRoute('/messages/chat')}
         onClick={() => handleRowActivate(u)}
         className={cn(
           'w-full px-3.5 py-2.5 rounded-2xl border text-left transition-all flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',

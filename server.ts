@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import { createFirestoreReader, verifyFirebaseIdTokenViaGoogleCerts } from './server/mediaAuth.mjs';
 import { createMediaRouter, handleLinkPreviewRequest } from './server/mediaRoutes.mjs';
 import { createSupabaseStorageClient, getSupabaseConfig } from './server/supabaseStorage.mjs';
@@ -190,7 +190,7 @@ async function requireAuthenticatedUser(req: Request, res: Response): Promise<st
   return uid;
 }
 
-// Lazy shared Gemini client (never exposed to browser, User-Agent header set per telemetry spec)
+// Lazy shared Gemini clients (never exposed to browser, User-Agent header set per telemetry spec)
 let aiClient: GoogleGenAI | null = null;
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -206,6 +206,114 @@ function getGeminiClient(): GoogleGenAI | null {
     });
   }
   return aiClient;
+}
+
+// Speech & audio transcription require v1beta on @google/genai >= 3.0.0
+let audioAiClient: GoogleGenAI | null = null;
+function getGeminiAudioClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!audioAiClient) {
+    audioAiClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return audioAiClient;
+}
+
+interface CitationItem {
+  url: string;
+  title?: string;
+}
+
+function collectCitationsFromAnnotations(annotations: unknown, seen: Map<string, CitationItem>): void {
+  if (!Array.isArray(annotations)) return;
+  for (const ann of annotations) {
+    if (ann && typeof ann === 'object' && 'url' in ann) {
+      const rec = ann as { type?: string; url?: unknown; title?: unknown };
+      if ((rec.type === 'url_citation' || rec.type === 'place_citation') && typeof rec.url === 'string' && rec.url) {
+        if (!seen.has(rec.url)) {
+          seen.set(rec.url, {
+            url: rec.url,
+            title: typeof rec.title === 'string' && rec.title.trim() ? rec.title.trim() : undefined,
+          });
+        }
+      }
+    }
+  }
+}
+
+function extractCitationsFromSteps(steps: unknown): CitationItem[] {
+  const seen = new Map<string, CitationItem>();
+  if (!Array.isArray(steps)) return [];
+  for (const step of steps) {
+    if (!step || typeof step !== 'object') continue;
+    const s = step as { type?: string; content?: unknown[] };
+    if (s.type === 'model_output' && Array.isArray(s.content)) {
+      for (const block of s.content) {
+        if (block && typeof block === 'object' && (block as { type?: string }).type === 'text') {
+          collectCitationsFromAnnotations((block as { annotations?: unknown }).annotations, seen);
+        }
+      }
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function formatInteractionUsage(usage: { total_input_tokens?: number; total_output_tokens?: number; total_tokens?: number } | null | undefined) {
+  const promptTokens = Number(usage?.total_input_tokens || 0);
+  const completionTokens = Number(usage?.total_output_tokens || 0);
+  const totalTokens = Number(usage?.total_tokens || promptTokens + completionTokens);
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: totalTokens,
+    cost: 0,
+  };
+}
+
+function resolveModelAndThinking(modelTier: unknown): {
+  model: 'gemini-helium' | 'gemini-4-hydrogen';
+  thinking_level: 'low' | 'medium';
+} {
+  if (modelTier === 'fast') {
+    return { model: 'gemini-helium', thinking_level: 'low' };
+  }
+  return { model: 'gemini-4-hydrogen', thinking_level: 'medium' };
+}
+
+function buildInteractionsHistory(history: unknown, currentPrompt: string) {
+  if (!Array.isArray(history) || history.length === 0) {
+    return currentPrompt;
+  }
+  const steps: Array<
+    | { type: 'user_input'; content: Array<{ type: 'text'; text: string }> }
+    | { type: 'model_output'; content: Array<{ type: 'text'; text: string }> }
+  > = [];
+  for (const turn of history.slice(-16)) {
+    if (!turn || typeof turn !== 'object') continue;
+    const rec = turn as { role?: unknown; text?: unknown; content?: unknown };
+    const textVal = typeof rec.text === 'string'
+      ? rec.text.trim()
+      : typeof rec.content === 'string'
+        ? rec.content.trim()
+        : '';
+    if (!textVal) continue;
+    const clipped = textVal.slice(0, 4000);
+    if (rec.role === 'model' || rec.role === 'assistant') {
+      steps.push({ type: 'model_output', content: [{ type: 'text', text: clipped }] });
+    } else {
+      steps.push({ type: 'user_input', content: [{ type: 'text', text: clipped }] });
+    }
+  }
+  steps.push({ type: 'user_input', content: [{ type: 'text', text: currentPrompt }] });
+  return steps;
 }
 
 function parseGeminiError(err: unknown, fallbackMessage: string): { status: number; message: string; retryable: boolean } {
@@ -392,8 +500,7 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------------------
-  // Gemini Text / Co-Pilot endpoint (gemini-4-hydrogen)
-  // Compatible with both structured studio requests and aiStudioService._callOpenAI
+  // Gemini Interactions API Text / Co-Pilot endpoint
   // -------------------------------------------------------------------------
   app.post('/api/ai/generate', async (req: Request, res: Response) => {
     const uid = await requireAuthenticatedUser(req, res);
@@ -414,6 +521,7 @@ async function startServer() {
         ? body.systemPrompt.trim().slice(0, 2500)
         : 'You are an expert creator co-pilot inside Arvdoul. Return crisp, high-signal, practical output without fluff.';
     const jsonMode = body.responseMimeType === 'application/json';
+    const useWebSearch = Boolean(body.useWebSearch) && !jsonMode;
 
     if (!prompt) {
       res.status(400).json({ error: 'prompt is required' });
@@ -421,39 +529,36 @@ async function startServer() {
     }
 
     try {
-      const thinkingLevel =
-        body.modelTier === 'fast' ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM;
-      const response = await withGeminiRetry((abortSignal) =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: prompt,
-          config: {
-            abortSignal,
-            systemInstruction: systemPrompt,
-            thinkingConfig: { thinkingLevel },
-            ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+      const { model, thinking_level } = resolveModelAndThinking(body.modelTier);
+      const interaction = await withGeminiRetry((signal) =>
+        ai.interactions.create(
+          {
+            model,
+            input: buildInteractionsHistory(body.history, prompt),
+            system_instruction: systemPrompt,
+            store: false,
+            generation_config: { thinking_level },
+            ...(jsonMode
+              ? { response_format: { type: 'text', mime_type: 'application/json' } }
+              : {}),
+            ...(useWebSearch ? { tools: [{ type: 'google_search' }] } : {}),
           },
-        }),
+          { signal },
+        ),
       );
 
-      const content = response.text || '';
+      const content = (interaction.output_text || '').trim();
       if (!content) {
         res.status(502).json({ error: 'Model returned empty content' });
         return;
       }
 
-      const promptTokens = response.usageMetadata?.promptTokenCount ?? 0;
-      const completionTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
-
+      const citations = extractCitationsFromSteps(interaction.steps);
       res.json({
         content,
-        model: 'gemini-4-hydrogen',
-        usage: {
-          prompt_tokens: promptTokens,
-          completion_tokens: completionTokens,
-          total_tokens: promptTokens + completionTokens,
-          cost: 0,
-        },
+        model,
+        citations,
+        usage: formatInteractionUsage(interaction.usage),
         serverVerified: true,
       });
     } catch (err: unknown) {
@@ -463,13 +568,178 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------------------
-  // Gemini Audio Transcription endpoint (gemini-3.5-transcribe)
+  // Gemini Interactions API SSE Streaming Co-Pilot endpoint
   // -------------------------------------------------------------------------
-  app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
+  app.post('/api/ai/stream', async (req: Request, res: Response) => {
     const uid = await requireAuthenticatedUser(req, res);
     if (!uid) return;
     const ai = getGeminiClient();
     if (!ai) {
+      res.status(503).json({
+        error: 'Gemini server API key is not configured.',
+        code: 'ai_unconfigured',
+      });
+      return;
+    }
+
+    const body = req.body || {};
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 6000) : '';
+    const systemPrompt =
+      typeof body.systemPrompt === 'string'
+        ? body.systemPrompt.trim().slice(0, 2500)
+        : 'You are Arvdoul Creator Co-Pilot — concise, practical, high-signal, and grounded in live facts when search is enabled.';
+    const useWebSearch = Boolean(body.useWebSearch);
+
+    if (!prompt) {
+      res.status(400).json({ error: 'prompt is required' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => abortController.abort(), 45000);
+    req.on('close', () => abortController.abort());
+
+    const writeEvent = (payload: unknown) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    try {
+      const { model, thinking_level } = resolveModelAndThinking(body.modelTier);
+      const stream = await ai.interactions.create(
+        {
+          model,
+          input: buildInteractionsHistory(body.history, prompt),
+          system_instruction: systemPrompt,
+          stream: true,
+          store: false,
+          generation_config: { thinking_level },
+          ...(useWebSearch ? { tools: [{ type: 'google_search' }] } : {}),
+        },
+        { signal: abortController.signal },
+      );
+
+      const seenCitations = new Map<string, CitationItem>();
+      let usagePayload = formatInteractionUsage(null);
+
+      for await (const event of stream) {
+        if (event.event_type === 'step.delta') {
+          const delta = event.delta as { type?: string; text?: string; annotations?: unknown };
+          if (delta?.type === 'text' && typeof delta.text === 'string' && delta.text) {
+            writeEvent({ type: 'delta', text: delta.text });
+          } else if (delta?.type === 'text_annotation_delta' && delta.annotations) {
+            collectCitationsFromAnnotations(delta.annotations, seenCitations);
+          }
+        } else if (event.event_type === 'interaction.completed') {
+          const interactionObj = (event as { interaction?: { steps?: unknown; usage?: { total_input_tokens?: number; total_output_tokens?: number; total_tokens?: number } } }).interaction;
+          if (interactionObj?.steps) {
+            for (const c of extractCitationsFromSteps(interactionObj.steps)) {
+              if (!seenCitations.has(c.url)) seenCitations.set(c.url, c);
+            }
+          }
+          if (interactionObj?.usage) {
+            usagePayload = formatInteractionUsage(interactionObj.usage);
+          }
+        }
+      }
+
+      writeEvent({
+        type: 'done',
+        model,
+        citations: Array.from(seenCitations.values()),
+        usage: usagePayload,
+      });
+    } catch (err: unknown) {
+      if (!abortController.signal.aborted) {
+        const parsed = parseGeminiError(err, 'Gemini streaming failed');
+        writeEvent({ type: 'error', error: parsed.message, status: parsed.status });
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Gemini Interactions API Multi-turn Chat endpoint (stateless non-streaming)
+  // -------------------------------------------------------------------------
+  app.post('/api/ai/chat', async (req: Request, res: Response) => {
+    const uid = await requireAuthenticatedUser(req, res);
+    if (!uid) return;
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini server API key is not configured.',
+        code: 'ai_unconfigured',
+      });
+      return;
+    }
+
+    const body = req.body || {};
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 6000) : '';
+    const systemPrompt =
+      typeof body.systemPrompt === 'string'
+        ? body.systemPrompt.trim().slice(0, 2500)
+        : 'You are Arvdoul Creator Co-Pilot — concise, practical, high-signal, and helpful.';
+    const useWebSearch = Boolean(body.useWebSearch);
+
+    if (!prompt) {
+      res.status(400).json({ error: 'prompt is required' });
+      return;
+    }
+
+    try {
+      const { model, thinking_level } = resolveModelAndThinking(body.modelTier);
+      const interaction = await withGeminiRetry((signal) =>
+        ai.interactions.create(
+          {
+            model,
+            input: buildInteractionsHistory(body.history, prompt),
+            system_instruction: systemPrompt,
+            store: false,
+            generation_config: { thinking_level },
+            ...(useWebSearch ? { tools: [{ type: 'google_search' }] } : {}),
+          },
+          { signal },
+        ),
+      );
+
+      const content = (interaction.output_text || '').trim();
+      if (!content) {
+        res.status(502).json({ error: 'Model returned empty content' });
+        return;
+      }
+
+      res.json({
+        content,
+        model,
+        citations: extractCitationsFromSteps(interaction.steps),
+        usage: formatInteractionUsage(interaction.usage),
+        serverVerified: true,
+      });
+    } catch (err: unknown) {
+      const parsed = parseGeminiError(err, 'Gemini chat request failed');
+      res.status(parsed.status).json({ error: parsed.message });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Gemini Audio Transcription endpoint (gemini-3.5-transcribe on v1beta)
+  // -------------------------------------------------------------------------
+  app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
+    const uid = await requireAuthenticatedUser(req, res);
+    if (!uid) return;
+    const audioAi = getGeminiAudioClient();
+    if (!audioAi) {
       res.status(503).json({ error: 'Gemini server API key is not configured.' });
       return;
     }
@@ -486,25 +756,28 @@ async function startServer() {
           ? instruction.trim().slice(0, 500)
           : 'Transcribe this audio accurately and break it into short timed caption lines (one sentence or phrase per line). Return plain text lines.';
 
-      const response = await withGeminiRetry((abortSignal) =>
-        ai.models.generateContent({
-          model: 'gemini-3.5-transcribe',
-          contents: {
-            parts: [
+      const interaction = await withGeminiRetry((signal) =>
+        audioAi.interactions.create(
+          {
+            model: 'gemini-3.5-transcribe',
+            input: [
               {
-                inlineData: {
-                  mimeType: String(mimeType),
-                  data: audioBase64,
-                },
+                type: 'audio',
+                mime_type: String(mimeType),
+                data: audioBase64,
               },
-              { text: promptText },
+              {
+                type: 'text',
+                text: promptText,
+              },
             ],
+            store: false,
           },
-          config: { abortSignal },
-        }),
+          { signal },
+        ),
       );
 
-      const transcript = (response.text || '').trim();
+      const transcript = (interaction.output_text || '').trim();
       const lines = transcript
         .split(/\r?\n+/)
         .map((line) => line.trim())
@@ -530,13 +803,13 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------------------
-  // Gemini TTS Voiceover endpoint (gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts)
+  // Gemini TTS Voiceover endpoint (v1beta audioAi Interactions API)
   // -------------------------------------------------------------------------
   app.post('/api/ai/tts', async (req: Request, res: Response) => {
     const uid = await requireAuthenticatedUser(req, res);
     if (!uid) return;
-    const ai = getGeminiClient();
-    if (!ai) {
+    const audioAi = getGeminiAudioClient();
+    if (!audioAi) {
       res.status(503).json({ error: 'Gemini server API key is not configured.' });
       return;
     }
@@ -550,52 +823,58 @@ async function startServer() {
     } = req.body || {};
 
     try {
-      let response;
+      let interaction;
       if (multiSpeaker && Array.isArray(dialogue) && dialogue.length === 2) {
         const [first, second] = dialogue;
-        response = await withGeminiRetry((abortSignal) =>
-          ai.models.generateContent({
-            model: 'gemini-3.8-flash-tts',
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: String(first.text || '').slice(0, 1200),
-                    speechMetadata: {
-                      speaker: String(first.speaker || 'Host'),
-                      style: String(first.style || 'Enthusiastic studio host'),
-                    },
-                  },
-                  {
-                    text: String(second.text || '').slice(0, 1200),
-                    speechMetadata: {
-                      speaker: String(second.speaker || 'Guest'),
-                      style: String(second.style || 'Thoughtful co-host'),
-                    },
-                  },
-                ],
-              },
-            ],
-            config: {
-              abortSignal,
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                multiSpeakerVoiceConfig: {
-                  speakerVoiceConfigs: [
+        const firstSpeaker = String(first?.speaker || 'Host').trim().slice(0, 40) || 'Host';
+        const secondSpeaker = String(second?.speaker || 'Guest').trim().slice(0, 40) || 'Guest';
+        const firstText = String(first?.text || '').trim().slice(0, 1200);
+        const secondText = String(second?.text || '').trim().slice(0, 1200);
+        if (!firstText || !secondText) {
+          res.status(400).json({ error: 'Both dialogue lines are required for dual-speaker podcast audio.' });
+          return;
+        }
+        interaction = await withGeminiRetry((signal) =>
+          audioAi.interactions.create(
+            {
+              model: 'gemini-3.8-flash-tts',
+              input: [
+                {
+                  type: 'text',
+                  text: firstText,
+                  annotations: [
                     {
-                      speaker: String(first.speaker || 'Host'),
-                      voiceConfig: { prebuiltVoiceConfig: { voiceName: String(first.voice || 'Puck') } },
-                    },
-                    {
-                      speaker: String(second.speaker || 'Guest'),
-                      voiceConfig: { prebuiltVoiceConfig: { voiceName: String(second.voice || 'Kore') } },
+                      type: 'speech_metadata',
+                      speaker: firstSpeaker,
+                      style: String(first?.style || 'Enthusiastic studio host').slice(0, 160),
                     },
                   ],
                 },
+                {
+                  type: 'text',
+                  text: secondText,
+                  annotations: [
+                    {
+                      type: 'speech_metadata',
+                      speaker: secondSpeaker,
+                      style: String(second?.style || 'Thoughtful co-host').slice(0, 160),
+                    },
+                  ],
+                },
+              ],
+              response_format: { type: 'audio' },
+              generation_config: {
+                speech_config: {
+                  speakers: [
+                    { speaker: firstSpeaker, voice: String(first?.voice || 'Puck') },
+                    { speaker: secondSpeaker, voice: String(second?.voice || 'Kore') },
+                  ],
+                },
               },
+              store: false,
             },
-          }),
+            { signal },
+          ),
         );
       } else {
         const cleanText = typeof text === 'string' ? text.trim().slice(0, 2000) : '';
@@ -603,41 +882,46 @@ async function startServer() {
           res.status(400).json({ error: 'text is required for speech generation' });
           return;
         }
-        response = await withGeminiRetry((abortSignal) =>
-          ai.models.generateContent({
-            model: 'gemini-3.8-flash-lite-tts',
-            contents: [
-              {
-                role: 'user',
-                parts: [
+        interaction = await withGeminiRetry((signal) =>
+          audioAi.interactions.create(
+            {
+              model: 'gemini-3.8-flash-lite-tts',
+              input: [
+                {
+                  type: 'text',
+                  text: cleanText,
+                  annotations: [
+                    {
+                      type: 'speech_metadata',
+                      style: String(style).slice(0, 160),
+                    },
+                  ],
+                },
+              ],
+              response_format: { type: 'audio' },
+              generation_config: {
+                speech_config: [
                   {
-                    text: cleanText,
-                    speechMetadata: { style: String(style).slice(0, 160) },
+                    language: 'en-US',
+                    voice: String(voiceName),
                   },
                 ],
               },
-            ],
-            config: {
-              abortSignal,
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: String(voiceName) },
-                },
-              },
+              store: false,
             },
-          }),
+            { signal },
+          ),
         );
       }
 
-      const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      const base64Audio = inline?.data;
+      const audio = interaction.output_audio;
+      const base64Audio = audio?.data;
       if (!base64Audio) {
         res.status(502).json({ error: 'TTS model returned no audio data' });
         return;
       }
 
-      const mimeType = inline?.mimeType || 'audio/wav';
+      const mimeType = audio?.mime_type || 'audio/wav';
       res.json({
         audioDataUrl: `data:${mimeType};base64,${base64Audio}`,
         audioBase64: base64Audio,

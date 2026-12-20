@@ -197,6 +197,61 @@ function buildEdgeError(status, payload, functionName) {
   return err;
 }
 
+const EDGE_GATEWAY_CIRCUIT_KEY = 'arvdoul_edge_gateway_circuit_v1';
+const EDGE_GATEWAY_CIRCUIT_TTL_MS = 120_000;
+const _edgeGatewayCircuit = new Map();
+
+function readGatewayCircuit(fnName) {
+  const mem = _edgeGatewayCircuit.get(fnName);
+  if (mem && Date.now() < mem.expiresAt) return mem;
+  if (mem) _edgeGatewayCircuit.delete(fnName);
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(EDGE_GATEWAY_CIRCUIT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const entry = parsed?.[fnName];
+        if (entry && Date.now() < Number(entry.expiresAt || 0)) {
+          _edgeGatewayCircuit.set(fnName, entry);
+          return entry;
+        }
+      }
+    }
+  } catch { /* ignore storage restrictions */ }
+  return null;
+}
+
+function tripGatewayCircuit(fnName, status = 503) {
+  const isTestEnv = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
+  if (isTestEnv || !fnName) return;
+  const entry = { expiresAt: Date.now() + EDGE_GATEWAY_CIRCUIT_TTL_MS, status };
+  _edgeGatewayCircuit.set(fnName, entry);
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(EDGE_GATEWAY_CIRCUIT_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      parsed[fnName] = entry;
+      window.sessionStorage.setItem(EDGE_GATEWAY_CIRCUIT_KEY, JSON.stringify(parsed));
+    }
+  } catch { /* ignore storage restrictions */ }
+}
+
+function clearGatewayCircuit(fnName) {
+  _edgeGatewayCircuit.delete(fnName);
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(EDGE_GATEWAY_CIRCUIT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && fnName in parsed) {
+          delete parsed[fnName];
+          window.sessionStorage.setItem(EDGE_GATEWAY_CIRCUIT_KEY, JSON.stringify(parsed));
+        }
+      }
+    }
+  } catch { /* ignore */ }
+}
+
 export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {}) {
   const route = resolveEdgeRoute(functionName);
   const baseUrl = getSupabaseFunctionsBaseUrl();
@@ -206,6 +261,17 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     err.viaSupabaseEdge = true;
     throw err;
   }
+
+  const openCircuit = readGatewayCircuit(route.fn);
+  if (openCircuit) {
+    const err = new Error(`Edge gateway ${route.fn} temporarily bypassed`);
+    err.code = openCircuit.status === 404 ? 'functions/not-found' : 'functions/unavailable';
+    err.status = openCircuit.status || 503;
+    err.viaSupabaseEdge = true;
+    err.circuitOpen = true;
+    throw err;
+  }
+
   const endpoint = `${baseUrl}/${route.fn}${route.path}`;
   const token = options.token || await getCallerFirebaseIdToken(false);
   if (!token) {
@@ -217,7 +283,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
 
   const perform = async (bearer) => {
     const controller = new AbortController();
-    const timeoutMs = Math.max(1500, Number(options.timeoutMs || 10_000));
+    const timeoutMs = Math.max(1500, Number(options.timeoutMs || 5000));
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(endpoint, {
@@ -239,17 +305,32 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     }
   };
 
-  let { res, payload } = await perform(token);
-  if (res.status === 401 && !options.token) {
-    const refreshed = await getCallerFirebaseIdToken(true);
-    if (refreshed) {
-      ({ res, payload } = await perform(refreshed));
+  let res;
+  let payload;
+  try {
+    ({ res, payload } = await perform(token));
+    if (res.status === 401 && !options.token) {
+      const refreshed = await getCallerFirebaseIdToken(true);
+      if (refreshed) {
+        ({ res, payload } = await perform(refreshed));
+      }
     }
+  } catch (netErr) {
+    tripGatewayCircuit(route.fn, 503);
+    const err = new Error(netErr?.message || `Edge gateway ${route.fn} unreachable`);
+    err.code = 'functions/unavailable';
+    err.status = 503;
+    err.viaSupabaseEdge = true;
+    throw err;
   }
 
   if (!res.ok) {
+    if (res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504) {
+      tripGatewayCircuit(route.fn, res.status);
+    }
     throw buildEdgeError(res.status, payload, functionName);
   }
+  clearGatewayCircuit(route.fn);
   return payload;
 }
 

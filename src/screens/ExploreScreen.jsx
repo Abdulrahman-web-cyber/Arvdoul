@@ -56,6 +56,8 @@ import {
   brandRgba,
 } from "../design-system/tokens.js";
 import { cn } from "../lib/utils";
+import { readWarmSearch, writeWarmSearch } from "../utils/localContentCache.js";
+import { prefetchRoute } from "../utils/routePrefetcher.js";
 
 const EXPLORE_SCOPES = [
   { id: "all", label: "All Discovery", icon: Compass },
@@ -132,25 +134,42 @@ export default function ExploreScreen() {
   const { user } = useAuth();
   const { blurEnabled, motionEnabled, tier: materialTier } = useAdaptiveMaterial();
 
+  const viewerId = user?.uid || null;
+  const exploreCacheKey = "explore:hub_v1";
+  const initialWarmExplore = useMemo(
+    () => readWarmSearch(viewerId || "public", exploreCacheKey),
+    [viewerId]
+  );
+  const hasWarmExplore = Boolean(
+    initialWarmExplore &&
+      (initialWarmExplore.people?.length ||
+        initialWarmExplore.hashtags?.length ||
+        initialWarmExplore.sparks?.length ||
+        initialWarmExplore.communities?.length ||
+        initialWarmExplore.events?.length)
+  );
+
   const [scope, setScope] = useState("all");
   const [quickQuery, setQuickQuery] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!hasWarmExplore);
   const [refreshing, setRefreshing] = useState(false);
   const [fatalError, setFatalError] = useState(null);
 
-  const [people, setPeople] = useState([]);
-  const [hashtags, setHashtags] = useState([]);
-  const [sparks, setSparks] = useState([]);
-  const [communities, setCommunities] = useState([]);
-  const [events, setEvents] = useState([]);
+  const [people, setPeople] = useState(() => initialWarmExplore?.people || []);
+  const [hashtags, setHashtags] = useState(() => initialWarmExplore?.hashtags || []);
+  const [sparks, setSparks] = useState(() => initialWarmExplore?.sparks || []);
+  const [communities, setCommunities] = useState(() => initialWarmExplore?.communities || []);
+  const [events, setEvents] = useState(() => initialWarmExplore?.events || []);
 
   const [followStates, setFollowStates] = useState({});
   const followStatesRef = useRef({});
   const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
   const [vibeRingMap, setVibeRingMap] = useState(() => new Map());
   const loadSeqRef = useRef(0);
-
-  const viewerId = user?.uid || null;
+  const hasExploreContentRef = useRef(hasWarmExplore);
+  hasExploreContentRef.current = Boolean(
+    people.length || hashtags.length || sparks.length || communities.length || events.length
+  );
 
   const hydratePeopleMeta = useCallback(async (items, activeViewerId) => {
     const ids = items
@@ -204,7 +223,7 @@ export default function ExploreScreen() {
   const loadDiscovery = useCallback(async ({ force = false } = {}) => {
     const seq = ++loadSeqRef.current;
     if (force) setRefreshing(true);
-    else setLoading(true);
+    else if (!hasExploreContentRef.current) setLoading(true);
     setFatalError(null);
 
     const [
@@ -243,45 +262,98 @@ export default function ExploreScreen() {
     if (seq !== loadSeqRef.current) return;
 
     let succeededCount = 0;
+    let nextPeople = null;
+    let nextTags = null;
+    let nextSparks = null;
+    let nextCommunities = null;
+    let nextEvents = null;
 
     if (peopleRes.status === "fulfilled" && peopleRes.value?.success !== false) {
       succeededCount += 1;
       const items = (peopleRes.value?.items || [])
         .filter((u) => (u?.id || u?.uid) && (u?.id || u?.uid) !== viewerId)
         .slice(0, 16);
+      nextPeople = items;
       setPeople(items);
       hydratePeopleMeta(items, viewerId);
     }
 
     if (tagsRes.status === "fulfilled" && Array.isArray(tagsRes.value?.facetValues)) {
       succeededCount += 1;
-      setHashtags(
-        tagsRes.value.facetValues
-          .map((tag) => ({
-            tag: String(tag.value || tag.hashtag || tag.label || tag.name || "").replace(/^#/, "").trim(),
-            count: Number(tag.count ?? tag.postCount ?? 0),
-          }))
-          .filter((t) => Boolean(t.tag))
-          .slice(0, 12)
-      );
+      nextTags = tagsRes.value.facetValues
+        .map((tag) => ({
+          tag: String(tag.value || tag.hashtag || tag.label || tag.name || "").replace(/^#/, "").trim(),
+          count: Number(tag.count ?? tag.postCount ?? 0),
+        }))
+        .filter((t) => Boolean(t.tag))
+        .slice(0, 12);
+      setHashtags(nextTags);
     }
 
     if (sparksRes.status === "fulfilled" && Array.isArray(sparksRes.value?.feed)) {
       succeededCount += 1;
-      setSparks(sparksRes.value.feed.slice(0, 8));
+      nextSparks = sparksRes.value.feed.slice(0, 8);
+      setSparks(nextSparks);
     }
 
     if (communitiesRes.status === "fulfilled" && Array.isArray(communitiesRes.value?.communities)) {
       succeededCount += 1;
-      setCommunities(communitiesRes.value.communities.slice(0, 8));
+      nextCommunities = communitiesRes.value.communities.slice(0, 8);
+      setCommunities(nextCommunities);
     }
 
     if (eventsRes.status === "fulfilled" && Array.isArray(eventsRes.value?.events)) {
       succeededCount += 1;
-      setEvents(eventsRes.value.events.slice(0, 8));
+      nextEvents = eventsRes.value.events.slice(0, 8);
+      setEvents(nextEvents);
     }
 
-    if (succeededCount === 0) {
+    if (succeededCount > 0) {
+      writeWarmSearch(viewerId || "public", exploreCacheKey, {
+        people: (nextPeople || []).map((p) => ({
+          id: p.id || p.uid,
+          type: p.type || "user",
+          raw: p.raw ? {
+            id: p.raw.id || p.raw.objectID,
+            displayName: p.raw.displayName,
+            name: p.raw.name,
+            username: p.raw.username,
+            photoURL: p.raw.photoURL,
+            isVerified: p.raw.isVerified,
+            followerCount: p.raw.followerCount ?? p.raw.followers,
+            location: p.raw.location,
+            bio: typeof p.raw.bio === "string" ? p.raw.bio.slice(0, 140) : undefined,
+          } : undefined,
+        })),
+        hashtags: nextTags || [],
+        sparks: (nextSparks || []).map((v) => ({
+          id: v.id || v.videoId,
+          title: v.title,
+          caption: v.caption,
+          thumbnailUrl: formatVideoThumb(v),
+          authorName: v.creator?.displayName || v.authorName,
+          views: v.stats?.views ?? v.views ?? 0,
+          likes: v.stats?.likes ?? v.likes ?? 0,
+        })),
+        communities: (nextCommunities || []).map((c) => ({
+          id: c.id,
+          name: c.name,
+          description: typeof c.description === "string" ? c.description.slice(0, 120) : undefined,
+          avatarUrl: c.avatarUrl || c.coverImage || c.bannerUrl || null,
+          memberCount: c.stats?.memberCount ?? c.memberCount ?? 0,
+          category: c.category,
+        })),
+        events: (nextEvents || []).map((ev) => ({
+          id: ev.id,
+          title: ev.title,
+          isOnline: ev.isOnline,
+          location: typeof ev.location === "string" ? ev.location : ev.location?.displayName,
+          attendeeCount: ev.stats?.attendeeCount ?? ev.attendeeCount ?? 0,
+          startDate: typeof ev.startDate === "string" || typeof ev.startDate === "number" ? ev.startDate : undefined,
+        })),
+        savedAt: Date.now(),
+      });
+    } else {
       setFatalError("Could not load global discovery feeds right now.");
     }
 
@@ -290,8 +362,17 @@ export default function ExploreScreen() {
   }, [viewerId, hydratePeopleMeta]);
 
   useEffect(() => {
+    if (initialWarmExplore?.people?.length) {
+      hydratePeopleMeta(initialWarmExplore.people, viewerId);
+    }
     loadDiscovery({ force: false });
-  }, [loadDiscovery]);
+    const t = setTimeout(() => {
+      prefetchRoute("/search");
+      prefetchRoute("/profile/view");
+      prefetchRoute("/sparks");
+    }, 200);
+    return () => clearTimeout(t);
+  }, [loadDiscovery, initialWarmExplore, hydratePeopleMeta, viewerId]);
 
   const applyFollowTransition = useCallback((targetId, rawNextState, isFollowerFlag) => {
     if (!targetId) return;
@@ -631,6 +712,8 @@ export default function ExploreScreen() {
                           key={pid}
                           role="button"
                           tabIndex={0}
+                          onMouseEnter={() => prefetchRoute(`/profile/${pid}`)}
+                          onTouchStart={() => prefetchRoute(`/profile/${pid}`)}
                           onClick={(e) => {
                             if (e.target instanceof Element && e.target.closest("button, a")) return;
                             navigate(`/profile/${pid}`);

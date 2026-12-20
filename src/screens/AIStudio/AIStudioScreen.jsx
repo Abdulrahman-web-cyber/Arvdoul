@@ -23,6 +23,12 @@ import {
   Upload,
   Download,
   Sliders,
+  MessageSquare,
+  Send,
+  Square,
+  RotateCcw,
+  ExternalLink,
+  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
@@ -31,6 +37,7 @@ import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { cn } from '../../lib/utils';
 
 const TABS = [
+  { id: 'copilot', label: 'AI Co-Pilot', icon: MessageSquare },
   { id: 'captions', label: 'Captions & Hooks', icon: Flame },
   { id: 'scripts', label: 'Reel Scriptwriter', icon: Video },
   { id: 'voiceover', label: 'Voiceover & Transcribe', icon: Mic },
@@ -61,9 +68,17 @@ export default function AIStudioScreen() {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [activeTab, setActiveTab] = useState('captions');
+  const [activeTab, setActiveTab] = useState('copilot');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Co-Pilot Streaming Chat State
+  const [copilotMessages, setCopilotMessages] = useState([]);
+  const [copilotInput, setCopilotInput] = useState('');
+  const [copilotStreaming, setCopilotStreaming] = useState(false);
+  const [copilotWebSearch, setCopilotWebSearch] = useState(true);
+  const [copilotTier, setCopilotTier] = useState('balanced');
+  const copilotAbortRef = useRef(null);
 
   // Captions State
   const [captionTopic, setCaptionTopic] = useState('How I scaled my creator workflow with AI');
@@ -77,9 +92,16 @@ export default function AIStudioScreen() {
   const [generatedScript, setGeneratedScript] = useState(null);
 
   // Voiceover & Transcription State
+  const [voiceMode, setVoiceMode] = useState('single');
   const [voiceText, setVoiceText] = useState('Welcome to Arvdoul — turn your raw ideas into studio-grade stories in minutes.');
   const [voiceName, setVoiceName] = useState('Kore');
   const [voiceStyle, setVoiceStyle] = useState('confident, clear, engaging studio narration');
+  const [hostSpeaker, setHostSpeaker] = useState('Host');
+  const [hostVoice, setHostVoice] = useState('Puck');
+  const [hostLine, setHostLine] = useState('Welcome back to Arvdoul Creators! Today we are breaking down how top channels grow faster.');
+  const [guestSpeaker, setGuestSpeaker] = useState('Guest');
+  const [guestVoice, setGuestVoice] = useState('Kore');
+  const [guestLine, setGuestLine] = useState('That is right — consistency and tight storytelling in the first three seconds make all the difference.');
   const [generatedVoiceover, setGeneratedVoiceover] = useState(null);
   const [transcriptResult, setTranscriptResult] = useState(null);
   const transcribeInputRef = useRef(null);
@@ -108,6 +130,64 @@ export default function AIStudioScreen() {
     setCopied(true);
     toast.success('Copied to clipboard');
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  // 0. Streaming AI Co-Pilot
+  const handleSendCopilot = async (overridePrompt) => {
+    const prompt = (typeof overridePrompt === 'string' ? overridePrompt : copilotInput).trim();
+    if (!prompt || copilotStreaming) return;
+    setAiError(null);
+    setCopilotInput('');
+    const priorHistory = copilotMessages.map((m) => ({ role: m.role, text: m.text }));
+    const assistantId = `msg_${Date.now()}_model`;
+    setCopilotMessages((prev) => [
+      ...prev,
+      { id: `msg_${Date.now()}_user`, role: 'user', text: prompt },
+      { id: assistantId, role: 'model', text: '', citations: [], streaming: true },
+    ]);
+    setCopilotStreaming(true);
+    const controller = new AbortController();
+    copilotAbortRef.current = controller;
+    try {
+      const res = await aiStudioService.streamChatCoPilot({
+        prompt,
+        history: priorHistory,
+        modelTier: copilotTier,
+        useWebSearch: copilotWebSearch,
+        signal: controller.signal,
+        onDelta: (chunk) => {
+          setCopilotMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, text: (m.text || '') + chunk } : m))
+          );
+        },
+      });
+      setCopilotMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? {
+                ...m,
+                text: res?.text || m.text || 'No response received.',
+                citations: res?.citations || [],
+                model: res?.model || null,
+                streaming: false,
+              }
+            : m
+        )
+      );
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        setCopilotMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m))
+        );
+      } else {
+        setAiError(err?.message || AI_UNAVAILABLE_MSG);
+        setCopilotMessages((prev) => prev.filter((m) => m.id !== assistantId || Boolean(m.text)));
+        toast.error(err?.message || 'AI gateway unavailable — Co-Pilot request failed');
+      }
+    } finally {
+      copilotAbortRef.current = null;
+      setCopilotStreaming(false);
+    }
   };
 
   // 1. Generate Caption
@@ -163,16 +243,27 @@ export default function AIStudioScreen() {
     }
   };
 
-  // 3. Voiceover TTS
+  // 3. Voiceover TTS (Single or Dual-Speaker Podcast)
   const handleGenerateVoiceover = async () => {
     setLoading(true);
     setAiError(null);
     try {
-      const res = await aiStudioService.generateVoiceover({
-        text: voiceText,
-        voiceName,
-        style: voiceStyle,
-      });
+      const isDuo = voiceMode === 'duo';
+      const res = await aiStudioService.generateVoiceover(
+        isDuo
+          ? {
+              multiSpeaker: true,
+              dialogue: [
+                { speaker: hostSpeaker || 'Host', voice: hostVoice, style: 'Enthusiastic studio host', text: hostLine },
+                { speaker: guestSpeaker || 'Guest', voice: guestVoice, style: 'Thoughtful co-host', text: guestLine },
+              ],
+            }
+          : {
+              text: voiceText,
+              voiceName,
+              style: voiceStyle,
+            }
+      );
       if (!res) {
         setAiError(AI_UNAVAILABLE_MSG);
         setGeneratedVoiceover(null);
@@ -180,7 +271,7 @@ export default function AIStudioScreen() {
         return;
       }
       setGeneratedVoiceover(res);
-      toast.success('Studio voiceover ready');
+      toast.success(isDuo ? 'Podcast duo audio ready' : 'Studio voiceover ready');
     } catch (err) {
       setAiError(err?.message || 'Voiceover synthesis failed');
       setGeneratedVoiceover(null);
@@ -380,6 +471,204 @@ export default function AIStudioScreen() {
 
       {/* Main Content Area */}
       <AnimatePresence mode="wait">
+        {/* TAB 0: STREAMING AI CO-PILOT */}
+        {activeTab === 'copilot' && (
+          <motion.div
+            key="copilot"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.16 }}
+            className={cn('rounded-2xl border p-5 sm:p-6 space-y-4', cardSurface)}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-white/10">
+              <div className="flex items-center gap-2 font-semibold text-base">
+                <Sparkles className="w-4 h-4 text-arvdoul-purple" />
+                <span>Live Creator Co-Pilot</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCopilotWebSearch((v) => !v)}
+                  className={cn(
+                    'min-h-[36px] px-3 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer',
+                    copilotWebSearch
+                      ? 'border-arvdoul-purple bg-arvdoul-purple/15 text-arvdoul-purple dark:text-white'
+                      : isDark
+                        ? 'border-white/10 bg-[#03071B] text-slate-400'
+                        : 'border-slate-200 bg-slate-50 text-slate-600'
+                  )}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Web Search {copilotWebSearch ? 'On' : 'Off'}</span>
+                </button>
+                <select
+                  aria-label="Co-Pilot speed tier"
+                  value={copilotTier}
+                  onChange={(e) => setCopilotTier(e.target.value)}
+                  className={cn('min-h-[36px] px-2.5 rounded-lg text-xs font-semibold border outline-none', inputSurface)}
+                >
+                  <option value="fast">Fast (Helium)</option>
+                  <option value="balanced">Balanced (Hydrogen)</option>
+                </select>
+                {copilotMessages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      copilotAbortRef.current?.abort();
+                      setCopilotMessages([]);
+                    }}
+                    className={cn(
+                      'min-h-[36px] px-2.5 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer',
+                      isDark ? 'border-white/10 text-slate-300 hover:bg-white/5' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    )}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {copilotMessages.length === 0 ? (
+              <div className={cn('rounded-xl border border-dashed p-6 space-y-4', isDark ? 'border-white/10' : 'border-slate-300')}>
+                <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+                  Brainstorm post angles, research live trends with citations, or outline a series.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    'Give me 3 fresh tech creator post angles trending this week',
+                    'Turn a product launch story into a 5-part carousel outline',
+                    'Help me write a concise bio for a filmmaker and photographer',
+                  ].map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      onClick={() => handleSendCopilot(starter)}
+                      className={cn(
+                        'px-3 py-2 rounded-xl text-xs font-medium border text-left transition-colors cursor-pointer',
+                        isDark ? 'border-white/10 bg-[#03071B] text-slate-300 hover:border-arvdoul-purple' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-arvdoul-purple'
+                      )}
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                {copilotMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={cn(
+                      'p-4 rounded-xl border space-y-2.5',
+                      msg.role === 'user'
+                        ? isDark
+                          ? 'bg-arvdoul-purple/15 border-arvdoul-purple/30 ml-8'
+                          : 'bg-indigo-50 border-indigo-200 ml-8'
+                        : cn(inputSurface, 'mr-4')
+                    )}
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <span>{msg.role === 'user' ? 'You' : msg.model || 'Co-Pilot'}</span>
+                      {msg.role === 'model' && !msg.streaming && msg.text && (
+                        <div className="flex items-center gap-2 normal-case tracking-normal">
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(msg.text)}
+                            className="text-arvdoul-purple hover:underline font-semibold cursor-pointer"
+                          >
+                            Copy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate('/create-post', {
+                                state: { prefillContent: msg.text, prefillType: 'text' },
+                              })
+                            }
+                            className="text-arvdoul-blue hover:underline font-semibold cursor-pointer"
+                          >
+                            Use in Post
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-sm whitespace-pre-line leading-relaxed">
+                      {msg.text || (msg.streaming ? 'Thinking...' : '')}
+                    </p>
+                    {Array.isArray(msg.citations) && msg.citations.length > 0 && (
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap gap-1.5">
+                        {msg.citations.map((cite) => (
+                          <a
+                            key={cite.url}
+                            href={cite.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={cn(
+                              'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border hover:underline',
+                              isDark ? 'border-white/10 bg-white/5 text-sky-300' : 'border-slate-200 bg-white text-sky-700'
+                            )}
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span className="truncate max-w-[200px]">{cite.title || cite.url}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSendCopilot();
+              }}
+              className="flex items-end gap-2 pt-2"
+            >
+              <textarea
+                aria-label="Ask AI Co-Pilot"
+                rows={2}
+                value={copilotInput}
+                onChange={(e) => setCopilotInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendCopilot();
+                  }
+                }}
+                placeholder="Ask Co-Pilot to brainstorm, research, or draft..."
+                className={cn(
+                  'flex-1 p-3 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none resize-none',
+                  inputSurface
+                )}
+              />
+              {copilotStreaming ? (
+                <button
+                  type="button"
+                  onClick={() => copilotAbortRef.current?.abort()}
+                  aria-label="Stop streaming"
+                  className="min-h-[44px] px-4 rounded-xl bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!copilotInput.trim()}
+                  className="min-h-[44px] px-4 rounded-xl bg-arvdoul-gradient text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Ask</span>
+                </button>
+              )}
+            </form>
+          </motion.div>
+        )}
+
         {/* TAB 1: CAPTIONS & VIRAL HOOKS */}
         {activeTab === 'captions' && (
           <motion.div
@@ -657,64 +946,160 @@ export default function AIStudioScreen() {
           >
             {/* Text-to-Speech Synthesis */}
             <div className={cn('lg:col-span-7 p-6 rounded-2xl border space-y-4', cardSurface)}>
-              <div className="flex items-center gap-2 font-semibold text-base">
-                <Volume2 className="w-4 h-4 text-arvdoul-purple" />
-                Studio Voiceover Synthesis
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                  Voiceover Script
-                </label>
-                <textarea
-                  aria-label="Voiceover Script"
-                  value={voiceText}
-                  onChange={(e) => setVoiceText(e.target.value)}
-                  rows={4}
-                  className={cn(
-                    'w-full p-3.5 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none resize-none',
-                    inputSurface
-                  )}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                    Voice Talent
-                  </label>
-                  <select
-                    aria-label="Voice Talent"
-                    value={voiceName}
-                    onChange={(e) => setVoiceName(e.target.value)}
-                    className={cn('w-full p-3 rounded-xl text-sm border outline-none', inputSurface)}
-                  >
-                    {TTS_VOICES.map((v) => (
-                      <option key={v.id} value={v.id}>{v.label}</option>
-                    ))}
-                  </select>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold text-base">
+                  <Volume2 className="w-4 h-4 text-arvdoul-purple" />
+                  Studio Voiceover Synthesis
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                    Delivery Style
-                  </label>
-                  <input
-                    aria-label="Delivery Style"
-                    type="text"
-                    value={voiceStyle}
-                    onChange={(e) => setVoiceStyle(e.target.value)}
-                    className={cn('w-full p-3 rounded-xl text-sm border outline-none', inputSurface)}
+                <div className="flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setVoiceMode('single')}
+                    className={cn(
+                      'px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors',
+                      voiceMode === 'single' ? 'bg-arvdoul-gradient text-white' : 'text-slate-500 dark:text-slate-400'
+                    )}
+                  >
+                    Single Voice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceMode('duo')}
+                    className={cn(
+                      'px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors',
+                      voiceMode === 'duo' ? 'bg-arvdoul-gradient text-white' : 'text-slate-500 dark:text-slate-400'
+                    )}
+                  >
+                    <Users className="w-3 h-3" /> Podcast Duo
+                  </button>
+                </div>
+              </div>
+
+              {voiceMode === 'duo' ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 1 Name</label>
+                      <input
+                        type="text"
+                        aria-label="Speaker 1 name"
+                        value={hostSpeaker}
+                        onChange={(e) => setHostSpeaker(e.target.value)}
+                        className={cn('w-full p-2.5 rounded-xl text-sm border outline-none', inputSurface)}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 1 Voice</label>
+                      <select
+                        aria-label="Speaker 1 voice"
+                        value={hostVoice}
+                        onChange={(e) => setHostVoice(e.target.value)}
+                        className={cn('w-full p-2.5 rounded-xl text-sm border outline-none', inputSurface)}
+                      >
+                        {TTS_VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <textarea
+                    aria-label="Speaker 1 dialogue"
+                    value={hostLine}
+                    onChange={(e) => setHostLine(e.target.value)}
+                    rows={2}
+                    className={cn('w-full p-3 rounded-xl text-sm border outline-none resize-none', inputSurface)}
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 2 Name</label>
+                      <input
+                        type="text"
+                        aria-label="Speaker 2 name"
+                        value={guestSpeaker}
+                        onChange={(e) => setGuestSpeaker(e.target.value)}
+                        className={cn('w-full p-2.5 rounded-xl text-sm border outline-none', inputSurface)}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 2 Voice</label>
+                      <select
+                        aria-label="Speaker 2 voice"
+                        value={guestVoice}
+                        onChange={(e) => setGuestVoice(e.target.value)}
+                        className={cn('w-full p-2.5 rounded-xl text-sm border outline-none', inputSurface)}
+                      >
+                        {TTS_VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <textarea
+                    aria-label="Speaker 2 dialogue"
+                    value={guestLine}
+                    onChange={(e) => setGuestLine(e.target.value)}
+                    rows={2}
+                    className={cn('w-full p-3 rounded-xl text-sm border outline-none resize-none', inputSurface)}
                   />
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                      Voiceover Script
+                    </label>
+                    <textarea
+                      aria-label="Voiceover Script"
+                      value={voiceText}
+                      onChange={(e) => setVoiceText(e.target.value)}
+                      rows={4}
+                      className={cn(
+                        'w-full p-3.5 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none resize-none',
+                        inputSurface
+                      )}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                        Voice Talent
+                      </label>
+                      <select
+                        aria-label="Voice Talent"
+                        value={voiceName}
+                        onChange={(e) => setVoiceName(e.target.value)}
+                        className={cn('w-full p-3 rounded-xl text-sm border outline-none', inputSurface)}
+                      >
+                        {TTS_VOICES.map((v) => (
+                          <option key={v.id} value={v.id}>{v.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                        Delivery Style
+                      </label>
+                      <input
+                        aria-label="Delivery Style"
+                        type="text"
+                        value={voiceStyle}
+                        onChange={(e) => setVoiceStyle(e.target.value)}
+                        className={cn('w-full p-3 rounded-xl text-sm border outline-none', inputSurface)}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <button
                 type="button"
                 onClick={handleGenerateVoiceover}
-                disabled={loading || !voiceText.trim()}
+                disabled={
+                  loading ||
+                  (voiceMode === 'duo'
+                    ? !hostLine.trim() || !guestLine.trim()
+                    : !voiceText.trim())
+                }
                 className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-50 cursor-pointer"
               >
-                {loading ? <LoadingSpinner size="sm" /> : <><Mic className="w-4 h-4" /> Synthesize Voiceover</>}
+                {loading ? <LoadingSpinner size="sm" /> : <><Mic className="w-4 h-4" /> {voiceMode === 'duo' ? 'Synthesize Podcast Duo' : 'Synthesize Voiceover'}</>}
               </button>
 
               {generatedVoiceover && (

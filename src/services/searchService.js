@@ -147,7 +147,7 @@ const SEARCH_CONFIG = {
     // A legacy account may sit far past the first directory page. Scan a few
     // bounded pages only when the indexed queries found nothing, so a name
     // search still reaches users whose denormalised fields were never written.
-    DIRECTORY_SCAN_MAX_PAGES: 3,
+    DIRECTORY_SCAN_MAX_PAGES: 5,
   },
 
   PERSONALIZATION: {
@@ -1350,7 +1350,7 @@ class UltimateSearchService {
           const raw = typeof d.data === 'function' ? d.data() : {};
           const scope = raw?.privacy?.profileInfo || 'EVERYONE';
           const isPublic = d.id === viewerId || ['everyone', 'public'].includes(String(scope).toLowerCase());
-          const hasInline = Boolean(raw.country || raw.state || raw.city || raw.location || raw.bio);
+          const hasInline = Boolean(raw.location || raw.state || raw.city);
           if (!isPublic || hasInline) continue;
           const cachedInfo = this.profileInfoCache.get(d.id);
           if (cachedInfo && nowMs - cachedInfo.ts < PROFILE_INFO_TTL_MS) {
@@ -1490,7 +1490,7 @@ class UltimateSearchService {
         const raw = typeof d.data === 'function' ? d.data() : {};
         const scope = raw?.privacy?.profileInfo || 'EVERYONE';
         const isPublic = d.id === viewerId || ['everyone', 'public'].includes(String(scope).toLowerCase());
-        const hasInline = Boolean(raw.country || raw.state || raw.city || raw.location || raw.bio);
+        const hasInline = Boolean(raw.location || raw.state || raw.city);
         if (!isPublic || hasInline) continue;
         const cachedInfo = this.profileInfoCache.get(d.id);
         if (cachedInfo && nowMs - cachedInfo.ts < PROFILE_INFO_TTL_MS) {

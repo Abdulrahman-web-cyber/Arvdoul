@@ -1,7 +1,7 @@
 // src/screens/PostDetails.jsx
 
 import { logger as __log } from '../utils/Logger.js';
-import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, useMotionValue } from 'framer-motion';
 import { toast } from 'sonner';

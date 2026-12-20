@@ -20,6 +20,7 @@ const ROUTE_LOADERS = [
   { key: 'sparks', match: (p) => p === '/sparks' || p.startsWith('/videos'), load: () => import('../screens/VideosScreen.jsx') },
   { key: 'reels', match: (p) => p.startsWith('/reels'), load: () => import('../screens/ReelsScreen.jsx') },
   { key: 'messages', match: (p) => p === '/messages', load: () => import('../screens/MessagingScreen.jsx') },
+  { key: 'new-conversation', match: (p) => p === '/messages/new', load: () => import('../screens/NewConversationScreen.jsx') },
   { key: 'chat', match: (p) => p.startsWith('/messages/') || p.startsWith('/chat'), load: () => import('../screens/ChatScreen.jsx') },
   { key: 'create-story', match: (p) => p.startsWith('/create-story'), load: () => import('../screens/CreateStory.jsx') },
   { key: 'vibes', match: (p) => p.startsWith('/vibes') || p.startsWith('/stories'), load: () => import('../screens/StoriesScreen.jsx') },
@@ -145,8 +146,8 @@ export const prefetchRoutesIdle = (importFns = []) => {
 let backgroundPrefetchStarted = false;
 
 /**
- * Initiates adaptive background prefetching of the primary app shell and a
- * minimal idle set of top-level navigation tabs without competing with boot IO.
+ * Initiates adaptive background prefetching of the primary app shell and
+ * high-frequency secondary destinations without competing with boot IO.
  */
 export const initAppBackgroundPrefetch = () => {
   if (typeof window === 'undefined' || backgroundPrefetchStarted) return;
@@ -161,8 +162,16 @@ export const initAppBackgroundPrefetch = () => {
     return;
   }
 
-  // Secondary idle warm: only high-frequency top-level tabs, deferred after first paint settles.
-  const loadPrimaryTabsIdle = () => {
+  const scheduleIdle = (fn, timeoutMs) => {
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(fn, { timeout: timeoutMs });
+    } else {
+      setTimeout(fn, Math.min(timeoutMs, 2200));
+    }
+  };
+
+  // Wave 2: Primary navigation tabs
+  scheduleIdle(() => {
     if (isConstrainedEnvironment()) return;
     prefetchRoutesIdle([
       () => import('../screens/VideosScreen.jsx'),
@@ -170,13 +179,22 @@ export const initAppBackgroundPrefetch = () => {
       () => import('../screens/NotificationsScreen.jsx'),
       () => import('../screens/Profile/ProfileMyScreen.jsx'),
     ]);
-  };
 
-  if ('requestIdleCallback' in window) {
-    window.requestIdleCallback(loadPrimaryTabsIdle, { timeout: 3000 });
-  } else {
-    setTimeout(loadPrimaryTabsIdle, 2500);
-  }
+    // Wave 3: High-traffic discovery, detail & messaging subroutes so tapping feels instant
+    scheduleIdle(() => {
+      if (isConstrainedEnvironment()) return;
+      prefetchRoutesIdle([
+        () => import('../screens/SearchScreen.jsx'),
+        () => import('../screens/ExploreScreen.jsx'),
+        () => import('../screens/PostDetails.jsx'),
+        () => import('../screens/NewConversationScreen.jsx'),
+        () => import('../screens/ChatScreen.jsx'),
+        () => import('../screens/Profile/ProfileScreen.jsx'),
+        () => import('../screens/SavedScreen.jsx'),
+        () => import('../screens/AIStudio/AIStudioScreen.jsx'),
+      ]);
+    }, 3500);
+  }, 1800);
 };
 
 export default initAppBackgroundPrefetch;
