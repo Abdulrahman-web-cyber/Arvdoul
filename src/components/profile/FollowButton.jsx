@@ -78,96 +78,63 @@ const FollowButton = memo(({
     }
   }, [loading, requested, onCancelRequest, isFollowing, onFollow, onUnfollow]);
   
-  // Loading state
-  if (loading) {
-    return (
-      <button
-        type="button"
-        disabled
-        onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
-        className={cn(
-          'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
-          'transition-all duration-200',
-          sizeClasses[size],
-          isFollowing 
-            ? 'text-white' 
-            : theme === 'dark'
-              ? 'bg-white/[0.06] text-slate-300 border border-white/10 backdrop-blur-md'
-              : 'bg-gray-100 text-gray-600 border border-gray-300',
-          'opacity-70 cursor-not-allowed'
-        )}
-        style={isFollowing ? { background: buttonGradient } : undefined}
-        aria-busy="true"
-        aria-label="Loading"
-      >
-        <Loader2 className={cn(iconSizes[size], 'animate-spin')} aria-hidden="true" />
-      </button>
-    );
-  }
-  
-  // Requested state (pending private-account follow request)
-  if (requested) {
-    return (
-      <button
-        type="button"
-        onClick={handleClick}
-        className={cn(
-          'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
-          'transition-all duration-200 active:scale-95',
-          sizeClasses[size],
-          theme === 'dark'
-            ? 'bg-white/[0.06] text-white/85 border border-white/15 hover:bg-white/[0.10] backdrop-blur-md'
-            : 'bg-slate-100 text-slate-600 border border-slate-300 hover:bg-slate-200'
-        )}
-        aria-label="Requested - Click to withdraw request"
-      >
-        <Clock className={iconSizes[size]} aria-hidden="true" />
-        <span>Requested</span>
-      </button>
-    );
-  }
-
-  // Following state
-  if (isFollowing) {
-    return (
-      <button
-        type="button"
-        onClick={handleClick}
-        className={cn(
-          'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
-          'transition-all duration-200',
-          sizeClasses[size],
-          'text-white',
-          'hover:scale-105 active:scale-95',
-          'shadow-lg hover:shadow-xl'
-        )}
-        style={{ background: buttonGradient, boxShadow: glowEffect }}
-        aria-label="Following - Click to unfollow"
-      >
-        <UserMinus className={iconSizes[size]} aria-hidden="true" />
-        <span>Following</span>
-      </button>
-    );
-  }
-  
-  // Not following state
+  const actionState = requested ? 'requested' : isFollowing ? 'following' : 'not_following';
   const followLabel = isFollower ? 'Follow Back' : 'Follow';
+  const label =
+    actionState === 'requested'
+      ? 'Requested'
+      : actionState === 'following'
+      ? 'Following'
+      : followLabel;
+  const ariaLabel =
+    actionState === 'requested'
+      ? 'Requested - Click to withdraw request'
+      : actionState === 'following'
+      ? 'Following - Click to unfollow'
+      : followLabel;
+
+  const isBrandFilled = actionState === 'following' || actionState === 'not_following';
+  const Icon =
+    actionState === 'requested'
+      ? Clock
+      : actionState === 'following'
+      ? UserMinus
+      : UserPlus;
+
   return (
     <button
       type="button"
       onClick={handleClick}
       className={cn(
         'flex items-center justify-center rounded-xl font-semibold touch-manipulation',
-        'text-white transition-all duration-200',
+        'transition-all duration-200 active:scale-95',
         sizeClasses[size],
-        'hover:scale-105 active:scale-95',
-        'shadow-lg hover:shadow-xl'
+        isBrandFilled
+          ? cn('text-white shadow-lg', loading ? 'opacity-90 cursor-wait' : 'hover:scale-105 hover:shadow-xl')
+          : cn(
+              loading ? 'opacity-90 cursor-wait' : '',
+              theme === 'dark'
+                ? 'bg-white/[0.06] text-white/85 border border-white/15 hover:bg-white/[0.10] backdrop-blur-md'
+                : 'bg-slate-100 text-slate-600 border border-slate-300 hover:bg-slate-200'
+            )
       )}
-      style={{ background: buttonGradient }}
-      aria-label={followLabel}
+      style={
+        isBrandFilled
+          ? {
+              background: buttonGradient,
+              ...(actionState === 'following' ? { boxShadow: glowEffect } : null),
+            }
+          : undefined
+      }
+      aria-busy={loading ? 'true' : undefined}
+      aria-label={ariaLabel}
     >
-      <UserPlus className={iconSizes[size]} aria-hidden="true" />
-      <span>{followLabel}</span>
+      {loading ? (
+        <Loader2 className={cn(iconSizes[size], 'animate-spin')} aria-hidden="true" />
+      ) : (
+        <Icon className={iconSizes[size]} aria-hidden="true" />
+      )}
+      <span>{label}</span>
     </button>
   );
 });

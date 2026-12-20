@@ -1073,8 +1073,10 @@ class ProfessionalUserService {
         username = await this.generateUniqueUsername(username);
       }
     } else {
+      const isRelay = /@privaterelay\.appleid\.com$/i.test(String(profileData.email || ''));
+      const safeEmailLocal = !isRelay ? profileData.email?.split('@')[0] : '';
       const base = profileData.displayName?.toLowerCase().replace(/[^a-z0-9]/g, '') ||
-                   profileData.email?.split('@')[0]?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user';
+                   safeEmailLocal?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'citizen';
       username = await this.generateUniqueUsername(base);
     }
 

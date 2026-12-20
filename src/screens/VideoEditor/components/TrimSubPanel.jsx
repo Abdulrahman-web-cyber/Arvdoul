@@ -33,7 +33,7 @@ export default function TrimSubPanel({
   const snapMenuRef = React.useRef(null);
   const hasClip = Boolean(selectedClip);
   const isLocked = Boolean(selectedClip?.locked);
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
 
   React.useEffect(() => {
     if (!showSnapMenu) return;
@@ -128,11 +128,11 @@ export default function TrimSubPanel({
             onClick={() => onSelectSubAction?.('trim')}
             className={`min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${focusRing} ${
               activeSubAction === 'trim'
-                ? 'bg-arvdoul-purple-500/20 text-arvdoul-purple-400 border border-arvdoul-purple-500/50 shadow-xs'
+                ? 'bg-arvdoul-purple/20 text-purple-400 border border-arvdoul-purple/50 shadow-xs'
                 : subBtnInactive
             }`}
           >
-            <Scissors className="w-4 h-4 text-arvdoul-purple-400" />
+            <Scissors className="w-4 h-4 text-purple-400" />
             <span>Trim</span>
           </button>
 
@@ -142,7 +142,7 @@ export default function TrimSubPanel({
             onClick={() => onSelectSubAction?.('cut')}
             className={`min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${focusRing} ${
               activeSubAction === 'cut'
-                ? 'bg-arvdoul-purple-500/20 text-arvdoul-purple-400 border border-arvdoul-purple-500/50'
+                ? 'bg-arvdoul-purple/20 text-purple-400 border border-arvdoul-purple/50'
                 : subBtnInactive
             }`}
           >
@@ -156,7 +156,7 @@ export default function TrimSubPanel({
             onClick={() => onSelectSubAction?.('split')}
             className={`min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${focusRing} ${
               activeSubAction === 'split'
-                ? 'bg-arvdoul-purple-500/20 text-arvdoul-purple-400 border border-arvdoul-purple-500/50'
+                ? 'bg-arvdoul-purple/20 text-purple-400 border border-arvdoul-purple/50'
                 : subBtnInactive
             }`}
           >
@@ -242,14 +242,14 @@ export default function TrimSubPanel({
             {/* Total Trimmed Duration Display */}
             <div className="flex items-center gap-1.5 text-xs">
               <span className="font-medium text-gray-400">Duration</span>
-              <span className={`px-2.5 py-1.5 border border-arvdoul-purple-500/30 rounded-lg font-mono tabular-nums text-[11px] text-arvdoul-purple-400 font-bold ${isDark ? 'bg-black/50' : 'bg-arvdoul-purple-500/10'}`}>
+              <span className={`px-2.5 py-1.5 border border-arvdoul-purple/30 rounded-lg font-mono tabular-nums text-[11px] text-purple-400 font-bold ${isDark ? 'bg-black/50' : 'bg-arvdoul-purple/10'}`}>
                 {formatTimecode(Math.max(0, endTime - startTime))}
               </span>
             </div>
           </div>
 
           {/* Interactive Graphic Filmstrip Frame with Handles */}
-          <div ref={stripRef} className="relative h-14 sm:h-16 rounded-2xl bg-black border border-arvdoul-purple-500/80 overflow-hidden shadow-lg flex items-center p-1">
+          <div ref={stripRef} className="relative h-14 sm:h-16 rounded-2xl bg-black border border-arvdoul-purple/80 overflow-hidden shadow-lg flex items-center p-1">
             {!hasClip && (
               <div className="absolute inset-0 flex items-center justify-center text-xs text-gray-400 z-10 pointer-events-none">
                 Select a clip on the timeline to trim
@@ -268,7 +268,7 @@ export default function TrimSubPanel({
                 ) : (
                   <div
                     key={i}
-                    className="h-full flex-1 bg-gradient-to-br from-arvdoul-purple-900/50 to-slate-900/80 border-r border-black/40"
+                    className="h-full flex-1 bg-gradient-to-br from-purple-900/50 to-slate-900/80 border-r border-black/40"
                   />
                 )
               ))}
@@ -284,7 +284,7 @@ export default function TrimSubPanel({
               aria-valuenow={startTime}
               onKeyDown={handleSliderKeyDown('left')}
               onPointerDown={startHandleDrag('left')}
-              className={`absolute left-1 top-1 bottom-1 w-4 bg-arvdoul-purple-600 rounded-l-lg flex items-center justify-center z-20 shadow-md border-r border-white/30 touch-none ${focusRing} ${hasClip && !isLocked ? 'cursor-ew-resize' : 'opacity-40 cursor-not-allowed'}`}
+              className={`absolute left-1 top-1 bottom-1 w-4 bg-arvdoul-indigo rounded-l-lg flex items-center justify-center z-20 shadow-md border-r border-white/30 touch-none ${focusRing} ${hasClip && !isLocked ? 'cursor-ew-resize' : 'opacity-40 cursor-not-allowed'}`}
             >
               <div className="w-1 h-5 bg-white/90 rounded-full" />
             </div>
@@ -299,7 +299,7 @@ export default function TrimSubPanel({
               aria-valuenow={endTime}
               onKeyDown={handleSliderKeyDown('right')}
               onPointerDown={startHandleDrag('right')}
-              className={`absolute right-1 top-1 bottom-1 w-4 bg-arvdoul-purple-600 rounded-r-lg flex items-center justify-center z-20 shadow-md border-l border-white/30 touch-none ${focusRing} ${hasClip && !isLocked ? 'cursor-ew-resize' : 'opacity-40 cursor-not-allowed'}`}
+              className={`absolute right-1 top-1 bottom-1 w-4 bg-arvdoul-indigo rounded-r-lg flex items-center justify-center z-20 shadow-md border-l border-white/30 touch-none ${focusRing} ${hasClip && !isLocked ? 'cursor-ew-resize' : 'opacity-40 cursor-not-allowed'}`}
             >
               <div className="w-1 h-5 bg-white/90 rounded-full" />
             </div>
@@ -312,7 +312,7 @@ export default function TrimSubPanel({
                 type="checkbox"
                 checked={isRippleEdit}
                 onChange={onToggleRippleEdit}
-                className={`w-4 h-4 rounded accent-arvdoul-purple-500 bg-black/50 border-white/20 ${focusRing}`}
+                className={`w-4 h-4 rounded accent-arvdoul-purple bg-black/50 border-white/20 ${focusRing}`}
               />
               <span className="font-semibold">Ripple Edit</span>
             </label>
@@ -351,7 +351,7 @@ export default function TrimSubPanel({
                       className={`w-full min-h-[44px] text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between ${focusRing} ${isDark ? 'text-gray-200 hover:bg-white/10' : 'text-slate-800 hover:bg-slate-100'}`}
                     >
                       <span>{mode}</span>
-                      {snapMode === mode && <Check className="w-3 h-3 text-arvdoul-purple-400" />}
+                      {snapMode === mode && <Check className="w-3 h-3 text-purple-400" />}
                     </button>
                   ))}
                 </div>
@@ -366,7 +366,7 @@ export default function TrimSubPanel({
           <div>
             <div className="flex items-center justify-between text-xs mb-1">
               <span className="font-semibold">Speed</span>
-              <span className="font-mono tabular-nums text-arvdoul-purple-400 font-bold">{speed.toFixed(2)}x</span>
+              <span className="font-mono tabular-nums text-purple-400 font-bold">{speed.toFixed(2)}x</span>
             </div>
             <input
               aria-label="Speed"
@@ -376,7 +376,7 @@ export default function TrimSubPanel({
               step="0.05"
               value={speed}
               onChange={(e) => onSpeedChange?.(parseFloat(e.target.value))}
-              className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-300'}`}
+              className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-300'}`}
             />
           </div>
 
@@ -393,7 +393,7 @@ export default function TrimSubPanel({
             >
               <span
                 className={`w-10 h-5 rounded-full transition-colors relative inline-flex items-center ${
-                  isReverse ? 'bg-arvdoul-purple-600' : isDark ? 'bg-white/20' : 'bg-slate-300'
+                  isReverse ? 'bg-arvdoul-indigo' : isDark ? 'bg-white/20' : 'bg-slate-300'
                 }`}
               >
                 <span
@@ -418,7 +418,7 @@ export default function TrimSubPanel({
             >
               <span
                 className={`w-10 h-5 rounded-full transition-colors relative inline-flex items-center ${
-                  isFreezeFrame ? 'bg-arvdoul-purple-600' : isDark ? 'bg-white/20' : 'bg-slate-300'
+                  isFreezeFrame ? 'bg-arvdoul-indigo' : isDark ? 'bg-white/20' : 'bg-slate-300'
                 }`}
               >
                 <span

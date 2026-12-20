@@ -81,8 +81,12 @@ describe.each(QUEUES)('the $label offline queue is owner-scoped', (q) => {
 
   test('sign-out and account switch purge the departing account\u2019s queue', () => {
     const auth = read(AUTH);
-    const calls = auth.match(q.authPurge) || [];
-    // one on account switch, one on logout
-    expect(calls.length).toBeGreaterThanOrEqual(2);
+    const fnIdx = auth.indexOf('async function purgeDepartingAccountQueues(');
+    expect(fnIdx).toBeGreaterThan(-1);
+    const fnBody = auth.slice(fnIdx, fnIdx + 1600);
+    expect(fnBody).toMatch(q.authPurge);
+    const wrapperCalls = auth.match(/purgeDepartingAccountQueues\(/g) || [];
+    // helper declaration + switch + logout / expiry sites (>= 3 occurrences)
+    expect(wrapperCalls.length).toBeGreaterThanOrEqual(3);
   });
 });

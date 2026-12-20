@@ -243,7 +243,7 @@ export default function RecordVoiceModal({
 
   if (!isOpen) return null;
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
 
   return (
     <div

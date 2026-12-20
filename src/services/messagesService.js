@@ -896,8 +896,12 @@ class UltimateMessagingService {
           if (!this.typingChannelCache) this.typingChannelCache = new Map();
           this.typingChannelCache.set(conversationId, candidate);
           return candidate;
-        } catch {
+        } catch (err) {
           // Another participant may have initialized typingChannelId concurrently; re-read once.
+          logger.debug('[messagesService] typingChannelId update contended, retrying read', {
+            conversationId,
+            error: err?.message,
+          });
           const retrySnap = await this.fs.getDoc(convRef);
           const won = retrySnap?.exists?.() ? retrySnap.data()?.typingChannelId : null;
           if (typeof won === 'string' && /^tc_[a-f0-9]{32}$/.test(won)) {

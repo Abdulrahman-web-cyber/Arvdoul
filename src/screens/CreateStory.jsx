@@ -1659,8 +1659,8 @@ export default function CreateStory() {
           }}
           className={cn(
             variant === 'desktop'
-              ? 'w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500'
-              : 'min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              ? 'w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all duration-150 cursor-pointer disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+              : 'min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
             isSelected
               ? variant === 'desktop'
                 ? 'text-white shadow-md'
@@ -1723,7 +1723,7 @@ export default function CreateStory() {
                 type="button"
                 onClick={() => setDraftsDrawerOpen(true)}
                 className={cn(
-                  'mt-4 w-full min-h-[44px] px-3.5 py-2 rounded-2xl border flex items-center justify-between text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'mt-4 w-full min-h-[44px] px-3.5 py-2 rounded-2xl border flex items-center justify-between text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'bg-white/5 border-white/15 text-white hover:bg-white/10' : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
                 )}
               >
@@ -1752,7 +1752,7 @@ export default function CreateStory() {
             type="button"
             onClick={() => navigate('/stories')}
             className={cn(
-              'w-full min-h-[44px] rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              'w-full min-h-[44px] rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               isDark
                 ? 'border-white/15 bg-white/5 hover:bg-white/10 text-white/80'
                 : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-800 shadow-sm'
@@ -1818,7 +1818,7 @@ export default function CreateStory() {
                       <button
                         type="button"
                         onClick={openMediaPicker}
-                        className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                        className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         {capturedPreview ? 'Change Cover' : 'Add Cover'}
                       </button>
@@ -1826,7 +1826,7 @@ export default function CreateStory() {
                         <button
                           type="button"
                           onClick={clearPreview}
-                          className="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-500/30 hover:bg-rose-500/45 text-[11px] font-semibold text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                          className="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-500/30 hover:bg-rose-500/45 text-[11px] font-semibold text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           Remove
                         </button>
@@ -1840,7 +1840,7 @@ export default function CreateStory() {
                     value={eventTitle}
                     onChange={(e) => setEventTitle(e.target.value)}
                     placeholder="Event title (required)"
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/20 text-sm font-bold text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/20 text-sm font-bold text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="space-y-1.5">
@@ -1851,7 +1851,7 @@ export default function CreateStory() {
                         value={eventStartsAt}
                         onChange={(e) => setEventStartsAt(e.target.value)}
                         placeholder="Date & time (e.g. Fri 8 PM)"
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       />
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {['Tonight 8 PM', 'Tomorrow', 'This Weekend'].map((preset) => (
@@ -1859,7 +1859,7 @@ export default function CreateStory() {
                             key={preset}
                             type="button"
                             onClick={() => setEventStartsAt(preset)}
-                            className="min-h-[44px] px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white/85 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                            className="min-h-[44px] px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white/85 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           >
                             {preset}
                           </button>
@@ -1873,7 +1873,7 @@ export default function CreateStory() {
                       value={eventLocation}
                       onChange={(e) => setEventLocation(e.target.value)}
                       placeholder="Venue or City"
-                      className="w-full min-h-[44px] self-start px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      className="w-full min-h-[44px] self-start px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1884,7 +1884,7 @@ export default function CreateStory() {
                       value={eventDescription}
                       onChange={(e) => setEventDescription(e.target.value)}
                       placeholder="What should attendees expect?"
-                      className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 resize-none"
+                      className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple resize-none"
                     />
                     <div className="flex justify-end text-[11px] text-white/55 tabular-nums">
                       {eventDescription.length}/300
@@ -1898,7 +1898,7 @@ export default function CreateStory() {
                       value={eventCtaText}
                       onChange={(e) => setEventCtaText(e.target.value)}
                       placeholder="Button label (e.g. RSVP)"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     />
                     <input
                       aria-label="Event link URL"
@@ -1907,7 +1907,7 @@ export default function CreateStory() {
                       value={eventCtaUrl}
                       onChange={(e) => setEventCtaUrl(e.target.value)}
                       placeholder="https://… (optional)"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/55 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     />
                   </div>
                 </div>
@@ -1996,7 +1996,7 @@ export default function CreateStory() {
                 <div className={cn(
                   'w-16 h-16 rounded-2xl border flex items-center justify-center transition-all',
                   isRecording
-                    ? 'bg-rose-500/20 border-rose-400 ring-2 ring-rose-500 shadow-[0_0_24px_rgba(225,29,72,0.45)]'
+                    ? 'bg-rose-500/20 border-rose-400 ring-2 ring-rose-500 shadow-md'
                     : 'bg-white/10 border-white/15'
                 )}>
                   <Mic className="w-7 h-7 text-white" aria-hidden="true" />
@@ -2022,7 +2022,7 @@ export default function CreateStory() {
                     type="button"
                     onClick={isRecording ? stopAudioRecording : startAudioRecording}
                     disabled={audioPermission === 'requesting'}
-                    className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     style={{ background: isRecording ? '#E11D48' : BRAND_GRADIENT }}
                   >
                     <Mic className="w-4 h-4" aria-hidden="true" />
@@ -2062,7 +2062,7 @@ export default function CreateStory() {
                     type="button"
                     onClick={() => requestCameraAccess()}
                     disabled={cameraPermission === 'requesting'}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Camera className="w-4 h-4" aria-hidden="true" />
                     <span>{cameraPermission === 'requesting' ? 'Requesting…' : 'Enable Camera'}</span>
@@ -2077,7 +2077,7 @@ export default function CreateStory() {
                   type="button"
                   onClick={clearPreview}
                   aria-label="Remove selected media"
-                  className="min-h-[44px] px-3.5 py-1.5 rounded-full bg-rose-500/35 hover:bg-rose-500/55 backdrop-blur-md border border-rose-300/30 text-[11px] font-bold text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="min-h-[44px] px-3.5 py-1.5 rounded-full bg-rose-500/35 hover:bg-rose-500/55 backdrop-blur-md border border-rose-300/30 text-[11px] font-bold text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Remove
                 </button>
@@ -2675,7 +2675,7 @@ export default function CreateStory() {
                             setMentionSuggestions([]);
                             setActiveTool(null);
                           }}
-                          className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-white/10 transition-colors text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                          className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-white/10 transition-colors text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <span className="font-semibold text-white truncate">{display}</span>
                           {handle && <span className="text-sky-300 shrink-0">@{handle}</span>}
@@ -2830,7 +2830,7 @@ export default function CreateStory() {
               type="button"
               onClick={() => navigate(-1)}
               aria-label="Close Vibes studio"
-              className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <X className="w-5 h-5 text-white" />
             </button>
@@ -2852,7 +2852,7 @@ export default function CreateStory() {
                     }
                   }}
                   aria-label="Retry queued Vibes"
-                  className="h-11 px-3 rounded-full bg-amber-500/20 backdrop-blur-md border border-amber-400/35 flex items-center justify-center gap-1.5 text-xs font-bold text-amber-200 cursor-pointer disabled:opacity-50 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="h-11 px-3 rounded-full bg-amber-500/20 backdrop-blur-md border border-amber-400/35 flex items-center justify-center gap-1.5 text-xs font-bold text-amber-200 cursor-pointer disabled:opacity-50 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <RefreshCw className={cn('w-3.5 h-3.5', retryingQueue && 'animate-spin')} aria-hidden="true" />
                   <span>{queueStatus.pending} queued</span>
@@ -2863,7 +2863,7 @@ export default function CreateStory() {
                   type="button"
                   onClick={() => handleSaveDraft()}
                   aria-label="Save draft locally"
-                  className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Save className="w-4 h-4 text-white" />
                 </button>
@@ -2874,7 +2874,7 @@ export default function CreateStory() {
                   type="button"
                   onClick={() => setDraftsDrawerOpen(true)}
                   aria-label="Open saved drafts"
-                  className="lg:hidden h-11 px-3 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center gap-1 text-xs font-bold text-white cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="lg:hidden h-11 px-3 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center gap-1 text-xs font-bold text-white cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{savedDrafts.length}</span>
@@ -2887,7 +2887,7 @@ export default function CreateStory() {
                     type="button"
                     onClick={handleToggleFlash}
                     aria-label={`Flash mode: ${flashMode}`}
-                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Zap className={cn('w-4 h-4', flashMode === 'on' ? 'text-amber-400' : 'text-white')} />
                   </button>
@@ -2896,7 +2896,7 @@ export default function CreateStory() {
                     type="button"
                     onClick={handleFlipCamera}
                     aria-label="Switch camera"
-                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <RefreshCw className="w-4 h-4 text-white" />
                   </button>
@@ -2909,7 +2909,7 @@ export default function CreateStory() {
                 aria-label="Toggle studio tools"
                 aria-expanded={toolsExpanded}
                 className={cn(
-                  'w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors cursor-pointer lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors cursor-pointer lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   toolsExpanded
                     ? 'bg-white text-slate-950 border-white'
                     : 'bg-black/55 border-white/15 text-white hover:bg-black/75'
@@ -2938,100 +2938,100 @@ export default function CreateStory() {
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 {selectedMusic && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => { setActiveTool('music'); if (musicTracks.length === 0) loadMusicTracks(); }} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => { setActiveTool('music'); if (musicTracks.length === 0) loadMusicTracks(); }} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <Music className="w-3.5 h-3.5" aria-hidden="true" />
                       <span className="truncate max-w-[120px]">{selectedMusic.title}</span>
                     </button>
-                    <button type="button" onClick={() => setSelectedMusic(null)} aria-label="Remove soundtrack" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setSelectedMusic(null)} aria-label="Remove soundtrack" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {storyLocation.trim() && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => setActiveTool('location')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('location')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
                       <span className="truncate max-w-[120px]">{storyLocation.trim()}</span>
                     </button>
-                    <button type="button" onClick={() => setStoryLocation('')} aria-label="Remove location sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setStoryLocation('')} aria-label="Remove location sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {mentionHandle.trim() && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => setActiveTool('mention')} className="min-h-[44px] inline-flex items-center pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('mention')} className="min-h-[44px] inline-flex items-center pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <span>@{mentionHandle.trim().replace(/^@/, '')}</span>
                     </button>
-                    <button type="button" onClick={() => setMentionHandle('')} aria-label="Remove mention sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setMentionHandle('')} aria-label="Remove mention sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {pollQuestion.trim() && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => setActiveTool('poll')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('poll')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <BarChart2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span className="truncate max-w-[120px]">{pollQuestion.trim()}</span>
                     </button>
-                    <button type="button" onClick={() => { setPollQuestion(''); setPollOption1('Yes'); setPollOption2('No'); }} aria-label="Remove poll sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => { setPollQuestion(''); setPollOption1('Yes'); setPollOption2('No'); }} aria-label="Remove poll sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {quizQuestion.trim() && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => setActiveTool('quiz')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('quiz')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <Award className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
                       <span className="truncate max-w-[120px]">{quizQuestion.trim()}</span>
                     </button>
-                    <button type="button" onClick={() => { setQuizQuestion(''); setQuizOptions(['', '']); setQuizCorrectOption(0); }} aria-label="Remove quiz sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => { setQuizQuestion(''); setQuizOptions(['', '']); setQuizCorrectOption(0); }} aria-label="Remove quiz sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {sliderPrompt.trim() && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => setActiveTool('emoji_slider')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('emoji_slider')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <span>{sliderEmoji || '🔥'}</span>
                       <span className="truncate max-w-[120px]">{sliderPrompt.trim()}</span>
                     </button>
-                    <button type="button" onClick={() => setSliderPrompt('')} aria-label="Remove emoji slider sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setSliderPrompt('')} aria-label="Remove emoji slider sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {questionPrompt.trim() && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => setActiveTool('question')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('question')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                       <span className="truncate max-w-[120px]">{questionPrompt.trim()}</span>
                     </button>
-                    <button type="button" onClick={() => setQuestionPrompt('')} aria-label="Remove Q&A sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setQuestionPrompt('')} aria-label="Remove Q&A sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {storyTimer > 0 && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5 tabular-nums">
-                    <button type="button" onClick={() => setActiveTool('timer')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('timer')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <Timer className="w-3.5 h-3.5" aria-hidden="true" />
                       <span className="truncate max-w-[120px]">
                         {countdownTitle.trim() ? `${countdownTitle.trim()} • ${storyTimer}s` : `${storyTimer}s`}
                       </span>
                     </button>
-                    <button type="button" onClick={() => { setStoryTimer(0); setCountdownTitle(''); }} aria-label="Remove countdown sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => { setStoryTimer(0); setCountdownTitle(''); }} aria-label="Remove countdown sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {linkUrl.trim() && (
                   <div className="inline-flex items-center shrink-0 rounded-xl bg-black/65 backdrop-blur-md border border-white/20 text-xs font-semibold text-white pl-2.5 pr-0.5">
-                    <button type="button" onClick={() => setActiveTool('link')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setActiveTool('link')} className="min-h-[44px] inline-flex items-center gap-1.5 pr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span className="truncate max-w-[120px]">{linkUrl.trim()}</span>
                     </button>
-                    <button type="button" onClick={() => setLinkUrl('')} aria-label="Remove link sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                    <button type="button" onClick={() => setLinkUrl('')} aria-label="Remove link sticker" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/70 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -3054,7 +3054,7 @@ export default function CreateStory() {
                         setTextColor(g.textColor);
                       }}
                       className={cn(
-                        'w-11 h-11 rounded-full border-2 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        'w-11 h-11 rounded-full border-2 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         backgroundGradient === g.background ? 'border-white scale-105' : 'border-white/30'
                       )}
                       style={{ background: g.background }}
@@ -3071,7 +3071,7 @@ export default function CreateStory() {
                           aria-pressed={textFont === f.id}
                           onClick={() => setTextFont(f.id)}
                           className={cn(
-                            'min-h-[44px] px-2.5 py-1 rounded-xl text-[10px] font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                            'min-h-[44px] px-2.5 py-1 rounded-xl text-[10px] font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                             textFont === f.id ? 'border-white bg-white/20 text-white' : 'border-white/15 text-white/70'
                           )}
                         >
@@ -3094,7 +3094,7 @@ export default function CreateStory() {
                             aria-pressed={textAlign === al.id}
                             onClick={() => setTextAlign(al.id)}
                             className={cn(
-                              'w-11 h-11 rounded-xl flex items-center justify-center border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                              'w-11 h-11 rounded-xl flex items-center justify-center border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                               textAlign === al.id ? 'border-white bg-white/20 text-white' : 'border-white/15 text-white/70'
                             )}
                           >
@@ -3118,7 +3118,7 @@ export default function CreateStory() {
                     aria-pressed={zoomLevel === z}
                     onClick={() => setZoomLevel(z)}
                     className={cn(
-                      'min-w-[44px] min-h-[44px] rounded-full text-[11px] font-bold transition-all flex items-center justify-center backdrop-blur-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      'min-w-[44px] min-h-[44px] rounded-full text-[11px] font-bold transition-all flex items-center justify-center backdrop-blur-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       zoomLevel === z
                         ? 'bg-white text-black scale-105 shadow-lg'
                         : 'bg-black/50 text-white/80 hover:bg-black/70 border border-white/15'
@@ -3137,7 +3137,7 @@ export default function CreateStory() {
                   type="button"
                   onClick={openMediaPicker}
                   aria-label="Open media gallery"
-                  className="flex flex-col items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded-2xl"
+                  className="flex flex-col items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-2xl"
                 >
                   <div className="w-11 h-11 rounded-2xl border border-white/25 bg-black/55 backdrop-blur-md flex items-center justify-center hover:border-white/50 transition-colors">
                     <ImageIcon className="w-5 h-5 text-white" aria-hidden="true" />
@@ -3180,7 +3180,7 @@ export default function CreateStory() {
                               ? 'Start video recording'
                               : 'Capture Vibe'
                   }
-                  className="relative w-16 h-16 rounded-full p-1.5 shadow-xl active:scale-95 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="relative w-16 h-16 rounded-full p-1.5 shadow-xl active:scale-95 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: isRecording ? '#E11D48' : BRAND_GRADIENT }}
                 >
                   <div className="w-full h-full rounded-full bg-white flex items-center justify-center">
@@ -3213,7 +3213,7 @@ export default function CreateStory() {
                     setAudienceModalOpen(true);
                   }}
                   aria-label="Vibe interaction permissions"
-                  className="lg:hidden flex flex-col items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded-2xl"
+                  className="lg:hidden flex flex-col items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-2xl"
                 >
                   <div className="w-11 h-11 rounded-2xl bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center hover:border-white/50 transition-colors">
                     <SlidersHorizontal className="w-4 h-4 text-white" aria-hidden="true" />
@@ -3228,7 +3228,7 @@ export default function CreateStory() {
                     setAudienceModalOpen(true);
                   }}
                   aria-label="Choose Vibe audience"
-                  className="flex flex-col items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded-2xl"
+                  className="flex flex-col items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-2xl"
                 >
                   <div className="w-11 h-11 rounded-2xl bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center hover:border-white/50 transition-colors">
                     <Shield className="w-5 h-5 text-white" aria-hidden="true" />
@@ -3251,7 +3251,7 @@ export default function CreateStory() {
                     aria-pressed={isActive}
                     onClick={() => handleSelectCaptureMode(mode)}
                     className={cn(
-                      'min-h-[44px] px-3.5 py-2 rounded-xl text-[11px] font-bold tracking-wider uppercase transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      'min-h-[44px] px-3.5 py-2 rounded-xl text-[11px] font-bold tracking-wider uppercase transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isActive ? 'text-white shadow-md' : 'text-white/60 hover:text-white'
                     )}
                     style={isActive ? { background: BRAND_GRADIENT } : undefined}
@@ -3269,7 +3269,7 @@ export default function CreateStory() {
                   type="button"
                   onClick={() => setPreviewOpen(true)}
                   aria-label="Preview Vibe"
-                  className="min-h-[46px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="min-h-[46px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Eye className="w-4 h-4" aria-hidden="true" />
                   <span>Preview</span>
@@ -3277,7 +3277,7 @@ export default function CreateStory() {
                 <button
                   type="button"
                   onClick={handlePublishStory}
-                  className="flex-1 min-h-[46px] py-3 rounded-2xl text-white font-bold text-sm shadow-xl flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="flex-1 min-h-[46px] py-3 rounded-2xl text-white font-bold text-sm shadow-xl flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
@@ -3305,7 +3305,7 @@ export default function CreateStory() {
                       aria-pressed={active}
                       onClick={() => handleSelectCaptureMode(mode)}
                       className={cn(
-                        'w-full min-h-[44px] text-left px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-between cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        'w-full min-h-[44px] text-left px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-between cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         active
                           ? isDark
                             ? 'bg-white/15 text-white border-white/30'
@@ -3336,7 +3336,7 @@ export default function CreateStory() {
                   type="button"
                   onClick={() => setAudienceModalOpen(true)}
                   className={cn(
-                    'min-h-[44px] px-2.5 -my-2 rounded-xl inline-flex items-center text-xs font-bold hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    'min-h-[44px] px-2.5 -my-2 rounded-xl inline-flex items-center text-xs font-bold hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark ? 'text-indigo-300' : 'text-indigo-700'
                   )}
                 >
@@ -3368,7 +3368,7 @@ export default function CreateStory() {
                     value={control.value}
                     onChange={(event) => control.onChange(event.target.value)}
                     className={cn(
-                      'min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      'min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark
                         ? 'bg-[#0A102D] border-white/15 text-white'
                         : 'bg-white border-slate-200 text-slate-800'
@@ -3403,7 +3403,7 @@ export default function CreateStory() {
                   }}
                   aria-label={`Apply ${d.label} gradient`}
                   className={cn(
-                    'w-11 h-11 rounded-xl border-2 transition-all flex-shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    'w-11 h-11 rounded-xl border-2 transition-all flex-shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     backgroundGradient === d.background ? 'border-white scale-105 ring-2 ring-arvdoul-purple' : 'border-white/25 hover:border-white/60'
                   )}
                   style={{ background: d.background }}
@@ -3477,7 +3477,7 @@ export default function CreateStory() {
                 onClick={() => setDraftsDrawerOpen(false)}
                 aria-label="Close drafts"
                 className={cn(
-                  'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'hover:bg-white/10 text-white' : 'hover:bg-slate-100 text-slate-700'
                 )}
               >
@@ -3496,7 +3496,7 @@ export default function CreateStory() {
                   <button
                     type="button"
                     onClick={() => handleResumeDraft(d)}
-                    className="flex-1 min-h-[44px] text-left min-w-0 cursor-pointer rounded-xl px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="flex-1 min-h-[44px] text-left min-w-0 cursor-pointer rounded-xl px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <p className="text-xs font-bold capitalize">
                       {d.type} Vibe • {getAudienceMeta(d.visibility).shortLabel}
@@ -3509,7 +3509,7 @@ export default function CreateStory() {
                     type="button"
                     onClick={() => handleDeleteDraft(d.id)}
                     aria-label="Delete draft"
-                    className="w-11 h-11 rounded-xl hover:bg-rose-600/20 text-rose-500 hover:text-rose-400 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-11 h-11 rounded-xl hover:bg-rose-600/20 text-rose-500 hover:text-rose-400 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

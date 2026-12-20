@@ -1155,7 +1155,7 @@ export default function VideoEditorScreen() {
             onClick={() => setIsLayersPanelOpen((v) => !v)}
             aria-expanded={isLayersPanelOpen}
             title="Toggle layers panel"
-            className={`absolute top-4 right-4 z-40 flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 ${
+            className={`absolute top-4 right-4 z-40 flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               blurEnabled ? 'backdrop-blur-md' : ''
             } ${
               isLayersPanelOpen

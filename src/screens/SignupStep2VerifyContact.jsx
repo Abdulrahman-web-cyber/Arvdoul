@@ -1535,6 +1535,20 @@ export default function SignupStep2VerifyContact() {
     return () => { isMounted.current = false; };
   }, []);
 
+  useEffect(() => {
+    const authErr = auth?.authError;
+    if (typeof authErr !== 'string') return;
+    if (authErr.startsWith('Apple sign-in')) {
+      setMethod('apple');
+      setErrors((previous) => ({ ...previous, general: authErr }));
+      toast.error(authErr);
+    } else if (authErr.startsWith('Google sign-in')) {
+      setMethod('google');
+      setErrors((previous) => ({ ...previous, general: authErr }));
+      toast.error(authErr);
+    }
+  }, [auth?.authError]);
+
   const triggerShake = useCallback(() => {
     setShakeCard(true);
     setTimeout(() => setShakeCard(false), 600);

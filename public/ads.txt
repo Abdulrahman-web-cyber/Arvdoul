@@ -1,4 +1,0 @@
-# Arvdoul Authorized Digital Sellers (ads.txt)
-# Before serving live Google AdSense inventory on arvdoul-8057b.web.app or your custom domain,
-# configure VITE_ADSENSE_PUBLISHER_ID and publish your AdSense seller declaration here:
-# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0

@@ -1,0 +1,1680 @@
+### Arvdoul — Complete Platform Engineering, Reliability, Performance, Product and Design Transformation
+
+Your mandate is to improve and complete the entire Arvdoul platform, not merely fix the bugs currently reported by its owner.
+
+Treat Arvdoul as a production-grade social platform, digital nation and integrated super-app intended to compete with established social, communication, entertainment, creator and commerce platforms.
+
+The reported issues are examples of problems already discovered, not an exhaustive requirements list. You must independently examine the existing application, its architecture, product functionality, backend integrations, data models, business logic, infrastructure and user experience to identify additional problems and opportunities.
+
+Do not limit your work to the issues explicitly listed below. Discover the complete platform, understand its intended functionality and identify everything that prevents it from operating at the required standard.
+
+Do not replace the existing architecture unnecessarily. Preserve working functionality, existing integrations, established product decisions and user data. Avoid introducing duplicate systems, unnecessary dependencies, temporary workarounds or superficial fixes.
+
+Your priorities are:
+
+* Correctness.
+
+* Security.
+
+* Data integrity.
+
+* Scalability.
+
+* Maintainability.
+
+* Performance.
+
+* Accessibility.
+
+* User experience.
+
+* Operational efficiency.
+
+* Infrastructure and business sustainability.
+
+### 1\. Establish the complete Arvdoul product inventory
+
+Inspect the actual repository and identify every implemented, partially implemented, planned, disconnected, broken or missing feature.
+
+Do not assume the following list covers the complete application. Discover additional functionality from the repository, routes, components, services, database collections, Edge Functions, configuration, tests and existing product specifications.
+
+Examine all of the following.
+
+### Social platform and identity
+
+* Authentication and account creation.
+
+* Login, logout and account recovery.
+
+* Email verification and phone authentication.
+
+* Google authentication and account linking.
+
+* MFA and session management.
+
+* User profiles and profile editing.
+
+* Profile privacy and visibility.
+
+* Profile ownership and viewing permissions.
+
+* Digital Passport and identity presentation.
+
+* User discovery.
+
+* Friend requests and friendships.
+
+* Followers and following.
+
+* Blocks and restrictions.
+
+* Creator profiles and verification.
+
+* User levels, ranks and progression.
+
+### Publishing and content
+
+* Text posts.
+
+* Image posts.
+
+* Video posts.
+
+* Audio posts.
+
+* Link posts.
+
+* Polls.
+
+* Questions and Q&A.
+
+* Events.
+
+* Stories and Vibes.
+
+* Sparks and short-form video.
+
+* Drafts.
+
+* Media uploads.
+
+* Post editing and deletion.
+
+* Reactions and likes.
+
+* Comments and replies.
+
+* Sharing and saving.
+
+* Post visibility and audience restrictions.
+
+* Content moderation.
+
+* Content reporting.
+
+* Post analytics.
+
+* Content recommendations.
+
+* Boosting and promotion.
+
+### Communication
+
+* Direct conversations.
+
+* Group conversations.
+
+* Message delivery.
+
+* Message synchronization.
+
+* Message pagination.
+
+* Read receipts.
+
+* Unread counts.
+
+* Typing indicators.
+
+* Online presence.
+
+* Attachments.
+
+* Voice messages.
+
+* Image and video sharing.
+
+* Message reactions.
+
+* Replying and forwarding.
+
+* Conversation creation.
+
+* Conversation deletion and archiving.
+
+* Calls and associated infrastructure.
+
+* Notifications for communication events.
+
+### Discovery and engagement
+
+* Global search.
+
+* User search.
+
+* Post search.
+
+* Community discovery.
+
+* Event discovery.
+
+* Creator discovery.
+
+* Search suggestions.
+
+* Recommendations.
+
+* Personalized feeds.
+
+* Trending content.
+
+* Geographic discovery.
+
+* Search privacy and visibility restrictions.
+
+* Search result pagination.
+
+* Ranking and relevance.
+
+### Communities and interactive features
+
+* Community creation.
+
+* Community membership.
+
+* Community roles.
+
+* Community moderation.
+
+* Community posts.
+
+* Community events.
+
+* Polls and voting.
+
+* Q&A and answers.
+
+* Reputation.
+
+* Accepted answers, if supported.
+
+* Interactive participation.
+
+* Live streams.
+
+* Spaces.
+
+* Other existing interactive systems.
+
+### Economy and progression
+
+* Coins.
+
+* Coin purchases.
+
+* Coin transfers.
+
+* Gifts.
+
+* Rewards.
+
+* XP.
+
+* Levels.
+
+* Ranks.
+
+* Digital Passport progression.
+
+* Creator earnings.
+
+* Withdrawal eligibility.
+
+* Withdrawal requests.
+
+* Financial ledgers.
+
+* Transaction history.
+
+* Reward abuse prevention.
+
+* Progression notifications.
+
+### Commerce and monetization
+
+* Internal advertising.
+
+* Advertiser accounts.
+
+* Campaign management.
+
+* Sponsored content.
+
+* Ad placements.
+
+* Ad authorization.
+
+* Advertiser deposits.
+
+* Campaign billing.
+
+* Impression tracking.
+
+* Click tracking.
+
+* Creator monetization.
+
+* Brand partnerships.
+
+* Affiliate links.
+
+* Promotional codes.
+
+* Marketplace.
+
+* Payments.
+
+* Refunds.
+
+* Disputes.
+
+* Creator payouts.
+
+* Financial reporting.
+
+* Google AdSense integration and compliance.
+
+### Platform-wide functionality
+
+* Notifications.
+
+* Settings.
+
+* Privacy controls.
+
+* Help and support.
+
+* Administrative interfaces.
+
+* Moderation dashboards.
+
+* Analytics.
+
+* Reporting.
+
+* Account management.
+
+* Device management.
+
+* Localization.
+
+* Accessibility.
+
+* Offline functionality.
+
+* App navigation.
+
+* Shared UI components.
+
+* Background jobs.
+
+* Synchronization.
+
+* Caching.
+
+* Error handling.
+
+* Security and permissions.
+
+For every discovered feature, establish its actual implementation status and dependencies.
+
+Distinguish between:
+
+* Fully implemented and verified.
+
+* Implemented but malfunctioning.
+
+* Implemented but incomplete.
+
+* Implemented but disconnected from other systems.
+
+* Implemented but inefficient.
+
+* Missing functionality.
+
+* Duplicate implementations.
+
+* Obsolete or unreachable code.
+
+* Functionality that is present in the interface but not actually connected to a working backend.
+
+Do not mark a feature complete simply because its component exists.
+
+### 2\. Establish platform-wide performance engineering
+
+Arvdoul must deliver a responsive experience across low-end Android devices, high-end devices, unstable networks and different screen sizes.
+
+The current experience includes excessive waiting when opening chats, conversations, Vibes, Search, Connections, Sparks and profiles, as well as loading likes, comments, followers and other counts.
+
+These are symptoms of a potentially broader data-fetching, caching and synchronization problem.
+
+Investigate and fix the underlying architecture.
+
+### A. Establish a unified data-fetching strategy
+
+Identify where every screen gets its data, how requests are triggered, whether multiple components fetch the same information and whether requests are unnecessarily repeated.
+
+Establish reusable data-access patterns that support:
+
+* Request deduplication.
+
+* Cache reuse.
+
+* Background revalidation.
+
+* Pagination.
+
+* Incremental loading.
+
+* Request cancellation.
+
+* Stale-response protection.
+
+* Retry policies.
+
+* Error recovery.
+
+* Offline behavior.
+
+* Consistent cache invalidation.
+
+* Realtime synchronization.
+
+Do not allow every screen to independently implement its own caching and loading architecture.
+
+### B. Implement coordinated caching
+
+Establish an appropriate caching strategy across:
+
+* In-memory application state.
+
+* Persistent local storage.
+
+* Firestore offline persistence.
+
+* Media and thumbnail caching.
+
+* Supabase database operations.
+
+* Server-side caching where appropriate.
+
+* Aggregated counts and statistics.
+
+* Search results.
+
+* User and profile information.
+
+* Conversations and recent messages.
+
+* Notifications.
+
+* Feed data.
+
+Define a canonical source of truth for every dataset.
+
+Every cache must have appropriate ownership, freshness policies, invalidation, versioning where necessary and recovery behavior.
+
+Do not allow stale cached values to become permanently incorrect.
+
+### C. Prevent unnecessary loading
+
+Do not load every possible dataset when a user opens a screen.
+
+Use a deliberate loading strategy:
+
+* Render the screen shell immediately.
+
+* Render available cached information.
+
+* Fetch the minimum data required for useful interaction.
+
+* Load secondary information incrementally.
+
+* Prefetch likely next destinations when appropriate.
+
+* Perform nonessential synchronization in the background.
+
+Do not block screen interaction on analytics, recommendations, unrelated counts or other noncritical work.
+
+### D. Optimize every major user journey
+
+Pay particular attention to:
+
+* Opening Home.
+
+* Opening a profile.
+
+* Opening a conversation.
+
+* Starting a new conversation.
+
+* Switching between conversations.
+
+* Returning to a previously opened screen.
+
+* Opening Vibes.
+
+* Opening Sparks.
+
+* Searching for users.
+
+* Searching for posts.
+
+* Opening Connections.
+
+* Loading followers and following.
+
+* Loading likes and comments.
+
+* Publishing posts.
+
+* Uploading media.
+
+* Loading notifications.
+
+* Opening events and communities.
+
+* Viewing creator dashboards.
+
+* Opening financial and monetization interfaces.
+
+Measure actual performance rather than claiming that a screen is fast because a loading spinner disappears quickly.
+
+### E. Realtime and listener management
+
+Inspect every Firestore and Supabase realtime subscription.
+
+Fix:
+
+* Duplicate listeners.
+
+* Unnecessary listeners.
+
+* Listeners that remain active after leaving screens.
+
+* Memory leaks.
+
+* Excessive updates.
+
+* Race conditions.
+
+* Duplicate event processing.
+
+* Stale subscription state.
+
+* Reconnection failures.
+
+* Incorrect unread counts.
+
+* Excessive network traffic.
+
+Realtime must improve responsiveness without producing uncontrolled Firebase reads or unnecessary backend load.
+
+### F. Background operations
+
+Move suitable noncritical work into reliable background processing.
+
+Examples include:
+
+* Search indexing.
+
+* Media metadata processing.
+
+* Notification delivery.
+
+* Analytics aggregation.
+
+* Feed distribution.
+
+* Recommendation updates.
+
+* Count reconciliation.
+
+* Expired media cleanup.
+
+* Financial reconciliation.
+
+* Scheduled maintenance.
+
+Implement appropriate concurrency limits, retries, idempotency, dead-letter handling and monitoring.
+
+Background processing must not depend on a process that disappears when the user closes the browser.
+
+Respect the existing Firebase Spark limitations and use the already established Supabase infrastructure where appropriate.
+
+### 3\. Fix data integrity and synchronization across the platform
+
+This is a critical requirement.
+
+A feature must not display incorrect data simply because its frontend state, cache and backend disagree.
+
+Establish clear ownership and authoritative write paths.
+
+### A. Identity and duplicate profiles
+
+Investigate duplicate profiles and determine their actual causes.
+
+Inspect:
+
+* Email and password registration.
+
+* Google sign-in.
+
+* Phone sign-in.
+
+* Account linking.
+
+* Profile initialization.
+
+* Authentication recovery.
+
+* Follow operations.
+
+* Friend requests.
+
+* Profile recovery.
+
+* Existing migrations.
+
+* User document creation.
+
+* Duplicate relationship records.
+
+Use the Firebase UID as the authoritative identity.
+
+Ensure that one authenticated identity cannot accidentally generate multiple canonical profiles.
+
+Follow, friend and other relationship operations must never create new user accounts as side effects.
+
+Implement safe reconciliation for confirmed duplicate records. Do not automatically merge identities based on names, photographs or other unreliable matching criteria.
+
+### B. Relationship integrity
+
+Ensure that:
+
+* Friend requests cannot be duplicated.
+
+* Accepted requests create the correct relationship.
+
+* Removing a friendship updates both sides correctly.
+
+* Following and unfollowing are idempotent.
+
+* Blocks apply consistently across the platform.
+
+* Privacy rules are enforced in every relevant query.
+
+* Relationship counts reconcile with actual records.
+
+* Concurrent actions do not create inconsistent states.
+
+Preserve Arvdoul's existing Friends-first product rules and creator/level restrictions.
+
+### C. Counts and engagement
+
+Implement a consistent strategy for:
+
+* Likes.
+
+* Comments.
+
+* Replies.
+
+* Posts.
+
+* Followers.
+
+* Following.
+
+* Friends.
+
+* Views.
+
+* Shares.
+
+* Saves.
+
+* Messages.
+
+* Unread notifications.
+
+* Community members.
+
+* Event attendees.
+
+* Gifts.
+
+* Other existing counters.
+
+Avoid calculating large collection counts independently on every screen.
+
+Use appropriate atomic updates, authoritative aggregates, idempotency and background reconciliation.
+
+Optimistic updates should provide immediate feedback, but server confirmation must determine the final authoritative result.
+
+### D. Race conditions and duplicate writes
+
+Inspect all important write operations for:
+
+* Double-clicks.
+
+* Concurrent submissions.
+
+* Network retries.
+
+* Repeated webhook deliveries.
+
+* Duplicate event processing.
+
+* Simultaneous account initialization.
+
+* Stale data overwriting newer data.
+
+* Partial transaction completion.
+
+Implement transactions, batching, idempotency keys and conflict resolution where appropriate.
+
+Never use a client-side optimistic update as proof that a transaction succeeded.
+
+### 4\. Make messaging and conversations genuinely reliable
+
+Treat messaging as a core platform subsystem.
+
+Ensure that:
+
+* Conversations open quickly.
+
+* Existing conversations are reused correctly.
+
+* New conversations are created without duplicates.
+
+* Participant records remain consistent.
+
+* Recent messages load immediately where cached.
+
+* Historical messages load incrementally.
+
+* Message ordering is reliable.
+
+* Read receipts synchronize correctly.
+
+* Unread counts are accurate.
+
+* Last-message previews remain correct.
+
+* Realtime updates work.
+
+* Message retries do not create duplicates.
+
+* Attachments upload reliably.
+
+* Offline messages recover safely.
+
+* Notifications navigate to the correct conversation.
+
+* Blocking and privacy restrictions are respected.
+
+* Conversation state is restored correctly after navigation or app restart.
+
+Investigate whether the current implementation unnecessarily loads full conversation histories or repeatedly fetches participant profiles.
+
+Do not replace the messaging architecture without demonstrating why an existing implementation cannot be repaired.
+
+### 5\. Complete notifications end to end
+
+Notification functionality must be verified across the frontend, backend, database and device.
+
+Implement and validate:
+
+* Notification creation.
+
+* In-app notification persistence.
+
+* Device push delivery.
+
+* FCM token registration.
+
+* Token refresh and invalidation.
+
+* Multiple-device support.
+
+* Notification preferences.
+
+* Read and unread state.
+
+* Unread counts.
+
+* Pagination.
+
+* Deduplication.
+
+* Retry handling.
+
+* Deep links.
+
+* Background delivery.
+
+* Delivery status.
+
+* Failure monitoring.
+
+Cover all supported notification events, including messages, likes, comments, replies, friend requests, accepted requests, mentions, gifts, events, community activity, creator activity and other existing product workflows.
+
+Use the existing Supabase outbox architecture appropriately.
+
+Do not claim a notification was delivered merely because it was queued.
+
+### 6\. Complete publishing and media lifecycle reliability
+
+Review every publishing workflow.
+
+A successful publishing operation must not depend on unrelated background operations completing first.
+
+Implement reliable lifecycle management for:
+
+* Draft creation.
+
+* Draft persistence.
+
+* Media preparation.
+
+* Upload progress.
+
+* Upload cancellation.
+
+* Upload retries.
+
+* Post creation.
+
+* Publication confirmation.
+
+* Feed reconciliation.
+
+* Background distribution.
+
+* Notifications.
+
+* Analytics.
+
+* Media deletion.
+
+* Failed upload recovery.
+
+* Orphaned media cleanup.
+
+When an upload succeeds but publication fails, preserve recoverability without unnecessarily requiring another upload.
+
+When publication succeeds but feed distribution is delayed, ensure the author can still see the published content correctly.
+
+### Profile picture lifecycle
+
+Specifically harden profile-picture updates:
+
+* Validate images.
+
+* Optimize image sizes.
+
+* Generate suitable variants.
+
+* Upload securely.
+
+* Show progress.
+
+* Display an appropriate immediate preview.
+
+* Update the canonical profile only after successful upload.
+
+* Invalidate all relevant caches.
+
+* Refresh avatars across the application.
+
+* Preserve the previous image until the new one is confirmed.
+
+* Clean up obsolete files safely.
+
+* Handle failures and interrupted uploads.
+
+Preserve legacy Firebase Storage read/delete compatibility for existing media while maintaining the established Supabase Storage architecture for new media.
+
+### 7\. Make Q&A and other interactive systems functional
+
+Do not overlook Q&A simply because its interface exists.
+
+Verify the complete workflow:
+
+* Creating questions.
+
+* Publishing questions.
+
+* Question visibility.
+
+* Answer submission.
+
+* Answer editing.
+
+* Answer deletion.
+
+* Duplicate prevention.
+
+* Answer ordering.
+
+* Pagination.
+
+* Reputation calculations.
+
+* XP integration.
+
+* Notifications.
+
+* Reporting.
+
+* Moderation.
+
+* Question ownership.
+
+* Permissions.
+
+* Counts.
+
+* Accepted answers where supported.
+
+* Closing and reopening where supported.
+
+Also test polls, voting, events, participation, communities, live experiences and every other interactive feature.
+
+Ensure that voting cannot silently fail, duplicate votes cannot occur, and result counts reconcile correctly.
+
+Any reputation or XP reward must be server-validated and protected against farming.
+
+### 8\. Harden progression, Digital Passport and the economy
+
+Verify that XP and progression work from the actual business logic through to visible profile information.
+
+Check:
+
+* XP eligibility.
+
+* XP calculation.
+
+* Duplicate reward prevention.
+
+* Level thresholds.
+
+* Rank progression.
+
+* Creator progression.
+
+* Active-day rules.
+
+* Reward eligibility.
+
+* Digital Passport information.
+
+* Profile presentation.
+
+* Transaction history.
+
+* Progression notifications.
+
+Do not introduce new reward rules without verifying the existing product specification.
+
+Ensure that coin balances, gifts and financial transactions have authoritative server-side validation.
+
+Protect the economy from duplicate credits, unauthorized transfers, reward farming and inconsistent balances.
+
+### 9\. Financial integrity and complete monetization infrastructure
+
+Treat monetization as a financial system, not a collection of frontend screens.
+
+Inspect the complete existing implementation and verify all payment, advertising, accounting and creator workflows.
+
+### Advertising
+
+* Advertiser onboarding.
+
+* Advertiser verification.
+
+* Campaign creation.
+
+* Campaign review.
+
+* Campaign approval.
+
+* Campaign scheduling.
+
+* Budget management.
+
+* Placements.
+
+* Targeting.
+
+* Sponsored content.
+
+* Impression measurement.
+
+* Click measurement.
+
+* Invalid-traffic detection.
+
+* Frequency limits.
+
+* Campaign pause and cancellation.
+
+* Campaign completion.
+
+* Advertiser billing.
+
+* Analytics.
+
+* Reporting.
+
+Verify every existing ad placement and the correct separation between sponsored and organic content.
+
+### Google AdSense
+
+Review the integration independently.
+
+Verify:
+
+* Publisher configuration.
+
+* Site ownership and eligibility.
+
+* Required policies.
+
+* Ads.txt configuration.
+
+* Consent requirements.
+
+* Placement compliance.
+
+* Invalid traffic protection.
+
+* Content-policy implications for user-generated content.
+
+* Reporting and monetization expectations.
+
+Do not claim approval or revenue eligibility without actual verification.
+
+Do not mix AdSense with Arvdoul's internal advertising accounting.
+
+### Payments and financial accounting
+
+Verify:
+
+* Coin purchases.
+
+* Advertiser deposits.
+
+* Payment-provider webhooks.
+
+* Payment verification.
+
+* Transaction idempotency.
+
+* Refunds.
+
+* Disputes.
+
+* Gifts.
+
+* Creator revenue allocation.
+
+* Platform commissions.
+
+* Withdrawals.
+
+* Payout processing.
+
+* Creator earnings.
+
+* Financial ledger entries.
+
+* Balance reconciliation.
+
+Use server-authoritative accounting and immutable financial records.
+
+Do not trust frontend payment success, frontend balances or client-calculated earnings.
+
+Verify that the business can actually afford its reward and payout commitments. Include operating costs, payment-provider fees, disputes, fraud, advertising costs and other financial liabilities.
+
+Preserve existing financial kill switches and administrative controls.
+
+### 10\. Restore the complete Arvdoul Aether Glass design system
+
+The supplied screenshots show that the current interface is not consistently achieving the intended Arvdoul visual quality.
+
+The design problem is platform-wide.
+
+Do not merely apply glass effects to a few cards.
+
+Inspect and standardize:
+
+* Global backgrounds.
+
+* Top app bars.
+
+* Bottom navigation.
+
+* Desktop navigation.
+
+* Cards.
+
+* Profile surfaces.
+
+* Post cards.
+
+* Link cards.
+
+* Event cards.
+
+* Media viewers.
+
+* Chat interfaces.
+
+* Search interfaces.
+
+* Modals.
+
+* Bottom sheets.
+
+* Inputs.
+
+* Buttons.
+
+* Dropdowns.
+
+* Popovers.
+
+* Notifications.
+
+* Loading states.
+
+* Empty states.
+
+* Error states.
+
+* Floating controls.
+
+Preserve the established Arvdoul design tokens:
+
+* Dark background: `#03071B`.
+
+* Light background: `#F6F8FC`.
+
+* Dark glass: `rgba(255,255,255,.06)`.
+
+* Light glass: `rgba(255,255,255,.80)`.
+
+* Gradient: `#8B1EF3 → #4431F7 → #055BFB`.
+
+* Purple: `#C82BFF`.
+
+* Blue: `#0088FF`.
+
+* Inter typography.
+
+* JetBrains Mono.
+
+Apply the established Aether Glass direction consistently.
+
+Requirements:
+
+* Zero unnecessary glow.
+
+* Restrained dark-theme contrast without sacrificing readability.
+
+* Consistent translucent surfaces.
+
+* Carefully controlled blur.
+
+* Subtle borders.
+
+* Correct layering.
+
+* Premium spacing and typography.
+
+* Responsive behavior.
+
+* Accessible contrast.
+
+* Appropriate animations.
+
+* Reduced-motion support.
+
+* Consistent interactive states.
+
+Do not introduce excessive blur or expensive filters that degrade performance on low-end Android devices.
+
+### Investigate the supplied visual defects
+
+Specifically inspect:
+
+* Missing glassmorphism.
+
+* Horizontal rendering artifacts.
+
+* Overlapping content.
+
+* Navigation covering content.
+
+* Incorrect fixed positioning.
+
+* Inconsistent light and dark themes.
+
+* Unfinished skeletons.
+
+* Broken layout transitions.
+
+* Inconsistent component styling.
+
+* Excessive card height.
+
+* Unnecessary empty space.
+
+Investigate possible CSS compositing, stacking context, clipping, GPU rendering and animation problems instead of simply hiding visible defects.
+
+The screenshots are evidence of current problems, not the complete design specification. Inspect the actual existing components and preserve established Arvdoul layout decisions where appropriate.
+
+### 11\. Security, privacy and platform governance
+
+Conduct a complete security review.
+
+Cover:
+
+* Firebase Authentication.
+
+* Account linking.
+
+* Session security.
+
+* Firebase security rules.
+
+* Supabase Row Level Security.
+
+* Edge Function authorization.
+
+* Express gateway authentication.
+
+* Firebase ID-token validation.
+
+* Server-side secrets.
+
+* Storage authorization.
+
+* API input validation.
+
+* Rate limiting.
+
+* Abuse prevention.
+
+* Account recovery.
+
+* Privacy enforcement.
+
+* User blocking.
+
+* Moderation.
+
+* Financial permissions.
+
+* Administrative access.
+
+* Data retention.
+
+* Audit logging.
+
+Verify that frontend access never grants authority over protected financial, administrative or account operations.
+
+Ensure that all relevant Firebase and Supabase integrations enforce compatible authorization rules.
+
+### 12\. Optimize the Firebase and Supabase architecture
+
+Preserve the existing division of responsibilities.
+
+Firebase remains the established identity and social-data foundation. Supabase provides the additional storage, PostgreSQL coordination and server-side capabilities already introduced.
+
+Review:
+
+* Firebase Authentication.
+
+* Firestore.
+
+* Realtime Database.
+
+* Firebase Cloud Messaging.
+
+* Firebase Hosting.
+
+* Firestore indexes.
+
+* Supabase PostgreSQL.
+
+* Supabase Storage.
+
+* Supabase Realtime.
+
+* Edge Functions.
+
+* Express gateway.
+
+* Outbox processing.
+
+* Media gateway.
+
+* Notification gateway.
+
+* Commerce gateway.
+
+* Existing migrations.
+
+* Database permissions.
+
+* Server secrets.
+
+* API configuration.
+
+* Deployment configuration.
+
+Verify that every integration works in production, not just locally.
+
+Check that the frontend is actually calling the correct deployed endpoints.
+
+A deployed Edge Function does not automatically mean the application is using it.
+
+A configured secret does not automatically mean the associated workflow works.
+
+A successful health check does not prove that every endpoint, permission and business operation is correct.
+
+Respect the current Firebase Spark plan. Do not upgrade billing, introduce paid infrastructure or make irreversible changes without explicit authorization.
+
+### 13\. Improve engineering quality and production operations
+
+Inspect the overall codebase for:
+
+* Duplicate implementations.
+
+* Unreachable modules.
+
+* Inconsistent service interfaces.
+
+* Schema drift.
+
+* Excessive component complexity.
+
+* Fragile state management.
+
+* Unnecessary dependencies.
+
+* Memory leaks.
+
+* Race conditions.
+
+* Inefficient rendering.
+
+* Excessive Firestore reads.
+
+* Expensive database queries.
+
+* Unnecessary network requests.
+
+* Poor error handling.
+
+* Missing regression tests.
+
+* Incorrect environment configuration.
+
+* Missing monitoring.
+
+Establish reliable observability for:
+
+* Application errors.
+
+* API errors.
+
+* Authentication failures.
+
+* Database failures.
+
+* Media uploads.
+
+* Notification delivery.
+
+* Background jobs.
+
+* Payment operations.
+
+* Ad delivery.
+
+* Performance.
+
+* Cache effectiveness.
+
+* Data reconciliation.
+
+Implement operational health checks and useful alerts where infrastructure permits.
+
+Ensure that failures are discoverable rather than silently swallowed.
+
+### 14\. Establish measurable performance and quality standards
+
+Do not report that Arvdoul is fast simply because a loading animation is short.
+
+Measure actual behavior.
+
+Use initial engineering targets such as:
+
+| Experience                   | Target                     |
+| ---------------------------- | -------------------------- |
+| Cached screen transition     | Under 200 ms               |
+| Cached profile display       | Under 300 ms               |
+| Cached conversation display  | Under 300 ms               |
+| Local optimistic interaction | Under 100 ms               |
+| Cached search results        | Under 500 ms               |
+| Nonessential background work | Must not block interaction |
+
+Measure p50, p95 and p99 where appropriate.
+
+Test on:
+
+* Low-end Android.
+
+* Mid-range Android.
+
+* High-end Android.
+
+* Slow mobile connections.
+
+* Unstable connections.
+
+* Offline conditions.
+
+* Reconnection.
+
+* Large datasets.
+
+* Multiple concurrent users.
+
+* Repeated navigation.
+
+* Long-running sessions.
+
+Measure:
+
+* Time to first meaningful content.
+
+* Time to interactive.
+
+* Cache hit rate.
+
+* Firestore reads and writes.
+
+* Network requests.
+
+* Realtime listener counts.
+
+* Memory usage.
+
+* CPU usage.
+
+* Media decoding costs.
+
+* Background processing.
+
+* Failure and retry rates.
+
+Targets must be validated against actual measurements and adjusted where network or infrastructure conditions make them unrealistic.
+
+### 15\. Protect the existing architecture and working functionality
+
+This requirement is mandatory.
+
+Before modifying a subsystem:
+
+* Understand its current implementation.
+
+* Identify its dependencies.
+
+* Identify its data contracts.
+
+* Identify its existing integrations.
+
+* Identify its tests.
+
+* Understand what other features depend on it.
+
+Do not:
+
+* Rewrite working systems unnecessarily.
+
+* Replace Firebase with Supabase.
+
+* Introduce duplicate sources of truth.
+
+* Delete working services.
+
+* Change existing product rules without justification.
+
+* Break existing authentication.
+
+* Weaken security.
+
+* Remove functionality to simplify implementation.
+
+* Introduce unbounded collection reads.
+
+* Perform destructive migrations without safeguards.
+
+* Replace real implementations with placeholders.
+
+* Claim success based on mocked tests.
+
+* Hide errors to make screens appear functional.
+
+* Recommend deleting `node_modules` or performing unnecessary dependency resets.
+
+* Upgrade paid infrastructure without authorization.
+
+Preserve the existing repository structure and use targeted, well-justified changes.
+
+### 16\. How to execute this programme
+
+Do not attempt a massive uncontrolled rewrite.
+
+Work in coordinated engineering phases, maintaining a dependency-aware implementation plan.
+
+### Phase A — Platform understanding and baseline
+
+Establish the complete product inventory, architecture map, subsystem dependencies, existing failures and measurable performance baseline.
+
+Inspect actual code and infrastructure. Do not rely exclusively on old reports or assumptions.
+
+### Phase B — Architectural integrity
+
+Resolve conflicting data ownership, identity inconsistencies, duplicate operations, unreliable integrations and foundational synchronization problems.
+
+### Phase C — Performance foundation
+
+Implement coordinated caching, query optimization, incremental loading, prefetching, background synchronization and reliable realtime management.
+
+### Phase D — Core functionality
+
+Harden authentication, profiles, relationships, messaging, publishing, media, search, counts, Vibes, Sparks, notifications and interactive features.
+
+### Phase E — Progression and platform subsystems
+
+Verify Q&A, XP, levels, Digital Passport, communities, events, rewards, economy and other existing functionality.
+
+### Phase F — Financial and monetization integrity
+
+Harden the complete advertising, payment, accounting, creator monetization and marketplace systems.
+
+### Phase G — UI and UX transformation
+
+Restore consistent Aether Glass across the complete platform and resolve rendering, responsiveness, accessibility and interaction problems.
+
+### Phase H — Production validation
+
+Run comprehensive regression, integration, end-to-end, concurrency, performance, security and failure-recovery tests.
+
+Phases may overlap where dependencies allow, but do not skip foundational work to produce superficial visual improvements.
+
+### 17\. Testing and acceptance requirements
+
+For every modified subsystem, verify:
+
+* Normal successful operation.
+
+* Invalid input.
+
+* Unauthorized access.
+
+* Network failure.
+
+* Backend failure.
+
+* Duplicate submission.
+
+* Concurrent operations.
+
+* Retry behavior.
+
+* Offline behavior where applicable.
+
+* Cache invalidation.
+
+* Realtime synchronization.
+
+* Pagination.
+
+* Loading states.
+
+* Empty states.
+
+* Error states.
+
+* Recovery behavior.
+
+* Mobile responsiveness.
+
+* Accessibility.
+
+* Performance.
+
+* Regression compatibility.
+
+Run relevant Jest tests, ESLint, production builds and end-to-end tests.
+
+Add regression tests for every important defect corrected.
+
+Use real integration testing wherever possible. Do not treat mocks as proof that Firebase, Supabase, FCM, payment providers or production endpoints work.
+
+Do not report a feature as complete without evidence.
+
+### 18\. Deliverables and execution reporting
+
+Maintain a living engineering register containing:
+
+* Subsystem.
+
+* Feature.
+
+* Existing implementation.
+
+* Current defects.
+
+* Dependencies.
+
+* Root cause.
+
+* Required changes.
+
+* Implementation status.
+
+* Tests.
+
+* Performance measurements.
+
+* Deployment status.
+
+* Remaining risks.
+
+Classify findings by:
+
+* Critical security or financial risk.
+
+* Critical functional failure.
+
+* Major reliability failure.
+
+* Major performance issue.
+
+* Product incompleteness.
+
+* UI/UX defect.
+
+* Optimization opportunity.
+
+For each completed engineering phase, provide:
+
+* What was actually wrong.
+
+* The verified root cause.
+
+* What changed.
+
+* Which files and services changed.
+
+* Which integrations were affected.
+
+* Tests performed.
+
+* Results.
+
+* Performance improvements measured.
+
+* Deployment status.
+
+* Remaining blockers.
+
+Maintain a clear distinction between code changes, locally tested changes, deployed changes and verified production behavior.
+
+### 19\. Final mandate
+
+Do not interpret this instruction as permission to focus only on the examples listed here.
+
+Discover the complete Arvdoul platform, including functionality and subsystems that have not yet been discussed.
+
+Find problems proactively. Identify missing capabilities. Examine the interactions between systems. Verify whether existing features actually work end to end. Investigate hidden architectural weaknesses that could become serious problems as usage grows.
+
+Do not stop after creating an inventory, writing an audit report or proposing recommendations.
+
+Implement improvements continuously, in safe dependency-aware stages, and validate every meaningful change.
+
+Where an external credential, provider approval, production permission, billing change or unavailable infrastructure prevents completion, identify the exact blocker and finish every independent part that can safely be completed.
+
+The desired outcome is not simply a faster Home screen, a prettier profile, a working chat or a successful deployment.
+
+It is a cohesive, dependable, responsive, secure, scalable and commercially sustainable Arvdoul platform in which all its systems work together.
+
+Arvdoul must feel like one unified product, not dozens of independently implemented features sharing the same application.

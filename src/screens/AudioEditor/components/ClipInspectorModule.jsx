@@ -138,9 +138,9 @@ export default function ClipInspectorModule({
               disabled={!selectedClip}
               aria-pressed={isReversed}
               className={cn(
-                "min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-3 rounded-xl border transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                "min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-3 rounded-xl border transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                 isReversed
-                  ? "bg-arvdoul-purple-500/20 text-arvdoul-purple-400 border-arvdoul-purple-500/40"
+                  ? "bg-arvdoul-purple/20 text-purple-400 border-arvdoul-purple/40"
                   : isDark ? "border-white/10 text-gray-300 hover:bg-white/5" : "border-gray-200 text-gray-600 hover:bg-gray-100"
               )}
             >
@@ -160,7 +160,7 @@ export default function ClipInspectorModule({
             </div>
             <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-gray-50 border-gray-200")}>
               <span className="text-[10px] text-gray-400 block">Length</span>
-              <span className="font-mono font-bold text-arvdoul-purple-400">
+              <span className="font-mono font-bold text-purple-400">
                 {selectedClip ? formatClock(selectedClip.duration) : '—'}
               </span>
             </div>
@@ -213,11 +213,11 @@ export default function ClipInspectorModule({
         <div className="space-y-2 border-y py-4 md:border-y-0 md:border-x md:px-4 md:py-0 border-inherit">
           <div className="flex items-center justify-between pb-1">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Signal</span>
-            <Radio className="w-3.5 h-3.5 text-arvdoul-purple-400" aria-hidden="true" />
+            <Radio className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
           </div>
           <div className="space-y-2 text-xs text-gray-400">
             <div className="flex items-center gap-2">
-              <Activity className="w-3.5 h-3.5 text-arvdoul-purple-400 shrink-0" aria-hidden="true" />
+              <Activity className="w-3.5 h-3.5 text-purple-400 shrink-0" aria-hidden="true" />
               <span>Live master signal, measured at the analyser.</span>
             </div>
             <p className="text-[11px] leading-relaxed">
@@ -238,7 +238,7 @@ export default function ClipInspectorModule({
                   aria-pressed={visualizerMode === m}
                   onClick={() => setVisualizerMode(m)}
                   className={cn(
-                    "min-h-[44px] px-3 rounded-xl font-semibold cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                    "min-h-[44px] px-3 rounded-xl font-semibold cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     visualizerMode === m
                       ? "bg-arvdoul-gradient text-white"
                       : isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-gray-600 hover:text-gray-900 hover:bg-gray-100"
@@ -255,7 +255,7 @@ export default function ClipInspectorModule({
             isDark ? "bg-[#0B1130] border-white/10" : "bg-slate-900 border-gray-300"
           )}>
             <canvas ref={canvasRef} width={280} height={120} className="w-full h-full" />
-            <div className="absolute top-1.5 right-2 text-[9px] font-mono tabular-nums text-arvdoul-purple-400">
+            <div className="absolute top-1.5 right-2 text-[9px] font-mono tabular-nums text-purple-400">
               20Hz — 20kHz
             </div>
           </div>

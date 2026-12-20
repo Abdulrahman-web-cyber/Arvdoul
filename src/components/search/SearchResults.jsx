@@ -486,7 +486,7 @@ const ResultCard = memo(({
         'rounded-2xl overflow-hidden border cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
         blurEnabled && 'backdrop-blur-2xl',
         isDark
-          ? blurEnabled ? 'bg-white/[0.04] border-white/10 hover:bg-white/[0.07] hover:border-white/18' : 'bg-[#080F2D] border-white/10'
+          ? blurEnabled ? 'bg-white/[0.04] border-white/10 hover:bg-white/[0.07] hover:border-white/20' : 'bg-[#080F2D] border-white/10'
           : 'bg-white border-slate-200/90 shadow-sm hover:shadow-md'
       )}
       style={isDark ? { boxShadow: `0 18px 44px -22px ${brandRgba(0.18)}` } : undefined}

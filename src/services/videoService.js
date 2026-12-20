@@ -576,122 +576,142 @@ class UltimateVideoService {
         error: muxErr?.message,
       });
 
-      const postRef = doc(collection(this.firestore, 'posts'));
-      const postId = postRef.id;
-      const extMatch = String(file.name || '').match(/\.([a-z0-9]+)$/i);
-      const ext = extMatch ? extMatch[1].toLowerCase() : (String(file.type || '').split('/')[1]?.split(';')[0] || 'mp4');
-      const videoStoragePath = `videos/${currentUser.uid}/${postId}_${Date.now()}.${ext}`;
-
-      const uploadedVideo = await storageService.uploadFileWithProgress(file, videoStoragePath, {
-        userId: currentUser.uid,
-        visibility: normalizedVisibility,
-        contentType: file.type || 'video/mp4',
-        maxSize: MAX_FILE_SIZE_BYTES,
-        signal: options.signal,
-        onProgress: (p) => {
-          const pct = typeof p === 'number' ? p : Math.round(p?.progress ?? p?.percent ?? 0);
-          options.onProgress?.(Math.min(1, Math.max(0, pct / 100)));
-        },
-      });
-
-      const previewThumbUrl = await uploadThumbnail(postId);
-
-      // Read users/{uid}.isPrivate so authorIsPrivate matches firestore.rules allow create check exactly.
-      let userData = {};
-      try {
-        const userSnap = await getDoc(doc(this.firestore, 'users', currentUser.uid));
-        if (userSnap.exists()) userData = userSnap.data() || {};
-      } catch {
-        userData = {};
-      }
-
-      const authorIsPrivate = userData.isPrivate === true;
-      const authorName = pickDisplayName([userData.displayName, currentUser.displayName]) || 'Member';
-      const authorPhoto = getSafeAvatarUrl(userData.photoURL || currentUser.photoURL, authorName, currentUser.uid);
-      const safeContent = String(metadata.description || metadata.content || metadata.title || '').slice(0, 2200);
-      const safeTitle = String(metadata.title || '').slice(0, 200);
-
-      const sparkDoc = {
-        id: postId,
-        authorId: currentUser.uid,
-        authorName,
-        authorPhoto,
-        authorUsername: deriveHandle(userData.username) || null,
-        authorIsPrivate,
-        type: 'video',
+      return this._uploadSparkToSupabase({
+        currentUser,
+        file,
+        metadata,
         subType,
-        isReel: subType === 'reel',
-        title: safeTitle,
-        description: safeContent,
-        content: safeContent,
-        visibility: normalizedVisibility,
-        status: 'published',
-        isDeleted: false,
-        storageProvider: 'supabase',
-        storagePath: uploadedVideo.path || videoStoragePath,
-        videoUrl: uploadedVideo.downloadURL,
-        mediaUrl: uploadedVideo.downloadURL,
-        thumbnailUrl: previewThumbUrl || null,
-        media: [{
-          type: 'video',
-          url: uploadedVideo.downloadURL,
-          storagePath: uploadedVideo.path || videoStoragePath,
-          thumbnail: previewThumbUrl || '',
-          thumbnailUrl: previewThumbUrl || '',
-          storageProvider: 'supabase',
-          duration: metadata.duration ?? null,
-        }],
-        tags: Array.isArray(metadata.tags) ? metadata.tags.slice(0, 20) : [],
-        hashtags: Array.isArray(metadata.hashtags) ? metadata.hashtags.slice(0, 20) : [],
-        mentions: Array.isArray(metadata.mentions) ? metadata.mentions.slice(0, 20) : [],
-        taggedUsers: Array.isArray(metadata.taggedUsers) ? metadata.taggedUsers.slice(0, 20) : [],
-        allowDownload: metadata.allowDownload ?? true,
-        duetEnabled: metadata.duetEnabled ?? true,
-        stitchEnabled: metadata.stitchEnabled ?? true,
-        enableComments: metadata.enableComments ?? true,
-        enableGifts: metadata.enableGifts ?? true,
-        chapters: Array.isArray(metadata.chapters) ? metadata.chapters : [],
-        music: metadata.music || null,
-        effects: metadata.effects || null,
-        aspectRatio: metadata.aspectRatio || null,
-        location: metadata.location || null,
-        communityId: metadata.communityId || null,
-        processingState: SPARK_PROCESSING_STATES.READY || 'READY',
-        rankingScore: 0,
-        viralScore: 0,
-        stats: {
-          likes: 0,
-          comments: 0,
-          shares: 0,
-          saves: 0,
-          views: 0,
-          gifts: 0,
-          giftValue: 0,
-          reactions: {},
-        },
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-
-      await setDoc(postRef, sparkDoc);
-
-      this.cache.invalidateVideo(postId);
-      auditLogger.log('content.video_upload', {
-        userId: currentUser.uid,
-        meta: { videoId: postId, postId, title: safeTitle || 'Untitled', subType, fileSize: file.size, visibility: normalizedVisibility, provider: 'supabase' },
+        normalizedVisibility,
+        uploadThumbnail,
+        options,
       });
-
-      return {
-        success: true,
-        videoId: postId,
-        postId,
-        mediaAssetId: postId,
-        playbackId: null,
-        videoUrl: uploadedVideo.downloadURL,
-        thumbnailUrl: previewThumbUrl,
-        processingState: SPARK_PROCESSING_STATES.READY || 'READY',
-      };
     }
+  }
+
+  async _uploadSparkToSupabase({
+    currentUser,
+    file,
+    metadata,
+    subType,
+    normalizedVisibility,
+    uploadThumbnail,
+    options = {},
+  }) {
+    const postRef = doc(collection(this.firestore, 'posts'));
+    const postId = postRef.id;
+    const extMatch = String(file.name || '').match(/\.([a-z0-9]+)$/i);
+    const ext = extMatch ? extMatch[1].toLowerCase() : (String(file.type || '').split('/')[1]?.split(';')[0] || 'mp4');
+    const videoStoragePath = `videos/${currentUser.uid}/${postId}_${Date.now()}.${ext}`;
+
+    const uploadedVideo = await storageService.uploadFileWithProgress(file, videoStoragePath, {
+      userId: currentUser.uid,
+      visibility: normalizedVisibility,
+      contentType: file.type || 'video/mp4',
+      maxSize: MAX_FILE_SIZE_BYTES,
+      signal: options.signal,
+      onProgress: (p) => {
+        const pct = typeof p === 'number' ? p : Math.round(p?.progress ?? p?.percent ?? 0);
+        options.onProgress?.(Math.min(1, Math.max(0, pct / 100)));
+      },
+    });
+
+    const previewThumbUrl = await uploadThumbnail(postId);
+
+    // Read users/{uid}.isPrivate so authorIsPrivate matches firestore.rules allow create check exactly.
+    let userData = {};
+    try {
+      const userSnap = await getDoc(doc(this.firestore, 'users', currentUser.uid));
+      if (userSnap.exists()) userData = userSnap.data() || {};
+    } catch {
+      userData = {};
+    }
+
+    const authorIsPrivate = userData.isPrivate === true;
+    const authorName = pickDisplayName([userData.displayName, currentUser.displayName]) || 'Member';
+    const authorPhoto = getSafeAvatarUrl(userData.photoURL || currentUser.photoURL, authorName, currentUser.uid);
+    const safeContent = String(metadata.description || metadata.content || metadata.title || '').slice(0, 2200);
+    const safeTitle = String(metadata.title || '').slice(0, 200);
+
+    const sparkDoc = {
+      id: postId,
+      authorId: currentUser.uid,
+      authorName,
+      authorPhoto,
+      authorUsername: deriveHandle(userData.username) || null,
+      authorIsPrivate,
+      type: 'video',
+      subType,
+      isReel: subType === 'reel',
+      title: safeTitle,
+      description: safeContent,
+      content: safeContent,
+      visibility: normalizedVisibility,
+      status: 'published',
+      isDeleted: false,
+      storageProvider: 'supabase',
+      storagePath: uploadedVideo.path || videoStoragePath,
+      videoUrl: uploadedVideo.downloadURL,
+      mediaUrl: uploadedVideo.downloadURL,
+      thumbnailUrl: previewThumbUrl || null,
+      media: [{
+        type: 'video',
+        url: uploadedVideo.downloadURL,
+        storagePath: uploadedVideo.path || videoStoragePath,
+        thumbnail: previewThumbUrl || '',
+        thumbnailUrl: previewThumbUrl || '',
+        storageProvider: 'supabase',
+        duration: metadata.duration ?? null,
+      }],
+      tags: Array.isArray(metadata.tags) ? metadata.tags.slice(0, 20) : [],
+      hashtags: Array.isArray(metadata.hashtags) ? metadata.hashtags.slice(0, 20) : [],
+      mentions: Array.isArray(metadata.mentions) ? metadata.mentions.slice(0, 20) : [],
+      taggedUsers: Array.isArray(metadata.taggedUsers) ? metadata.taggedUsers.slice(0, 20) : [],
+      allowDownload: metadata.allowDownload ?? true,
+      duetEnabled: metadata.duetEnabled ?? true,
+      stitchEnabled: metadata.stitchEnabled ?? true,
+      enableComments: metadata.enableComments ?? true,
+      enableGifts: metadata.enableGifts ?? true,
+      chapters: Array.isArray(metadata.chapters) ? metadata.chapters : [],
+      music: metadata.music || null,
+      effects: metadata.effects || null,
+      aspectRatio: metadata.aspectRatio || null,
+      location: metadata.location || null,
+      communityId: metadata.communityId || null,
+      processingState: SPARK_PROCESSING_STATES.READY || 'READY',
+      rankingScore: 0,
+      viralScore: 0,
+      stats: {
+        likes: 0,
+        comments: 0,
+        shares: 0,
+        saves: 0,
+        views: 0,
+        gifts: 0,
+        giftValue: 0,
+        reactions: {},
+      },
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    await setDoc(postRef, sparkDoc);
+
+    this.cache.invalidateVideo(postId);
+    auditLogger.log('content.video_upload', {
+      userId: currentUser.uid,
+      meta: { videoId: postId, postId, title: safeTitle || 'Untitled', subType, fileSize: file.size, visibility: normalizedVisibility, provider: 'supabase' },
+    });
+
+    return {
+      success: true,
+      videoId: postId,
+      postId,
+      mediaAssetId: postId,
+      playbackId: null,
+      videoUrl: uploadedVideo.downloadURL,
+      thumbnailUrl: previewThumbUrl,
+      processingState: SPARK_PROCESSING_STATES.READY || 'READY',
+    };
   }
 
   _shouldUseSparkMediaFallback(err) {

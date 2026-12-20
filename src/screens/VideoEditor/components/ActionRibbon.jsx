@@ -43,7 +43,7 @@ export default function ActionRibbon({
               type="button"
               onClick={() => onSelectTool?.(tool.id)}
               aria-pressed={isActive}
-              className={`group flex flex-col items-center justify-center min-w-[64px] min-h-[48px] sm:min-w-[72px] py-1.5 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 select-none border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 ${
+              className={`group flex flex-col items-center justify-center min-w-[64px] min-h-[48px] sm:min-w-[72px] py-1.5 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 select-none border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 isActive
                   ? 'bg-arvdoul-gradient text-white font-bold shadow-sm border-white/25 ring-1 ring-white/20'
                   : isDark

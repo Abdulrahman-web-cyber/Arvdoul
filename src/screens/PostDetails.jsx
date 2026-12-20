@@ -19,9 +19,10 @@ import { CommentsSkeleton } from '../components/UI/Skeleton.jsx';
 import { countersManager } from '../utils/CountersManager.js';
 import { patchWarmFeedPost } from '../utils/localContentCache.js';
 import { getPostUrl, shareUrl } from '../utils/shareUtils.js';
+import { lazyWithRetry } from '../utils/lazyWithRetry.js';
 
-const CommentsDrawer = React.lazy(() => import('./CommentsDrawer.jsx'));
-const PostOptionsDrawer = React.lazy(() => import('./PostOptionsDrawer.jsx'));
+const CommentsDrawer = lazyWithRetry(() => import('./CommentsDrawer.jsx'), 'CommentsDrawer');
+const PostOptionsDrawer = lazyWithRetry(() => import('./PostOptionsDrawer.jsx'), 'PostOptionsDrawer');
 
 export default function PostDetails() {
   const { postId } = useParams();

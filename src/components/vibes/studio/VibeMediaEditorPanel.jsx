@@ -203,7 +203,7 @@ export default function VibeMediaEditorPanel({
             type="button"
             onClick={onResetEdits}
             aria-label="Reset edits"
-            className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+            className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Reset</span>
@@ -212,7 +212,7 @@ export default function VibeMediaEditorPanel({
             type="button"
             onClick={onClose}
             aria-label="Close media editor"
-            className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+            className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <X className="w-4 h-4" />
           </button>
@@ -228,7 +228,7 @@ export default function VibeMediaEditorPanel({
             aria-pressed={fitMode === 'contain'}
             onClick={() => onChangeEdits({ fitMode: 'contain' })}
             className={cn(
-              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               fitMode === 'contain' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
             )}
           >
@@ -240,7 +240,7 @@ export default function VibeMediaEditorPanel({
             aria-pressed={fitMode === 'cover'}
             onClick={() => onChangeEdits({ fitMode: 'cover' })}
             className={cn(
-              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               fitMode === 'cover' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
             )}
           >
@@ -263,7 +263,7 @@ export default function VibeMediaEditorPanel({
                   aria-pressed={aspectRatio === opt.id}
                   onClick={() => onChangeEdits({ aspectRatio: opt.id })}
                   className={cn(
-                    'min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    'min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     aspectRatio === opt.id
                       ? 'text-white border-white/50'
                       : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'
@@ -282,7 +282,7 @@ export default function VibeMediaEditorPanel({
             <button
               type="button"
               onClick={() => onChangeEdits({ rotation: (rotation + 90) % 360 })}
-              className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Rotate 90°</span>
@@ -301,7 +301,7 @@ export default function VibeMediaEditorPanel({
               max="150"
               value={brightness}
               onChange={(e) => onChangeEdits({ brightness: Number(e.target.value) })}
-              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="w-full accent-arvdoul-purple cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
           </label>
 
@@ -317,7 +317,7 @@ export default function VibeMediaEditorPanel({
               max="150"
               value={contrast}
               onChange={(e) => onChangeEdits({ contrast: Number(e.target.value) })}
-              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="w-full accent-arvdoul-purple cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
           </label>
         </>
@@ -332,7 +332,7 @@ export default function VibeMediaEditorPanel({
               aria-pressed={Boolean(edits.muted)}
               onClick={() => onChangeEdits({ muted: !edits.muted })}
               className={cn(
-                'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 edits.muted ? 'bg-rose-600/30 border-rose-400/50 text-rose-200' : 'bg-white/10 border-white/15 text-white'
               )}
             >
@@ -357,7 +357,7 @@ export default function VibeMediaEditorPanel({
                 const cappedEnd = Math.min(trimEnd, nextStart + VIBE_LIMITS.VIDEO_MAX_DURATION_SEC);
                 onChangeEdits({ trimStart: nextStart, trimEnd: Math.max(nextStart + 1, cappedEnd) });
               }}
-              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="w-full accent-arvdoul-purple cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
           </label>
 
@@ -373,7 +373,7 @@ export default function VibeMediaEditorPanel({
               step="0.5"
               value={trimEnd}
               onChange={(e) => onChangeEdits({ trimEnd: Number(e.target.value) })}
-              className="w-full accent-arvdoul-purple-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="w-full accent-arvdoul-purple cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
           </label>
 
@@ -385,7 +385,7 @@ export default function VibeMediaEditorPanel({
               <button
                 type="button"
                 onClick={() => onCaptureVideoCover(trimStart)}
-                className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Use Current Frame as Cover
               </button>

@@ -124,7 +124,9 @@ describe('Feedback banner, post counts cache, comments drawer, messaging UX, and
     expect(detail).toMatch(/sanitizeExternalUrl/);
     expect(detail).toMatch(/top-4 inset-x-4/);
     expect(createScreen).not.toMatch(/border-\$\{option\.color/);
-    expect(createScreen).toMatch(/!validateStep\(1\) \|\| !validateStep\(2\) \|\| !validateStep\(3\)/);
+    expect(createScreen).toMatch(/!validateStep\(1\)/);
+    expect(createScreen).toMatch(/!validateStep\(2\)/);
+    expect(createScreen).toMatch(/!validateStep\(3\)/);
     expect(composerEvent).toMatch(/SET_EVENT_TYPE/);
     expect(composerEvent).toMatch(/SET_EVENT_END_DATE/);
     expect(reducer).toMatch(/SET_EVENT_END_DATE/);

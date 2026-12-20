@@ -3,13 +3,12 @@
 // Public legal documentation views for /privacy, /terms, and /cookies,
 // including direct ad/cookie consent controls required for Google AdSense review.
 
-import { Helmet } from 'react-helmet-async';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, FileText, SlidersHorizontal } from 'lucide-react';
+import { FileText, SlidersHorizontal } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext.jsx';
 import { useConsent } from '../../context/ConsentContext.jsx';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
+import PublicPageLayout from './PublicPageLayout.jsx';
 
 const DOCUMENTS = {
   privacy: {
@@ -77,40 +76,18 @@ const DOCUMENTS = {
 };
 
 export default function LegalDocumentScreen({ docType = 'privacy' }) {
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { isDark } = useTheme();
   const { decision, openPreferences } = useConsent();
-  const doc = DOCUMENTS[docType] || DOCUMENTS.privacy;
+  const resolvedType = DOCUMENTS[docType] ? docType : 'privacy';
+  const doc = DOCUMENTS[resolvedType];
 
   return (
-    <div className={cn('min-h-screen transition-colors', isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900')}>
-      <Helmet>
-        <title>{doc.title} — Arvdoul</title>
-        <meta name="description" content={doc.subtitle} />
-      </Helmet>
-
-      <header className={cn('border-b', isDark ? 'border-white/[0.08] bg-[#080F2E]/80' : 'border-slate-200 bg-white/90')}>
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link
-            to="/"
-            className={cn(
-              'min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold rounded-xl px-2 -ml-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'text-slate-200 hover:bg-white/[0.06]' : 'text-slate-800 hover:bg-slate-100'
-            )}
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Back to Arvdoul</span>
-          </Link>
-          <nav aria-label="Legal navigation" className="flex items-center gap-3 text-xs sm:text-sm font-medium">
-            <Link to="/privacy" className={cn(docType === 'privacy' && 'font-bold underline')}>Privacy</Link>
-            <Link to="/terms" className={cn(docType === 'terms' && 'font-bold underline')}>Terms</Link>
-            <Link to="/cookies" className={cn(docType === 'cookies' && 'font-bold underline')}>Cookies</Link>
-            <Link to="/contact" className="hover:underline">Contact</Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-8">
+    <PublicPageLayout
+      title={doc.title}
+      description={doc.subtitle}
+      canonicalPath={`/${resolvedType}`}
+    >
+      <div className="space-y-8">
         <div className="space-y-3">
           <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-500">
             <FileText className="w-4 h-4" aria-hidden="true" />
@@ -128,7 +105,7 @@ export default function LegalDocumentScreen({ docType = 'privacy' }) {
               key={section.heading}
               className={cn(
                 'rounded-2xl border p-5 sm:p-6 space-y-2',
-                isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200'
+                isDark ? 'bg-[#03071B]/60 border-white/[0.08]' : 'bg-[#F6F8FC] border-slate-200'
               )}
             >
               <h2 className="text-base sm:text-lg font-bold">{section.heading}</h2>
@@ -139,7 +116,7 @@ export default function LegalDocumentScreen({ docType = 'privacy' }) {
           ))}
         </div>
 
-        <section className={cn('rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4', isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200')}>
+        <section className={cn('rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4', isDark ? 'bg-[#03071B]/60 border-white/[0.08]' : 'bg-[#F6F8FC] border-slate-200')}>
           <div>
             <h2 className="text-sm font-bold">Advertising &amp; Cookie Consent Settings</h2>
             <p className={cn('text-xs mt-1', isDark ? 'text-slate-400' : 'text-slate-600')}>
@@ -149,14 +126,14 @@ export default function LegalDocumentScreen({ docType = 'privacy' }) {
           <button
             type="button"
             onClick={openPreferences}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center justify-center gap-2 shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center justify-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Manage Consent</span>
           </button>
         </section>
-      </main>
-    </div>
+      </div>
+    </PublicPageLayout>
   );
 }

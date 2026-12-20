@@ -489,7 +489,11 @@ class CallService {
           endedBy: selfUid,
           updatedAt: serverTimestamp(),
         });
-      } catch {
+      } catch (fallbackErr) {
+        logger.warn('[callService] fallback call update failed, invoking endCall', {
+          callId,
+          error: fallbackErr?.message,
+        });
         await this.endCall(callId, selfUid);
       }
     }

@@ -16,7 +16,7 @@ export function isDynamicImportError(err) {
   );
 }
 
-async function purgeServiceWorkerState() {
+export async function purgeServiceWorkerState() {
   try {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const registrations = await navigator.serviceWorker.getRegistrations();

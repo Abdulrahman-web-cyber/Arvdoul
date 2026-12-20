@@ -254,7 +254,7 @@ export default function VibeAudienceModal({
                 onClick={onClose}
                 aria-label="Close audience picker"
                 className={cn(
-                  'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-200/70 text-slate-700'
                 )}
               >
@@ -277,7 +277,7 @@ export default function VibeAudienceModal({
                   aria-selected={activeTab === 'audience'}
                   onClick={() => setActiveTab('audience')}
                   className={cn(
-                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     activeTab === 'audience'
                       ? 'text-white shadow-sm'
                       : isDark
@@ -295,7 +295,7 @@ export default function VibeAudienceModal({
                   aria-selected={activeTab === 'interactions'}
                   onClick={() => setActiveTab('interactions')}
                   className={cn(
-                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     activeTab === 'interactions'
                       ? 'text-white shadow-sm'
                       : isDark
@@ -328,7 +328,7 @@ export default function VibeAudienceModal({
                           value={control.value}
                           onChange={(event) => control.onChange(event.target.value)}
                           className={cn(
-                            'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 cursor-pointer',
+                            'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple cursor-pointer',
                             isDark
                               ? 'bg-[#03071B] border-white/15 text-white'
                               : 'bg-[#F6F8FC] border-slate-300 text-slate-900'
@@ -357,7 +357,7 @@ export default function VibeAudienceModal({
                     aria-pressed={active}
                     onClick={() => onSelectAudience(opt.id)}
                     className={cn(
-                      'w-full min-h-[56px] flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      'w-full min-h-[56px] flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       active
                         ? isDark
                           ? 'bg-white/10 border-white/40 text-white'
@@ -412,7 +412,7 @@ export default function VibeAudienceModal({
                       type="button"
                       onClick={() => setManagingCircle((v) => !v)}
                       className={cn(
-                        'min-h-[44px] px-2.5 rounded-xl text-xs font-bold hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        'min-h-[44px] px-2.5 rounded-xl text-xs font-bold hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         isDark ? 'text-indigo-300' : 'text-indigo-700'
                       )}
                     >
@@ -422,7 +422,7 @@ export default function VibeAudienceModal({
                   {circleError && (
                     <div role="alert" className={cn('flex items-center justify-between gap-2 text-xs', isDark ? 'text-rose-400' : 'text-rose-600')}>
                       <span>{circleError}</span>
-                      <button type="button" onClick={loadCloseCircle} className="min-h-[44px] px-2 underline font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500">
+                      <button type="button" onClick={loadCloseCircle} className="min-h-[44px] px-2 underline font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                         Retry
                       </button>
                     </div>
@@ -445,7 +445,7 @@ export default function VibeAudienceModal({
                               disabled={circleBusyId === m.id}
                               onClick={() => handleRemoveFromCloseCircle(m.id)}
                               aria-label={`Remove ${m.name} from Close Circle`}
-                              className="w-11 h-11 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                              className="w-11 h-11 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -478,7 +478,7 @@ export default function VibeAudienceModal({
                           key={u.id}
                           onClick={() => toggleSelectedUser(u)}
                           className={cn(
-                            'inline-flex items-center gap-1.5 pl-2.5 pr-3 min-h-[44px] py-1.5 rounded-full text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                            'inline-flex items-center gap-1.5 pl-2.5 pr-3 min-h-[44px] py-1.5 rounded-full text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                             isDark ? 'bg-white/15 text-white' : 'bg-white border border-slate-300 text-slate-800'
                           )}
                         >
@@ -533,7 +533,7 @@ export default function VibeAudienceModal({
                                 else handleAddToCloseCircle(u);
                               }}
                               className={cn(
-                                'w-full min-h-[44px] flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                                'w-full min-h-[44px] flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                               )}
                             >
@@ -566,7 +566,7 @@ export default function VibeAudienceModal({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 w-full min-h-[44px] py-3 rounded-2xl text-white font-bold text-sm shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="mt-2 w-full min-h-[44px] py-3 rounded-2xl text-white font-bold text-sm shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               Confirm Audience

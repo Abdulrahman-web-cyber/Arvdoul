@@ -281,7 +281,7 @@ const VideoEditor = memo(({
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   })();
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
 
   // Keyboard shortcuts for Quick VideoEditor
   useEffect(() => {
@@ -456,7 +456,7 @@ const VideoEditor = memo(({
               }
             }}
             className={`absolute font-bold drop-shadow select-none touch-none cursor-move px-2 py-1 rounded-lg ${focusRing} ${
-              activeOverlayId === overlay.id ? 'ring-2 ring-arvdoul-purple-400/80 bg-black/25' : ''
+              activeOverlayId === overlay.id ? 'ring-2 ring-arvdoul-purple/80 bg-black/25' : ''
             }`}
             style={{
               left: `${overlay.x}%`,
@@ -485,7 +485,7 @@ const VideoEditor = memo(({
           <div className="relative h-12 bg-white/10 rounded-full overflow-hidden">
             <div className="absolute inset-0 flex items-center">
               <div
-                className="absolute h-full bg-arvdoul-purple-500/35 pointer-events-none"
+                className="absolute h-full bg-arvdoul-purple/35 pointer-events-none"
                 style={{
                   left: `${(trimStart / effectiveDuration) * 100}%`,
                   width: `${Math.max(0, ((trimEnd - trimStart) / effectiveDuration) * 100)}%`,
@@ -509,7 +509,7 @@ const VideoEditor = memo(({
                 step={0.1}
                 value={trimEnd}
                 onChange={(e) => setTrimEnd(Math.max(parseFloat(e.target.value), Math.min(effectiveDuration, trimStart + minTrimGap)))}
-                className="absolute inset-0 w-full h-full appearance-none bg-transparent pointer-events-none z-20 [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-6 [&::-webkit-slider-thumb]:h-12 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-arvdoul-purple-400 [&::-webkit-slider-thumb]:shadow-lg [&::-webkit-slider-thumb]:cursor-ew-resize [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:w-6 [&::-moz-range-thumb]:h-12 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-arvdoul-purple-400 [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:cursor-ew-resize"
+                className="absolute inset-0 w-full h-full appearance-none bg-transparent pointer-events-none z-20 [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-6 [&::-webkit-slider-thumb]:h-12 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-arvdoul-purple [&::-webkit-slider-thumb]:shadow-lg [&::-webkit-slider-thumb]:cursor-ew-resize [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:w-6 [&::-moz-range-thumb]:h-12 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-arvdoul-purple [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:cursor-ew-resize"
               />
             </div>
           </div>
@@ -525,7 +525,7 @@ const VideoEditor = memo(({
               </button>
               <span className="tabular-nums">Start: {formatDuration(trimStart)}</span>
             </div>
-            <span className="tabular-nums font-medium text-arvdoul-purple-300">Clip: {formatDuration(Math.max(0, trimEnd - trimStart))}</span>
+            <span className="tabular-nums font-medium text-purple-300">Clip: {formatDuration(Math.max(0, trimEnd - trimStart))}</span>
             <div className="flex items-center gap-1">
               <span className="tabular-nums">End: {formatDuration(trimEnd)}</span>
               <button
@@ -553,7 +553,7 @@ const VideoEditor = memo(({
               onClick={() => setFilter(f.id)}
               className={`min-h-[44px] p-3 rounded-xl border-2 transition-colors ${focusRing} ${
                 filter === f.id
-                  ? 'border-arvdoul-purple-500 bg-arvdoul-purple-500/20'
+                  ? 'border-arvdoul-purple bg-arvdoul-purple/20'
                   : 'border-white/10 bg-white/5'
               }`}
             >
@@ -570,7 +570,7 @@ const VideoEditor = memo(({
             type="button"
             whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={addTextOverlay}
-            className={`w-full min-h-[44px] p-3.5 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple-400 text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
+            className={`w-full min-h-[44px] p-3.5 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
           >
             <Type className="w-5 h-5" />
             Add Text
@@ -587,7 +587,7 @@ const VideoEditor = memo(({
                       const val = e.target.value;
                       setTextOverlays((prev) => prev.map((t) => (t.id === overlay.id ? { ...t, text: val } : t)));
                     }}
-                    className={`flex-1 min-h-[44px] bg-transparent text-white border-b border-white/20 focus:outline-none focus:border-arvdoul-purple-400`}
+                    className={`flex-1 min-h-[44px] bg-transparent text-white border-b border-white/20 focus:outline-none focus:border-arvdoul-purple`}
                   />
                   <input
                     aria-label="Text color"
@@ -620,7 +620,7 @@ const VideoEditor = memo(({
                       const size = Number(e.target.value);
                       setTextOverlays((prev) => prev.map((t) => (t.id === overlay.id ? { ...t, fontSize: size } : t)));
                     }}
-                    className={`flex-1 accent-arvdoul-purple-500 cursor-pointer ${focusRing}`}
+                    className={`flex-1 accent-arvdoul-purple cursor-pointer ${focusRing}`}
                   />
                   <span className="font-mono tabular-nums w-10 text-right">{overlay.fontSize}px</span>
                 </div>
@@ -644,14 +644,14 @@ const VideoEditor = memo(({
             type="button"
             whileTap={motionEnabled ? { scale: 0.97 } : undefined}
             onClick={() => audioInputRef.current?.click()}
-            className={`w-full min-h-[48px] p-4 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple-400 text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
+            className={`w-full min-h-[48px] p-4 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
           >
-            <Upload className="w-5 h-5 text-arvdoul-purple-400" />
+            <Upload className="w-5 h-5 text-purple-400" />
             <span>Import Audio Track From Device</span>
           </motion.button>
 
           {selectedTrack ? (
-            <div className="p-3.5 rounded-xl bg-arvdoul-purple-500/15 border border-arvdoul-purple-500/40 flex items-center justify-between gap-3">
+            <div className="p-3.5 rounded-xl bg-arvdoul-purple/15 border border-arvdoul-purple/40 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style={{ background: BRAND_GRADIENT }}>
                   <Music className="w-5 h-5 text-white" />
@@ -711,7 +711,7 @@ const VideoEditor = memo(({
                   whileTap={motionEnabled ? { scale: 0.95 } : undefined}
                   onClick={() => setCoverFrame(frame)}
                   className={`min-h-[44px] relative aspect-video rounded-lg bg-white/10 border-2 overflow-hidden ${focusRing} ${
-                    coverFrame?.timeSec === frame.timeSec ? 'border-arvdoul-purple-500' : 'border-transparent'
+                    coverFrame?.timeSec === frame.timeSec ? 'border-arvdoul-purple' : 'border-transparent'
                   }`}
                 >
                   <LazyImage src={frame.dataUrl} alt={`Frame at ${frame.timeSec}s`} className="w-full h-full object-cover" />
@@ -749,7 +749,7 @@ const VideoEditor = memo(({
             min={nowLocalMin}
             value={scheduleDate || ''}
             onChange={(e) => setScheduleDate(e.target.value || null)}
-            className={`w-full min-h-[44px] p-4 rounded-xl bg-white/10 text-white border border-white/10 focus:outline-none focus:border-arvdoul-purple-500 [color-scheme:dark]`}
+            className={`w-full min-h-[44px] p-4 rounded-xl bg-white/10 text-white border border-white/10 focus:outline-none focus:border-arvdoul-purple [color-scheme:dark]`}
           />
           {scheduleDate && (
             <p className="text-white/50 text-sm">
@@ -769,7 +769,7 @@ const VideoEditor = memo(({
             whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={() => setActiveTab(tab.id)}
             className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 transition-colors ${focusRing} ${
-              activeTab === tab.id ? 'text-arvdoul-purple-400' : 'text-white/50 hover:text-white/80'
+              activeTab === tab.id ? 'text-purple-400' : 'text-white/50 hover:text-white/80'
             }`}
           >
             <tab.icon className="w-5 h-5" />

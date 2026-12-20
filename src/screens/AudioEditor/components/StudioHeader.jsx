@@ -75,7 +75,7 @@ export default function StudioHeader({
           onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/create-post'))}
           aria-label="Exit studio"
           className={cn(
-            "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center border transition cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center border transition cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-gray-300" : "bg-gray-100 border-gray-200 hover:bg-gray-200 text-gray-700"
           )}
           title="Exit Studio"
@@ -89,7 +89,7 @@ export default function StudioHeader({
 
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-semibold tracking-wider text-arvdoul-purple-400">ARVDOUL</span>
+            <span className="text-[11px] font-semibold tracking-wider text-purple-400">ARVDOUL</span>
             <span className="text-[11px] font-bold opacity-65">Audio Studio</span>
           </div>
           {isRenaming ? (
@@ -103,7 +103,7 @@ export default function StudioHeader({
                 if (e.key === 'Escape') { setDraftName(projectName); setIsRenaming(false); }
               }}
               className={cn(
-                'text-sm font-bold bg-transparent border-b outline-none w-[150px] sm:w-64 py-1 focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded-sm',
+                'text-sm font-bold bg-transparent border-b outline-none w-[150px] sm:w-64 py-1 focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-sm',
                 isDark ? 'border-white/30 text-white' : 'border-gray-300 text-gray-900'
               )}
               aria-label="Session name"
@@ -112,7 +112,7 @@ export default function StudioHeader({
             <button
               type="button"
               onClick={() => setIsRenaming(true)}
-              className="min-h-[36px] text-left flex items-center gap-1.5 text-sm font-bold hover:opacity-80 cursor-pointer rounded-lg px-1 -ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="min-h-[36px] text-left flex items-center gap-1.5 text-sm font-bold hover:opacity-80 cursor-pointer rounded-lg px-1 -ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               title="Rename session"
             >
               <span className="truncate max-w-[135px] sm:max-w-xs">{projectName}</span>
@@ -130,7 +130,7 @@ export default function StudioHeader({
           disabled={!canUndo}
           aria-label="Undo"
           className={cn(
-            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-30 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-30 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Undo (Ctrl+Z)"
@@ -143,7 +143,7 @@ export default function StudioHeader({
           disabled={!canRedo}
           aria-label="Redo"
           className={cn(
-            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-30 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-30 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Redo (Ctrl+Y)"
@@ -167,7 +167,7 @@ export default function StudioHeader({
             aria-expanded={showExportMenu}
             aria-haspopup="menu"
             title={hasSource ? 'Export mix' : 'Load audio into the session first'}
-            className="min-h-[44px] px-3.5 sm:px-4 rounded-xl font-bold text-xs text-white shadow-lg flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+            className="min-h-[44px] px-3.5 sm:px-4 rounded-xl font-bold text-xs text-white shadow-lg flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -189,7 +189,7 @@ export default function StudioHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => handleExportOption('WAV')}
-                className="w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-xs font-semibold hover:bg-arvdoul-purple-500/15 flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                className="w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-xs font-semibold hover:bg-arvdoul-purple/15 flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <span>Master WAV (16-bit PCM)</span>
                 <span className={cn("text-[10px]", isDark ? "text-gray-400" : "text-slate-500")}>Lossless</span>
@@ -199,7 +199,7 @@ export default function StudioHeader({
                 type="button"
                 role="menuitem"
                 onClick={() => handleExportOption('Post')}
-                className="w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-xs font-bold text-arvdoul-purple-400 hover:bg-arvdoul-purple-500/15 flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                className="w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-xs font-bold text-purple-400 hover:bg-arvdoul-purple/15 flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Send className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Send to Create Post</span>

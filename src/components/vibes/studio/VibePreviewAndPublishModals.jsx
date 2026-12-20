@@ -83,7 +83,7 @@ export function VibePreviewModal({
                     aria-pressed={muted}
                     onClick={() => setMuted((m) => !m)}
                     aria-label={muted ? 'Unmute preview' : 'Mute preview'}
-                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
@@ -92,7 +92,7 @@ export function VibePreviewModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close Vibe preview"
-                  className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                  className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -226,14 +226,14 @@ export function VibePreviewModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Back to Edit
               </button>
               <button
                 type="button"
                 onClick={onPublish}
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
@@ -347,7 +347,7 @@ export function VibePublishOverlay({
                   type="button"
                   onClick={onCancel}
                   className={cn(
-                    'w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                    'w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
                   )}
                 >
@@ -360,7 +360,7 @@ export function VibePublishOverlay({
                   <button
                     type="button"
                     onClick={onRetry}
-                    className="w-full min-h-[44px] py-2.5 rounded-2xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-full min-h-[44px] py-2.5 rounded-2xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -370,7 +370,7 @@ export function VibePublishOverlay({
                     type="button"
                     onClick={onSaveDraft}
                     className={cn(
-                      'w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                      'w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
                     )}
                   >
@@ -379,7 +379,7 @@ export function VibePublishOverlay({
                   <button
                     type="button"
                     onClick={onDismiss}
-                    className="w-full min-h-[44px] rounded-2xl text-xs font-semibold opacity-75 hover:opacity-100 py-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                    className="w-full min-h-[44px] rounded-2xl text-xs font-semibold opacity-75 hover:opacity-100 py-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     Back to Studio
                   </button>

@@ -380,6 +380,67 @@ describe('ProductionAuthService — Sign in with Apple', () => {
     clearAppleRedirectPending();
   });
 
+  test('prewarmAppleAuth invokes signInWithPopup synchronously with zero preceding async awaits', async () => {
+    await service.prewarmAppleAuth();
+
+    const firebaseUser = {
+      uid: 'apple-sync-uid',
+      email: 'sync@example.com',
+      emailVerified: true,
+      displayName: 'Sync User',
+      providerData: [{ providerId: 'apple.com', email: 'sync@example.com' }],
+      reload: jest.fn(async () => {}),
+      getIdToken: jest.fn(async () => 'sync-token'),
+    };
+    let popupCalledSynchronously = false;
+    mockSignInWithPopup.mockImplementation(() => {
+      popupCalledSynchronously = true;
+      return Promise.resolve({ user: firebaseUser, providerId: 'apple.com' });
+    });
+    mockGetAdditionalUserInfo.mockReturnValue({ isNewUser: false, profile: {} });
+    mockGetUserProfile.mockResolvedValue({
+      uid: 'apple-sync-uid',
+      displayName: 'Sync User',
+      username: 'sync_user',
+      isProfileComplete: true,
+    });
+
+    const callPromise = service.signInWithApple({ flow: 'login' });
+    expect(popupCalledSynchronously).toBe(true);
+    await callPromise;
+  });
+
+  test('recovers Apple signup via currentUser when Safari ITP yields null getRedirectResult', async () => {
+    markAppleRedirectPending({ flow: 'signup' });
+    sessionStorage.setItem('signup_step1', JSON.stringify({ firstName: 'Satoshi', lastName: 'Nakamoto' }));
+    mockGetRedirectResult.mockResolvedValue(null);
+    mockAuth.currentUser = {
+      uid: 'apple-itp-uid',
+      email: 'itp@privaterelay.appleid.com',
+      emailVerified: true,
+      displayName: '',
+      providerData: [{ providerId: 'apple.com', email: 'itp@privaterelay.appleid.com' }],
+      reload: jest.fn(async () => {}),
+      getIdToken: jest.fn(async () => 'itp-token'),
+    };
+    mockGetUserProfile.mockResolvedValue(null);
+
+    const freshService = new ProductionAuthService();
+    await freshService.initialize();
+
+    expect(freshService.appleRedirectError).toBeNull();
+    expect(sessionStorage.getItem(APPLE_REDIRECT_PENDING_KEY)).toBeNull();
+    expect(mockCreateUserProfile).toHaveBeenCalledWith(
+      'apple-itp-uid',
+      expect.objectContaining({
+        displayName: 'Satoshi Nakamoto',
+        firstName: 'Satoshi',
+        lastName: 'Nakamoto',
+        authProvider: 'apple',
+      }),
+    );
+  });
+
   test('provider collision never merges accounts or creates a second profile', async () => {
     const collisionErr = Object.assign(new Error('account exists'), {
       code: 'auth/account-exists-with-different-credential',
@@ -530,17 +591,22 @@ describe('Sign in with Apple — routing & UI integration contracts', () => {
     expect(login).toContain('prewarmAppleAuth');
     expect(login).toContain("authError.startsWith('Apple sign-in')");
     expect(login).toContain('auth/account-exists-with-different-credential');
+    expect(login).toContain('requiresProfileCompletion: Boolean(result.user?.requiresProfileCompletion)');
+    expect(login).toContain('completedExistingProfile');
 
     expect(signup2).toContain('UltimateAppleAuth');
     expect(signup2).toContain('prewarmAppleAuth');
+    expect(signup2).toContain("authErr.startsWith('Apple sign-in')");
     expect(signup2).toContain('auth/account-exists-with-different-credential');
   });
 
-  test('SetupProfile handles Private Relay cleanly without prefilling relay hash as username/displayName', () => {
+  test('SetupProfile handles Private Relay cleanly without prefilling relay hash or placeholder names', () => {
     const setup = read('src/screens/SetupProfile.jsx');
     expect(setup).toContain('apple: { label: "Apple"');
     expect(setup).toContain('Apple Private Relay');
     expect(setup).toContain('isPrivateRelayEmail');
+    expect(setup).toContain('isPlaceholderName');
+    expect(setup).toContain('maxSize: 10 * 1024 * 1024');
   });
 
   test('SettingsScreen provides Connected Sign-In Methods management with Apple linking and recent-login re-auth', () => {

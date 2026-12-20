@@ -99,7 +99,7 @@ describe('firestore.rules PII boundary', () => {
     const fullTokens = buildUserSearchTokens(profile, { includeIdentity: true });
     expect(fullTokens.join(' ')).toMatch(/secret/);
     const userServiceSrc = fs.readFileSync(path.join(ROOT, 'src/services/userService.js'), 'utf8');
-    expect(userServiceSrc).toContain('includeIdentity: (profile.privacy?.profileInfo');
+    expect(userServiceSrc).toMatch(/includeIdentity:.*profile\.privacy\?\.profileInfo/);
   });
 
   test('the scoped identity card is kept off the public users doc (N640)', () => {

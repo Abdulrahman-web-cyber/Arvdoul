@@ -648,6 +648,7 @@ export async function authorizeUploadRequest({
   }
 
   return {
+    allowed: true,
     targetBucket,
     objectKey: targetObjectKey,
     storagePath: `${targetBucket}/${targetObjectKey}`,

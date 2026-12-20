@@ -22,7 +22,7 @@ export default function TimelineToolbar({
   onZoomChange,
 }) {
   const { isDark } = useTheme();
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const neutralBtn = isDark
     ? 'text-gray-300 hover:text-white hover:bg-white/10'
     : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100';
@@ -129,7 +129,7 @@ export default function TimelineToolbar({
           title={isMagnetOn ? 'Snapping Enabled (M)' : 'Snapping Disabled'}
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${
             isMagnetOn
-              ? 'text-arvdoul-purple-400 bg-arvdoul-purple-500/20 ring-1 ring-arvdoul-purple-500/30'
+              ? 'text-purple-400 bg-arvdoul-purple/20 ring-1 ring-arvdoul-purple/30'
               : neutralBtn
           }`}
         >
@@ -156,7 +156,7 @@ export default function TimelineToolbar({
           step="0.1"
           value={zoomLevel}
           onChange={(e) => onZoomChange?.(parseFloat(e.target.value))}
-          className={`w-16 sm:w-28 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${
+          className={`w-16 sm:w-28 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${
             isDark ? 'bg-white/20' : 'bg-slate-200'
           }`}
         />

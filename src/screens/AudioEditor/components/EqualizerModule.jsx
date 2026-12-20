@@ -273,7 +273,7 @@ export default function EqualizerModule({
             aria-expanded={showPresets}
             aria-haspopup="menu"
             className={cn(
-              "min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              "min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               isDark ? "bg-white/5 border-white/10 text-gray-200 hover:bg-white/10" : "bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100"
             )}
           >
@@ -297,8 +297,8 @@ export default function EqualizerModule({
                   key={name}
                   onClick={() => applyPreset(name)}
                   className={cn(
-                    "w-full min-h-[44px] text-left px-3 rounded-lg text-xs font-semibold hover:bg-arvdoul-purple-500/15 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
-                    presetName === name && "text-arvdoul-purple-400"
+                    "w-full min-h-[44px] text-left px-3 rounded-lg text-xs font-semibold hover:bg-arvdoul-purple/15 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                    presetName === name && "text-purple-400"
                   )}
                 >
                   {name}
@@ -313,7 +313,7 @@ export default function EqualizerModule({
             aria-label="Toggle EQ Power"
             aria-pressed={eqEnabled}
             className={cn(
-              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               eqEnabled
                 ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
                 : "bg-gray-700/20 text-gray-500 border border-gray-600/30"
@@ -353,7 +353,7 @@ export default function EqualizerModule({
                   aria-pressed={isSel}
                   onClick={() => setActiveBandIndex(idx)}
                   className={cn(
-                    "min-h-[44px] p-2.5 rounded-xl border text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                    "min-h-[44px] p-2.5 rounded-xl border text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isSel
                       ? "ring-1 ring-arvdoul-purple border-arvdoul-purple bg-arvdoul-purple/10"
                       : isDark
@@ -454,7 +454,7 @@ export default function EqualizerModule({
                 disabled={!eqEnabled}
                 aria-label={`Reset Band ${activeBand.id}`}
                 className={cn(
-                  "min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                  "min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   isDark ? "border-white/10 hover:bg-white/10 text-gray-300" : "border-slate-200 hover:bg-slate-200 text-slate-700"
                 )}
               >
@@ -492,7 +492,7 @@ export default function EqualizerModule({
           </div>
 
           <div className={cn("pt-2 border-t text-center", isDark ? "border-white/10" : "border-slate-200")}>
-            <span className={cn("text-[11px] font-semibold tabular-nums", isDark ? "text-arvdoul-purple-400" : "text-arvdoul-purple-700")}>Target: -14 LUFS</span>
+            <span className={cn("text-[11px] font-semibold tabular-nums", isDark ? "text-purple-400" : "text-purple-700")}>Target: -14 LUFS</span>
           </div>
         </div>
       </div>

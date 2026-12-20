@@ -137,7 +137,7 @@ const CropTool = memo(({
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
             aria-expanded={showAdvanced}
-            className={`min-h-[44px] px-2.5 flex items-center rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-arvdoul-purple-400 hover:text-purple-300' : 'text-arvdoul-purple hover:underline'}`}
+            className={`min-h-[44px] px-2.5 flex items-center rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-purple-400 hover:text-purple-300' : 'text-arvdoul-purple hover:underline'}`}
           >
             {showAdvanced ? 'Simple' : 'Advanced'}
           </button>

@@ -24,6 +24,7 @@ import {
   extractUploadedUrl,
 } from "../utils/imageUploadUtils.js";
 import { AppleIcon } from "../components/auth/AppleIcon.jsx";
+import { isPlaceholderName } from "../services/profileReadModel.js";
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Design system (shared with Signup, Login, OTP and Verify Email screens)
@@ -556,8 +557,8 @@ const PerfectAvatarUploader = React.memo(
         return;
       }
       const normalized = normalizeImageFile(file);
-      if (normalized.size > 15 * 1024 * 1024) {
-        toast.error("Maximum file size is 15MB");
+      if (normalized.size > 10 * 1024 * 1024) {
+        toast.error("Maximum file size is 10MB");
         return;
       }
       try {
@@ -574,7 +575,7 @@ const PerfectAvatarUploader = React.memo(
           {
             userId,
             allowedTypes: 'IMAGES',
-            maxSize: 2 * 1024 * 1024,
+            maxSize: 10 * 1024 * 1024,
             onProgress: (progressData) =>
               setUploadProgress(progressData.progress),
           }
@@ -718,7 +719,7 @@ const PerfectAvatarUploader = React.memo(
 
         <div>
           <p className="av2-photo-title">Profile Picture</p>
-          <p className="av2-photo-sub">Tap to upload or we'll generate one<br />Images up to 5MB</p>
+          <p className="av2-photo-sub">Tap to upload or we'll generate one<br />Images up to 10MB</p>
         </div>
       </div>
     );
@@ -1010,8 +1011,8 @@ export default function SetupProfile() {
     }
     if (step1.firstName) return step1.firstName;
     if (step1.lastName) return step1.lastName;
-    if (stateData.displayName && !/^User\s+\d{2,6}$/i.test(stateData.displayName)) return stateData.displayName;
-    if (user?.displayName && !/^User\s+\d{2,6}$/i.test(user.displayName)) return user.displayName;
+    if (stateData.displayName && !isPlaceholderName(stateData.displayName)) return stateData.displayName;
+    if (user?.displayName && !isPlaceholderName(user.displayName)) return user.displayName;
     if (user?.email && !isPrivateRelayEmail) return user.email.split('@')[0];
     return "";
   }, [signupData, step1FromState, stateData, user, isPrivateRelayEmail]);
@@ -1033,7 +1034,7 @@ export default function SetupProfile() {
     } else if (step1.firstName) {
       const nameBase = `${step1.firstName}${step1.lastName ? '_' + step1.lastName : ''}`.toLowerCase().replace(/[^a-z0-9_]/g, '');
       if (nameBase.length >= 3) username = nameBase.slice(0, 20);
-    } else if (displayName && !/^User\s+\d{2,6}$/i.test(displayName)) {
+    } else if (displayName && !isPlaceholderName(displayName)) {
       const nameBase = displayName.toLowerCase().replace(/[^a-z0-9_]/g, '');
       if (nameBase.length >= 3) username = nameBase.slice(0, 20);
     } else if (user?.email && !isPrivateRelayEmail) {

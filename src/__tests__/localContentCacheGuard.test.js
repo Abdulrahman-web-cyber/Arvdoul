@@ -66,7 +66,8 @@ describe('device-local content cache is registered and purged', () => {
     // Sign-out / token-expiry path goes through clearSessionStores.
     expect(src).toMatch(/clearSessionStores[\s\S]*purgeDeviceLocalContent\(\)/);
     // Account-switch path purges before hydrating the new account.
-    expect(src).toMatch(/purgeDeviceLocalContent\(\)[\s\S]*purgeQueueForOwner/);
+    expect(src).toMatch(/purgeDepartingAccountQueues[\s\S]*purgeQueueForOwner/);
+    expect(src).toMatch(/purgeDeviceLocalContent\(\)[\s\S]*purgeDepartingAccountQueues/);
   });
 });
 

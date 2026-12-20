@@ -59,8 +59,8 @@ export default function ConsentBanner() {
         className={cn(
           'pointer-events-auto mx-auto w-full max-w-2xl rounded-2xl border shadow-2xl transition-colors',
           isDark
-            ? 'bg-[#080F2E]/96 border-white/[0.12] text-slate-100'
-            : 'bg-white/98 border-slate-200 text-slate-900'
+            ? 'bg-[#080F2E]/95 border-white/[0.12] text-slate-100'
+            : 'bg-white/95 border-slate-200 text-slate-900'
         )}
       >
         <div className="p-4 sm:p-6">

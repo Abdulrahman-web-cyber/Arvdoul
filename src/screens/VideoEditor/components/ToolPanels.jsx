@@ -80,7 +80,7 @@ export default function ToolPanels({
     }
   };
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const containerClass = isDark
     ? 'bg-[#080F2E]/90 border-white/10 text-gray-200'
     : 'bg-white/95 border-slate-200 text-slate-800';
@@ -99,7 +99,7 @@ export default function ToolPanels({
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Palette className="w-4 h-4 text-arvdoul-purple-400" />
+              <Palette className="w-4 h-4 text-purple-400" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>
                 Cinematic Color Presets & LUTs
               </span>
@@ -124,13 +124,13 @@ export default function ToolPanels({
                   onClick={() => onSelectFilter?.(filter.id)}
                   className={`group flex flex-col items-center p-1.5 rounded-xl transition-all border ${focusRing} ${
                     isSelected
-                      ? 'bg-arvdoul-purple-500/20 border-arvdoul-purple-500 ring-2 ring-arvdoul-purple-400/50 scale-105'
+                      ? 'bg-arvdoul-purple/20 border-arvdoul-purple ring-2 ring-arvdoul-purple/50 scale-105'
                       : cardInactiveClass
                   }`}
                 >
                   <div className={`w-full h-10 rounded-lg ${filter.thumbnail} shadow-inner flex items-center justify-center relative overflow-hidden`}>
                     {isSelected && (
-                      <div className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center text-arvdoul-purple-300">
+                      <div className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center text-purple-300">
                         <Check className="w-3.5 h-3.5" />
                       </div>
                     )}
@@ -177,7 +177,7 @@ export default function ToolPanels({
               <div key={param.id} className={`p-2 rounded-xl border ${isDark ? 'bg-black/30 border-white/5' : 'bg-slate-100/80 border-slate-200'}`}>
                 <div className={`flex items-center justify-between text-xs mb-1 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
                   <span className="font-semibold">{param.label}</span>
-                  <span className="font-mono tabular-nums text-arvdoul-purple-400 font-bold">
+                  <span className="font-mono tabular-nums text-purple-400 font-bold">
                     {adjustments[param.id] ?? 100}{param.unit}
                   </span>
                 </div>
@@ -188,7 +188,7 @@ export default function ToolPanels({
                   max={param.max}
                   value={adjustments[param.id] ?? 100}
                   onChange={(e) => onUpdateAdjustment?.(param.id, parseFloat(e.target.value))}
-                  className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-300'}`}
+                  className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-300'}`}
                 />
               </div>
             ))}
@@ -200,7 +200,7 @@ export default function ToolPanels({
       return (
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center gap-2 mb-2">
-            <Layers className="w-4 h-4 text-arvdoul-purple-400" />
+            <Layers className="w-4 h-4 text-purple-400" />
             <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Clip Transitions</span>
           </div>
 
@@ -215,11 +215,11 @@ export default function ToolPanels({
                   onClick={() => onSelectTransition?.(t.id)}
                   className={`min-h-[54px] flex flex-col items-center justify-center p-2 rounded-xl text-xs transition-all border ${focusRing} ${
                     isSelected
-                      ? 'bg-arvdoul-purple-500/20 border-arvdoul-purple-500 text-arvdoul-purple-400 ring-1 ring-arvdoul-purple-400'
+                      ? 'bg-arvdoul-purple/20 border-arvdoul-purple text-purple-400 ring-1 ring-arvdoul-purple'
                       : cardInactiveClass
                   }`}
                 >
-                  <Sparkles className="w-4 h-4 mb-1 text-arvdoul-purple-400" />
+                  <Sparkles className="w-4 h-4 mb-1 text-purple-400" />
                   <span className="text-[11px] truncate">{t.name}</span>
                 </button>
               );
@@ -344,7 +344,7 @@ export default function ToolPanels({
                   onClick={() => setStickerCategory(cat.id)}
                   className={`min-h-[44px] px-3 py-1 rounded-lg text-xs font-semibold transition-all ${focusRing} ${
                     stickerCategory === cat.id
-                      ? 'bg-arvdoul-purple-600 text-white'
+                      ? 'bg-arvdoul-indigo text-white'
                       : isDark
                         ? 'text-gray-400 hover:text-white'
                         : 'text-slate-600 hover:text-slate-900'
@@ -363,8 +363,8 @@ export default function ToolPanels({
                 type="button"
                 aria-label={`Add sticker ${item}`}
                 onClick={() => onAddStickerClip?.(item)}
-                className={`min-w-[48px] min-h-[48px] w-12 h-12 rounded-2xl border hover:border-arvdoul-purple-500 flex items-center justify-center text-2xl transition-all active:scale-95 shrink-0 ${focusRing} ${
-                  isDark ? 'bg-white/5 hover:bg-arvdoul-purple-500/20 border-white/10' : 'bg-slate-100 hover:bg-arvdoul-purple-500/10 border-slate-200'
+                className={`min-w-[48px] min-h-[48px] w-12 h-12 rounded-2xl border hover:border-arvdoul-purple flex items-center justify-center text-2xl transition-all active:scale-95 shrink-0 ${focusRing} ${
+                  isDark ? 'bg-white/5 hover:bg-arvdoul-purple/20 border-white/10' : 'bg-slate-100 hover:bg-arvdoul-purple/10 border-slate-200'
                 }`}
               >
                 {item}
@@ -442,7 +442,7 @@ export default function ToolPanels({
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-arvdoul-purple-400" />
+              <Sparkles className="w-4 h-4 text-purple-400" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Visual FX & Shaders</span>
             </div>
             <button
@@ -465,7 +465,7 @@ export default function ToolPanels({
                   onClick={() => onSelectEffect?.(fx.id)}
                   className={`min-h-[54px] flex flex-col justify-center p-2.5 rounded-xl text-left transition-all border ${focusRing} ${
                     isSelected
-                      ? 'bg-arvdoul-purple-500/20 border-arvdoul-purple-500 ring-1 ring-arvdoul-purple-400'
+                      ? 'bg-arvdoul-purple/20 border-arvdoul-purple ring-1 ring-arvdoul-purple'
                       : cardInactiveClass
                   }`}
                 >
@@ -483,11 +483,11 @@ export default function ToolPanels({
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Wand2 className="w-4 h-4 text-arvdoul-purple-400" />
+              <Wand2 className="w-4 h-4 text-purple-400" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Studio Smart Tools</span>
             </div>
             {isProcessingAI && (
-              <span role="status" className="text-xs text-arvdoul-purple-400 flex items-center gap-1.5 font-medium">
+              <span role="status" className="text-xs text-purple-400 flex items-center gap-1.5 font-medium">
                 <Bot className="w-3.5 h-3.5" />
                 <span>{aiStatusMessage || 'Processing...'}</span>
               </span>
@@ -508,13 +508,13 @@ export default function ToolPanels({
                   type="button"
                   onClick={() => onApplyAITool?.(tool.id)}
                   disabled={isProcessingAI}
-                  className={`min-h-[60px] flex items-start gap-2.5 p-3 rounded-2xl border hover:border-arvdoul-purple-500/50 text-left transition-all group disabled:opacity-50 ${focusRing} ${
+                  className={`min-h-[60px] flex items-start gap-2.5 p-3 rounded-2xl border hover:border-arvdoul-purple/50 text-left transition-all group disabled:opacity-50 ${focusRing} ${
                     isDark
-                      ? 'bg-gradient-to-br from-white/5 to-white/[0.02] hover:from-arvdoul-purple-600/20 hover:to-indigo-600/10 border-white/10'
-                      : 'bg-slate-100/70 hover:bg-arvdoul-purple-500/10 border-slate-200'
+                      ? 'bg-gradient-to-br from-white/5 to-white/[0.02] hover:from-arvdoul-purple/20 hover:to-indigo-600/10 border-white/10'
+                      : 'bg-slate-100/70 hover:bg-arvdoul-purple/10 border-slate-200'
                   }`}
                 >
-                  <div className="w-8 h-8 rounded-xl bg-arvdoul-purple-500/20 text-arvdoul-purple-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-8 h-8 rounded-xl bg-arvdoul-purple/20 text-purple-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
                     <Icon className="w-4 h-4" />
                   </div>
                   <div>
@@ -533,10 +533,10 @@ export default function ToolPanels({
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-arvdoul-purple-400" />
+              <Gauge className="w-4 h-4 text-purple-400" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Playback Speed & Curve</span>
             </div>
-            <span className="text-xs font-mono tabular-nums font-bold text-arvdoul-purple-400 bg-arvdoul-purple-500/10 px-2.5 py-0.5 rounded-full border border-arvdoul-purple-500/20">
+            <span className="text-xs font-mono tabular-nums font-bold text-purple-400 bg-arvdoul-purple/10 px-2.5 py-0.5 rounded-full border border-arvdoul-purple/20">
               {playbackSpeed}x
             </span>
           </div>
@@ -564,7 +564,7 @@ export default function ToolPanels({
               onClick={() => onToggleReverse?.()}
               className={`min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border transition-all ${focusRing} ${
                 isReverse
-                  ? 'bg-arvdoul-purple-600 text-white border-arvdoul-purple-400 shadow-md'
+                  ? 'bg-arvdoul-indigo text-white border-arvdoul-purple shadow-md'
                   : cardInactiveClass
               }`}
             >
@@ -583,7 +583,7 @@ export default function ToolPanels({
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-arvdoul-purple-400" />
+              <Shield className="w-4 h-4 text-purple-400" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Framing Overscan & Stabilization</span>
             </div>
             <button
@@ -616,13 +616,13 @@ export default function ToolPanels({
                   onClick={() => onSelectStabilizeMode?.(isSelected ? 'off' : st.id)}
                   className={`min-h-[56px] p-2.5 rounded-xl border text-left transition-all ${focusRing} ${
                     isSelected
-                      ? 'bg-arvdoul-purple-500/20 border-arvdoul-purple-500 ring-1 ring-arvdoul-purple-400'
+                      ? 'bg-arvdoul-purple/20 border-arvdoul-purple ring-1 ring-arvdoul-purple'
                       : cardInactiveClass
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className={`text-xs font-bold ${headingClass}`}>{st.name}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-arvdoul-purple-400" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-purple-400" />}
                   </div>
                   <p className="text-[10px] text-gray-400 mt-1">{st.desc}</p>
                 </button>
@@ -637,7 +637,7 @@ export default function ToolPanels({
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <PenTool className="w-4 h-4 text-arvdoul-purple-400" />
+              <PenTool className="w-4 h-4 text-purple-400" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Draw & Annotate Video Frame</span>
             </div>
           </div>
@@ -664,7 +664,7 @@ export default function ToolPanels({
         <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Grid className="w-4 h-4 text-arvdoul-purple-400" />
+              <Grid className="w-4 h-4 text-purple-400" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Format, Aspect Ratio & Canvas</span>
             </div>
           </div>

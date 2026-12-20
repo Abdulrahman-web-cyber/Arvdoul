@@ -25,7 +25,7 @@ export default function BottomBar({
     }
   };
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const navBtnClass = isDark
     ? 'text-gray-300 hover:text-white'
     : 'text-slate-700 hover:text-slate-900';
@@ -55,8 +55,8 @@ export default function BottomBar({
         className={`min-w-[52px] min-h-[44px] px-2 rounded-xl flex flex-col items-center justify-center transition-colors group ${focusRing} ${navBtnClass}`}
       >
         <div className="flex items-center gap-0.5">
-          <ImageIcon className={`w-5 h-5 group-hover:text-arvdoul-purple-400 transition-colors ${navIconClass}`} />
-          <ChevronUp className="w-3.5 h-3.5 text-gray-400 -mt-1 group-hover:text-arvdoul-purple-400 transition-colors" />
+          <ImageIcon className={`w-5 h-5 group-hover:text-purple-400 transition-colors ${navIconClass}`} />
+          <ChevronUp className="w-3.5 h-3.5 text-gray-400 -mt-1 group-hover:text-purple-400 transition-colors" />
         </div>
         <span className="text-[11px] font-medium mt-0.5">Media</span>
       </button>

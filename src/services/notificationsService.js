@@ -10,6 +10,7 @@ import QuickLRU from 'quick-lru';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { playUiSound } from '../hooks/useSound.js';
 import { syncPushDeviceToSupabase } from './supabaseEdgeClient.js';
+import { logIgnored } from '../utils/logIgnored.js';
 
 // SAFE BROWSER GLOBALS
 const hasWindow = typeof window !== 'undefined';
@@ -1050,7 +1051,7 @@ class UltimateNotificationsService {
       token,
       platform: this._getPlatform(),
       action: 'register',
-    }).catch(() => {});
+    }).catch(logIgnored('src/services/notificationsService.js:syncPushDeviceToSupabase'));
   }
 
   async _cleanupOldTokens(userId) {

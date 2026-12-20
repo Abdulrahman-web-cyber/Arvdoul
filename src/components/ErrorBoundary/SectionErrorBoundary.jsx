@@ -16,6 +16,7 @@ import {
   Check,
   ShieldAlert
 } from "lucide-react";
+import { isDynamicImportError, purgeServiceWorkerState } from '../../utils/lazyWithRetry.js';
 
 /**
  * SectionErrorBoundary - Catches runtime exceptions in isolated UI sections
@@ -45,9 +46,18 @@ export class SectionErrorBoundary extends Component {
     this.setState({ errorInfo });
   }
 
-  handleReset = () => {
+  handleReset = async () => {
     const nextRetry = (this.state.retryCount || 0) + 1;
     this.setState({ isRetrying: true });
+
+    // Dynamic import / stale chunk failures are memoized inside React.lazy until
+    // the document reloads with fresh module URLs. Purge any stale SW/caches
+    // and perform a clean reload instead of re-throwing the same rejected promise.
+    if (isDynamicImportError(this.state.error) && typeof window !== 'undefined') {
+      await purgeServiceWorkerState();
+      window.location.reload();
+      return;
+    }
 
     // Self-healing: heal corrupted local storage entries
     try {
@@ -83,8 +93,11 @@ export class SectionErrorBoundary extends Component {
     }, 150);
   };
 
-  handleReload = () => {
+  handleReload = async () => {
     if (typeof window !== 'undefined') {
+      if (isDynamicImportError(this.state.error)) {
+        await purgeServiceWorkerState();
+      }
       window.location.reload();
     }
   };
@@ -115,6 +128,7 @@ export class SectionErrorBoundary extends Component {
 
       const { sectionName = "Section", icon: Icon = AlertCircle } = this.props;
       const { retryCount, isRetrying, error, showDetails, copied } = this.state;
+      const isChunkError = isDynamicImportError(error);
       const errorMessage = error?.message || "A temporary issue occurred while rendering this view.";
 
       return (
@@ -136,10 +150,12 @@ export class SectionErrorBoundary extends Component {
               {/* Title & Subtitle */}
               <div className="space-y-1.5 max-w-md mx-auto">
                 <h3 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  Unable to display {sectionName}
+                  {isChunkError ? `Refresh needed for ${sectionName}` : `Unable to display ${sectionName}`}
                 </h3>
                 <p className="text-xs sm:text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                  A temporary synchronization hiccup occurred while preparing this section. You can retry safely without losing your state.
+                  {isChunkError
+                    ? 'A newer module build or updated cache is available. Reloading will fetch the latest screen cleanly.'
+                    : 'A temporary synchronization hiccup occurred while preparing this section. You can retry safely without losing your state.'}
                 </p>
               </div>
 

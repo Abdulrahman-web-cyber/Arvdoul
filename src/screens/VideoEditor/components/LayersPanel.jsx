@@ -28,7 +28,7 @@ export default function LayersPanel({
   const [activeMenuId, setActiveMenuId] = useState(null);
   const { isDark } = useTheme();
   const panelRef = useRef(null);
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
 
   useEffect(() => {
     if (!activeMenuId) return;
@@ -55,7 +55,7 @@ export default function LayersPanel({
       case 'text':
         return <Type className="w-3.5 h-3.5 text-emerald-400" />;
       case 'overlay':
-        return <ImageIcon className="w-3.5 h-3.5 text-arvdoul-purple-400" />;
+        return <ImageIcon className="w-3.5 h-3.5 text-purple-400" />;
       case 'sticker':
         return <Star className="w-3.5 h-3.5 text-amber-400" />;
       case 'adjustment':
@@ -77,7 +77,7 @@ export default function LayersPanel({
       {/* Panel Header */}
       <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
         <div className="flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-arvdoul-purple-400" />
+          <Sliders className="w-4 h-4 text-purple-400" />
           <span className={`text-xs sm:text-sm font-bold tracking-wide ${isDark ? 'text-white' : 'text-slate-900'}`}>
             Layers
           </span>
@@ -122,8 +122,8 @@ export default function LayersPanel({
                 className={`group relative flex items-center justify-between p-2 rounded-xl transition-all duration-150 cursor-pointer border ${
                   isSelected
                     ? isDark
-                      ? 'bg-gradient-to-r from-arvdoul-purple-900/50 to-indigo-900/40 border-arvdoul-purple-500/80 shadow-sm ring-1 ring-arvdoul-purple-400/40'
-                      : 'bg-arvdoul-purple-500/10 border-arvdoul-purple-400 shadow-sm ring-1 ring-arvdoul-purple-400/30'
+                      ? 'bg-gradient-to-r from-purple-900/50 to-indigo-900/40 border-arvdoul-purple/80 shadow-sm ring-1 ring-arvdoul-purple/40'
+                      : 'bg-arvdoul-purple/10 border-arvdoul-purple shadow-sm ring-1 ring-arvdoul-purple/30'
                     : isDark
                       ? 'bg-white/5 hover:bg-white/10 border-white/5 text-gray-300'
                       : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
@@ -296,7 +296,7 @@ export default function LayersPanel({
       <div className={`pt-3 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
         <div className={`flex items-center justify-between text-xs mb-1 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
           <span className="font-semibold">Opacity</span>
-          <span className="font-mono tabular-nums text-arvdoul-purple-400 font-bold">{Math.round(opacity)}%</span>
+          <span className="font-mono tabular-nums text-purple-400 font-bold">{Math.round(opacity)}%</span>
         </div>
         <input
           aria-label="Opacity"
@@ -305,7 +305,7 @@ export default function LayersPanel({
           max="100"
           value={opacity}
           onChange={(e) => onOpacityChange?.(parseInt(e.target.value, 10))}
-          className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-200'}`}
+          className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-200'}`}
         />
       </div>
     </div>

@@ -530,7 +530,7 @@ export default function ExportModal({
 
   if (!isOpen) return null;
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
 
   return (
     <div
@@ -600,8 +600,8 @@ export default function ExportModal({
                         className={`min-h-[54px] p-2.5 rounded-2xl text-left transition-all border ${focusRing} ${
                           isSelected
                             ? isDark
-                              ? 'bg-arvdoul-purple-500/25 border-arvdoul-purple-500 text-white ring-1 ring-arvdoul-purple-400/50 shadow-sm'
-                              : 'bg-arvdoul-purple-500/10 border-arvdoul-purple-500 text-slate-900 ring-1 ring-arvdoul-purple-400/40 shadow-sm'
+                              ? 'bg-arvdoul-purple/25 border-arvdoul-purple text-white ring-1 ring-arvdoul-purple/50 shadow-sm'
+                              : 'bg-arvdoul-purple/10 border-arvdoul-purple text-slate-900 ring-1 ring-arvdoul-purple/40 shadow-sm'
                             : isDark
                               ? 'bg-white/5 hover:bg-white/10 border-white/10 text-gray-300'
                               : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
@@ -609,7 +609,7 @@ export default function ExportModal({
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-xs font-bold">{res.label}</span>
-                          <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${isDark ? 'bg-black/40 text-arvdoul-purple-300' : 'bg-arvdoul-purple-500/10 text-arvdoul-purple-700'}`}>
+                          <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${isDark ? 'bg-black/40 text-purple-300' : 'bg-arvdoul-purple/10 text-purple-700'}`}>
                             {res.aspect}
                           </span>
                         </div>
@@ -719,7 +719,7 @@ export default function ExportModal({
             /* Progress Bar State — REAL frame-render progress */
             <div className="py-8 flex flex-col items-center justify-center space-y-4">
               <div className="relative w-24 h-24 flex items-center justify-center">
-                <div className={`w-24 h-24 rounded-full border-4 border-t-arvdoul-purple-500 animate-spin ${isDark ? 'border-white/10' : 'border-slate-200'}`} />
+                <div className={`w-24 h-24 rounded-full border-4 border-t-arvdoul-purple animate-spin ${isDark ? 'border-white/10' : 'border-slate-200'}`} />
                 <span className={`absolute text-lg font-mono tabular-nums font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                   {exportProgress}%
                 </span>

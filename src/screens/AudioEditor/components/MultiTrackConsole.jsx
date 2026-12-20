@@ -152,7 +152,7 @@ export default function MultiTrackConsole({
             value={snapMode}
             onChange={(e) => setSnapMode(e.target.value)}
             className={cn(
-              "min-h-[44px] rounded-xl px-3 border text-xs font-semibold outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              "min-h-[44px] rounded-xl px-3 border text-xs font-semibold outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               isDark ? "bg-[#0B1130] border-white/10 text-white" : "bg-white border-gray-300 text-gray-900"
             )}
           >
@@ -170,14 +170,14 @@ export default function MultiTrackConsole({
             onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(1))))}
             aria-label="Zoom out"
             className={cn(
-              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
             )}
             title="Zoom Out"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
-          <span className={cn("font-mono tabular-nums text-xs font-bold min-w-[44px] text-center", isDark ? "text-arvdoul-purple-400" : "text-arvdoul-purple-700")}>
+          <span className={cn("font-mono tabular-nums text-xs font-bold min-w-[44px] text-center", isDark ? "text-purple-400" : "text-purple-700")}>
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -185,7 +185,7 @@ export default function MultiTrackConsole({
             onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.2).toFixed(1))))}
             aria-label="Zoom in"
             className={cn(
-              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
             )}
             title="Zoom In"
@@ -197,7 +197,7 @@ export default function MultiTrackConsole({
             onClick={() => setZoom(1.0)}
             aria-label="Fit to window"
             className={cn(
-              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+              "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
             )}
             title="Fit to Window"
@@ -218,7 +218,7 @@ export default function MultiTrackConsole({
               type="button"
               onClick={addTrack}
               aria-label="Add New Track"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-arvdoul-gradient text-white cursor-pointer hover:brightness-110 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-arvdoul-gradient text-white cursor-pointer hover:brightness-110 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               title="Add New Track"
             >
               <Plus className="w-4 h-4" />
@@ -249,7 +249,7 @@ export default function MultiTrackConsole({
                       aria-label={`Mute ${t.name}`}
                       aria-pressed={t.muted}
                       className={cn(
-                        "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                        "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                         t.muted
                           ? "bg-rose-500 text-white"
                           : isDark
@@ -266,7 +266,7 @@ export default function MultiTrackConsole({
                       aria-label={`Solo ${t.name}`}
                       aria-pressed={t.solo}
                       className={cn(
-                        "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                        "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                         t.solo
                           ? "bg-amber-500 text-white"
                           : isDark
@@ -283,7 +283,7 @@ export default function MultiTrackConsole({
                       aria-label={t.locked ? `Unlock ${t.name}` : `Lock ${t.name}`}
                       aria-pressed={t.locked}
                       className={cn(
-                        "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                        "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                         t.locked
                           ? "bg-amber-500/15 text-amber-400"
                           : isDark ? "text-gray-400 hover:text-white hover:bg-white/5" : "text-slate-500 hover:text-slate-900 hover:bg-slate-200"
@@ -296,7 +296,7 @@ export default function MultiTrackConsole({
                       type="button"
                       onClick={() => removeTrack(t.id)}
                       aria-label={`Remove ${t.name}`}
-                      className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                      className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       title="Remove Track"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -429,11 +429,11 @@ export default function MultiTrackConsole({
                           }
                         }}
                         className={cn(
-                          "absolute h-24 rounded-xl border p-2 flex flex-col justify-between shadow-md cursor-pointer transition-all overflow-hidden group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+                          "absolute h-24 rounded-xl border p-2 flex flex-col justify-between shadow-md cursor-pointer transition-all overflow-hidden group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                           isSelected
                             ? isDark
                               ? "ring-2 ring-white scale-[1.01]"
-                              : "ring-2 ring-arvdoul-purple-600 scale-[1.01]"
+                              : "ring-2 ring-arvdoul-purple scale-[1.01]"
                             : "hover:brightness-110"
                         )}
                         style={{ left, width, backgroundColor: `${t.color}26`, borderColor: t.color }}

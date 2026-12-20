@@ -38,7 +38,7 @@ class FeedScheduler {
     this.registry = new Map();      // postId -> { ref, element, priority, state, ratio }
     this.postIds = [];              // ordered list for O(1) index lookup
     this.activeId = null;
-    this.globalMuted = true;
+    this.globalMuted = false;
     this.preloadCache = new Map();   // url -> video element
     this.maxPreload = 2;
     FeedScheduler.instance = this;
@@ -60,10 +60,17 @@ class FeedScheduler {
     entry?.preloadUrls?.forEach(url => this._preloadURL(url, 'metadata'));
   }
 
-  register(postId, videoRef, element, preloadUrls = []) {
+  register(postId, videoRef, element, preloadUrls = [], callbacks = {}) {
     const state = 'IDLE';
     const ratio = 0;
-    this.registry.set(postId, { ref: videoRef, element, preloadUrls, state, ratio });
+    this.registry.set(postId, {
+      ref: videoRef,
+      element,
+      preloadUrls,
+      state,
+      ratio,
+      onCardMuted: typeof callbacks?.onCardMuted === 'function' ? callbacks.onCardMuted : null,
+    });
     this.postIds.push(postId);
     if (this._canPreload()) {
       preloadUrls.slice(0, 1).forEach((url) => this._preloadURL(url, 'metadata'));
@@ -140,7 +147,20 @@ class FeedScheduler {
       // already playing? avoid double play
     } else if (curr?.ref.current) {
       curr.ref.current.muted = this.globalMuted;
-      curr.ref.current.play().catch(e => __log.warn(e));
+      curr.ref.current.play().catch((err) => {
+        const msg = String(err?.message || '').toLowerCase();
+        const isAutoplayBlocked =
+          err?.name === 'NotAllowedError' ||
+          msg.includes('notallowed') ||
+          msg.includes('user did not interact');
+        if (isAutoplayBlocked && curr.ref.current && !curr.ref.current.muted) {
+          curr.ref.current.muted = true;
+          curr.onCardMuted?.(true);
+          curr.ref.current.play().catch((retryErr) => __log.warn(retryErr));
+          return;
+        }
+        __log.warn(err);
+      });
     }
     this.activeId = postId;
     this.bus.emit('activeChanged', postId);
@@ -271,6 +291,8 @@ const haptic = (pattern = 10) => navigator.vibrate?.(pattern);
 const ARVDOUL_GRADIENT = BRAND_GRADIENT;
 const ARVDOUL_ACTIVE_RING = '0 0 0 1px rgba(255,255,255,0.22), 0 16px 36px -10px rgba(3,7,27,0.62)';
 const SPEEDS = [0.5, 1, 1.25, 1.5, 2];
+const EMPTY_QUALITIES = [];
+const EMPTY_URLS = [];
 
 const VIDEO_STATES = {
   IDLE: 'IDLE',
@@ -308,7 +330,7 @@ const GestureHint = ({ type }) => {
 // 4. MAIN COMPONENT
 const VideoCard = React.memo(({
   src,
-  qualities = [],
+  qualities = EMPTY_QUALITIES,
   poster,
   muxPlaybackId = null,
   playbackPolicy = null,
@@ -320,7 +342,7 @@ const VideoCard = React.memo(({
   onNext,
   onPrev,
   postId,
-  nextVideoUrls = [],
+  nextVideoUrls = EMPTY_URLS,
   prevVideoUrl = null,
   onAnalytics,
   currentUser,
@@ -366,7 +388,7 @@ const VideoCard = React.memo(({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(() => feedScheduler.globalMuted);
   const [isActive, setIsActive] = useState(false);
   const [tapPosition, setTapPosition] = useState({ x: 0, y: 0 });
   const [showHeartBurst, setShowHeartBurst] = useState(false);
@@ -495,7 +517,9 @@ const VideoCard = React.memo(({
     if (!postId || !videoRef.current || !containerRef.current) return;
     const urls = [...nextVideoUrls];
     if (prevVideoUrl) urls.push(prevVideoUrl);
-    feedScheduler.register(postId, videoRef, containerRef.current, urls);
+    feedScheduler.register(postId, videoRef, containerRef.current, urls, {
+      onCardMuted: () => setIsMuted(true),
+    });
     videoRef.current.muted = feedScheduler.globalMuted;
     setIsMuted(feedScheduler.globalMuted);
     return () => feedScheduler.unregister(postId);

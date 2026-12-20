@@ -271,7 +271,7 @@ describe('5. HomeScreen batched hydration and feedService real-time/ad safeguard
     const src = read('src/screens/HomeScreen.jsx');
     expect(src).toContain('useFeedCardHydration');
     expect(src).toContain('viewerState={viewerStatesByPostId[post.id]}');
-    expect(src).toContain('initialFollowState={followStateByAuthorId[post.authorId || post.userId]}');
+    expect(src).toMatch(/initialFollowState=\{followStateByAuthorId\[(?:postAuthorId|post\.authorId \|\| post\.userId)\]\}/);
     expect(src).not.toMatch(/<FeedLoadingBanner\s*\/>/);
   });
 

@@ -4,6 +4,133 @@ import { getStorageService } from '../../services/storageService.js';
 import { extractSupabaseStoragePath } from '../../services/supabaseMediaClient.js';
 
 const _inFlightUploads = new Map();
+const _retainedPreviewCounts = new Map();
+const _retainedUploadCounts = new Map();
+const _optimisticPosts = new Map();
+const _optimisticVibes = new Map();
+
+function normalizeStringList(items) {
+  const arr = Array.isArray(items) ? items : items != null ? [items] : [];
+  return arr.filter((v) => typeof v === 'string' && v.trim().length > 0);
+}
+
+export function retainMediaPreviewUrls(urls) {
+  for (const url of normalizeStringList(urls)) {
+    _retainedPreviewCounts.set(url, (_retainedPreviewCounts.get(url) || 0) + 1);
+  }
+}
+
+export function releaseMediaPreviewUrls(urls) {
+  for (const url of normalizeStringList(urls)) {
+    const prev = _retainedPreviewCounts.get(url) || 0;
+    if (prev <= 1) {
+      _retainedPreviewCounts.delete(url);
+      if (url.startsWith('blob:') && typeof URL?.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          /* ignore non-revocable test or expired blob URLs */
+        }
+      }
+    } else {
+      _retainedPreviewCounts.set(url, prev - 1);
+    }
+  }
+}
+
+export function isMediaPreviewUrlRetained(url) {
+  return Boolean(url && (_retainedPreviewCounts.get(url) || 0) > 0);
+}
+
+export function retainInFlightMediaUploads(ids) {
+  for (const id of normalizeStringList(ids)) {
+    _retainedUploadCounts.set(id, (_retainedUploadCounts.get(id) || 0) + 1);
+  }
+}
+
+export function releaseInFlightMediaUploads(ids) {
+  for (const id of normalizeStringList(ids)) {
+    const prev = _retainedUploadCounts.get(id) || 0;
+    if (prev <= 1) {
+      _retainedUploadCounts.delete(id);
+    } else {
+      _retainedUploadCounts.set(id, prev - 1);
+    }
+  }
+}
+
+export function isMediaUploadRetained(id) {
+  return Boolean(id && (_retainedUploadCounts.get(id) || 0) > 0);
+}
+
+export function enqueueOptimisticPostRecord(record) {
+  if (!record?.id) return null;
+  const normalized = { ...record, isOptimistic: record.isOptimistic !== false };
+  _optimisticPosts.set(record.id, normalized);
+  return normalized;
+}
+
+export function updateOptimisticPostRecord(id, patch = {}) {
+  if (!id || !_optimisticPosts.has(id)) return null;
+  const updated = { ..._optimisticPosts.get(id), ...patch, id };
+  _optimisticPosts.set(id, updated);
+  return updated;
+}
+
+export function removeOptimisticPostRecord(id) {
+  if (!id) return false;
+  return _optimisticPosts.delete(id);
+}
+
+export function getPendingOptimisticPosts(authorId = null) {
+  const all = Array.from(_optimisticPosts.values());
+  if (!authorId) return all;
+  return all.filter((item) => item?.authorId === authorId || item?.userId === authorId);
+}
+
+export function enqueueOptimisticVibeRecord(record) {
+  if (!record?.id) return null;
+  const normalized = { ...record, isOptimistic: record.isOptimistic !== false };
+  _optimisticVibes.set(record.id, normalized);
+  return normalized;
+}
+
+export function updateOptimisticVibeRecord(id, patch = {}) {
+  if (!id || !_optimisticVibes.has(id)) return null;
+  const updated = { ..._optimisticVibes.get(id), ...patch, id };
+  _optimisticVibes.set(id, updated);
+  return updated;
+}
+
+export function removeOptimisticVibeRecord(id) {
+  if (!id) return false;
+  return _optimisticVibes.delete(id);
+}
+
+export function getPendingOptimisticVibes(userId = null) {
+  const all = Array.from(_optimisticVibes.values());
+  if (!userId) return all;
+  return all.filter((item) => item?.userId === userId || item?.authorId === userId);
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('arvdoul:session-clear', () => {
+    const urlsToRelease = Array.from(_retainedPreviewCounts.keys());
+    _retainedPreviewCounts.clear();
+    for (const url of urlsToRelease) {
+      if (url.startsWith('blob:') && typeof URL?.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    _retainedUploadCounts.clear();
+    _optimisticPosts.clear();
+    _optimisticVibes.clear();
+  });
+}
 
 export function registerInFlightMediaUpload(id, promise) {
   if (!id || !promise || typeof promise.then !== 'function') return promise;

@@ -1,16 +1,27 @@
 // src/services/adSafetyService.js
 //
 // Brand & policy safety gate preventing Google AdSense / sponsored slots from
-// appearing alongside flagged, deleted, NSFW, minor, or private DM content.
+// appearing alongside flagged, deleted, archived, NSFW, minor, or private DM content.
+
+const BLOCKED_MODERATION_STATES = new Set([
+  'flagged',
+  'rejected',
+  'removed',
+  'quarantined',
+  'suspended',
+  'under_review',
+  'pending_moderation',
+  'pending_review',
+]);
 
 function isFlaggedItem(item) {
   if (!item || typeof item !== 'object') return false;
-  if (item.isDeleted === true || item.deleted === true) return true;
+  if (item.isDeleted === true || item.deleted === true || item.archived === true) return true;
   if (item.isNsfw === true || item.nsfw === true || item.isSensitive === true || item.sensitive === true) return true;
   if (item.ageRestricted === true || item.minorSafetyBlock === true) return true;
   const modStatus = String(item.moderationStatus || item.status || '').toLowerCase();
-  if (['flagged', 'rejected', 'removed', 'quarantined', 'suspended'].includes(modStatus)) return true;
-  if (Number(item.reportCount || 0) >= 3) return true;
+  if (BLOCKED_MODERATION_STATES.has(modStatus)) return true;
+  if (Number(item.reportCount || 0) >= 1) return true;
   return false;
 }
 
@@ -32,7 +43,12 @@ export function evaluateAdSafety({
 
   if (authorProfile && typeof authorProfile === 'object') {
     const accountStatus = String(authorProfile.accountStatus || '').toLowerCase();
-    if (['banned', 'suspended', 'deleted', 'restricted'].includes(accountStatus)) {
+    if (
+      authorProfile.isSuspended === true ||
+      authorProfile.isBanned === true ||
+      authorProfile.isDeleted === true ||
+      ['banned', 'suspended', 'deleted', 'restricted'].includes(accountStatus)
+    ) {
       return { safe: false, reason: 'restricted_author' };
     }
     if (authorProfile.isMinor === true || authorProfile.underAge === true) {
@@ -41,7 +57,7 @@ export function evaluateAdSafety({
   }
 
   if (community && typeof community === 'object') {
-    if (community.isNsfw === true || community.ageRestricted === true || community.isDeleted === true) {
+    if (community.isNsfw === true || community.nsfw === true || community.ageRestricted === true || community.isDeleted === true) {
       return { safe: false, reason: 'unsafe_community' };
     }
   }

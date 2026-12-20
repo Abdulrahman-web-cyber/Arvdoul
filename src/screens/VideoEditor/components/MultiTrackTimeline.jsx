@@ -144,7 +144,7 @@ export default function MultiTrackTimeline({
     }
   };
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const hasAnyClips = Object.keys(clips || {}).length > 0;
 
   return (
@@ -229,8 +229,8 @@ export default function MultiTrackTimeline({
             onClick={onAddTrack}
             className={`min-h-[44px] mx-1.5 mt-1 flex items-center justify-center gap-1.5 text-[11px] font-semibold rounded-lg border border-dashed transition-colors ${focusRing} ${
               isDark
-                ? 'text-arvdoul-purple-400 hover:text-white bg-arvdoul-purple-500/10 hover:bg-arvdoul-purple-500/20 border-arvdoul-purple-500/35'
-                : 'text-arvdoul-purple-600 hover:text-arvdoul-purple-700 bg-arvdoul-purple-500/10 hover:bg-arvdoul-purple-500/15 border-arvdoul-purple-500/35'
+                ? 'text-purple-400 hover:text-white bg-arvdoul-purple/10 hover:bg-arvdoul-purple/20 border-arvdoul-purple/35'
+                : 'text-purple-600 hover:text-purple-700 bg-arvdoul-purple/10 hover:bg-arvdoul-purple/15 border-arvdoul-purple/35'
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
@@ -379,7 +379,7 @@ export default function MultiTrackTimeline({
                               initialTrimStart: clip.trimStart || 0,
                             });
                           }}
-                          className={`absolute left-0 top-0 bottom-0 w-3 hover:w-3.5 bg-white/20 hover:bg-arvdoul-purple-400/80 transition-all z-20 touch-none ${
+                          className={`absolute left-0 top-0 bottom-0 w-3 hover:w-3.5 bg-white/20 hover:bg-arvdoul-purple/80 transition-all z-20 touch-none ${
                             isLocked ? 'cursor-not-allowed' : 'cursor-ew-resize'
                           }`}
                         />
@@ -449,7 +449,7 @@ export default function MultiTrackTimeline({
                               initialTrimStart: clip.trimStart || 0,
                             });
                           }}
-                          className={`absolute right-0 top-0 bottom-0 w-3 hover:w-3.5 bg-white/20 hover:bg-arvdoul-purple-400/80 transition-all z-20 touch-none ${
+                          className={`absolute right-0 top-0 bottom-0 w-3 hover:w-3.5 bg-white/20 hover:bg-arvdoul-purple/80 transition-all z-20 touch-none ${
                             isLocked ? 'cursor-not-allowed' : 'cursor-ew-resize'
                           }`}
                         />

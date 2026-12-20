@@ -958,6 +958,7 @@ const UltimateAppleAuth = React.memo(({ onSuccess, onError, onSwitchMethod, load
           displayName: result.user?.displayName,
           isNewUser: Boolean(result.isNewUser && !result.user?.hasExistingProfile),
           hasExistingProfile: Boolean(result.user?.hasExistingProfile),
+          requiresProfileCompletion: Boolean(result.user?.requiresProfileCompletion),
           isProfileComplete: result.user?.isProfileComplete
         };
         onSuccess(userInfo);
@@ -1432,7 +1433,12 @@ export default function LoginScreen() {
   };
 
   const handleGoogleSuccess = (userInfo) => {
-    if (needsOnboarding || userInfo?.isProfileComplete === false || userInfo?.requiresProfileCompletion || userInfo?.isNewUser) {
+    const completedExistingProfile = Boolean(userInfo?.hasExistingProfile && userInfo?.isProfileComplete === true);
+    const shouldOnboard = !completedExistingProfile && (
+      Boolean(userInfo?.isProfileComplete === false || userInfo?.requiresProfileCompletion || userInfo?.isNewUser) ||
+      needsOnboarding
+    );
+    if (shouldOnboard) {
       toast.success("Welcome to Arvdoul! Let's complete your profile.");
       navigate('/setup-profile', { replace: true, state: { welcomeMessage: true, isLogin: true, userData: userInfo, method: 'google' } });
       return;
@@ -1455,7 +1461,12 @@ export default function LoginScreen() {
   };
 
   const handleAppleSuccess = (userInfo) => {
-    if (needsOnboarding || userInfo?.isProfileComplete === false || userInfo?.requiresProfileCompletion || userInfo?.isNewUser) {
+    const completedExistingProfile = Boolean(userInfo?.hasExistingProfile && userInfo?.isProfileComplete === true);
+    const shouldOnboard = !completedExistingProfile && (
+      Boolean(userInfo?.isProfileComplete === false || userInfo?.requiresProfileCompletion || userInfo?.isNewUser) ||
+      needsOnboarding
+    );
+    if (shouldOnboard) {
       toast.success("Welcome to Arvdoul! Let's complete your profile.");
       navigate('/setup-profile', { replace: true, state: { welcomeMessage: true, isLogin: true, userData: userInfo, method: 'apple' } });
       return;

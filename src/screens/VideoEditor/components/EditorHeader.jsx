@@ -86,7 +86,7 @@ export default function EditorHeader({
     }
   };
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const iconBtnClass = isDark
     ? 'bg-white/10 hover:bg-white/20 text-gray-200'
     : 'bg-slate-100 hover:bg-slate-200 text-slate-800';
@@ -140,7 +140,7 @@ export default function EditorHeader({
           <span className="text-sm sm:text-base font-black tracking-widest bg-arvdoul-gradient bg-clip-text text-transparent">
             ARVDOUL
           </span>
-          <Sparkles className="w-3.5 h-3.5 text-arvdoul-purple-400" aria-hidden="true" />
+          <Sparkles className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
         </button>
 
         <div className="flex items-center gap-1">
@@ -156,7 +156,7 @@ export default function EditorHeader({
                 if (e.key === 'Enter') handleTitleSubmit();
                 if (e.key === 'Escape') setIsEditingTitle(false);
               }}
-              className={`text-xs font-semibold px-2.5 py-1 rounded-lg border border-arvdoul-purple-500 text-center max-w-[160px] ${focusRing} ${
+              className={`text-xs font-semibold px-2.5 py-1 rounded-lg border border-arvdoul-purple text-center max-w-[160px] ${focusRing} ${
                 isDark ? 'bg-white/10 text-white' : 'bg-white text-slate-900'
               }`}
             />
@@ -169,7 +169,7 @@ export default function EditorHeader({
               }`}
             >
               <span className="truncate">{projectName || 'Video Studio'}</span>
-              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${showProjectsMenu ? 'rotate-180 text-arvdoul-purple-400' : ''}`} />
+              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${showProjectsMenu ? 'rotate-180 text-purple-400' : ''}`} />
             </button>
           )}
         </div>
@@ -221,7 +221,7 @@ export default function EditorHeader({
                   onNewProject?.();
                   setShowProjectsMenu(false);
                 }}
-                className={`w-full min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-arvdoul-purple-400 hover:bg-arvdoul-purple-500/10 transition-colors font-medium ${focusRing}`}
+                className={`w-full min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-purple-400 hover:bg-arvdoul-purple/10 transition-colors font-medium ${focusRing}`}
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>New Project</span>
@@ -337,7 +337,7 @@ export default function EditorHeader({
                         }}
                         className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors ${focusRing} ${
                           isSelected
-                            ? 'bg-arvdoul-purple-500/20 text-arvdoul-purple-400 font-semibold border border-arvdoul-purple-500/40'
+                            ? 'bg-arvdoul-purple/20 text-purple-400 font-semibold border border-arvdoul-purple/40'
                             : menuItemHover
                         }`}
                       >
@@ -347,7 +347,7 @@ export default function EditorHeader({
                           </span>
                           <span>{preset.name}</span>
                         </span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-arvdoul-purple-400" />}
+                        {isSelected && <Check className="w-3.5 h-3.5 text-purple-400" />}
                       </button>
                     );
                   })}

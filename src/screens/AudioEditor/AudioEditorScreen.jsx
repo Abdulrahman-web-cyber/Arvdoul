@@ -657,7 +657,7 @@ export default function AudioEditorScreen() {
               <button
                 type="button"
                 onClick={() => audioInputRef.current?.click()}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Upload className="w-4 h-4" /> Import Audio
               </button>
@@ -666,7 +666,7 @@ export default function AudioEditorScreen() {
                 onClick={handleToggleRecord}
                 aria-pressed={isRecording}
                 className={cn(
-                  'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isRecording
                     ? 'bg-rose-600 border-rose-500 text-white'
                     : isDark
@@ -755,7 +755,7 @@ export default function AudioEditorScreen() {
                 type="button"
                 aria-label="Close settings"
                 onClick={() => setShowSettingsModal(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -774,7 +774,7 @@ export default function AudioEditorScreen() {
                       aria-pressed={sampleRate === rate}
                       onClick={() => setSampleRate(rate)}
                       className={cn(
-                        'min-h-[44px] py-2 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                        'min-h-[44px] py-2 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         sampleRate === rate
                           ? 'bg-arvdoul-gradient border-transparent text-white'
                           : isDark
@@ -809,7 +809,7 @@ export default function AudioEditorScreen() {
             <button
               type="button"
               onClick={() => setShowSettingsModal(false)}
-              className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Done
             </button>

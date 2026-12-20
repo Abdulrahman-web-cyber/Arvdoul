@@ -16,7 +16,7 @@ export default function MediaDrawer({
 }) {
   const [activeTab, setActiveTab] = useState('stock_videos');
   const { isDark } = useTheme();
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
 
   useEffect(() => {
     if (!isOpen) return;
@@ -118,7 +118,7 @@ export default function MediaDrawer({
                     key={video.id}
                     type="button"
                     aria-label={`Add ${video.title} to timeline`}
-                    className={`group relative text-left rounded-2xl overflow-hidden border hover:border-arvdoul-purple-500 transition-all cursor-pointer shadow-sm ${focusRing} ${
+                    className={`group relative text-left rounded-2xl overflow-hidden border hover:border-arvdoul-purple transition-all cursor-pointer shadow-sm ${focusRing} ${
                       isDark ? 'bg-[#080F2E] border-white/10' : 'bg-slate-50 border-slate-200'
                     }`}
                     onClick={() => {
@@ -140,7 +140,7 @@ export default function MediaDrawer({
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-arvdoul-purple-900/70 to-indigo-900/70 flex items-center justify-center">
+                        <div className="w-full h-full bg-gradient-to-br from-purple-900/70 to-indigo-900/70 flex items-center justify-center">
                           <Video className="w-8 h-8 text-white/40" />
                         </div>
                       )}
@@ -150,7 +150,7 @@ export default function MediaDrawer({
                     </div>
                     <div className="p-2.5 flex items-center justify-between gap-2">
                       <div className={`text-xs font-semibold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{video.title}</div>
-                      <span className="p-1.5 rounded-lg bg-arvdoul-purple-500/20 group-hover:bg-arvdoul-purple-600 text-arvdoul-purple-400 group-hover:text-white transition-colors shrink-0" aria-hidden="true">
+                      <span className="p-1.5 rounded-lg bg-arvdoul-purple/20 group-hover:bg-arvdoul-indigo text-purple-400 group-hover:text-white transition-colors shrink-0" aria-hidden="true">
                         <Plus className="w-3.5 h-3.5" />
                       </span>
                     </div>
@@ -174,7 +174,7 @@ export default function MediaDrawer({
                     key={audio.id}
                     type="button"
                     aria-label={`Add ${audio.title} to timeline`}
-                    className={`flex items-center justify-between text-left w-full min-h-[56px] p-3 rounded-2xl border hover:border-arvdoul-purple-500 transition-all cursor-pointer ${focusRing} ${
+                    className={`flex items-center justify-between text-left w-full min-h-[56px] p-3 rounded-2xl border hover:border-arvdoul-purple transition-all cursor-pointer ${focusRing} ${
                       isDark ? 'bg-[#080F2E] border-white/10' : 'bg-slate-50 border-slate-200'
                     }`}
                     onClick={() => {
@@ -197,7 +197,7 @@ export default function MediaDrawer({
                       </div>
                     </div>
 
-                    <span className="p-1.5 rounded-lg bg-arvdoul-purple-500/20 group-hover:bg-arvdoul-purple-600 text-arvdoul-purple-400 group-hover:text-white shrink-0" aria-hidden="true">
+                    <span className="p-1.5 rounded-lg bg-arvdoul-purple/20 group-hover:bg-arvdoul-indigo text-purple-400 group-hover:text-white shrink-0" aria-hidden="true">
                       <Plus className="w-3.5 h-3.5" />
                     </span>
                   </button>

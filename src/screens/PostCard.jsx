@@ -11,7 +11,8 @@ import { logIgnored } from '../utils/logIgnored.js';
 // therefore created fresh, and pending writes of the old identity are flushed by the unmount cleanup
 // with the identity they were created for. No ref has to be hand-reset.
 
-import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry.js';
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { patchWarmFeedPost, readLocalLikes, setLocalLike } from '../utils/localContentCache.js';
@@ -44,11 +45,11 @@ import { FaHeart, FaWhatsapp, FaTelegram, FaTwitter, FaFacebook, FaInstagram } f
 import TextCard from './PostCard/TextCard';
 import ImageCard from './PostCard/ImageCard';
 import VideoCard from './PostCard/VideoCard';
-const AudioCard = lazy(() => import('./PostCard/AudioCard'));
-const PollCard = lazy(() => import('./PostCard/PollCard'));
-const QuestionCard = lazy(() => import('./PostCard/QuestionCard'));
-const EventCard = lazy(() => import('./PostCard/EventCard'));
-const LinkCard = lazy(() => import('./PostCard/LinkCard'));
+const AudioCard = lazyWithRetry(() => import('./PostCard/AudioCard'), 'AudioCard');
+const PollCard = lazyWithRetry(() => import('./PostCard/PollCard'), 'PollCard');
+const QuestionCard = lazyWithRetry(() => import('./PostCard/QuestionCard'), 'QuestionCard');
+const EventCard = lazyWithRetry(() => import('./PostCard/EventCard'), 'EventCard');
+const LinkCard = lazyWithRetry(() => import('./PostCard/LinkCard'), 'LinkCard');
 import { VIRTUAL_GIFTS } from '../data/videoData';
 // One count formatter for the whole app (unknown -> '—'); a local copy drifted.
 import { formatCount } from '../lib/searchUtils';

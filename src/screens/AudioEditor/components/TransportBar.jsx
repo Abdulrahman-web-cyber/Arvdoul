@@ -94,7 +94,7 @@ export default function TransportBar({
           onClick={() => onSeek?.(0)}
           aria-label="Return to Zero"
           className={cn(
-            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Return to Zero"
@@ -107,7 +107,7 @@ export default function TransportBar({
           onClick={onPlayPause}
           disabled={!canPlay}
           aria-label={isPlaying ? 'Pause' : 'Play'}
-          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           style={{ background: BRAND_GRADIENT }}
           title={!canPlay ? 'Load audio to enable playback' : isPlaying ? 'Pause (Space)' : 'Play (Space)'}
         >
@@ -119,7 +119,7 @@ export default function TransportBar({
           onClick={onStop}
           aria-label="Stop"
           className={cn(
-            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
           )}
           title="Stop"
@@ -133,11 +133,11 @@ export default function TransportBar({
           aria-label="Toggle Loop"
           aria-pressed={isLooping}
           className={cn(
-            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isLooping
               ? isDark
-                ? "bg-arvdoul-purple-500/20 text-arvdoul-purple-400 border-arvdoul-purple-500/40"
-                : "bg-arvdoul-purple-500/10 text-arvdoul-purple-700 border-arvdoul-purple-500/30"
+                ? "bg-arvdoul-purple/20 text-purple-400 border-arvdoul-purple/40"
+                : "bg-arvdoul-purple/10 text-purple-700 border-arvdoul-purple/30"
               : isDark
               ? "border-transparent text-gray-300 hover:text-white hover:bg-white/5"
               : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-100"
@@ -153,7 +153,7 @@ export default function TransportBar({
           aria-label="Toggle Metronome"
           aria-pressed={isMetronome}
           className={cn(
-            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500",
+            "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isMetronome
               ? isDark
                 ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
@@ -178,7 +178,7 @@ export default function TransportBar({
               type="button"
               onClick={() => nudgeTempo(-1)}
               aria-label="Decrease tempo"
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -190,8 +190,8 @@ export default function TransportBar({
               value={tempo}
               onChange={(e) => setTempo?.(Math.max(30, Math.min(300, Number(e.target.value) || 120)))}
               className={cn(
-                "w-11 text-center bg-transparent font-bold outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500 rounded",
-                isDark ? "text-arvdoul-purple-400" : "text-arvdoul-purple-700"
+                "w-11 text-center bg-transparent font-bold outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded",
+                isDark ? "text-purple-400" : "text-purple-700"
               )}
               aria-label="Tempo in beats per minute"
             />
@@ -199,7 +199,7 @@ export default function TransportBar({
               type="button"
               onClick={() => nudgeTempo(1)}
               aria-label="Increase tempo"
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>

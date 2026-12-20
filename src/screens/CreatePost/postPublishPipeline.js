@@ -7,6 +7,8 @@ import { pickDisplayName, deriveHandle } from '../../services/profileReadModel.j
 import {
   uploadComposerMedia,
   uploadAudioCoverIfNeeded,
+  retainMediaPreviewUrls,
+  retainInFlightMediaUploads,
 } from './postMediaPipeline.js';
 import { evaluateContentSafety } from '../../utils/contentSafety.js';
 import {
@@ -263,6 +265,133 @@ export function extractSanitizedContent(content, contentJSON) {
 
   const effectiveText = sanitizedContent.trim() || jsonExtractedText || rawContent.trim();
   return { effectiveText, sanitizedContent, sanitizedJSON };
+}
+
+export function buildOptimisticPostPayload({
+  current = {},
+  userSnapshot = {},
+  clientPostId = null,
+} = {}) {
+  const uid = userSnapshot?.uid || '';
+  const resolvedClientPostId =
+    clientPostId ||
+    current?.clientPostId ||
+    `post_${uid || 'pending'}_${uuidv4()}`;
+
+  const { effectiveText, sanitizedContent, sanitizedJSON } = extractSanitizedContent(
+    current?.content,
+    current?.contentJSON
+  );
+
+  const rawItems = Array.isArray(current?.mediaItems) ? current.mediaItems : [];
+  const retainedBlobUrls = [];
+  const retainedUploadIds = [];
+
+  const optimisticMedia = rawItems.map((item) => {
+    const inferredType =
+      item?.type ||
+      (item?.file?.type?.startsWith('video/')
+        ? 'video'
+        : item?.file?.type?.startsWith('audio/')
+        ? 'audio'
+        : 'image');
+
+    const candidateUrl = item?.url || item?.preview || '';
+    const candidateThumb = item?.thumbnail || item?.thumbnailUrl || '';
+
+    for (const urlCandidate of [item?.preview, item?.url, item?.thumbnail, item?.thumbnailUrl]) {
+      if (typeof urlCandidate === 'string' && urlCandidate.startsWith('blob:')) {
+        retainedBlobUrls.push(urlCandidate);
+      }
+    }
+    if (item?.id) retainedUploadIds.push(item.id);
+    if (item?.uploadId && item.uploadId !== item.id) retainedUploadIds.push(item.uploadId);
+
+    return {
+      id: item?.id || null,
+      uploadId: item?.uploadId || null,
+      url: candidateUrl,
+      thumbnail: candidateThumb || candidateUrl,
+      type: inferredType,
+      name: item?.name || item?.file?.name || '',
+      alt: item?.alt || '',
+      duration: item?.duration || 0,
+      width: item?.width || null,
+      height: item?.height || null,
+    };
+  });
+
+  if (
+    typeof current?.typeData?.audio?.coverUrl === 'string' &&
+    current.typeData.audio.coverUrl.startsWith('blob:')
+  ) {
+    retainedBlobUrls.push(current.typeData.audio.coverUrl);
+  }
+
+  const uniqueBlobUrls = Array.from(new Set(retainedBlobUrls));
+  const uniqueUploadIds = Array.from(new Set(retainedUploadIds));
+  retainMediaPreviewUrls(uniqueBlobUrls);
+  retainInFlightMediaUploads(uniqueUploadIds);
+
+  const firstMedia = optimisticMedia[0] || null;
+  const videoMedia = optimisticMedia.find((m) => m.type === 'video') || null;
+  let effectiveType = current?.postType || 'text';
+  if (effectiveType === 'text' && !effectiveText && optimisticMedia.length > 0) {
+    effectiveType = videoMedia ? 'video' : 'image';
+  }
+
+  const controlMeta = buildControlMetadata(current);
+  const now = new Date();
+  const communityId =
+    current?.communityId ||
+    (current?.identityMeta?.publishAs === 'community'
+      ? current?.identityMeta?.communityDestinationId
+      : null) ||
+    null;
+
+  const post = {
+    id: resolvedClientPostId,
+    clientPostId: resolvedClientPostId,
+    type: effectiveType,
+    ...(effectiveType === 'video'
+      ? { subType: current?.typeData?.video?.subType || 'spark' }
+      : {}),
+    content: effectiveText || sanitizedContent,
+    contentJSON: sanitizedJSON,
+    media: optimisticMedia,
+    mediaUrl: firstMedia?.url || '',
+    videoUrl: videoMedia?.url || current?.typeData?.video?.url || '',
+    thumbnailUrl: firstMedia?.thumbnail || firstMedia?.url || '',
+    authorId: uid,
+    authorName: pickDisplayName([userSnapshot?.displayName, userSnapshot?.name, userSnapshot?.username]),
+    authorUsername: deriveHandle(userSnapshot?.username) || deriveHandle(userSnapshot?.email) || '',
+    authorPhoto: userSnapshot?.photoURL || userSnapshot?.photo || '',
+    visibility: communityId ? 'community' : current?.visibility || 'public',
+    communityId,
+    location: current?.location || null,
+    hashtags: extractMergedHashtags(effectiveText, current?.hashtags),
+    mentions: controlMeta.distributionSettings?.mentions || [],
+    taggedUsers: [],
+    scheduledTime: current?.scheduledTime || null,
+    ...controlMeta,
+    createdAt: now,
+    updatedAt: now,
+    likesCount: 0,
+    commentsCount: 0,
+    sharesCount: 0,
+    viewsCount: 0,
+    stats: { likes: 0, comments: 0, shares: 0, saves: 0, views: 0 },
+    isOptimistic: true,
+    _publishStatus: 'publishing',
+    _publishProgress: 0,
+  };
+
+  return {
+    clientPostId: resolvedClientPostId,
+    post,
+    retainedBlobUrls: uniqueBlobUrls,
+    retainedUploadIds: uniqueUploadIds,
+  };
 }
 
 export async function resolveLiveAuthenticatedAuthor(userSnapshot) {

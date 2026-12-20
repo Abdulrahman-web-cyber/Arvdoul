@@ -290,7 +290,7 @@ export default function PreviewCanvas({
     '21:9': 'aspect-[21/9] max-w-full max-h-[50vh]',
   }[aspectRatio] || 'aspect-[16/9] max-w-full max-h-[50vh]';
 
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500';
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const hasVisibleVisual = Boolean(activeVideoClip?.url || mainVideoUrl || activeTextClips.length > 0 || activeStickers.length > 0 || activeOverlayClip);
 
   return (
@@ -351,7 +351,7 @@ export default function PreviewCanvas({
 
           {!hasVisibleVisual && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
-              <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-arvdoul-purple-400 mb-2">
+              <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-purple-400 mb-2">
                 <Play className="w-5 h-5 ml-0.5" />
               </div>
               <p className="text-xs sm:text-sm font-semibold text-white/85">Preview Canvas Ready</p>
@@ -384,7 +384,7 @@ export default function PreviewCanvas({
             <div className="absolute inset-0 pointer-events-none shadow-[inset_0_0_100px_rgba(0,0,0,0.85)]" />
           )}
           {activeEffect === 'glow' && (
-            <div className="absolute inset-0 pointer-events-none bg-arvdoul-purple-500/15 mix-blend-screen" />
+            <div className="absolute inset-0 pointer-events-none bg-arvdoul-purple/15 mix-blend-screen" />
           )}
 
           {/* Dynamic Interactive Text Overlays */}
@@ -491,7 +491,7 @@ export default function PreviewCanvas({
         <div className={`flex items-center gap-1 text-xs sm:text-sm font-mono tabular-nums font-semibold tracking-wider ${
           isDark ? 'text-gray-200' : 'text-slate-800'
         }`}>
-          <span className="text-arvdoul-purple-400 font-bold">{formatTimecode(currentTime)}</span>
+          <span className="text-purple-400 font-bold">{formatTimecode(currentTime)}</span>
           <span className="text-gray-500">/</span>
           <span className={isDark ? 'text-gray-400' : 'text-slate-600'}>{formatTimecode(duration)}</span>
         </div>
@@ -545,7 +545,7 @@ export default function PreviewCanvas({
             title={isLooping ? 'Looping enabled' : 'Enable loop'}
             className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
               isLooping
-                ? 'text-arvdoul-purple-400 bg-arvdoul-purple-500/15'
+                ? 'text-purple-400 bg-arvdoul-purple/15'
                 : isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
             }`}
           >
@@ -578,7 +578,7 @@ export default function PreviewCanvas({
               step="0.05"
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange?.(parseFloat(e.target.value))}
-              className={`w-14 sm:w-20 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple-500 ${focusRing} ${
+              className={`w-14 sm:w-20 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${
                 isDark ? 'bg-white/20' : 'bg-slate-300'
               }`}
             />

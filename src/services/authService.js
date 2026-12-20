@@ -186,6 +186,7 @@ class ProductionAuthService {
   constructor() {
     this.auth = null;
     this.firebase = null;
+    this._firebaseAuthMod = null;
     this.initialized = false;
     this.initializationPromise = null;
     this.googleRedirectError = null;
@@ -252,7 +253,9 @@ class ProductionAuthService {
         const hasOAuthUrlParams = /[?&#](code|state|error|authuser|session_state)=/i.test(urlTokens);
 
         if (hadPendingOAuthRedirect || hasOAuthUrlParams) {
-          const { getRedirectResult, getAdditionalUserInfo, updateProfile } = await import('firebase/auth');
+          const firebaseAuthMod = await import('firebase/auth');
+          this._firebaseAuthMod = firebaseAuthMod;
+          const { getRedirectResult, getAdditionalUserInfo, updateProfile } = firebaseAuthMod;
           const redirectTimeoutMs = hadPendingOAuthRedirect ? 10000 : 1200;
           const readRedirectResult = async () => await getRedirectResult(this.auth);
           const redirectResult = await raceWithTimeout(
@@ -285,17 +288,36 @@ class ProductionAuthService {
               logger.error('Apple redirect returned without an authenticated user', { code: missingAppleResult.code });
             }
           }
-          if (redirectResult?.user) {
-            const user = redirectResult.user;
-            const additionalInfo = getAdditionalUserInfo(redirectResult);
+          const userProviders = Array.isArray(redirectUser?.providerData)
+            ? redirectUser.providerData.map((p) => p?.providerId).filter(Boolean)
+            : [];
+          const shouldFinalizeRecoveredSession = Boolean(
+            redirectResult?.user ||
+            (redirectUser && hadPendingAppleRedirect && userProviders.includes('apple.com')) ||
+            (redirectUser && hadPendingGoogleRedirect && userProviders.includes('google.com'))
+          );
+
+          if (shouldFinalizeRecoveredSession && redirectUser) {
+            const user = redirectUser;
+            const additionalInfo = redirectResult ? getAdditionalUserInfo(redirectResult) : null;
             const resultProviderId =
               redirectResult?.providerId ||
               additionalInfo?.providerId ||
-              (hadPendingAppleRedirect && !hadPendingGoogleRedirect ? 'apple.com' : 'google.com');
-            const isAppleRedirect = resultProviderId === 'apple.com' || (hadPendingAppleRedirect && !hadPendingGoogleRedirect);
+              (hadPendingAppleRedirect && !hadPendingGoogleRedirect
+                ? 'apple.com'
+                : userProviders.includes('apple.com') && !userProviders.includes('google.com')
+                  ? 'apple.com'
+                  : 'google.com');
+            const isAppleRedirect =
+              resultProviderId === 'apple.com' ||
+              (hadPendingAppleRedirect && !hadPendingGoogleRedirect && userProviders.includes('apple.com'));
 
             if (isAppleRedirect) {
-              logger.info('Apple redirect sign-in completed', { uid: user.uid, flow: pendingAppleRedirect?.flow || 'login' });
+              logger.info('Apple redirect sign-in completed', {
+                uid: user.uid,
+                flow: pendingAppleRedirect?.flow || 'login',
+                viaFallbackCurrentUser: !redirectResult?.user,
+              });
               if (pendingAppleRedirect?.flow === 'link') {
                 await this._syncFirstAuthAppleDisplayName(user, additionalInfo, { updateProfile }).catch((syncErr) => {
                   logger.warn('Apple redirect link displayName sync failed', { uid: user.uid, error: syncErr?.message });
@@ -310,7 +332,10 @@ class ProductionAuthService {
                 });
               }
             } else {
-              logger.info('Google redirect sign-in completed', { uid: user.uid });
+              logger.info('Google redirect sign-in completed', {
+                uid: user.uid,
+                viaFallbackCurrentUser: !redirectResult?.user,
+              });
               await this._finalizeGoogleAuthUser(user, additionalInfo, { updateProfile }).catch((bootstrapErr) => {
                 logger.warn('Google redirect profile bootstrap failed', {
                   uid: user.uid,
@@ -1208,11 +1233,20 @@ class ProductionAuthService {
   async signInWithGoogle(options = {}) {
     this.googleRedirectError = null;
     try {
-      await this.initialize();
+      let firebaseAuthMod = this._firebaseAuthMod;
+      if (!(this.initialized && this.auth && firebaseAuthMod?.GoogleAuthProvider && firebaseAuthMod?.signInWithPopup)) {
+        const [, importedAuth] = await Promise.all([
+          this.initialize(),
+          import('firebase/auth'),
+        ]);
+        firebaseAuthMod = importedAuth;
+        this._firebaseAuthMod = importedAuth;
+      }
+
       const {
         GoogleAuthProvider, signInWithPopup, signInWithRedirect,
         getAdditionalUserInfo, updateProfile
-      } = await import('firebase/auth');
+      } = firebaseAuthMod;
 
       logger.warn('// Starting Google authentication...');
       const provider = new GoogleAuthProvider();
@@ -1225,13 +1259,7 @@ class ProductionAuthService {
       // Always try signInWithPopup first across desktop & mobile: modern
       // third-party cookie / ITP restrictions and embedded preview iframes break
       // signInWithRedirect, whereas popups preserve user activation cleanly.
-      const isInIframe = typeof window !== 'undefined' && (() => {
-        try {
-          return window.self !== window.top;
-        } catch {
-          return true;
-        }
-      })();
+      const isInIframe = this._isInIframe();
 
       let result;
       try {
@@ -1457,10 +1485,13 @@ class ProductionAuthService {
 
   async prewarmGoogleAuth() {
     try {
-      await Promise.all([
+      const [, firebaseAuthMod] = await Promise.all([
         this.initialize(),
         import('firebase/auth'),
       ]);
+      if (firebaseAuthMod) {
+        this._firebaseAuthMod = firebaseAuthMod;
+      }
       return true;
     } catch {
       return false;
@@ -1481,9 +1512,8 @@ class ProductionAuthService {
     })();
   }
 
-  async _createAppleProvider(options = {}) {
-    const { OAuthProvider } = await import('firebase/auth');
-    const provider = new OAuthProvider('apple.com');
+  _buildAppleProvider(OAuthProviderClass, options = {}) {
+    const provider = new OAuthProviderClass('apple.com');
     provider.addScope('email');
     provider.addScope('name');
     const customParams = {};
@@ -1494,6 +1524,12 @@ class ProductionAuthService {
       provider.setCustomParameters(customParams);
     }
     return provider;
+  }
+
+  async _createAppleProvider(options = {}) {
+    const firebaseAuthMod = this._firebaseAuthMod || (await import('firebase/auth'));
+    this._firebaseAuthMod = firebaseAuthMod;
+    return this._buildAppleProvider(firebaseAuthMod.OAuthProvider, options);
   }
 
   async _syncFirstAuthAppleDisplayName(user, additionalInfo = null, { updateProfile, providedName = null } = {}) {
@@ -1707,15 +1743,25 @@ class ProductionAuthService {
   async signInWithApple(options = {}) {
     this.appleRedirectError = null;
     try {
-      await this.initialize();
+      let firebaseAuthMod = this._firebaseAuthMod;
+      if (!(this.initialized && this.auth && firebaseAuthMod?.OAuthProvider && firebaseAuthMod?.signInWithPopup)) {
+        const [, importedAuth] = await Promise.all([
+          this.initialize(),
+          import('firebase/auth'),
+        ]);
+        firebaseAuthMod = importedAuth;
+        this._firebaseAuthMod = importedAuth;
+      }
+
       const {
+        OAuthProvider,
         signInWithPopup,
         signInWithRedirect,
         getAdditionalUserInfo,
         updateProfile,
-      } = await import('firebase/auth');
+      } = firebaseAuthMod;
 
-      const provider = await this._createAppleProvider(options);
+      const provider = this._buildAppleProvider(OAuthProvider, options);
       const isInIframe = this._isInIframe();
 
       let result;
@@ -1760,7 +1806,16 @@ class ProductionAuthService {
   async linkAppleAccount(options = {}) {
     this.appleRedirectError = null;
     try {
-      await this.initialize();
+      let firebaseAuthMod = this._firebaseAuthMod;
+      if (!(this.initialized && this.auth && firebaseAuthMod?.OAuthProvider && firebaseAuthMod?.linkWithPopup)) {
+        const [, importedAuth] = await Promise.all([
+          this.initialize(),
+          import('firebase/auth'),
+        ]);
+        firebaseAuthMod = importedAuth;
+        this._firebaseAuthMod = importedAuth;
+      }
+
       const currentUser = this.auth?.currentUser;
       if (!currentUser) {
         throw new AuthError('auth/not-authenticated', 'Please sign in before connecting your Apple account.');
@@ -1772,13 +1827,14 @@ class ProductionAuthService {
       }
 
       const {
+        OAuthProvider,
         linkWithPopup,
         linkWithRedirect,
         getAdditionalUserInfo,
         updateProfile,
-      } = await import('firebase/auth');
+      } = firebaseAuthMod;
 
-      const provider = await this._createAppleProvider(options);
+      const provider = this._buildAppleProvider(OAuthProvider, options);
       const isInIframe = this._isInIframe();
 
       let linkResult;
@@ -1826,19 +1882,28 @@ class ProductionAuthService {
 
   async reauthenticateForLinking({ providerId, password } = {}) {
     try {
-      await this.initialize();
+      let firebaseAuthMod = this._firebaseAuthMod;
+      if (!(this.initialized && this.auth && firebaseAuthMod?.reauthenticateWithPopup)) {
+        const [, importedAuth] = await Promise.all([
+          this.initialize(),
+          import('firebase/auth'),
+        ]);
+        firebaseAuthMod = importedAuth;
+        this._firebaseAuthMod = importedAuth;
+      }
+
       const currentUser = this.auth?.currentUser;
       if (!currentUser) {
         throw new AuthError('auth/not-authenticated', 'You must be signed in to verify your session.');
       }
 
-      const firebaseAuth = await import('firebase/auth');
       const {
         GoogleAuthProvider,
+        OAuthProvider,
         EmailAuthProvider,
         reauthenticateWithPopup,
         reauthenticateWithCredential,
-      } = firebaseAuth;
+      } = firebaseAuthMod;
 
       const linkedIds = (currentUser.providerData || []).map((p) => p.providerId);
       const targetProvider = providerId || (linkedIds.includes('google.com')
@@ -1858,7 +1923,7 @@ class ProductionAuthService {
         gProvider.setCustomParameters({ prompt: 'select_account' });
         await reauthenticateWithPopup(currentUser, gProvider);
       } else if (targetProvider === 'apple.com') {
-        const aProvider = await this._createAppleProvider();
+        const aProvider = this._buildAppleProvider(OAuthProvider);
         await reauthenticateWithPopup(currentUser, aProvider);
       } else {
         throw new AuthError(
