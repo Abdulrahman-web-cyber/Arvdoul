@@ -160,7 +160,7 @@ export default function PostDetails() {
             stats: { ...(p.stats || {}), shares: nextShares },
           }));
           window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
-            detail: { postId: post.id, stats: nextStats },
+            detail: { type: 'shared', postId: post.id, counted: true, stats: nextStats },
           }));
         }
       } catch (e) {
@@ -190,13 +190,22 @@ export default function PostDetails() {
       <div className={hasTopAppBar ? 'min-h-[60vh] flex items-center justify-center p-4' : `min-h-screen flex items-center justify-center p-4 ${isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`}>
         <div className="text-center max-w-md">
           <h2 className="text-xl font-bold mb-3 text-slate-900 dark:text-white">{error || 'Post not found'}</h2>
-          <button
-            type="button"
-            onClick={() => navigate('/home')}
-            className="px-4 py-2 rounded-xl bg-arvdoul-gradient text-white font-semibold text-sm shadow-md"
-          >
-            Back to Home
-          </button>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={loadPost}
+              className={`px-4 py-2 rounded-xl font-semibold text-sm border transition-colors ${isDark ? 'border-white/15 bg-white/10 text-white hover:bg-white/15' : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'}`}
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/home')}
+              className="px-4 py-2 rounded-xl bg-arvdoul-gradient text-white font-semibold text-sm shadow-md"
+            >
+              Back to Home
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -338,6 +347,14 @@ export default function PostDetails() {
             onPostRemoved={() => navigate('/home')}
             onPostUpdated={(_, updates) => {
               setPost((prev) => (prev ? { ...prev, ...updates } : prev));
+              if (currentUser?.uid && post?.id) {
+                patchWarmFeedPost(currentUser.uid, post.id, updates);
+              }
+              if (post?.id) {
+                window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+                  detail: { type: 'updated', postId: post.id, updates },
+                }));
+              }
             }}
             onAnalytics={trackAnalyticsEvent}
           />

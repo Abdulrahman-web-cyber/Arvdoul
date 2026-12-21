@@ -1001,7 +1001,7 @@ const engagementReducer = (state, action) => {
 };
 
 /* ── 10. Post card ─────────────────────────────────────────────────────── */
-const LIKE_DEBOUNCE_MS = 180;
+const LIKE_DEBOUNCE_MS = 0;
 const LONG_PRESS_MS = 400;
 const DOUBLE_TAP_MS = 300;
 
@@ -1518,17 +1518,34 @@ function PostCardContent({
   // Author analytics (author only, only while the panel is open).
   const [postAnalytics, setPostAnalytics] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState(false);
+  const [analyticsNonce, setAnalyticsNonce] = useState(0);
   useEffect(() => {
     if (!ui.showAnalytics || !isAuthor || !postId) return undefined;
     let cancelled = false;
     setAnalyticsLoading(true);
+    setAnalyticsError(false);
     Promise.resolve()
       .then(() => callService(firestoreService.getPostAnalytics, postId))
-      .then((res) => { if (!cancelled) setPostAnalytics(res?.success ? res.analytics : null); })
-      .catch(() => { if (!cancelled) setPostAnalytics(null); })
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.success && res.analytics) {
+          setPostAnalytics(res.analytics);
+          setAnalyticsError(false);
+        } else {
+          setPostAnalytics(null);
+          setAnalyticsError(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPostAnalytics(null);
+          setAnalyticsError(true);
+        }
+      })
       .finally(() => { if (!cancelled) setAnalyticsLoading(false); });
     return () => { cancelled = true; };
-  }, [ui.showAnalytics, isAuthor, postId]);
+  }, [ui.showAnalytics, isAuthor, postId, analyticsNonce]);
 
   // Poll
   const [userPollVotes, setUserPollVotes] = useState([]);
@@ -1845,14 +1862,18 @@ function PostCardContent({
       mountedRef.current = false;
       if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
       if (longPressTimer.current) clearTimeout(longPressTimer.current);
-      if (debounceLikeRef.current) {
-        clearTimeout(debounceLikeRef.current);
-        debounceLikeRef.current = null;
+      if (debounceLikeRef.current || typeof pendingLikeCommitRef.current === 'function') {
+        if (debounceLikeRef.current) {
+          clearTimeout(debounceLikeRef.current);
+          debounceLikeRef.current = null;
+        }
         if (typeof pendingLikeCommitRef.current === 'function') pendingLikeCommitRef.current();
       }
-      if (debounceReactionRef.current) {
-        clearTimeout(debounceReactionRef.current);
-        debounceReactionRef.current = null;
+      if (debounceReactionRef.current || typeof pendingReactionCommitRef.current === 'function') {
+        if (debounceReactionRef.current) {
+          clearTimeout(debounceReactionRef.current);
+          debounceReactionRef.current = null;
+        }
         if (typeof pendingReactionCommitRef.current === 'function') pendingReactionCommitRef.current();
       }
     };
@@ -1860,12 +1881,12 @@ function PostCardContent({
 
   const toastIfMounted = useCallback((fn, message) => { if (mountedRef.current) fn(message); }, []);
 
-  // Likes: optimistic, debounced, and serialized so only the latest desired state is ever final.
+  // Likes: optimistic, instant on first tap, and serialized so only the latest desired state is ever final.
   const handleLikeClick = useCallback(() => {
     if (!canReact) return;
     if (!uid) { toast.error('Please sign in to like posts'); return; }
     const now = Date.now();
-    if (now - lastLikeAtRef.current < 100) return;
+    if (now - lastLikeAtRef.current < 40) return;
     lastLikeAtRef.current = now;
 
     if (!dirtyLikeRef.current) {
@@ -1942,6 +1963,16 @@ function PostCardContent({
             pendingLikeBaselineRef.current = null;
             recentViewerActionRef.current.likedAt = Date.now();
             recentViewerActionRef.current.liked = targetLiked;
+            const committedCount = engagementRef.current.likeCount;
+            if (!res?.localOnly && typeof committedCount === 'number') {
+              if (typeof countersManager?.seedCachedCounts === 'function') {
+                countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: { likes: committedCount } });
+              }
+              patchWarmFeedPost(uid, postId, (p) => ({
+                ...p,
+                stats: { ...(p.stats || {}), likes: committedCount },
+              }));
+            }
             if (!res?.alreadyLiked && !res?.localOnly && baseline && baseline.liked !== targetLiked) {
               import('../store/profileStore.js')
                 .then(({ useProfileStore }) => {
@@ -1960,8 +1991,15 @@ function PostCardContent({
     };
 
     pendingLikeCommitRef.current = flushLikeWrite;
-    if (debounceLikeRef.current) clearTimeout(debounceLikeRef.current);
-    debounceLikeRef.current = setTimeout(() => { debounceLikeRef.current = null; flushLikeWrite(); }, LIKE_DEBOUNCE_MS);
+    if (debounceLikeRef.current) {
+      clearTimeout(debounceLikeRef.current);
+      debounceLikeRef.current = null;
+    }
+    if (LIKE_DEBOUNCE_MS > 0) {
+      debounceLikeRef.current = setTimeout(() => { debounceLikeRef.current = null; flushLikeWrite(); }, LIKE_DEBOUNCE_MS);
+    } else {
+      void flushLikeWrite();
+    }
   }, [canReact, uid, postId]);
 
   // Reactions: the same serialized pipeline; rollback restores only the reaction fields.
@@ -2046,8 +2084,15 @@ function PostCardContent({
     };
 
     pendingReactionCommitRef.current = flushReactionWrite;
-    if (debounceReactionRef.current) clearTimeout(debounceReactionRef.current);
-    debounceReactionRef.current = setTimeout(() => { debounceReactionRef.current = null; flushReactionWrite(); }, LIKE_DEBOUNCE_MS);
+    if (debounceReactionRef.current) {
+      clearTimeout(debounceReactionRef.current);
+      debounceReactionRef.current = null;
+    }
+    if (LIKE_DEBOUNCE_MS > 0) {
+      debounceReactionRef.current = setTimeout(() => { debounceReactionRef.current = null; flushReactionWrite(); }, LIKE_DEBOUNCE_MS);
+    } else {
+      void flushReactionWrite();
+    }
   }, [canReact, uid, postId, toastIfMounted]);
 
   // Poll vote: the service result is the source of truth; a missing service or a failure is surfaced, never shown as a vote.
@@ -2126,8 +2171,12 @@ function PostCardContent({
     triggerHaptic('light');
     try {
       if (navigator.onLine) {
-        if (newSaved) await callService(firestoreService.savePost, postId, uid);
-        else await callService(firestoreService.unsavePost, postId, uid);
+        const saveRes = newSaved
+          ? await callService(firestoreService.savePost, postId, uid)
+          : await callService(firestoreService.unsavePost, postId, uid);
+        if (saveRes && saveRes.success === false && !saveRes.localOnly) {
+          throw new Error(saveRes.error || 'Could not update saved posts');
+        }
         if (optimisticSaveCount != null) {
           if (typeof countersManager?.seedCachedCounts === 'function') {
             countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: { saves: optimisticSaveCount } });
@@ -2187,6 +2236,9 @@ function PostCardContent({
         const res = isFollowing
           ? await callService(userService.unfollowUser, uid, targetAuthorId)
           : await callService(userService.cancelFollowRequest, uid, targetAuthorId);
+        if (res && res.success === false) {
+          throw new Error(res.error || 'Could not update follow');
+        }
         finalState = isFollowerRef.current ? 'follow_back' : 'none';
         recentFollowActionRef.current = { at: Date.now(), state: finalState };
         if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
@@ -2211,6 +2263,9 @@ function PostCardContent({
         }
       } else {
         const res = await callService(userService.followUser, uid, targetAuthorId);
+        if (res && res.success === false) {
+          throw new Error(res.error || 'Could not update follow');
+        }
         // A private account turns a follow into a pending request, not an edge.
         if (res?.requested || res?.requestStatus === 'pending') {
           finalState = 'requested';
@@ -2768,6 +2823,8 @@ function PostCardContent({
               playbackPolicy={post.playbackPolicy || post.media?.[0]?.playbackPolicy || null}
               canonicalPostId={post.canonicalPostId || postId}
               onOpenSparks={typeof navigate === 'function' ? handleOpenSparks : undefined}
+              onShare={canShare ? handleChildImageShare : undefined}
+              onOpenDetails={typeof navigate === 'function' ? () => go(`/post/${encodeURIComponent(post.canonicalPostId || postId)}`) : undefined}
               isVisible={isVisible && !sensitiveBlocked}
               onDoubleTap={canReact ? handleVideoDoubleTap : undefined}
               postId={postId}
@@ -2888,7 +2945,15 @@ function PostCardContent({
             {typeof engagement.giftCount === 'number' && engagement.giftCount > 0 && <span>{plural(engagement.giftCount, 'gift', 'gifts')}</span>}
           </div>
           {isAuthor && (
-            <button type="button" className="pc-analytics-toggle" aria-expanded={ui.showAnalytics} onClick={() => setUi((prev) => ({ ...prev, showAnalytics: !prev.showAnalytics }))}>
+            <button
+              type="button"
+              className="pc-analytics-toggle"
+              aria-expanded={ui.showAnalytics}
+              onClick={(e) => {
+                e.stopPropagation();
+                setUi((prev) => ({ ...prev, showAnalytics: !prev.showAnalytics }));
+              }}
+            >
               <BarChart3 aria-hidden="true" />
               <span>Analytics</span>
             </button>
@@ -2905,12 +2970,25 @@ function PostCardContent({
                   <span className="pc-sr">Loading analytics</span>
                   {[0, 1, 2, 3].map((i) => <span key={i} className="pc-skel pc-pulse" style={{ margin: '8px 0', width: `${70 - i * 8}%` }} />)}
                 </div>
-              ) : postAnalytics ? (
+              ) : postAnalytics && !analyticsError ? (
                 [['Views', postAnalytics.totalViews], ['Likes', postAnalytics.totalLikes], ['Comments', postAnalytics.totalComments], ['Shares', postAnalytics.totalShares]].map(([label, value]) => (
                   <div key={label} className="pc-analytics-row"><span>{label}</span><b>{typeof value === 'number' ? value.toLocaleString() : '—'}</b></div>
                 ))
               ) : (
-                <div style={{ textAlign: 'center' }}>Analytics unavailable</div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span>Analytics unavailable</span>
+                  <button
+                    type="button"
+                    className="pc-linkbtn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAnalyticsNonce((n) => n + 1);
+                    }}
+                  >
+                    <RefreshCw aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                </div>
               )}
             </div>
           </motion.div>
@@ -2945,25 +3023,25 @@ function PostCardContent({
           </button>
         )}
         {canComment && (
-          <button type="button" className="pc-act" onClick={() => onOpenComments?.(post)} aria-label={typeof engagement.commentCount === 'number' && engagement.commentCount > 0 ? `Comment, ${plural(engagement.commentCount, 'comment', 'comments')}` : 'Comment'}>
+          <button type="button" className="pc-act" onClick={(e) => { e.stopPropagation(); onOpenComments?.(post); }} aria-label={typeof engagement.commentCount === 'number' && engagement.commentCount > 0 ? `Comment, ${plural(engagement.commentCount, 'comment', 'comments')}` : 'Comment'}>
             <MessageCircle aria-hidden="true" />
             <span>Comment</span>
           </button>
         )}
         {canShare && (
-          <button type="button" className="pc-act" onClick={handleShare} aria-label={typeof engagement.shareCount === 'number' && engagement.shareCount > 0 ? `Share, ${plural(engagement.shareCount, 'share', 'shares')}` : 'Share'}>
+          <button type="button" className="pc-act" onClick={(e) => { e.stopPropagation(); handleShare(); }} aria-label={typeof engagement.shareCount === 'number' && engagement.shareCount > 0 ? `Share, ${plural(engagement.shareCount, 'share', 'shares')}` : 'Share'}>
             <Share2 aria-hidden="true" />
             <span>Share</span>
           </button>
         )}
         {canSave && (
-          <button type="button" className="pc-act" data-kind="save" onClick={handleSave} aria-label={engagement.saved ? 'Remove from saved' : 'Save post'} aria-pressed={engagement.saved}>
+          <button type="button" className="pc-act" data-kind="save" onClick={(e) => { e.stopPropagation(); handleSave(); }} aria-label={engagement.saved ? 'Remove from saved' : 'Save post'} aria-pressed={engagement.saved}>
             <Bookmark aria-hidden="true" />
             <span>{engagement.saved ? 'Saved' : 'Save'}</span>
           </button>
         )}
         {canGift && (
-          <button type="button" className="pc-act" onClick={() => openOverlay('gift')} disabled={ui.giftLoading} aria-haspopup="dialog" aria-label="Send a gift">
+          <button type="button" className="pc-act" onClick={(e) => { e.stopPropagation(); openOverlay('gift'); }} disabled={ui.giftLoading} aria-haspopup="dialog" aria-label="Send a gift">
             <Gift aria-hidden="true" />
             <span>Gift</span>
           </button>
@@ -2989,6 +3067,15 @@ function PostCardContent({
               const nextShareCount = engagementRef.current.shareCount == null ? 1 : engagementRef.current.shareCount + 1;
               lastCommittedShareRef.current = { count: nextShareCount, mode: 'min', at: Date.now() };
               dispatchGuardedStats({ shares: nextShareCount });
+              if (typeof countersManager?.seedCachedCounts === 'function') {
+                countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: { shares: nextShareCount } });
+              }
+              if (uid) {
+                patchWarmFeedPost(uid, postId, (p) => ({
+                  ...p,
+                  stats: { ...(p.stats || {}), shares: nextShareCount },
+                }));
+              }
             }}
             theme={themeAttr}
             postId={postId}

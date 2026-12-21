@@ -301,6 +301,7 @@ function mapServiceConversation(c, uid, recentlyReadMs = 0) {
       ? 'archived'
       : (c.type === 'group' ? 'groups' : c.type === 'channel' ? 'channels' : 'personal'),
     activeDot: Boolean(c.presenceOnline),
+    presenceLastActive: c.presenceLastActive || null,
     participantCount: c.participantCount || c.participants?.length || 2,
   };
 }
@@ -419,13 +420,49 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         .filter((c) => !c.isAd && c.pinned && c.category !== 'archived')
         .map((c) => ({
           id: c.id,
+          type: c.type || 'direct',
           peerId: c.peerId || null,
           name: c.name,
           avatar: c.avatar,
           unread: c.unread || 0,
           verified: Boolean(c.verified),
+          activeDot: Boolean(c.activeDot),
+          presenceLastActive: c.presenceLastActive || null,
         })),
     [conversations]
+  );
+
+  const openConversationWithSeed = useCallback(
+    (item) => {
+      if (!item?.id) return;
+      prefetchRoute('/messages/chat');
+      const isDirect = !item.type || item.type === 'direct';
+      navigate(`/messages/${item.id}`, {
+        state: {
+          seedConversation: {
+            id: item.id,
+            type: item.type || 'direct',
+            name: !isDirect ? item.name : undefined,
+            photoURL: !isDirect ? item.avatar : undefined,
+            isActive: true,
+            ...(item.peerId ? {
+              participants: [user?.uid, item.peerId].filter(Boolean),
+              presenceOnline: Boolean(item.activeDot),
+              presenceLastActive: item.presenceLastActive || null,
+              participantDetails: {
+                [item.peerId]: {
+                  uid: item.peerId,
+                  displayName: item.name,
+                  photoURL: item.avatar,
+                  isVerified: Boolean(item.verified),
+                },
+              },
+            } : {}),
+          },
+        },
+      });
+    },
+    [navigate, user?.uid]
   );
 
   const totalUnread = useMemo(
@@ -688,8 +725,40 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       setLoadingConversations(false);
     }
 
+    const lastPresenceRefreshRef = { current: 0 };
+    const refreshInboxPresence = async () => {
+      if (!user?.uid) return;
+      const now = Date.now();
+      if (now - lastPresenceRefreshRef.current < 20000) return;
+      lastPresenceRefreshRef.current = now;
+      const peerIds = [...new Set(
+        conversationsRef.current
+          .filter((c) => !c.isAd && c.type === 'direct' && c.peerId)
+          .map((c) => c.peerId)
+      )].slice(0, 30);
+      if (peerIds.length === 0) return;
+      try {
+        const { getSocialGraphService } = await import('../services/socialGraphService.js');
+        const pMap = await getSocialGraphService().getPresenceMap(peerIds, { force: true });
+        if (cancelled || !(pMap instanceof Map)) return;
+        setConversations((prev) =>
+          prev.map((c) => {
+            if (!c.peerId || !pMap.has(c.peerId)) return c;
+            const entry = pMap.get(c.peerId);
+            const nextOnline = Boolean(entry?.isOnline);
+            const nextLast = entry?.lastActive || null;
+            if (Boolean(c.activeDot) === nextOnline && c.presenceLastActive === nextLast) return c;
+            return { ...c, activeDot: nextOnline, presenceLastActive: nextLast };
+          })
+        );
+      } catch { /* keep cached presence */ }
+    };
+
     const handleFocus = () => {
-      if (document.visibilityState === 'visible') load(false);
+      if (document.visibilityState === 'visible') {
+        load(false);
+        void refreshInboxPresence();
+      }
     };
     const handleReadSync = (event) => {
       const readConvId = event?.detail?.conversationId;
@@ -1480,13 +1549,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         const target = filteredConversations[focusedIndex];
         if (!target.isAd) {
           e.preventDefault();
-          navigate(`/messages/${target.id}`);
+          openConversationWithSeed(target);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openMenuId, searchQuery, filteredConversations, focusedIndex, navigate]);
+  }, [openMenuId, searchQuery, filteredConversations, focusedIndex, openConversationWithSeed]);
 
   const quickDesktopContacts = useMemo(
     () => conversations.filter((c) => !c.isAd && c.type === 'direct').slice(0, 6),
@@ -1969,7 +2038,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => navigate(`/messages/${item.id}`)}
+                      onClick={() => openConversationWithSeed(item)}
                       className={cn(
                         'w-20 shrink-0 p-2 rounded-xl border transition-colors flex flex-col items-center text-center relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         isCurrent
@@ -2448,28 +2517,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     type="button"
                     onMouseEnter={() => prefetchRoute('/messages/chat')}
                     onTouchStart={() => prefetchRoute('/messages/chat')}
-                    onClick={() => navigate(`/messages/${item.id}`, {
-                      state: {
-                        seedConversation: {
-                          id: item.id,
-                          type: item.type || 'direct',
-                          name: item.type === 'group' || item.type === 'channel' ? item.name : undefined,
-                          photoURL: item.type === 'group' || item.type === 'channel' ? item.avatar : undefined,
-                          isActive: true,
-                          ...(item.peerId ? {
-                            participants: [user?.uid, item.peerId].filter(Boolean),
-                            participantDetails: {
-                              [item.peerId]: {
-                                uid: item.peerId,
-                                displayName: item.name,
-                                photoURL: item.avatar,
-                                isVerified: Boolean(item.verified),
-                              },
-                            },
-                          } : {}),
-                        },
-                      },
-                    })}
+                    onClick={() => openConversationWithSeed(item)}
                     className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <div
@@ -2948,7 +2996,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   <button
                     key={contact.id}
                     type="button"
-                    onClick={() => navigate(`/messages/${contact.id}`)}
+                    onClick={() => openConversationWithSeed(contact)}
                     className={cn(
                       'min-h-[44px] p-2.5 rounded-2xl border flex flex-col items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'bg-white/[0.04] border-white/[0.08] hover:border-purple-500/40' : 'bg-slate-50 border-slate-200 hover:border-purple-400'

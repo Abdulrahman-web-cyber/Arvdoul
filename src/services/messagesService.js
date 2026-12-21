@@ -1261,6 +1261,37 @@ class UltimateMessagingService {
   async removeFriend(uid, fid) { const us = await this._getUserService(); return us.unfollowUser(uid, fid); }
 
 
+  _isOfflineDocError(err) {
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      code === 'unavailable' ||
+      code.endsWith('/unavailable') ||
+      msg.includes('client is offline') ||
+      msg.includes('failed to get document')
+    );
+  }
+
+  async _getDocResilient(docRef) {
+    try {
+      return await this.fs.getDoc(docRef);
+    } catch (err) {
+      if (this._isOfflineDocError(err)) {
+        try {
+          const getDocFromCache =
+            this.fs?.getDocFromCache ||
+            (await import('firebase/firestore').catch(() => null))?.getDocFromCache;
+          if (typeof getDocFromCache === 'function') {
+            return await getDocFromCache(docRef);
+          }
+        } catch {
+          // Cache miss while offline; fall through to original error
+        }
+      }
+      throw err;
+    }
+  }
+
   async createConversation(participants, options = {}) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
@@ -1340,7 +1371,7 @@ class UltimateMessagingService {
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
     if (!isGroup && !isChannel && !options.skipExistingCheck) {
       try {
-        const existingSnap = await this.fs.getDoc(convRef);
+        const existingSnap = await this._getDocResilient(convRef);
         if (existingSnap.exists()) {
           const rawExisting = typeof existingSnap.data === 'function' ? existingSnap.data() : {};
           const existingData = { id: existingSnap.id, ...rawExisting };
@@ -1414,7 +1445,29 @@ class UltimateMessagingService {
 
     return this._runDeduped(`conv:${currentUser.uid}:${conversationId}`, async () => {
       const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-      const snap = await this.fs.getDoc(convRef);
+      let snap = null;
+      try {
+        snap = await this._getDocResilient(convRef);
+      } catch (err) {
+        if (this._isOfflineDocError(err)) {
+          const fallbackConv = cached || options.seedConversation || null;
+          if (
+            fallbackConv &&
+            Array.isArray(fallbackConv.participants) &&
+            fallbackConv.participants.includes(currentUser.uid)
+          ) {
+            if (fallbackConv.hiddenFor?.includes(currentUser.uid)) {
+              return { success: false, error: 'Conversation hidden' };
+            }
+            if (await this._isDirectBlocked(fallbackConv, currentUser.uid)) {
+              return { success: false, error: 'Conversation unavailable' };
+            }
+            return { success: true, conversation: fallbackConv, offlineFallback: true };
+          }
+          throw enhanceError(err, 'You appear to be offline. Reconnect to open this conversation.');
+        }
+        throw err;
+      }
       this._trackRead('getConversation', 1);
       if (!snap.exists()) return { success: false, error: 'Conversation not found' };
 
@@ -1567,10 +1620,12 @@ class UltimateMessagingService {
         const candidateLast = lastMessages.get(c.id) || c.lastMessage || null;
         const lastMs = this._toMillis(candidateLast?.timestamp || candidateLast?.createdAt) || 0;
         const visibleLast = (clearedMs > 0 && lastMs > 0 && lastMs <= clearedMs) ? null : candidateLast;
+        const peerPresence = other ? presenceMap.get(other) : null;
         return {
           ...c,
           participantDetails: (c.participants || []).map(pid => details[pid] || null).filter(Boolean),
-          presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
+          presenceOnline: Boolean(peerPresence?.isOnline),
+          presenceLastActive: peerPresence?.lastActive || null,
           lastMessage: visibleLast,
           unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
         };
@@ -2885,10 +2940,12 @@ class UltimateMessagingService {
             const candidateLast = lastMessages.get(c.id) || c.lastMessage || null;
             const lastMs = this._toMillis(candidateLast?.timestamp || candidateLast?.createdAt) || 0;
             const visibleLast = (clearedMs > 0 && lastMs > 0 && lastMs <= clearedMs) ? null : candidateLast;
+            const peerPresence = other ? presenceMap.get(other) : null;
             return {
               ...c,
               participantDetails: (c.participants || []).map((pid) => details[pid] || null).filter(Boolean),
-              presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
+              presenceOnline: Boolean(peerPresence?.isOnline),
+              presenceLastActive: peerPresence?.lastActive || null,
               lastMessage: visibleLast,
               unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
             };
@@ -4352,7 +4409,7 @@ class UltimateMessagingService {
     }
     // Idempotent: an existing pending/blocked request is not re-created.
     const ref = this.fs.doc(this.firestore, 'message_requests', `${recipientId}_${senderId}`);
-    const existing = await this.fs.getDoc(ref);
+    const existing = await this._getDocResilient(ref);
     if (existing.exists()) {
       if (existing.data().status === 'accepted') return { success: true, status: 'accepted' };
       return { success: true, status: existing.data().status || 'pending' };
@@ -4409,7 +4466,7 @@ class UltimateMessagingService {
 
     const directId = `direct_${[senderId, recipientId].sort().join('_')}`;
     try {
-      const existing = await this.fs.getDoc(this.fs.doc(this.firestore, 'conversations', directId));
+      const existing = await this._getDocResilient(this.fs.doc(this.firestore, 'conversations', directId));
       if (existing.exists()) {
         const existingData = typeof existing.data === 'function' ? existing.data() : {};
         const hiddenFor = existingData?.hiddenFor;
@@ -4441,6 +4498,12 @@ class UltimateMessagingService {
         return { status: 'conversation', conversationId: directId };
       }
     } catch (precheckErr) {
+      if (this._isOfflineDocError(precheckErr)) {
+        const cached = this.conversationsCache.get(directId);
+        if (cached && cached.isActive !== false && !cached.hiddenFor?.includes(senderId)) {
+          return { status: 'conversation', conversationId: directId, cached: true };
+        }
+      }
       if (!String(precheckErr?.code || '').includes('permission-denied')) {
         throw precheckErr;
       }
@@ -4457,7 +4520,9 @@ class UltimateMessagingService {
     } catch (err) {
       // A permission-denied create is the allowDMs gate (firestore.rules
       // dmAllowedTo); any other failure is real and must surface.
-      if (err?.code && !String(err.code).includes('permission-denied')) throw err;
+      if (err?.code && !String(err.code).includes('permission-denied')) {
+        throw err;
+      }
     }
 
     const req = await this.sendMessageRequest(recipientId, senderId);

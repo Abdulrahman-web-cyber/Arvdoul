@@ -113,6 +113,9 @@ function sanitizeChatError(err, fallback = 'Messages are syncing. Tap Retry to r
   const code = String(err?.code || '').toLowerCase();
   const msg = typeof err === 'string' ? err : String(err?.message || '');
   const lower = msg.toLowerCase();
+  if (lower.includes('client is offline') || lower.includes('failed to get document') || code === 'unavailable') {
+    return 'You appear to be offline. Reconnect and tap Retry.';
+  }
   if (code.includes('failed-precondition') || lower.includes('requires an index') || lower.includes('index')) {
     return fallback;
   }
@@ -183,6 +186,10 @@ export default function ChatScreen() {
 
   const uid = user?.uid;
   const routeIntent = location.state || null;
+  const seededConversation =
+    routeIntent?.seedConversation && routeIntent.seedConversation.id === conversationId
+      ? routeIntent.seedConversation
+      : null;
 
   const uidSeed = uid || (() => {
     try {
@@ -196,11 +203,13 @@ export default function ChatScreen() {
     [uidSeed, conversationId]
   );
 
-  const [conversation, setConversation] = useState(() => initialWarmThread?.conversation ?? null);
+  const [conversation, setConversation] = useState(
+    () => initialWarmThread?.conversation ?? seededConversation ?? null
+  );
   const [messages, setMessages] = useState(() => (
     Array.isArray(initialWarmThread?.messages) ? initialWarmThread.messages : []
   ));
-  const [loading, setLoading] = useState(() => !initialWarmThread?.conversation);
+  const [loading, setLoading] = useState(() => !initialWarmThread?.conversation && !seededConversation);
   const [loadError, setLoadError] = useState(null);
   const [streamState, setStreamState] = useState(() => (
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'connecting'
@@ -208,7 +217,15 @@ export default function ChatScreen() {
   const [streamError, setStreamError] = useState(null);
   const [streamNonce, setStreamNonce] = useState(0);
   const [typingUsers, setTypingUsers] = useState({});
-  const [presence, setPresence] = useState(null);
+  const [presence, setPresence] = useState(() => (
+    seededConversation?.presenceOnline !== undefined
+      ? {
+          isOnline: Boolean(seededConversation.presenceOnline),
+          lastActive: seededConversation.presenceLastActive || null,
+        }
+      : null
+  ));
+  const [presenceResolved, setPresenceResolved] = useState(false);
   const [peerMeta, setPeerMeta] = useState(null);
   const [atBottom, setAtBottom] = useState(true);
   const [newSinceScroll, setNewSinceScroll] = useState(0);
@@ -430,12 +447,26 @@ export default function ChatScreen() {
     let cancelled = false;
     let unsubscribe = () => {};
 
-    // Hydrate warm thread synchronously if present for this conversationId, else clean slate
+    // Hydrate warm thread or route seed synchronously if present for this conversationId
     const warm = uid && conversationId ? readWarmThread(uid, conversationId) : null;
-    setLoading(!warm?.conversation);
+    const seedForRoute =
+      routeIntent?.seedConversation && routeIntent.seedConversation.id === conversationId
+        ? routeIntent.seedConversation
+        : null;
+    const instantConv = warm?.conversation ?? seedForRoute ?? null;
+    setLoading(!instantConv);
     setLoadError(null);
-    setConversation(warm?.conversation ?? null);
+    setConversation(instantConv);
     setPeerMeta(null);
+    setPresence(
+      seedForRoute?.presenceOnline !== undefined
+        ? {
+            isOnline: Boolean(seedForRoute.presenceOnline),
+            lastActive: seedForRoute.presenceLastActive || null,
+          }
+        : null
+    );
+    setPresenceResolved(false);
     setMessages(filterLiveMessages(Array.isArray(warm?.messages) ? warm.messages : []));
     setTypingUsers({});
     setReplyTo(null);
@@ -493,7 +524,10 @@ export default function ChatScreen() {
       }
       try {
         const svc = getMessagingService();
-        const conv = await svc.getConversation(conversationId, { cacheFirst: false });
+        const conv = await svc.getConversation(conversationId, {
+          cacheFirst: Boolean(seedForRoute),
+          ...(seedForRoute ? { seedConversation: seedForRoute } : {}),
+        });
         if (!cancelled) {
           if (conv.success) {
             setConversation(conv.conversation);
@@ -1705,6 +1739,12 @@ export default function ChatScreen() {
   // `{ isOnline, lastActive }` map entry, or null when unknown/denied.
   // Only meaningful when there is a single other participant, so a group
   // header keeps showing its member count.
+  const peerUsername = useMemo(() => {
+    if (otherParticipants.length !== 1) return '';
+    const u = resolveParticipantProfile(otherParticipants[0])?.username || '';
+    return String(u).replace(/^@/, '');
+  }, [otherParticipants, resolveParticipantProfile]);
+
   const presenceText = useMemo(() => {
     if (otherParticipants.length !== 1) return null;
     const p = presence;
@@ -1713,36 +1753,61 @@ export default function ChatScreen() {
     const la = p.lastActive;
     if (la) {
       const when = la?.toDate ? la.toDate() : new Date(la);
-      const mins = Math.floor((Date.now() - when.getTime()) / 60000);
-      if (!Number.isFinite(mins) || mins < 0) return null;
+      const msDiff = Date.now() - when.getTime();
+      if (!Number.isFinite(msDiff) || msDiff < 0) return null;
+      const mins = Math.floor(msDiff / 60000);
       if (mins < 1) return 'Last seen just now';
       if (mins < 60) return `Last seen ${mins}m ago`;
-      return `Last seen ${Math.floor(mins / 60)}h ago`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) return `Last seen ${hours}h ago`;
+      const days = Math.floor(hours / 24);
+      if (days === 1) return 'Last seen yesterday';
+      if (days < 7) return `Last seen ${days}d ago`;
+      return `Last seen ${when.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
     }
-    return null;
+    return 'Offline';
   }, [presence, otherParticipants]);
 
-  // Fetch the 1:1 counterpart's presence once per conversation. This is the
-  // only place the chat header learns "Online" / "Last seen": a denied or
-  // failed read leaves `presence` null and the header shows the participant
-  // count instead of a fabricated status.
+  // Subscribe live to the 1:1 counterpart's `user_presence/{uid}` doc (scope-checked)
+  // so "Online" and "Last seen" update in real time without fabricating access.
   useEffect(() => {
     let cancelled = false;
+    let unsubPresence = () => {};
     const counterpart = otherParticipants.length === 1 ? otherParticipants[0] : null;
-    setPresence(null);
-    if (!counterpart) return () => { cancelled = true; };
+    setPresenceResolved(false);
+    if (!counterpart) {
+      setPresence(null);
+      return () => { cancelled = true; };
+    }
     (async () => {
       try {
         const { getSocialGraphService } = await import('../services/socialGraphService.js');
-        const map = await getSocialGraphService().getPresenceMap([counterpart]);
-        if (!cancelled) setPresence(map.get(counterpart) || null);
+        const graph = getSocialGraphService();
+        const map = await graph.getPresenceMap([counterpart], { force: true }).catch(() => new Map());
+        if (cancelled) return;
+        const initialVal = map instanceof Map ? (map.get(counterpart) || null) : null;
+        if (initialVal !== null) setPresence(initialVal);
+        setPresenceResolved(true);
+        if (typeof graph.subscribeToPresence === 'function') {
+          unsubPresence = graph.subscribeToPresence(counterpart, uid, (liveVal) => {
+            if (cancelled) return;
+            setPresence(liveVal);
+            setPresenceResolved(true);
+          });
+        }
       } catch (err) {
-        if (!cancelled) setPresence(null);
+        if (!cancelled) {
+          setPresence(null);
+          setPresenceResolved(true);
+        }
         __log.warn('ChatScreen: counterpart presence read failed', err?.message);
       }
     })();
-    return () => { cancelled = true; };
-  }, [otherParticipants]);
+    return () => {
+      cancelled = true;
+      try { unsubPresence(); } catch { /* noop */ }
+    };
+  }, [otherParticipants, uid]);
 
   // Hydrate 1:1 peer standing (level, rank, verified, active Vibe) for ecosystem integration
   useEffect(() => {
@@ -1790,16 +1855,24 @@ export default function ChatScreen() {
     return () => { cancelled = true; };
   }, [otherParticipants, uid]);
 
+  const directFallbackSubtitle = useMemo(() => {
+    if (otherParticipants.length !== 1) return '';
+    if (peerUsername) return `@${peerUsername}`;
+    if (presenceResolved) return 'Direct message';
+    return '';
+  }, [otherParticipants.length, peerUsername, presenceResolved]);
+
   // Keep unified TopAppBar chat chrome synchronized with live thread metadata
   useEffect(() => {
     if (!conversationId) return undefined;
     const isDirect = conversation?.type === 'direct' || otherParticipants.length === 1;
     const peerId = otherParticipants.length === 1 ? otherParticipants[0] : null;
-    const fallbackSubtitle =
-      routeIntent?.subtitle ||
-      (otherParticipants.length > 0
-        ? `${otherParticipants.length} participant${otherParticipants.length > 1 ? 's' : ''}`
-        : '');
+    const fallbackSubtitle = isDirect
+      ? (routeIntent?.subtitle || directFallbackSubtitle || 'Direct message')
+      : (routeIntent?.subtitle ||
+        (otherParticipants.length > 0
+          ? `${conversation?.participantCount || otherParticipants.length + 1} members`
+          : ''));
     window.dispatchEvent(
       new CustomEvent('arvdoul:chat_header_state', {
         detail: {
@@ -1827,6 +1900,7 @@ export default function ChatScreen() {
     typingText,
     presenceText,
     presence,
+    directFallbackSubtitle,
     routeIntent?.subtitle,
     peerMeta,
   ]);
@@ -2789,10 +2863,26 @@ export default function ChatScreen() {
                 </span>
               )}
             </div>
-            <p className={cn('text-xs truncate', typingText ? 'text-purple-400 font-medium' : isDark ? 'text-slate-400' : 'text-slate-500')}>
-              {typingText || presenceText || (routeIntent?.subtitle) || (otherParticipants.length > 0
-                ? `${otherParticipants.length} participant${otherParticipants.length > 1 ? 's' : ''}`
-                : '')}
+            <p
+              className={cn(
+                'text-xs truncate',
+                typingText
+                  ? 'text-purple-400 font-medium'
+                  : presence?.isOnline
+                    ? 'text-emerald-500 dark:text-emerald-400 font-medium'
+                    : isDark
+                      ? 'text-slate-400'
+                      : 'text-slate-500'
+              )}
+            >
+              {typingText ||
+                presenceText ||
+                routeIntent?.subtitle ||
+                (otherParticipants.length === 1
+                  ? (directFallbackSubtitle || 'Direct message')
+                  : otherParticipants.length > 1
+                    ? `${conversation?.participantCount || otherParticipants.length + 1} members`
+                    : '')}
             </p>
           </div>
           {conversation?.participantCount > 2 && <Users className="w-4 h-4 opacity-60 shrink-0" aria-hidden="true" />}
@@ -3068,15 +3158,95 @@ export default function ChatScreen() {
         aria-live="polite"
       >
         {loading && messages.length === 0 && (
-          <ChatSkeleton isDark={isDark} />
+          conversation ? (
+            <div className="space-y-4 py-4 animate-pulse" aria-busy="true" aria-label="Opening conversation">
+              <div className={cn(
+                'mx-auto max-w-xs rounded-3xl border px-5 py-4 text-center backdrop-blur-xl',
+                isDark ? 'bg-[#090F2D]/80 border-white/[0.08]' : 'bg-white/90 border-slate-200/80 shadow-sm'
+              )}>
+                <div className="w-12 h-12 mx-auto rounded-full p-[2px] mb-2.5" style={{ background: BRAND_GRADIENT }}>
+                  {headerAvatar ? (
+                    <LazyImage src={headerAvatar} alt={title} className="w-full h-full rounded-full object-cover" />
+                  ) : (
+                    <div className={cn('w-full h-full rounded-full flex items-center justify-center text-sm font-bold', isDark ? 'bg-[#090F2D] text-white' : 'bg-white text-slate-900')}>
+                      {(title || 'C').charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                </div>
+                <p className="text-sm font-bold truncate">{title}</p>
+                <p className={cn('text-[11px] mt-0.5', presence?.isOnline ? 'text-emerald-400 font-medium' : isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  {presenceText || (otherParticipants.length === 1 ? 'Opening secure conversation…' : 'Syncing messages…')}
+                </p>
+              </div>
+              <div className="space-y-3 pt-2">
+                <div className={cn('h-11 w-52 rounded-2xl rounded-bl-sm', isDark ? 'bg-[#0E1740]/85 border border-white/[0.06]' : 'bg-white border border-slate-200/80')} />
+                <div className={cn('h-12 w-60 rounded-2xl rounded-br-sm ml-auto', isDark ? 'bg-purple-500/20 border border-purple-400/20' : 'bg-purple-100/80')} />
+                <div className={cn('h-10 w-44 rounded-2xl rounded-bl-sm', isDark ? 'bg-[#0E1740]/85 border border-white/[0.06]' : 'bg-white border border-slate-200/80')} />
+              </div>
+            </div>
+          ) : (
+            <ChatSkeleton isDark={isDark} />
+          )
         )}
 
         {!loading && messages.length === 0 && (
-          <div className="h-full flex items-center justify-center">
-            <EmptyState
-              title="No messages yet"
-              description="Say hello - your conversation starts here."
-            />
+          <div className="h-full flex items-center justify-center px-3">
+            {conversation && otherParticipants.length === 1 ? (
+              <div
+                className={cn(
+                  'max-w-sm w-full rounded-3xl border p-6 text-center space-y-3.5 backdrop-blur-xl',
+                  isDark ? 'bg-[#090F2D]/75 border-white/[0.08]' : 'bg-white/95 border-slate-200/85 shadow-sm'
+                )}
+              >
+                <div
+                  className={cn('relative w-16 h-16 mx-auto rounded-full p-[2.5px]')}
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  {headerAvatar ? (
+                    <LazyImage
+                      src={headerAvatar}
+                      alt={title}
+                      className={cn(
+                        'w-full h-full rounded-full object-cover border-2',
+                        isDark ? 'border-[#090F2D]' : 'border-white'
+                      )}
+                    />
+                  ) : (
+                    <div className={cn('w-full h-full rounded-full flex items-center justify-center text-lg font-bold', isDark ? 'bg-[#090F2D] text-white' : 'bg-white text-slate-900')}>
+                      {(title || 'C').charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  {presence?.isOnline && (
+                    <span
+                      aria-label="Online"
+                      className={cn(
+                        'absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2',
+                        isDark ? 'border-[#090F2D]' : 'border-white'
+                      )}
+                    />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-center gap-1">
+                    <h2 className="text-base font-bold truncate">{title}</h2>
+                    {peerMeta?.verified && <CheckCircle2 className="w-4 h-4 text-blue-500 shrink-0" aria-hidden="true" />}
+                  </div>
+                  {(presenceText || peerUsername) && (
+                    <p className={cn('text-xs', presence?.isOnline ? 'text-emerald-500 dark:text-emerald-400 font-medium' : isDark ? 'text-slate-400' : 'text-slate-500')}>
+                      {presenceText || `@${peerUsername}`}
+                    </p>
+                  )}
+                  <p className={cn('text-xs leading-relaxed pt-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                    Say hello — your conversation with {title} starts here.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <EmptyState
+                title="No messages yet"
+                description="Say hello - your conversation starts here."
+              />
+            )}
           </div>
         )}
 

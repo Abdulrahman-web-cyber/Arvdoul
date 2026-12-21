@@ -74,6 +74,7 @@ const IN_CHUNK = 30;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
 const EDGE_CACHE_TTL_MS = 90 * 1000;
+const PRESENCE_NEGATIVE_CACHE_TTL_MS = 15 * 1000;
 const LIST_CACHE_TTL_MS = 60 * 1000;
 const FRIEND_COUNT_TTL_MS = 3 * 60 * 1000;
 const RAW_PROFILE_CACHE_TTL_MS = 90 * 1000;
@@ -1389,7 +1390,7 @@ class SocialGraphService {
             presenceTimer = setTimeout(() => {
               logger.debug('[SocialGraph] presence hydration timed out; rendering offline fallback', { count: eligibleIds.length });
               resolve(new Map());
-            }, 900);
+            }, 2500);
           }),
         ]).finally(() => {
           if (presenceTimer) clearTimeout(presenceTimer);
@@ -1417,28 +1418,57 @@ class SocialGraphService {
       });
   }
 
+  _normalizePresenceSnapshot(data) {
+    if (!data || typeof data !== 'object') return null;
+    const la = data.lastActive?.toDate
+      ? data.lastActive.toDate()
+      : (data.lastActive ? new Date(data.lastActive) : null);
+    const validLa = la && !Number.isNaN(la.getTime()) ? la : null;
+    const recent = Boolean(validLa && Date.now() - validLa.getTime() < 5 * 60 * 1000);
+    return { isOnline: Boolean(data.isOnline && recent), _rawOnline: Boolean(data.isOnline), lastActive: validLa };
+  }
+
+  _evalCachedPresence(cached) {
+    if (!cached?.present || !cached.value) return null;
+    const la = cached.value.lastActive || null;
+    const recent = Boolean(la && Date.now() - la.getTime() < 5 * 60 * 1000);
+    return {
+      isOnline: Boolean((cached.value._rawOnline ?? cached.value.isOnline) && recent),
+      lastActive: la,
+    };
+  }
+
   /**
    * Per-document presence for a bounded id list. A denied (scope) or failed
    * read is omitted, so the projection renders the target offline — never a
    * fabricated "online". Honest online = flag set AND activity within 5 min.
    */
-  async _fetchPresenceMap(ids) {
+  async _fetchPresenceMap(ids, { force = false } = {}) {
     const map = new Map();
     if (!ids.length) return map;
     const missingIds = [];
     for (const id of ids) {
-      const cached = this._readCache(this.presenceCache, id, EDGE_CACHE_TTL_MS);
-      if (cached) {
-        if (cached.present) map.set(id, cached.value);
-      } else {
-        missingIds.push(id);
+      if (!force) {
+        const entry = this.presenceCache.get(id);
+        if (entry) {
+          const ttl = entry.data?.present ? EDGE_CACHE_TTL_MS : PRESENCE_NEGATIVE_CACHE_TTL_MS;
+          if (Date.now() - entry.timestamp < ttl) {
+            if (entry.data?.present) {
+              const evalVal = this._evalCachedPresence(entry.data);
+              if (evalVal) map.set(id, evalVal);
+            }
+            continue;
+          }
+          this.presenceCache.delete(id);
+        }
       }
+      missingIds.push(id);
     }
     if (!missingIds.length) return map;
 
     const { doc, getDoc } = await import('firebase/firestore');
     await Promise.all(missingIds.map(async (id) => {
-      const inflightKey = `presence_${id}`;
+      const inflightKey = force ? `presence_force_${id}` : `presence_${id}`;
       let req = this.inflight.get(inflightKey);
       if (!req) {
         req = (async () => {
@@ -1448,12 +1478,9 @@ class SocialGraphService {
               this._writeCache(this.presenceCache, id, { present: false });
               return null;
             }
-            const d = snap.data();
-            const la = d.lastActive?.toDate ? d.lastActive.toDate() : (d.lastActive ? new Date(d.lastActive) : null);
-            const recent = Boolean(la && Date.now() - la.getTime() < 5 * 60 * 1000);
-            const value = { isOnline: Boolean(d.isOnline && recent), lastActive: la };
-            this._writeCache(this.presenceCache, id, { present: true, value });
-            return value;
+            const parsed = this._normalizePresenceSnapshot(snap.data());
+            this._writeCache(this.presenceCache, id, { present: true, value: parsed });
+            return parsed ? { isOnline: parsed.isOnline, lastActive: parsed.lastActive } : null;
           } catch (e) {
             logger.debug('[SocialGraph] presence read skipped', { id, error: e?.message });
             return null;
@@ -1476,11 +1503,96 @@ class SocialGraphService {
    * doc the rules authorize — never re-derived from a different collection
    * (the messaging RTDB `status/` path is dead; N452).
    */
-  async getPresenceMap(userIds) {
+  async getPresenceMap(userIds, options = {}) {
     const ids = [...new Set((userIds || []).filter(Boolean))].slice(0, MAX_HYDRATE_IDS);
     if (!ids.length) return new Map();
     await this._ensureInitialized();
-    return this._fetchPresenceMap(ids);
+    return this._fetchPresenceMap(ids, { force: Boolean(options?.force) });
+  }
+
+  /**
+   * Scope-checked live subscription to a single user's `user_presence/{targetUid}` doc.
+   * Verifies `canReadPresence` before attaching the Firestore listener, re-evaluates
+   * the 5-minute activity window every 60s, and fails closed (`null`) on denial/error.
+   */
+  subscribeToPresence(targetUid, viewerId, callback) {
+    if (!targetUid || typeof callback !== 'function') return () => {};
+    let disposed = false;
+    let unsubSnapshot = null;
+    let decayTimer = null;
+    let latestRaw = null;
+
+    const emitCurrent = () => {
+      if (disposed || !latestRaw) return;
+      const evaluated = this._evalCachedPresence({ present: true, value: latestRaw });
+      if (evaluated) callback(evaluated);
+    };
+
+    (async () => {
+      try {
+        await this._ensureInitialized();
+        if (disposed) return;
+
+        // Scope check first so we do not open an unauthorised listener on ONLY_ME/FOLLOWERS profiles.
+        if (viewerId && viewerId !== targetUid) {
+          let raw = this._readCache(this.rawProfileCache, targetUid, RAW_PROFILE_CACHE_TTL_MS);
+          let edgeMap = null;
+          if (!raw) {
+            await this.hydrateProfiles([targetUid], { viewerId });
+            if (disposed) return;
+            raw = this._readCache(this.rawProfileCache, targetUid, RAW_PROFILE_CACHE_TTL_MS);
+          }
+          edgeMap = await this.getEdgeSet(viewerId, [targetUid], { include: ['follow', 'block'], includeRequests: false }).catch(() => new Map());
+          if (disposed) return;
+          if (!raw || !canReadPresence(raw, targetUid, viewerId, edgeMap.get(targetUid))) {
+            callback(null);
+            return;
+          }
+        }
+
+        const { doc, onSnapshot } = await import('firebase/firestore');
+        if (disposed) return;
+
+        const ref = doc(this.firestore, 'user_presence', targetUid);
+        unsubSnapshot = onSnapshot(
+          ref,
+          (snap) => {
+            if (disposed) return;
+            if (!snap.exists()) {
+              latestRaw = null;
+              this._writeCache(this.presenceCache, targetUid, { present: false });
+              callback(null);
+              return;
+            }
+            const parsed = this._normalizePresenceSnapshot(snap.data());
+            latestRaw = parsed;
+            this._writeCache(this.presenceCache, targetUid, { present: true, value: parsed });
+            callback(parsed ? { isOnline: parsed.isOnline, lastActive: parsed.lastActive } : null);
+          },
+          (err) => {
+            if (disposed) return;
+            latestRaw = null;
+            logger.debug('[SocialGraph] live presence listener closed', { targetUid, error: err?.message });
+            callback(null);
+          }
+        );
+
+        decayTimer = setInterval(emitCurrent, 60 * 1000);
+      } catch (err) {
+        if (!disposed) {
+          logger.debug('[SocialGraph] subscribeToPresence skipped', { targetUid, error: err?.message });
+          callback(null);
+        }
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      if (decayTimer) clearInterval(decayTimer);
+      if (typeof unsubSnapshot === 'function') {
+        try { unsubSnapshot(); } catch { /* noop */ }
+      }
+    };
   }
 
   /** List a relationship kind with hydrated, viewer-projected profiles. */

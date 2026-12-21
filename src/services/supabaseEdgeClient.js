@@ -229,8 +229,10 @@ function buildEdgeError(status, payload, functionName) {
 }
 
 const EDGE_GATEWAY_CIRCUIT_KEY = 'arvdoul_edge_gateway_circuit_v1';
-const EDGE_GATEWAY_CIRCUIT_TTL_MS = 120_000;
+const EDGE_GATEWAY_CIRCUIT_TTL_MS = 45_000;
+const EDGE_GATEWAY_FAILURE_THRESHOLD = 3;
 const _edgeGatewayCircuit = new Map();
+const _transientFailureCounts = new Map();
 
 function readGatewayCircuit(fnName) {
   const mem = _edgeGatewayCircuit.get(fnName);
@@ -252,9 +254,12 @@ function readGatewayCircuit(fnName) {
   return null;
 }
 
-function tripGatewayCircuit(fnName, status = 503) {
+function recordTransientFailure(fnName, status = 503) {
   const isTestEnv = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
   if (isTestEnv || !fnName) return;
+  const nextCount = (_transientFailureCounts.get(fnName) || 0) + 1;
+  _transientFailureCounts.set(fnName, nextCount);
+  if (nextCount < EDGE_GATEWAY_FAILURE_THRESHOLD) return;
   const entry = { expiresAt: Date.now() + EDGE_GATEWAY_CIRCUIT_TTL_MS, status };
   _edgeGatewayCircuit.set(fnName, entry);
   try {
@@ -268,6 +273,7 @@ function tripGatewayCircuit(fnName, status = 503) {
 }
 
 function clearGatewayCircuit(fnName) {
+  _transientFailureCounts.delete(fnName);
   _edgeGatewayCircuit.delete(fnName);
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -296,7 +302,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
   const openCircuit = readGatewayCircuit(route.fn);
   if (openCircuit) {
     const err = new Error(`Edge gateway ${route.fn} temporarily bypassed`);
-    err.code = openCircuit.status === 404 ? 'functions/not-found' : 'functions/unavailable';
+    err.code = 'functions/unavailable';
     err.status = openCircuit.status || 503;
     err.viaSupabaseEdge = true;
     err.circuitOpen = true;
@@ -314,7 +320,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
 
   const perform = async (bearer) => {
     const controller = new AbortController();
-    const timeoutMs = Math.max(1500, Number(options.timeoutMs || 5000));
+    const timeoutMs = Math.max(2000, Number(options.timeoutMs || 12000));
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(endpoint, {
@@ -347,7 +353,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
       }
     }
   } catch (netErr) {
-    tripGatewayCircuit(route.fn, 503);
+    recordTransientFailure(route.fn, 503);
     const err = new Error(netErr?.message || `Edge gateway ${route.fn} unreachable`);
     err.code = 'functions/unavailable';
     err.status = 503;
@@ -356,8 +362,10 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
   }
 
   if (!res.ok) {
-    if (res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504) {
-      tripGatewayCircuit(route.fn, res.status);
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      recordTransientFailure(route.fn, res.status);
+    } else {
+      clearGatewayCircuit(route.fn);
     }
     throw buildEdgeError(res.status, payload, functionName);
   }

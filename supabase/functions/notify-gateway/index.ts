@@ -272,17 +272,80 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     // Read / paginate / stats / delete (authoritative Firestore owner store)
     // ------------------------------------------------------------------
+    const decrementPositiveUnreadShards = async (uid: string, countToRemove: number): Promise<void> => {
+      if (!getFirebaseAdminAvailability().configured || countToRemove <= 0) return;
+      const reads = await Promise.allSettled(
+        Array.from({ length: NOTIFICATION_SHARDS }, (_, i) =>
+          firestoreGetDoc(`notification_counters/${uid}_shard_${i}`, { useAdmin: true }),
+        ),
+      );
+      let remaining = countToRemove;
+      const writes: Array<Record<string, unknown>> = [];
+      for (let i = 0; i < NOTIFICATION_SHARDS && remaining > 0; i += 1) {
+        const resItem = reads[i];
+        if (resItem.status !== 'fulfilled' || !resItem.value) continue;
+        const current = Math.max(0, Math.floor(Number(resItem.value.count || 0)));
+        if (current <= 0) continue;
+        const take = Math.min(current, remaining);
+        remaining -= take;
+        writes.push({
+          update: {
+            name: fullFirestoreDocResourceName(`notification_counters/${uid}_shard_${i}`),
+            fields: encodeFirestoreFields({ count: current - take, updatedAt: new Date() }),
+          },
+          updateMask: { fieldPaths: ['count', 'updatedAt'] },
+        });
+      }
+      if (writes.length > 0) {
+        await firestoreCommitWrites(writes).catch(() => null);
+      }
+    };
+
     if (rpcAction === 'getUserNotifications' && req.method === 'POST') {
       const targetUid = String(body.userId || caller.uid).trim();
       if (targetUid !== caller.uid && !(await checkIsAdminCaller(caller))) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot read another user notifications.');
       }
       const limitNum = Math.min(Math.max(1, Number(body.options?.limit || body.limit || 20)), 50);
+      const cursor = typeof (body.options?.cursor || body.cursor || body.startAfter) === 'string'
+        ? String(body.options?.cursor || body.cursor || body.startAfter).trim()
+        : '';
+
+      let startAtClause: Record<string, unknown> | undefined;
+      if (cursor) {
+        const cursorDoc = await firestoreGetDoc(
+          `users/${targetUid}/notifications/${cursor}`,
+          { callerToken: caller.token, useAdmin: false },
+        );
+        if (!cursorDoc) {
+          return jsonResponse({
+            success: true,
+            notifications: [],
+            nextCursor: null,
+            hasMore: false,
+            cursorExpired: true,
+          }, 200, req);
+        }
+        const rawTs = cursorDoc.createdAt;
+        const parsedTs = typeof rawTs === 'string' && rawTs ? new Date(rawTs) : new Date(0);
+        startAtClause = {
+          values: [
+            Number.isNaN(parsedTs.getTime()) ? { nullValue: null } : { timestampValue: parsedTs.toISOString() },
+            { referenceValue: fullFirestoreDocResourceName(`users/${targetUid}/notifications/${cursor}`) },
+          ],
+          before: false,
+        };
+      }
+
       const docs = await firestoreRunQuery(
         `users/${targetUid}`,
         {
           from: [{ collectionId: 'notifications' }],
-          orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+          orderBy: [
+            { field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' },
+            { field: { fieldPath: '__name__' }, direction: 'DESCENDING' },
+          ],
+          ...(startAtClause ? { startAt: startAtClause } : {}),
           limit: limitNum,
         },
         { callerToken: caller.token, useAdmin: false },
@@ -331,14 +394,8 @@ Deno.serve(async (req: Request) => {
         { read: true, readAt: new Date() },
         { callerToken: caller.token, useAdmin: false, fieldPaths: ['read', 'readAt'] },
       );
-      if (wasUnread && getFirebaseAdminAvailability().configured) {
-        const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
-        await firestoreCommitWrites([{
-          transform: {
-            document: fullFirestoreDocResourceName(`notification_counters/${caller.uid}_shard_${shardIndex}`),
-            fieldTransforms: [{ fieldPath: 'count', increment: { integerValue: '-1' } }],
-          },
-        }]).catch(() => null);
+      if (wasUnread) {
+        await decrementPositiveUnreadShards(caller.uid, 1);
       }
       return jsonResponse({ success: true, alreadyRead: !wasUnread }, 200, req);
     }
@@ -380,13 +437,21 @@ Deno.serve(async (req: Request) => {
           updated += 1;
         }
       }
+      if (updated > 0) {
+        await decrementPositiveUnreadShards(caller.uid, updated);
+      }
       return jsonResponse({ success: true, updated, hasMore: unreadDocs.length === 200 }, 200, req);
     }
 
     if (rpcAction === 'deleteNotification' && req.method === 'POST') {
       const notificationId = String(body.notificationId || '').trim();
       if (!notificationId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'notificationId is required.');
-      await firestoreDeleteDoc(`users/${caller.uid}/notifications/${notificationId}`, caller.token);
+      const path = `users/${caller.uid}/notifications/${notificationId}`;
+      const existing = await firestoreGetDoc(path, { callerToken: caller.token, useAdmin: false }).catch(() => null);
+      await firestoreDeleteDoc(path, caller.token);
+      if (existing && existing.read !== true) {
+        await decrementPositiveUnreadShards(caller.uid, 1);
+      }
       return jsonResponse({ success: true, deleted: true }, 200, req);
     }
 

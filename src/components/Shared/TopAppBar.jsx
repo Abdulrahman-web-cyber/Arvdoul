@@ -1646,11 +1646,19 @@ export const TopAppBar = ({
                         <span
                           className={cn(
                             "text-[11px] truncate leading-tight",
-                            chatHeaderState?.isTyping ? "text-purple-400 font-semibold" : ""
+                            chatHeaderState?.isTyping
+                              ? "text-purple-400 font-semibold"
+                              : chatHeaderState?.isOnline
+                                ? "text-emerald-500 dark:text-emerald-400 font-medium"
+                                : ""
                           )}
-                          style={chatHeaderState?.isTyping ? undefined : { color: tokens.textSecondary }}
+                          style={
+                            chatHeaderState?.isTyping || chatHeaderState?.isOnline
+                              ? undefined
+                              : { color: tokens.textSecondary }
+                          }
                         >
-                          {chatHeaderState?.subtitle || "Active conversation"}
+                          {chatHeaderState?.subtitle || (chatHeaderState?.isDirect ? "Direct message" : "Conversation")}
                         </span>
                       </div>
                     </button>

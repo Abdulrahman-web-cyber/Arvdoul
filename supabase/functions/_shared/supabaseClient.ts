@@ -25,6 +25,8 @@ import {
   lookupFirebaseAuthUser,
 } from './firebaseAdminRest.ts';
 
+export type VerifiedCaller = VerifiedFirebaseCaller & { token: string };
+
 export class GatewayHttpError extends Error {
   status: number;
   code: string;

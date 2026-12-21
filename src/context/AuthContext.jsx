@@ -1983,8 +1983,13 @@ export function AuthProvider({ children }) {
   const updateUserProfile = useCallback(async (updates, options = {}) => {
     if (!userService || !user) throw new Error('Services not ready');
     try {
-      const result = await userService.updateUserProfile(user.uid, updates);
-      const patched = result?.updatedFields || updates;
+      const result = options?.stateOnly
+        ? { success: true, updatedFields: updates }
+        : await userService.updateUserProfile(user.uid, updates);
+      const patched = {
+        ...(result?.updatedFields || updates),
+        ...(options?.statePatch || {}),
+      };
       if (isMounted.current) {
         setUserProfile((prev) => {
           const next = { ...(prev || {}), ...patched };
@@ -2228,6 +2233,48 @@ export function AuthProvider({ children }) {
     return undefined;
   }, [user?.uid]);
 
+  // Keep `user_presence/{uid}` fresh while the tab is active (180s < 5m staleness threshold)
+  // and mark offline on pagehide/sign-out so 1:1 chats show accurate Online / Last seen status.
+  const lastPresenceBeatRef = useRef(0);
+  useEffect(() => {
+    const activeUid = user?.uid;
+    if (!activeUid || !userService?.updateLastActive) return undefined;
+
+    const beat = (force = false) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (!force && now - lastPresenceBeatRef.current < 60 * 1000) return;
+      lastPresenceBeatRef.current = now;
+      userService.updateLastActive(activeUid, { skipActiveDay: true }).catch(() => {});
+    };
+
+    beat(true);
+    const interval = setInterval(() => beat(true), 180 * 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') beat(false);
+    };
+    const handlePageHide = () => {
+      userService.setOfflinePresence?.(activeUid)?.catch?.(() => {});
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', handlePageHide);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', handlePageHide);
+      }
+    };
+  }, [user?.uid, userService]);
+
   const signOut = useCallback(async ({ redirectTo = '/' } = {}) => {
     if (!authService) throw new Error('Auth service not ready');
     navigationLock.current = true;
@@ -2239,6 +2286,10 @@ export function AuthProvider({ children }) {
       // account's push notifications. Best-effort: never block sign-out.
       const uidForToken = authService?.getCurrentUser?.()?.uid || user?.uid;
       if (uidForToken) {
+        await Promise.race([
+          userService?.setOfflinePresence?.(uidForToken),
+          new Promise((resolve) => setTimeout(resolve, 450)),
+        ]).catch(() => {});
         import('../services/notificationsService.js')
           .then(({ getNotificationsService }) => getNotificationsService().removePushToken(uidForToken))
           .catch((err) => __log.warn('[Auth] push-token cleanup on logout failed', err?.message));

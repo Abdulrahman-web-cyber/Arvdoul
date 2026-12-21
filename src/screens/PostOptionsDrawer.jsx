@@ -298,7 +298,18 @@ export default function PostOptionsDrawer({
       }
     };
     fetchFollow();
-    return () => { cancelled = true; };
+    const onFollowChanged = (evt) => {
+      const detail = evt?.detail;
+      if (!detail || detail.targetUserId !== ownerId || !detail.followState) return;
+      if (detail.actorUserId && detail.actorUserId !== currentUser.uid) return;
+      dispatchUI({ type: 'SET_FOLLOW_STATE', payload: detail.followState === 'following' });
+      dispatchUI({ type: 'SET_FOLLOW_REQUESTED', payload: detail.followState === 'requested' });
+    };
+    window.addEventListener('arvdoul:follow-changed', onFollowChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
+    };
   }, [isOpen, currentUser, ownerId, isAuthor]);
 
   // Saved state – refresh on drawer open from the viewer's own saved_posts doc.
@@ -412,12 +423,27 @@ export default function PostOptionsDrawer({
           return null;
         });
         if (res?.counted === true) {
-          onPostUpdated?.(safePost.id, {
-            stats: {
-              ...(safePost.stats || {}),
-              shares: (safePost.stats?.shares ?? 0) + 1,
-            },
-          });
+          const nextShares = (safePost.stats?.shares ?? 0) + 1;
+          const nextStats = {
+            ...(safePost.stats || {}),
+            shares: nextShares,
+          };
+          countersManager.seedCachedCounts({ docPath: `posts/${safePost.id}`, stats: { shares: nextShares } });
+          patchWarmFeedPost(currentUser.uid, safePost.id, (p) => ({
+            ...p,
+            stats: { ...(p.stats || {}), shares: nextShares },
+          }));
+          onPostUpdated?.(safePost.id, { stats: nextStats });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+              detail: {
+                type: 'shared',
+                postId: safePost.id,
+                counted: true,
+                stats: nextStats,
+              },
+            }));
+          }
         }
         debouncedAnalytics('post_option_click', { action: 'share', postId: safePost.id });
       }
@@ -857,6 +883,10 @@ export default function PostOptionsDrawer({
       try {
         const cancelRes = await userService.cancelFollowRequest(currentUser.uid, ownerId);
         if (!isValidVersion('follow', version) || !mountedRef.current) return;
+        if (cancelRes && cancelRes.success === false) throw new Error(cancelRes.error || 'Action failed');
+        window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+          detail: { actorUserId: currentUser.uid, targetUserId: ownerId, followState: 'none' },
+        }));
         toast.success(cancelRes?.queued ? 'Cancellation queued — will sync when online' : 'Follow request withdrawn');
         debouncedAnalytics('post_option_click', { action: 'cancel_follow_request', postId: safePost.id });
       } catch {
@@ -876,17 +906,28 @@ export default function PostOptionsDrawer({
       if (newState) {
         const res = await userService.followUser(currentUser.uid, ownerId);
         if (!isValidVersion('follow', version) || !mountedRef.current) return;
+        if (res && res.success === false) throw new Error(res.error || 'Action failed');
         if (res?.requested || res?.requestStatus === 'pending') {
           dispatchUI({ type: 'SET_FOLLOW_STATE', payload: false });
           dispatchUI({ type: 'SET_FOLLOW_REQUESTED', payload: true });
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: { actorUserId: currentUser.uid, targetUserId: ownerId, followState: 'requested' },
+          }));
           toast.success(res?.queued ? 'Follow request queued — will sync when online' : 'Follow request sent');
         } else {
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: { actorUserId: currentUser.uid, targetUserId: ownerId, followState: 'following' },
+          }));
           toast.success(res?.queued ? 'Follow queued — will sync when online' : `Following @${safePost.authorUsername || 'user'}`);
         }
         debouncedAnalytics('post_option_click', { action: 'follow', postId: safePost.id });
       } else {
         const res = await userService.unfollowUser(currentUser.uid, ownerId);
         if (!isValidVersion('follow', version) || !mountedRef.current) return;
+        if (res && res.success === false) throw new Error(res.error || 'Action failed');
+        window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+          detail: { actorUserId: currentUser.uid, targetUserId: ownerId, followState: 'none' },
+        }));
         toast.success(res?.queued ? 'Unfollow queued — will sync when online' : `Unfollowed @${safePost.authorUsername || 'user'}`);
         debouncedAnalytics('post_option_click', { action: 'unfollow', postId: safePost.id });
       }

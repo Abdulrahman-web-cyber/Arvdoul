@@ -1435,6 +1435,7 @@ export default function AppRoutes() {
         </ProtectedRoute>
       } />
       <Route path="/payouts" element={<Navigate to="/creator-payout" replace />} />
+      <Route path="/creator-payouts" element={<Navigate to="/creator-payout" replace />} />
 
       {/* ========== ARVDOUL ADVANCED SUITE ROUTES ========== */}
       {/* 1. AI Creative Studio */}

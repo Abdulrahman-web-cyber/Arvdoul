@@ -416,11 +416,14 @@ export function ConversationsSkeleton({ isDark, count = 7 }) {
 export function ChatSkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080E2B]/90 border-white/[0.07]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const bubbleLeft = dark ? 'bg-white/[0.07]' : 'bg-white border border-slate-200/80';
-  const bubbleRight = dark ? 'bg-purple-500/20' : 'bg-purple-100/80';
+    ? 'bg-[#080E2B]/85 border-white/[0.08] backdrop-blur-xl'
+    : 'bg-white/90 border-slate-200/80 shadow-sm backdrop-blur-xl';
+  const bubbleLeft = dark ? 'bg-[#0E1740]/90 border border-white/[0.07]' : 'bg-white border border-slate-200/80 shadow-2xs';
+  const bubbleRight = dark
+    ? 'bg-gradient-to-br from-[#8B1EF3]/25 via-[#4431F7]/25 to-[#055BFB]/25 border border-purple-400/20'
+    : 'bg-gradient-to-br from-[#8B1EF3]/15 via-[#4431F7]/15 to-[#055BFB]/15 border border-purple-200/70';
   const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
 
   return (
     <div
@@ -432,10 +435,12 @@ export function ChatSkeleton({ isDark }) {
       aria-label="Loading conversation"
     >
       <div className={cn('px-4 py-3 border-b flex items-center gap-3', surface)}>
-        <div className={cn('w-10 h-10 rounded-full shrink-0', block)} />
+        <div className="w-10 h-10 rounded-full shrink-0 p-[2px] bg-gradient-to-tr from-[#8B1EF3]/50 via-[#4431F7]/50 to-[#055BFB]/50">
+          <div className={cn('w-full h-full rounded-full', dark ? 'bg-[#080E2B]' : 'bg-white')} />
+        </div>
         <div className="space-y-1.5 flex-1">
           <div className={cn('h-3.5 w-36 rounded-md', block)} />
-          <div className={cn('h-2.5 w-20 rounded-md', block)} />
+          <div className={cn('h-2.5 w-20 rounded-md', blockSoft)} />
         </div>
       </div>
 

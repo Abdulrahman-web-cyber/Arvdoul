@@ -150,7 +150,23 @@ const NewConversationScreen = () => {
     return { recents, friends };
   }, [user?.uid, toUserId]);
 
-  const [recentContacts] = useState(() => warmSeed.recents);
+function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
+  const msg = String(err?.message || err || '').trim();
+  const lower = msg.toLowerCase();
+  if (!msg) return fallback;
+  if (lower.includes('client is offline') || lower.includes('failed to get document') || lower.includes('unavailable')) {
+    return 'You appear to be offline. Check your connection and tap Retry.';
+  }
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'Unable to access contacts right now. Please sign in again if this persists.';
+  }
+  if (lower.includes('requires an index') || lower.includes('failed-precondition')) {
+    return 'Contacts are still syncing. Tap Retry in a moment.';
+  }
+  return msg;
+}
+
+  const recentContacts = warmSeed.recents;
   const [friends, setFriends] = useState(() => warmSeed.friends);
   const [suggestedContacts, setSuggestedContacts] = useState([]);
   const [presenceMap, setPresenceMap] = useState(() => new Map());
@@ -254,7 +270,10 @@ const NewConversationScreen = () => {
     const openDirectChat = async () => {
       try {
         setLoading(true);
-        const result = await messagingService.startDirectConversation(toUserId, user.uid);
+        const [result, peerProf] = await Promise.all([
+          messagingService.startDirectConversation(toUserId, user.uid),
+          userService.getUserProfile(toUserId, user.uid).catch(() => null),
+        ]);
         if (cancelled) return;
         if (result.status === 'blocked') {
           toast.error('You cannot message this user.');
@@ -268,7 +287,7 @@ const NewConversationScreen = () => {
           return;
         }
         if (result.status === 'conversation' && result.conversationId) {
-          const seedConversation = buildSeedConversation(result.conversationId, toUserId);
+          const seedConversation = buildSeedConversation(result.conversationId, toUserId, peerProf);
           void deliverSharedPayloads(result.conversationId);
           void loadConversations(user.uid, { force: true });
           navigate(`/messages/${result.conversationId}`, {
@@ -281,7 +300,7 @@ const NewConversationScreen = () => {
         }
       } catch (err) {
         if (!cancelled) {
-          toast.error(err.message || 'Could not start conversation');
+          toast.error(sanitizeDirectoryError(err, 'Could not start conversation'));
           setLoading(false);
         }
       }
@@ -325,17 +344,11 @@ const NewConversationScreen = () => {
         if (cancelled) return;
 
         const fResult = friendsRes.status === 'fulfilled' ? friendsRes.value : null;
+        const normalizedFriends = fResult?.success
+          ? (fResult.friends || []).map((u) => normalizeContact(u, user.uid, 'friend')).filter(Boolean)
+          : [];
         if (fResult?.success) {
-          const normalizedFriends = (fResult.friends || [])
-            .map((u) => normalizeContact(u, user.uid, 'friend'))
-            .filter(Boolean);
           setFriends(normalizedFriends);
-        } else if (!hasWarmFriends && recentContacts.length === 0) {
-          const errMsg =
-            fResult?.error ||
-            (friendsRes.status === 'rejected' ? friendsRes.reason?.message : null) ||
-            'Could not load your friends.';
-          setFriendsError(errMsg);
         }
 
         const friendIds = new Set(
@@ -360,6 +373,23 @@ const NewConversationScreen = () => {
         const nextSuggested = Array.from(extraDedup.values()).slice(0, 24);
         setSuggestedContacts(nextSuggested);
 
+        const anyDirectoryLoaded =
+          Boolean(fResult?.success) ||
+          folVal?.success === true ||
+          sugVal?.success === true ||
+          nextSuggested.length > 0 ||
+          hasWarmFriends ||
+          recentContacts.length > 0;
+
+        if (!fResult?.success && !anyDirectoryLoaded) {
+          const errRaw =
+            fResult?.error ||
+            (friendsRes.status === 'rejected' ? friendsRes.reason : null) ||
+            (followingRes.status === 'rejected' ? followingRes.reason : null) ||
+            (suggRes.status === 'rejected' ? suggRes.reason : null);
+          setFriendsError(sanitizeDirectoryError(errRaw, 'Could not load your contacts.'));
+        }
+
         // Batch hydrate presence for all loaded directory contacts
         const allIds = [
           ...new Set([
@@ -370,14 +400,14 @@ const NewConversationScreen = () => {
         ].slice(0, 50);
 
         if (allIds.length > 0) {
-          const pMap = await getSocialGraphService().getPresenceMap(allIds).catch(() => new Map());
+          const pMap = await getSocialGraphService().getPresenceMap(allIds, { force: true }).catch(() => new Map());
           if (!cancelled && pMap instanceof Map) {
             setPresenceMap(pMap);
           }
         }
       } catch (error) {
         if (!cancelled && !hasWarmFriends && recentContacts.length === 0) {
-          setFriendsError(error?.message || 'Could not load your friends.');
+          setFriendsError(sanitizeDirectoryError(error, 'Could not load your contacts.'));
         }
       } finally {
         if (!cancelled) setLoadingFriends(false);
@@ -502,7 +532,7 @@ const NewConversationScreen = () => {
           toast.error('Could not start conversation');
         }
       } catch (err) {
-        toast.error(err?.message || 'Could not start conversation');
+        toast.error(sanitizeDirectoryError(err, 'Could not start conversation'));
       } finally {
         setOpeningUserId(null);
       }
@@ -609,12 +639,38 @@ const NewConversationScreen = () => {
         await deliverSharedPayloads(createdConvId);
         void loadConversations(user.uid, { force: true });
         if (!sharePostId && !shareProfileId) toast.success('Group conversation created');
-        navigate(`/messages/${createdConvId}`);
+        const groupDetails = {};
+        selectedUsers.forEach((u) => {
+          const pid = u.uid || u.id;
+          if (pid) {
+            groupDetails[pid] = {
+              uid: pid,
+              displayName: u.displayName,
+              username: u.username,
+              photoURL: u.photoURL,
+              isVerified: Boolean(u.isVerified),
+            };
+          }
+        });
+        navigate(`/messages/${createdConvId}`, {
+          state: {
+            seedConversation: {
+              id: createdConvId,
+              type: 'group',
+              name: groupTitle,
+              photoURL: groupPhoto || null,
+              participants: [...new Set([user.uid, ...participants])],
+              participantCount: [...new Set([user.uid, ...participants])].length,
+              participantDetails: groupDetails,
+              isActive: true,
+            },
+          },
+        });
       } else {
         toast.error('Failed to create group conversation');
       }
     } catch (error) {
-      toast.error(error?.message || 'Error creating conversation');
+      toast.error(sanitizeDirectoryError(error, 'Error creating conversation'));
       __log.error('Creation error:', error);
     } finally {
       setLoading(false);
@@ -803,9 +859,16 @@ const NewConversationScreen = () => {
               </span>
             )}
           </div>
-          <p className={cn('text-xs truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
-            @{u.username || uid.slice(0, 10)}
-          </p>
+          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+            <p className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              @{u.username || uid.slice(0, 10)}
+            </p>
+            {isOnline && (
+              <span className="text-[11px] font-medium text-emerald-500 dark:text-emerald-400 shrink-0">
+                · Online
+              </span>
+            )}
+          </div>
         </div>
 
         {mode === 'group' ? (

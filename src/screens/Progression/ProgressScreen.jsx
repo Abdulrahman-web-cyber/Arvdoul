@@ -516,7 +516,7 @@ export default function ProgressScreen() {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => navigate('/creator-payouts')}
+                  onClick={() => navigate('/creator-payout')}
                   className={`text-xs font-semibold hover:underline cursor-pointer ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
                 >
                   Payout Studio

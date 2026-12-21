@@ -3682,6 +3682,21 @@ class ProfessionalUserService {
     }
   }
 
+  async setOfflinePresence(userId) {
+    if (!userId) return;
+    try {
+      await this._ensureInitialized();
+      const { doc, setDoc, serverTimestamp } = await import('firebase/firestore');
+      await setDoc(
+        doc(this.firestore, 'user_presence', userId),
+        { isOnline: false, lastActive: serverTimestamp(), updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      logger.debug('setOfflinePresence failed', { userId, error: e?.message });
+    }
+  }
+
   async markProfileComplete(userId) {
     await this._ensureInitialized();
     const { doc, updateDoc, serverTimestamp } = await import('firebase/firestore');

@@ -2074,11 +2074,19 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       }
       if (!alive.current) return;
 
+      const { photoURL: _storedByUpload, ...rest } = updates;
+      const firestoreUpdates = uploadedUrl ? rest : updates;
       if (typeof updateUserProfile === 'function') {
-        await updateUserProfile(updates, { silent: true });
-      } else {
-        const { photoURL: _storedByUpload, ...rest } = updates;
-        await userService.updateUserProfile(authUid, uploadedUrl ? rest : updates);
+        if (Object.keys(firestoreUpdates).length > 0) {
+          await updateUserProfile(firestoreUpdates, {
+            silent: true,
+            ...(uploadedUrl ? { statePatch: { photoURL: uploadedUrl } } : {}),
+          });
+        } else if (uploadedUrl) {
+          await updateUserProfile({ photoURL: uploadedUrl }, { silent: true, stateOnly: true });
+        }
+      } else if (Object.keys(firestoreUpdates).length > 0) {
+        await userService.updateUserProfile(authUid, firestoreUpdates);
       }
 
       const synced = await syncStores(authUid, updates);

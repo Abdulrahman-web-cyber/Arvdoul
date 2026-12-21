@@ -76,9 +76,28 @@ export const markAppleRedirectPending = (meta = {}) => {
   try {
     if (typeof sessionStorage !== 'undefined') {
       const flow = meta?.flow === 'link' || meta?.flow === 'signup' ? meta.flow : 'login';
+      const rawStep1 = meta?.step1Data && typeof meta.step1Data === 'object' ? meta.step1Data : null;
+      const step1Data = rawStep1
+        ? {
+            ...(typeof rawStep1.firstName === 'string' && rawStep1.firstName.trim()
+              ? { firstName: rawStep1.firstName.trim() }
+              : {}),
+            ...(typeof rawStep1.lastName === 'string' && rawStep1.lastName.trim()
+              ? { lastName: rawStep1.lastName.trim() }
+              : {}),
+            ...(typeof rawStep1.gender === 'string' && rawStep1.gender.trim()
+              ? { gender: rawStep1.gender.trim() }
+              : {}),
+            ...(rawStep1.dob ? { dob: rawStep1.dob } : {}),
+          }
+        : null;
       sessionStorage.setItem(
         APPLE_REDIRECT_PENDING_KEY,
-        JSON.stringify({ at: Date.now(), flow }),
+        JSON.stringify({
+          at: Date.now(),
+          flow,
+          ...(step1Data && Object.keys(step1Data).length > 0 ? { step1Data } : {}),
+        }),
       );
     }
   } catch (error) {
@@ -91,7 +110,7 @@ export const getAppleRedirectPending = () => {
     if (typeof sessionStorage === 'undefined') return null;
     const raw = sessionStorage.getItem(APPLE_REDIRECT_PENDING_KEY);
     if (!raw) return null;
-    if (raw === '1') return { at: Date.now(), flow: 'login' };
+    if (raw === '1') return { at: Date.now(), flow: 'login', step1Data: null };
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed.at !== 'number') {
       sessionStorage.removeItem(APPLE_REDIRECT_PENDING_KEY);
@@ -104,6 +123,7 @@ export const getAppleRedirectPending = () => {
     return {
       at: parsed.at,
       flow: parsed.flow === 'link' || parsed.flow === 'signup' ? parsed.flow : 'login',
+      step1Data: parsed.step1Data && typeof parsed.step1Data === 'object' ? parsed.step1Data : null,
     };
   } catch {
     return null;
@@ -323,7 +343,10 @@ class ProductionAuthService {
                   logger.warn('Apple redirect link displayName sync failed', { uid: user.uid, error: syncErr?.message });
                 });
               } else {
-                await this._finalizeAppleAuthUser(user, additionalInfo, { updateProfile }).catch((bootstrapErr) => {
+                await this._finalizeAppleAuthUser(user, additionalInfo, {
+                  updateProfile,
+                  step1Data: pendingAppleRedirect?.step1Data || null,
+                }).catch((bootstrapErr) => {
                   logger.warn('Apple redirect profile bootstrap failed', {
                     uid: user.uid,
                     code: bootstrapErr?.code || null,
@@ -1777,7 +1800,10 @@ class ProductionAuthService {
         ]);
         if (!isInIframe && redirectFallbackCodes.has(popupError?.code)) {
           try {
-            markAppleRedirectPending({ flow: options?.flow || 'login' });
+            markAppleRedirectPending({
+              flow: options?.flow || 'login',
+              step1Data: options?.step1Data || null,
+            });
             await signInWithRedirect(this.auth, provider);
             return { success: true, redirecting: true };
           } catch (redirectError) {

@@ -170,67 +170,198 @@ Deno.serve(async (req: Request) => {
     }
 
     // ------------------------------------------------------------------
-    // Calls lifecycle
+    // Calls lifecycle (contract-aligned with functions/calls.js & callService.js)
     // ------------------------------------------------------------------
+    const getCallIceConfig = () => {
+      const turnUrlsRaw = String(Deno.env.get('TURN_URLS') || Deno.env.get('VITE_TURN_URLS') || '').trim();
+      const turnUsername = String(Deno.env.get('TURN_USERNAME') || '').trim();
+      const turnCredential = String(Deno.env.get('TURN_CREDENTIAL') || '').trim();
+      const sfuEndpoint = String(Deno.env.get('SFU_ENDPOINT') || '').trim();
+      const iceServers: Array<{ urls: string[]; username?: string; credential?: string }> = [
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+      ];
+      let turnConfigured = false;
+      if (turnUrlsRaw && turnUsername && turnCredential) {
+        const urls = turnUrlsRaw.split(',').map((u) => u.trim()).filter(Boolean);
+        if (urls.length > 0) {
+          iceServers.push({ urls, username: turnUsername, credential: turnCredential });
+          turnConfigured = true;
+        }
+      }
+      return {
+        iceServers,
+        turnConfigured,
+        sfuConfigured: Boolean(sfuEndpoint),
+        sfuEndpoint: sfuEndpoint || null,
+      };
+    };
+
     if (rpc === 'initiateCall') {
       await enforceRateLimit(supabase, `call_init:${caller.uid}`, 15, 60);
-      const rawCallees = Array.isArray(body.calleeIds)
-        ? body.calleeIds
-        : (body.calleeId ? [body.calleeId] : []);
-      const calleeIds = Array.from(new Set(rawCallees.map((id) => String(id || '').trim()).filter((id) => id && id !== caller.uid)));
-      if (calleeIds.length === 0) {
-        throw new GatewayHttpError(400, 'functions/invalid-argument', 'At least one callee is required.');
-      }
-      if (calleeIds.length + 1 > MAX_GROUP_CALL_PARTICIPANTS) {
-        throw new GatewayHttpError(400, 'functions/invalid-argument', `Group calls support up to ${MAX_GROUP_CALL_PARTICIPANTS} participants.`);
-      }
       const callType = body.callType === 'video' ? 'video' : 'audio';
-      const participants = [caller.uid, ...calleeIds];
+      const requestedCallId = typeof body.callId === 'string' && body.callId.trim() ? body.callId.trim() : null;
+      const requestedConvId = typeof body.conversationId === 'string' && body.conversationId.trim()
+        ? body.conversationId.trim()
+        : null;
+
+      let convDoc: Record<string, unknown> | null = null;
+      let participants: string[] = [];
+      if (requestedConvId) {
+        convDoc = await firestoreGetDoc(`conversations/${requestedConvId}`, { callerToken: caller.token });
+        if (convDoc) {
+          const convParts = Array.isArray(convDoc.participants) ? convDoc.participants.map(String) : [];
+          if (!convParts.includes(caller.uid)) {
+            throw new GatewayHttpError(403, 'functions/permission-denied', 'You are not a participant in this conversation.');
+          }
+          participants = Array.from(new Set([caller.uid, ...convParts.filter(Boolean)]));
+        }
+      }
+
+      if (participants.length < 2) {
+        const rawCallees = Array.isArray(body.recipientIds)
+          ? body.recipientIds
+          : (Array.isArray(body.calleeIds)
+            ? body.calleeIds
+            : (body.calleeId ? [body.calleeId] : []));
+        const cleanedCallees = rawCallees.map((id) => String(id || '').trim()).filter((id) => id && id !== caller.uid);
+        participants = Array.from(new Set([caller.uid, ...cleanedCallees]));
+      }
+
+      const calleeIds = participants.filter((id) => id !== caller.uid);
+      if (calleeIds.length === 0) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'conversationId or recipientIds is required.');
+      }
+      if (participants.length > MAX_GROUP_CALL_PARTICIPANTS) {
+        throw new GatewayHttpError(409, 'functions/failed-precondition', `Calls support up to ${MAX_GROUP_CALL_PARTICIPANTS} participants.`);
+      }
 
       for (const calleeId of calleeIds) {
         if (await checkBlockedPairServer(caller.uid, calleeId, caller.token)) {
-          throw new GatewayHttpError(403, 'functions/permission-denied', 'Unable to place call to this user.');
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'Calls are unavailable between blocked accounts.');
         }
-        const settings = await firestoreGetDoc(`user_settings/${calleeId}`, { useAdmin: true }).catch(() => null);
-        const privacy = settings?.privacy as Record<string, unknown> | undefined;
-        const whoCanCall = String(privacy?.whoCanCall || 'everyone').toLowerCase();
-        if (whoCanCall === 'none') {
-          throw new GatewayHttpError(403, 'functions/permission-denied', 'This user is not accepting calls.');
+        const [calleeSettings, calleeUser] = await Promise.all([
+          firestoreGetDoc(`user_settings/${calleeId}`, { useAdmin: true }).catch(() => null),
+          firestoreGetDoc(`users/${calleeId}`, { useAdmin: true }).catch(() => null),
+        ]);
+        const settingsPrivacy = calleeSettings?.privacy as Record<string, unknown> | undefined;
+        const userPrivacy = (calleeUser?.settings as Record<string, unknown> | undefined)?.privacy as Record<string, unknown> | undefined;
+        const whoCanCall = String(settingsPrivacy?.whoCanCall || userPrivacy?.whoCanCall || 'everyone').toLowerCase();
+        if (whoCanCall === 'none' || whoCanCall === 'nobody') {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient has disabled incoming calls.');
+        }
+        if (whoCanCall === 'friends') {
+          const [f1, f2] = await Promise.all([
+            firestoreGetDoc(`follows/${caller.uid}_${calleeId}`, { useAdmin: true }).catch(() => null),
+            firestoreGetDoc(`follows/${calleeId}_${caller.uid}`, { useAdmin: true }).catch(() => null),
+          ]);
+          if (!f1 || !f2) {
+            throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient only accepts calls from friends.');
+          }
+        } else if (whoCanCall === 'followers') {
+          const fBack = await firestoreGetDoc(`follows/${calleeId}_${caller.uid}`, { useAdmin: true }).catch(() => null);
+          if (!fBack) {
+            throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient only accepts calls from accounts they follow.');
+          }
         }
       }
 
-      const conversationId = typeof body.conversationId === 'string' && body.conversationId.trim()
-        ? body.conversationId.trim()
-        : (participants.length === 2 ? `direct_${[...participants].sort().join('_')}` : `group_call_${crypto.randomUUID()}`);
-      const callId = participants.length === 2
-        ? `call_direct_${[...participants].sort().join('_')}`
-        : `call_${crypto.randomUUID()}`;
-      const expiresAtIso = new Date(Date.now() + RING_TIMEOUT_MS).toISOString();
+      const isGroup = Boolean(convDoc?.type === 'group' || participants.length > 2);
+      const conversationId = requestedConvId || (participants.length === 2 ? `direct_${[...participants].sort().join('_')}` : `group_call_${crypto.randomUUID()}`);
+      const iceConfig = getCallIceConfig();
+      const TERMINAL = new Set(['ended', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed']);
+      const matchesAttempt = (existing: Record<string, unknown> | null): boolean => {
+        if (!existing || TERMINAL.has(String(existing.status || ''))) return false;
+        const expMs = Date.parse(String(existing.expiresAt || ''));
+        if (!Number.isFinite(expMs) || expMs <= Date.now()) return false;
+        const ep = Array.isArray(existing.participants) ? existing.participants.map(String) : [];
+        if (ep.length !== participants.length || !participants.every((id) => ep.includes(id))) return false;
+        return (existing.conversationId || null) === (conversationId || null);
+      };
+
+      if (requestedCallId) {
+        const existingReq = await firestoreGetDoc(`calls/${requestedCallId}`, { callerToken: caller.token }).catch(() => null);
+        if (matchesAttempt(existingReq) && existingReq) {
+          return jsonResponse({
+            success: true,
+            reused: true,
+            call: { id: requestedCallId, ...existingReq },
+            callId: requestedCallId,
+            conversationId,
+            status: existingReq.status || 'ringing',
+            ...iceConfig,
+          }, 200, req);
+        }
+      }
+
+      if (!isGroup && !requestedCallId) {
+        const liveDocs = await firestoreRunQuery(
+          '',
+          {
+            from: [{ collectionId: 'calls' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'participants' },
+                op: 'ARRAY_CONTAINS',
+                value: { stringValue: caller.uid },
+              },
+            },
+            limit: 15,
+          },
+          { callerToken: caller.token },
+        ).catch(() => []);
+        const live = liveDocs.find((d) => d.status === 'ringing' && matchesAttempt(d));
+        if (live) {
+          const liveId = String(live.__id || live.id || '');
+          return jsonResponse({
+            success: true,
+            reused: true,
+            call: { id: liveId, ...live },
+            callId: liveId,
+            conversationId,
+            status: 'ringing',
+            ...iceConfig,
+          }, 200, req);
+        }
+      }
+
+      const callId = requestedCallId || `call_${crypto.randomUUID()}`;
+      const nowMs = Date.now();
+      const nowDate = new Date(nowMs);
+      const nowIso = nowDate.toISOString();
+      const expiresDate = new Date(nowMs + RING_TIMEOUT_MS);
+      const expiresAtIso = expiresDate.toISOString();
       const callerName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+      const callerPhoto = typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null;
+
+      const callFields = {
+        id: callId,
+        conversationId,
+        callerId: caller.uid,
+        callerName,
+        callerPhoto,
+        callerAvatar: callerPhoto,
+        calleeIds,
+        participants,
+        acceptedBy: [caller.uid],
+        callType,
+        isGroup,
+        status: 'ringing',
+        ringTimeoutMs: RING_TIMEOUT_MS,
+        initiatedAt: nowDate,
+        expiresAt: expiresDate,
+        createdAt: nowDate,
+        updatedAt: nowDate,
+        endedAt: null,
+        durationSeconds: 0,
+        turnConfigured: iceConfig.turnConfigured,
+        sfuConfigured: iceConfig.sfuConfigured,
+      };
 
       if (getFirebaseAdminAvailability().configured) {
-        await firestorePatchDoc(
-          `calls/${callId}`,
-          {
-            id: callId,
-            conversationId,
-            callerId: caller.uid,
-            callerName,
-            callerAvatar: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null,
-            calleeIds,
-            participants,
-            callType,
-            status: 'ringing',
-            ringTimeoutMs: RING_TIMEOUT_MS,
-            expiresAt: new Date(expiresAtIso),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-          { useAdmin: true },
-        );
+        await firestorePatchDoc(`calls/${callId}`, callFields, { useAdmin: true });
       }
 
-      // Enqueue stale-call expiration in Supabase outbox so rings expire cleanly on Spark.
+      // Enqueue stale-call expiration in Supabase outbox so rings expire cleanly.
       await supabase.from('cross_backend_outbox').upsert(
         {
           event_id: `call_expire:${callId}:${expiresAtIso}`,
@@ -245,6 +376,7 @@ Deno.serve(async (req: Request) => {
       );
 
       for (const calleeId of calleeIds) {
+        const callTargetUrl = `/call/${conversationId || callId}?incoming=1&callId=${encodeURIComponent(callId)}&type=${encodeURIComponent(callType)}`;
         await dispatchAuthoritativeNotification(supabase, {
           recipientId: calleeId,
           type: 'incoming_call',
@@ -252,21 +384,29 @@ Deno.serve(async (req: Request) => {
           message: `${callerName} is calling you`,
           senderId: caller.uid,
           senderName: callerName,
-          actionUrl: `/call/${conversationId}`,
-          metadata: { callId, conversationId, callType },
+          actionUrl: callTargetUrl,
+          metadata: { callId, conversationId: conversationId || callId, callType, clickAction: callTargetUrl },
           priority: 'high',
-          idempotencyKey: `incoming_call_${callId}_${calleeId}_${Date.now()}`,
+          idempotencyKey: `incoming_call_${callId}_${calleeId}_${nowMs}`,
         }).catch(() => null);
       }
 
       return jsonResponse({
         success: true,
+        reused: false,
+        call: {
+          ...callFields,
+          initiatedAt: nowIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          expiresAt: expiresAtIso,
+        },
         callId,
         conversationId,
         status: 'ringing',
         expiresAt: expiresAtIso,
         ringTimeoutMs: RING_TIMEOUT_MS,
-        turnConfigured: Boolean(String(Deno.env.get('TURN_URLS') || Deno.env.get('VITE_TURN_URLS') || '').trim()),
+        ...iceConfig,
       }, 200, req);
     }
 
@@ -277,24 +417,61 @@ Deno.serve(async (req: Request) => {
         throw new GatewayHttpError(400, 'functions/invalid-argument', 'callId and status/action are required.');
       }
       const callDoc = await firestoreGetDoc(`calls/${callId}`, { callerToken: caller.token });
-      if (!callDoc) throw new GatewayHttpError(404, 'functions/not-found', 'Call not found.');
-      const participants = Array.isArray(callDoc.participants) ? callDoc.participants : [];
+      if (!callDoc) throw new GatewayHttpError(404, 'functions/not-found', 'Call session not found.');
+      const participants = Array.isArray(callDoc.participants) ? callDoc.participants.map(String) : [];
       if (!participants.includes(caller.uid)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Not a participant in this call.');
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'You are not a participant in this call.');
       }
       const current = String(callDoc.status || 'initiated').toLowerCase();
-      const mapped = targetState === 'accept' ? 'accepted' : targetState === 'reject' || targetState === 'decline' ? 'rejected' : targetState === 'end' ? 'ended' : targetState;
+      const mapped = targetState === 'accept'
+        ? 'accepted'
+        : targetState === 'reject' || targetState === 'decline'
+          ? 'rejected'
+          : targetState === 'cancel'
+            ? 'cancelled'
+            : targetState === 'miss'
+              ? 'missed'
+              : targetState === 'timeout'
+                ? 'timed_out'
+                : targetState === 'end'
+                  ? 'ended'
+                  : targetState;
+
+      if (mapped === 'cancelled' && callDoc.callerId !== caller.uid && participants.length <= 2) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the caller can cancel a ringing call.');
+      }
       const allowed = VALID_CALL_TRANSITIONS[current];
       if (!allowed || !allowed.has(mapped)) {
         throw new GatewayHttpError(409, 'functions/failed-precondition', `Invalid call transition from ${current} to ${mapped}.`);
       }
+
+      const iceConfig = getCallIceConfig();
+      const expMs = Date.parse(String(callDoc.expiresAt || ''));
+      if (mapped === 'accepted' && Number.isFinite(expMs) && expMs < Date.now()) {
+        const timeoutPatch = {
+          status: 'timed_out',
+          endedAt: new Date(),
+          endedBy: 'system',
+          endReason: 'ring_timeout',
+          updatedAt: new Date(),
+        };
+        await firestorePatchDoc(`calls/${callId}`, timeoutPatch, { callerToken: caller.token, fieldPaths: Object.keys(timeoutPatch) });
+        return jsonResponse({ success: false, expired: true, callId, status: 'timed_out', ...iceConfig }, 200, req);
+      }
+
       const patch: Record<string, unknown> = { status: mapped, updatedAt: new Date() };
+      if (mapped === 'accepted') {
+        const prevAccepted = Array.isArray(callDoc.acceptedBy) ? callDoc.acceptedBy.map(String) : [];
+        patch.acceptedAt = new Date();
+        patch.acceptedBy = Array.from(new Set([...prevAccepted, caller.uid]));
+      }
       if (mapped === 'connected' && !callDoc.connectedAt) patch.connectedAt = new Date();
       if (['ended', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed'].includes(mapped)) {
         patch.endedAt = new Date();
+        patch.endedBy = caller.uid;
       }
       await firestorePatchDoc(`calls/${callId}`, patch, { callerToken: caller.token, fieldPaths: Object.keys(patch) });
-      return jsonResponse({ success: true, callId, status: mapped }, 200, req);
+      return jsonResponse({ success: true, callId, status: mapped, ...iceConfig }, 200, req);
     }
 
     if (rpc === 'getCallHistory') {
