@@ -5,6 +5,7 @@
 // warm-cached screens paint instantaneously on frame 1 without skeleton flash.
 
 import { cn } from '../../lib/utils';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 
 function resolveIsDark(isDark) {
   if (typeof isDark === 'boolean') return isDark;
@@ -420,8 +421,8 @@ export function ChatSkeleton({ isDark }) {
     : 'bg-white/90 border-slate-200/80 shadow-sm backdrop-blur-xl';
   const bubbleLeft = dark ? 'bg-[#0E1740]/90 border border-white/[0.07]' : 'bg-white border border-slate-200/80 shadow-2xs';
   const bubbleRight = dark
-    ? 'bg-gradient-to-br from-[#8B1EF3]/25 via-[#4431F7]/25 to-[#055BFB]/25 border border-purple-400/20'
-    : 'bg-gradient-to-br from-[#8B1EF3]/15 via-[#4431F7]/15 to-[#055BFB]/15 border border-purple-200/70';
+    ? 'bg-white/[0.08] border border-arvdoul-purple/25'
+    : 'bg-arvdoul-purple/[0.08] border border-arvdoul-purple/20';
   const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
   const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
 
@@ -435,7 +436,10 @@ export function ChatSkeleton({ isDark }) {
       aria-label="Loading conversation"
     >
       <div className={cn('px-4 py-3 border-b flex items-center gap-3', surface)}>
-        <div className="w-10 h-10 rounded-full shrink-0 p-[2px] bg-gradient-to-tr from-[#8B1EF3]/50 via-[#4431F7]/50 to-[#055BFB]/50">
+        <div
+          className="w-10 h-10 rounded-full shrink-0 p-[2px] opacity-60"
+          style={{ background: BRAND_GRADIENT }}
+        >
           <div className={cn('w-full h-full rounded-full', dark ? 'bg-[#080E2B]' : 'bg-white')} />
         </div>
         <div className="space-y-1.5 flex-1">

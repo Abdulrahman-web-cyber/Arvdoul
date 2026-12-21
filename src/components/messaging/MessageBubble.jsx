@@ -233,6 +233,8 @@ const MessageBubble = React.memo(
     const [isPlayingAudio, setIsPlayingAudio] = useState(false);
     const [audioProgress, setAudioProgress] = useState(0);
     const [audioDuration, setAudioDuration] = useState(0);
+    const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+    const [audioError, setAudioError] = useState(false);
     const [playbackRate, setPlaybackRate] = useState(1);
     const [swipeOffsetX, setSwipeOffsetX] = useState(0);
     const audioRef = useRef(null);
@@ -377,16 +379,27 @@ const MessageBubble = React.memo(
     };
 
     const handleToggleAudio = () => {
-      if (!audioRef.current) return;
+      const el = audioRef.current;
+      if (!el) return;
       if (isPlayingAudio) {
-        audioRef.current.pause();
+        el.pause();
         setIsPlayingAudio(false);
       } else {
-        audioRef.current.playbackRate = playbackRate;
-        audioRef.current
+        if (audioError) {
+          setAudioError(false);
+          try { el.load(); } catch { /* noop */ }
+        }
+        el.playbackRate = playbackRate;
+        el
           .play()
-          .then(() => setIsPlayingAudio(true))
-          .catch(() => setIsPlayingAudio(false));
+          .then(() => {
+            setAudioError(false);
+            setIsPlayingAudio(true);
+          })
+          .catch(() => {
+            setIsPlayingAudio(false);
+            setAudioError(true);
+          });
       }
     };
 
@@ -477,7 +490,17 @@ const MessageBubble = React.memo(
           </button>
         )}
         {!isOwn && isGroup && isGroupStart && (
-          <div className="flex-shrink-0 mt-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (message?.senderId && onNavigate) {
+                onNavigate(`/profile/${message.senderId}`);
+              }
+            }}
+            aria-label={`Open ${senderName}'s profile`}
+            className="flex-shrink-0 mt-1 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          >
             {senderAvatar ? (
               <LazyImage
                 src={senderAvatar}
@@ -489,7 +512,7 @@ const MessageBubble = React.memo(
                 {(senderName?.[0] || '?').toUpperCase()}
               </div>
             )}
-          </div>
+          </button>
         )}
         {!isOwn && isGroup && !isGroupStart && (
           <div className="w-7 shrink-0" aria-hidden="true" />
@@ -1051,103 +1074,129 @@ const MessageBubble = React.memo(
                 </div>
               )}
 
-              {(type === 'voice' || type === 'audio') && media?.url && (
-                <div className="flex items-center gap-2.5 py-1 min-w-[220px]">
-                  <audio
-                    ref={audioRef}
-                    src={media.url}
-                    preload="metadata"
-                    onLoadedMetadata={(e) => {
-                      const d = e.currentTarget.duration;
-                      if (Number.isFinite(d) && d > 0) setAudioDuration(d);
-                    }}
-                    onTimeUpdate={(e) => {
-                      const el = e.currentTarget;
-                      if (el.duration > 0) {
-                        setAudioProgress(Math.min(100, (el.currentTime / el.duration) * 100));
-                      }
-                    }}
-                    onEnded={() => {
-                      setIsPlayingAudio(false);
-                      setAudioProgress(0);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleToggleAudio}
-                    className={cn(
-                      'min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-full flex items-center justify-center transition-transform active:scale-95 shadow-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isOwn
-                        ? 'bg-white text-purple-700 hover:bg-white/90'
-                        : 'text-white hover:brightness-105'
-                    )}
-                    style={!isOwn ? { background: BRAND_GRADIENT } : undefined}
-                    aria-label={isPlayingAudio ? 'Pause voice message' : 'Play voice message'}
-                  >
-                    {isPlayingAudio ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </button>
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold flex items-center gap-1">
-                        <Volume2 className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
-                        {type === 'voice' ? 'Voice note' : 'Audio'}
-                      </span>
-                      <span className="text-[11px] opacity-80 tabular-nums">
-                        {media.durationSec
-                          ? `${Math.round(media.durationSec)}s`
-                          : audioDuration > 0
-                            ? `${Math.round(audioDuration)}s`
-                            : 'Audio'}
-                      </span>
+              {(type === 'voice' || type === 'audio') && media?.url && (() => {
+                const formatAudioClock = (sec) => {
+                  const s = Math.max(0, Math.floor(Number(sec) || 0));
+                  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+                };
+                const totalDur = Number(media.durationSec) > 0
+                  ? Number(media.durationSec)
+                  : audioDuration > 0
+                    ? audioDuration
+                    : 0;
+                const timeLabel = audioError
+                  ? 'Tap to retry'
+                  : isPlayingAudio && totalDur > 0
+                    ? `${formatAudioClock(audioCurrentTime)} / ${formatAudioClock(totalDur)}`
+                    : totalDur > 0
+                      ? formatAudioClock(totalDur)
+                      : 'Voice note';
+                return (
+                  <div className="flex items-center gap-2.5 py-1 min-w-[225px]">
+                    <audio
+                      ref={audioRef}
+                      src={media.url}
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        const d = e.currentTarget.duration;
+                        if (Number.isFinite(d) && d > 0) setAudioDuration(d);
+                        setAudioError(false);
+                      }}
+                      onTimeUpdate={(e) => {
+                        const el = e.currentTarget;
+                        setAudioCurrentTime(el.currentTime || 0);
+                        if (el.duration > 0) {
+                          setAudioProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+                        }
+                      }}
+                      onError={() => {
+                        setIsPlayingAudio(false);
+                        setAudioError(true);
+                      }}
+                      onEnded={() => {
+                        setIsPlayingAudio(false);
+                        setAudioCurrentTime(0);
+                        setAudioProgress(0);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleToggleAudio}
+                      className={cn(
+                        'min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-full flex items-center justify-center transition-transform active:scale-95 shadow-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                        audioError
+                          ? 'bg-rose-500/25 text-rose-200 hover:bg-rose-500/35'
+                          : isOwn
+                            ? 'bg-white text-purple-700 hover:bg-white/90'
+                            : 'text-white hover:brightness-105'
+                      )}
+                      style={!isOwn && !audioError ? { background: BRAND_GRADIENT } : undefined}
+                      aria-label={audioError ? 'Retry voice message' : isPlayingAudio ? 'Pause voice message' : 'Play voice message'}
+                    >
+                      {audioError ? (
+                        <RotateCcw className="w-4 h-4" />
+                      ) : isPlayingAudio ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </button>
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold flex items-center gap-1">
+                          <Volume2 className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
+                          {type === 'voice' ? 'Voice note' : 'Audio'}
+                        </span>
+                        <span className={cn('text-[11px] tabular-nums', audioError ? 'text-rose-300 font-medium' : 'opacity-80')}>
+                          {timeLabel}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Seek voice note"
+                        onClick={(e) => {
+                          const el = audioRef.current;
+                          if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                          el.currentTime = ratio * el.duration;
+                          setAudioCurrentTime(el.currentTime);
+                          setAudioProgress(ratio * 100);
+                        }}
+                        className="w-full h-6 flex items-center gap-[2px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                      >
+                        {waveformBars.map((barHeight, barIdx) => {
+                          const thresholdPct = ((barIdx + 0.5) / waveformBars.length) * 100;
+                          const isPlayed = audioProgress >= thresholdPct;
+                          return (
+                            <span
+                              key={barIdx}
+                              className={cn(
+                                'flex-1 rounded-full transition-colors duration-100',
+                                isPlayed
+                                  ? isOwn ? 'bg-white' : 'bg-purple-500 dark:bg-purple-400'
+                                  : isOwn ? 'bg-white/30' : isDark ? 'bg-white/15' : 'bg-slate-300'
+                              )}
+                              style={{ height: `${barHeight}%` }}
+                            />
+                          );
+                        })}
+                      </button>
                     </div>
                     <button
                       type="button"
-                      aria-label="Seek voice note"
-                      onClick={(e) => {
-                        const el = audioRef.current;
-                        if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                        el.currentTime = ratio * el.duration;
-                        setAudioProgress(ratio * 100);
-                      }}
-                      className="w-full h-6 flex items-center gap-[2px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                      onClick={handleCycleSpeed}
+                      aria-label={`Playback speed ${playbackRate}x`}
+                      className={cn(
+                        'min-h-[44px] min-w-[44px] px-2 rounded-lg text-[10px] font-bold tabular-nums shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                        isOwn ? 'bg-white/20 text-white hover:bg-white/30' : isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                      )}
                     >
-                      {waveformBars.map((barHeight, barIdx) => {
-                        const thresholdPct = ((barIdx + 0.5) / waveformBars.length) * 100;
-                        const isPlayed = audioProgress >= thresholdPct;
-                        return (
-                          <span
-                            key={barIdx}
-                            className={cn(
-                              'flex-1 rounded-full transition-colors duration-100',
-                              isPlayed
-                                ? isOwn ? 'bg-white' : 'bg-purple-500 dark:bg-purple-400'
-                                : isOwn ? 'bg-white/30' : isDark ? 'bg-white/15' : 'bg-slate-300'
-                            )}
-                            style={{ height: `${barHeight}%` }}
-                          />
-                        );
-                      })}
+                      {playbackRate}x
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCycleSpeed}
-                    aria-label={`Playback speed ${playbackRate}x`}
-                    className={cn(
-                      'min-h-[44px] min-w-[44px] px-2 rounded-lg text-[10px] font-bold tabular-nums shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isOwn ? 'bg-white/20 text-white hover:bg-white/30' : isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                    )}
-                  >
-                    {playbackRate}x
-                  </button>
-                </div>
-              )}
+                );
+              })()}
 
               {type === 'location' && (() => {
                 const safeMapUrl = sanitizeExternalUrl(
@@ -1246,46 +1295,68 @@ const MessageBubble = React.memo(
                 const callType = callData.callType === 'video' ? 'video' : 'audio';
                 const callStatus = String(callData.status || '').toLowerCase();
                 const isMissed = callStatus === 'missed' || callStatus === 'timed_out' || (!callStatus && /missed/i.test(content || ''));
-                const isDeclinedOrCancelled = callStatus === 'rejected' || callStatus === 'cancelled';
+                const isDeclined = callStatus === 'rejected' || /declined/i.test(content || '');
+                const isCancelled = callStatus === 'cancelled' || /cancelled/i.test(content || '');
+                const isFailed = callStatus === 'failed';
+                const isUnanswered = isMissed || isDeclined || isCancelled || isFailed;
                 const callConvId = conversationId || message.conversationId;
-                const CallIcon = isMissed
+                const rawDur = Math.max(0, Math.round(Number(callData.durationSeconds) || 0));
+                const formattedDur = rawDur > 0
+                  ? `${Math.floor(rawDur / 60)}:${String(rawDur % 60).padStart(2, '0')}`
+                  : null;
+                const CallIcon = isMissed || isDeclined
                   ? PhoneMissed
                   : callType === 'video'
                     ? Video
                     : isOwn
                       ? PhoneOutgoing
                       : PhoneIncoming;
+                const kindLabel = callType === 'video' ? 'video call' : 'voice call';
                 const defaultSummary = isMissed
-                  ? `Missed ${callType === 'video' ? 'video' : 'voice'} call`
-                  : callType === 'video'
-                    ? 'Video call'
-                    : 'Voice call';
+                  ? `Missed ${kindLabel}`
+                  : isDeclined
+                    ? `Declined ${kindLabel}`
+                    : isCancelled
+                      ? `Cancelled ${kindLabel}`
+                      : callType === 'video'
+                        ? 'Video call'
+                        : 'Voice call';
+                const subtitle = isMissed
+                  ? (isOwn ? 'No answer' : 'Tap to call back')
+                  : isDeclined
+                    ? 'Declined'
+                    : isCancelled
+                      ? 'Cancelled'
+                      : isFailed
+                        ? 'Connection failed'
+                        : formattedDur
+                          ? formattedDur
+                          : 'Call ended';
                 return (
-                  <div className="flex items-center gap-3 min-w-[215px]">
+                  <div className="flex items-center gap-3 min-w-[225px]">
                     <div
                       className={cn(
-                        'w-9 h-9 rounded-full flex items-center justify-center shrink-0',
-                        isMissed
-                          ? 'bg-rose-500/20 text-rose-300'
+                        'w-10 h-10 rounded-full flex items-center justify-center shrink-0',
+                        isUnanswered
+                          ? (isOwn ? 'bg-rose-500/25 text-rose-100' : 'bg-rose-500/15 text-rose-400')
                           : isOwn
                             ? 'bg-white/20 text-white'
                             : isDark
-                              ? 'bg-purple-500/20 text-purple-300'
-                              : 'bg-purple-100 text-purple-700'
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-emerald-50 text-emerald-600'
                       )}
                     >
                       <CallIcon className="w-4 h-4" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold truncate">{content || defaultSummary}</p>
-                      <p className="text-[11px] opacity-80 truncate">
-                        {isMissed
-                          ? 'Unanswered'
-                          : isDeclinedOrCancelled
-                            ? 'Not connected'
-                            : Number(callData.durationSeconds) > 0
-                              ? 'Connected call'
-                              : 'Call ended'}
+                      <p className={cn(
+                        'text-xs font-bold truncate',
+                        isMissed && !isOwn && (isDark ? 'text-rose-300' : 'text-rose-600')
+                      )}>
+                        {content || defaultSummary}
+                      </p>
+                      <p className="text-[11px] opacity-80 truncate tabular-nums">
+                        {subtitle}
                       </p>
                     </div>
                     {callConvId && onNavigate && (
@@ -1295,8 +1366,9 @@ const MessageBubble = React.memo(
                           e.stopPropagation();
                           onNavigate(`/call/${callConvId}?type=${callType}`);
                         }}
+                        aria-label={isMissed ? `Call back (${callType})` : `Call again (${callType})`}
                         className={cn(
-                          'min-h-[44px] px-3 rounded-xl text-[11px] font-bold shrink-0 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
+                          'min-h-[40px] px-3 rounded-xl text-[11px] font-bold shrink-0 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
                           isOwn
                             ? 'bg-white/20 hover:bg-white/30 text-white'
                             : isDark
@@ -1304,8 +1376,12 @@ const MessageBubble = React.memo(
                               : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
                         )}
                       >
-                        <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Call back</span>
+                        {callType === 'video' ? (
+                          <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{isMissed ? 'Call back' : 'Redial'}</span>
                       </button>
                     )}
                   </div>

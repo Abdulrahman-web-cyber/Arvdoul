@@ -126,6 +126,8 @@ export default function ReelsScreen() {
   const autoPlayEnabled = settingsService.getCachedSettings(user?.uid)?.playback?.autoPlayVideos !== false;
   const [isPlaying, setIsPlaying] = useState(autoPlayEnabled);
   const [isMuted, setIsMuted] = useState(false);
+  const [autoplayBlockedMute, setAutoplayBlockedMute] = useState(false);
+  const effectiveMuted = Boolean(isMuted || autoplayBlockedMute);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const [giftModal, setGiftModal] = useState(false);
   const [sheetView, setSheetView] = useState(null); // 'comments' | 'share' | 'report'
@@ -292,8 +294,15 @@ export default function ReelsScreen() {
     tapFeedbackTimerRef.current = setTimeout(() => setTapFeedback(null), 650);
   }, []);
 
-  // Single tap toggles play/pause (debounced so double-tap heart burst never pauses).
+  // Single tap toggles play/pause (or unlocks audio first if browser autoplay muted playback).
   const handleCanvasTap = useCallback(() => {
+    if (autoplayBlockedMute && !isMuted) {
+      setAutoplayBlockedMute(false);
+      if (videoRef.current) {
+        videoRef.current.muted = false;
+      }
+      return;
+    }
     if (tapTimerRef.current) {
       clearTimeout(tapTimerRef.current);
       tapTimerRef.current = null;
@@ -307,7 +316,7 @@ export default function ReelsScreen() {
         return next;
       });
     }, 220);
-  }, [triggerTapFeedback]);
+  }, [autoplayBlockedMute, isMuted, triggerTapFeedback]);
 
   // Handle Double Tap to Like
   const handleDoubleTap = () => {
@@ -384,15 +393,42 @@ export default function ReelsScreen() {
   handleNextReelRef.current = handleNextReel;
   handlePrevReelRef.current = handlePrevReel;
 
-  // Reflect the real play/pause state on the <video> element.
+  const handleToggleSound = useCallback((e) => {
+    e?.stopPropagation?.();
+    const el = videoRef.current;
+    if (autoplayBlockedMute) {
+      setAutoplayBlockedMute(false);
+      setIsMuted(false);
+      if (el) {
+        el.muted = false;
+        if (el.paused) el.play().then(() => setIsPlaying(true)).catch(() => {});
+      }
+      return;
+    }
+    setIsMuted((prev) => {
+      const next = !prev;
+      if (el) el.muted = next;
+      return next;
+    });
+  }, [autoplayBlockedMute]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = effectiveMuted;
+    }
+  }, [effectiveMuted]);
+
+  // Reflect the real play/pause state on the <video> element (unmuted first, fallback to autoplayBlockedMute).
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
+    el.muted = Boolean(isMuted);
+    setAutoplayBlockedMute(false);
     if (isPlaying) {
       el.play().catch(() => {
         if (!el.muted) {
           el.muted = true;
-          setIsMuted(true);
+          setAutoplayBlockedMute(true);
           el.play().catch(() => setIsPlaying(false));
         } else {
           setIsPlaying(false);
@@ -401,7 +437,7 @@ export default function ReelsScreen() {
     } else {
       el.pause();
     }
-  }, [isPlaying, currentReelIndex, hls.src]);
+  }, [isPlaying, currentReelIndex, hls.src, isMuted]);
 
   // Record a real, server-deduplicated view for each reel as the viewer leaves
   // it or backgrounds/closes the page, passing watchDuration.
@@ -587,7 +623,7 @@ export default function ReelsScreen() {
             handleNextReel();
           }
           if (e.key === 'm' || e.key === 'M') {
-            setIsMuted((m) => !m);
+            handleToggleSound(e);
           }
           if (e.key === ' ' && e.target === e.currentTarget) {
             e.preventDefault();
@@ -622,7 +658,7 @@ export default function ReelsScreen() {
               poster={currentReel.thumbnailUrl || undefined}
               autoPlay={autoPlayEnabled}
               loop
-              muted={isMuted}
+              muted={effectiveMuted}
               playsInline
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
@@ -649,6 +685,22 @@ export default function ReelsScreen() {
           {/* Ambient Scrim Overlays */}
           <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#03071B]/65 via-[#03071B]/20 to-transparent pointer-events-none" />
           <div className="absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-[#03071B]/95 via-[#03071B]/55 to-transparent pointer-events-none" />
+
+          {/* Top-Right TikTok-Style Sound Pill */}
+          {effectiveMuted && (
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label="Tap to unmute reel"
+              className={cn(
+                "absolute top-16 sm:top-4 right-3 sm:right-4 z-30 min-h-[38px] px-3 py-1.5 rounded-full border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95",
+                blurEnabled ? "bg-black/60 backdrop-blur-xl hover:bg-black/75" : "bg-[#0B1435]/95 hover:bg-[#101C47]"
+              )}
+            >
+              <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+              <span>{autoplayBlockedMute ? 'Tap for sound' : 'Sound off'}</span>
+            </button>
+          )}
 
           {/* Dedicated Accessible Tap / Double-Tap Surface */}
           <button
@@ -1219,11 +1271,11 @@ export default function ReelsScreen() {
             <span>{formatDuration(playback.duration || currentReel.duration)}</span>
             <button
               type="button"
-              onClick={() => setIsMuted(!isMuted)}
-              aria-label={isMuted ? 'Unmute' : 'Mute'}
+              onClick={handleToggleSound}
+              aria-label={effectiveMuted ? 'Unmute' : 'Mute'}
               className="min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center cursor-pointer hover:bg-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
-              {isMuted ? <VolumeX className="w-4 h-4" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
+              {effectiveMuted ? <VolumeX className="w-4 h-4 text-rose-400" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
             </button>
           </div>
         </div>

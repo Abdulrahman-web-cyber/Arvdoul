@@ -515,7 +515,7 @@ class PostErrorBoundary extends React.Component {
 const MAX_DOWNLOADS = 10;
 const EXTENSION_BY_TYPE = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
 
-const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, postId, postData, isCreator, hasMedia, navigate, currentUser, allowRepost = true, allowDownload = true, allowStory = false, allowPromote = false }) => {
+const CardShareSheet = React.memo(({ url, content, onClose, onShared, onShareRollback, theme, postId, postData, isCreator, hasMedia, navigate, currentUser, allowRepost = true, allowDownload = true, allowStory = false, allowPromote = false }) => {
   const sheetRef = useRef(null);
   const busyRef = useRef(false);
   const sharedOnceRef = useRef(false);
@@ -538,23 +538,25 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
       return;
     }
     sharedOnceRef.current = true;
+    onShared?.(channel);
     if (typeof firestoreService.sharePost === 'function') {
       try {
         const res = await firestoreService.sharePost(postId, currentUser.uid, { channel });
-        if (res?.counted === true) {
-          onShared?.(channel);
+        if (res?.counted === false) {
+          onShareRollback?.();
         }
       } catch {
         sharedOnceRef.current = false;
+        onShareRollback?.();
         __log.warn('[PostCard] share persistence skipped');
       }
     }
-  }, [postId, currentUser?.uid, onShared]);
+  }, [postId, currentUser?.uid, onShared, onShareRollback]);
 
   const copyLink = useCallback(async () => {
     try {
       await copyToClipboard(url);
-      await recordShare('copy');
+      void recordShare('copy');
       toast.success('Link copied');
       onClose();
     } catch (err) {
@@ -567,7 +569,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: content, url });
-        await recordShare('native');
+        void recordShare('native');
         toast.success('Post shared');
         onClose();
         return;
@@ -581,7 +583,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
   const copyForInstagram = useCallback(async () => {
     try {
       await copyToClipboard(url);
-      await recordShare('instagram');
+      void recordShare('instagram');
       toast.success('Link copied. Paste it in Instagram.');
       onClose();
     } catch (err) {
@@ -601,6 +603,11 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, pos
         if (!sharedOnceRef.current) {
           sharedOnceRef.current = true;
           onShared?.('repost');
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+            detail: { type: 'shared', postId, viewerId: currentUser.uid, counted: true, channel: 'repost' },
+          }));
         }
         toast.success('Reposted to your profile');
       }
@@ -963,13 +970,29 @@ const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible
 const engagementReducer = (state, action) => {
   switch (action.type) {
     case 'SET_LIKED':
-      // An unknown like total stays unknown, never shifted from a fabricated 0.
-      return { ...state, liked: action.payload, reaction: null, likeCount: state.likeCount == null ? null : Math.max(0, state.likeCount + (action.payload ? 1 : -1)) };
+      return {
+        ...state,
+        liked: action.payload,
+        reaction: null,
+        likeCount: action.payload
+          ? (state.likeCount == null ? 1 : state.likeCount + 1)
+          : (state.likeCount == null ? null : Math.max(0, state.likeCount - 1)),
+      };
     case 'SET_REACTION': {
       const normalized = sanitizePostCardReaction(action.payload);
       const newLiked = !!normalized;
       const delta = newLiked && !state.liked ? 1 : (!newLiked && state.liked ? -1 : 0);
-      return { ...state, reaction: normalized, liked: newLiked, likeCount: state.likeCount == null ? null : Math.max(0, state.likeCount + delta) };
+      return {
+        ...state,
+        reaction: normalized,
+        liked: newLiked,
+        likeCount:
+          delta > 0
+            ? (state.likeCount == null ? 1 : state.likeCount + delta)
+            : delta < 0
+              ? (state.likeCount == null ? null : Math.max(0, state.likeCount + delta))
+              : state.likeCount,
+      };
     }
     case 'ROLLBACK_LIKE':
     case 'ROLLBACK_REACTION':
@@ -981,7 +1004,13 @@ const engagementReducer = (state, action) => {
       return { ...state, liked, reaction, saved: Boolean(action.payload?.saved) };
     }
     case 'SET_SAVED':
-      return { ...state, saved: action.payload, saveCount: state.saveCount == null ? null : Math.max(0, state.saveCount + (action.payload ? 1 : -1)) };
+      return {
+        ...state,
+        saved: action.payload,
+        saveCount: action.payload
+          ? (state.saveCount == null ? 1 : state.saveCount + 1)
+          : (state.saveCount == null ? null : Math.max(0, state.saveCount - 1)),
+      };
     case 'ROLLBACK_SAVE':
       return { ...state, saved: action.payload.saved, saveCount: action.payload.saveCount };
     case 'SET_FOLLOW_STATE':
@@ -1465,6 +1494,18 @@ function PostCardContent({
           if (uid) patchWarmFeedPost(uid, postId, (p) => ({ ...p, stats: { ...(p.stats || {}), comments: nextCount } }));
         }
         dispatchGuardedStats({ comments: nextCount });
+      } else if ((detail.type === 'liked' || detail.type === 'unliked') && (!detail.viewerId || detail.viewerId === uid)) {
+        const now = Date.now();
+        if (!dirtyLikeRef.current && now - recentViewerActionRef.current.likedAt > 2000) {
+          const targetLiked = detail.type === 'liked';
+          if (engagementRef.current.liked !== targetLiked) {
+            dispatch({ type: 'SET_LIKED', payload: targetLiked });
+          }
+          if (typeof detail.stats?.likes === 'number') {
+            lastCommittedLikeRef.current = { count: detail.stats.likes, mode: targetLiked ? 'min' : 'max', at: now };
+            dispatchGuardedStats({ likes: detail.stats.likes });
+          }
+        }
       } else if (detail.type === 'shared' && detail.counted === true && !lastCommittedShareRef.current) {
         const current = engagementRef.current.shareCount;
         const explicitShares = typeof detail.stats?.shares === 'number' ? detail.stats.shares : null;
@@ -1894,9 +1935,9 @@ function PostCardContent({
       pendingLikeBaselineRef.current = { liked, reaction, likeCount };
     }
     const newLiked = !engagementRef.current.liked;
-    const optimisticLikeCount = engagementRef.current.likeCount == null
-      ? null
-      : Math.max(0, engagementRef.current.likeCount + (newLiked ? 1 : -1));
+    const optimisticLikeCount = newLiked
+      ? (engagementRef.current.likeCount == null ? 1 : engagementRef.current.likeCount + 1)
+      : (engagementRef.current.likeCount == null ? null : Math.max(0, engagementRef.current.likeCount - 1));
     dirtyLikeRef.current = true;
     desiredLikedRef.current = newLiked;
     recentViewerActionRef.current.likedAt = now;
@@ -1907,6 +1948,13 @@ function PostCardContent({
         mode: newLiked ? 'min' : 'max',
         at: now,
       };
+      if (typeof countersManager?.seedCachedCounts === 'function') {
+        countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: { likes: optimisticLikeCount } });
+      }
+      patchWarmFeedPost(uid, postId, (p) => ({
+        ...p,
+        stats: { ...(p.stats || {}), likes: optimisticLikeCount },
+      }));
     }
     dispatch({ type: 'SET_LIKED', payload: newLiked });
     triggerHaptic('light');
@@ -2229,6 +2277,9 @@ function PostCardContent({
       : (post.authorIsPrivate === true ? 'requested' : 'following');
     recentFollowActionRef.current = { at: Date.now(), state: optimisticNext };
     dispatch({ type: 'SET_FOLLOW_STATE', payload: optimisticNext });
+    window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+      detail: { actorUserId: uid, targetUserId: targetAuthorId, followState: optimisticNext, isFollower: isFollowerRef.current },
+    }));
     triggerHaptic('medium');
     try {
       let finalState = optimisticNext;
@@ -2289,6 +2340,9 @@ function PostCardContent({
     } catch (err) {
       recentFollowActionRef.current = { at: 0, state: null };
       if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: previous });
+      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+        detail: { actorUserId: uid, targetUserId: targetAuthorId, followState: previous, isFollower: isFollowerRef.current },
+      }));
       toastIfMounted(toast.error, userMessage(err, 'Could not update follow'));
     } finally {
       followDirtyRef.current = false;
@@ -2592,14 +2646,11 @@ function PostCardContent({
                 onPointerDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
                 onClick={handleFollow}
-                disabled={followBusy}
                 aria-busy={followBusy || undefined}
                 aria-label={followAria}
               >
                 <span>
-                  {followBusy ? (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  ) : followState === 'following' ? (
+                  {followState === 'following' ? (
                     <UserCheck aria-hidden="true" />
                   ) : followState === 'requested' ? (
                     <Clock aria-hidden="true" />
@@ -3074,6 +3125,22 @@ function PostCardContent({
                 patchWarmFeedPost(uid, postId, (p) => ({
                   ...p,
                   stats: { ...(p.stats || {}), shares: nextShareCount },
+                }));
+              }
+            }}
+            onShareRollback={() => {
+              const committed = lastCommittedShareRef.current;
+              if (!committed) return;
+              lastCommittedShareRef.current = null;
+              const rolledBack = Math.max(0, (committed.count || 1) - 1);
+              dispatch({ type: 'UPDATE_STATS', payload: { shares: rolledBack } });
+              if (typeof countersManager?.seedCachedCounts === 'function') {
+                countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats: { shares: rolledBack } });
+              }
+              if (uid) {
+                patchWarmFeedPost(uid, postId, (p) => ({
+                  ...p,
+                  stats: { ...(p.stats || {}), shares: rolledBack },
                 }));
               }
             }}

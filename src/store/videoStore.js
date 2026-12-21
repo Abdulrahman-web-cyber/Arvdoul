@@ -135,6 +135,7 @@ const useVideoStore = create(
       }),
       
       toggleMute: () => set((state) => ({ isMuted: !state.isMuted })),
+      setIsMuted: (isMuted) => set({ isMuted: Boolean(isMuted) }),
       
       setSpeed: (speed) => set({ speed }),
       
@@ -301,7 +302,7 @@ const useVideoStore = create(
         ),
       })),
 
-      // Preferences persistence
+      // Preferences persistence (keep playback unmuted by default across visits)
       updatePreferences: (prefs) => set((state) => ({
         volume: prefs.volume ?? state.volume,
         speed: prefs.speed ?? state.speed,
@@ -316,7 +317,6 @@ const useVideoStore = create(
         volume: state.volume,
         speed: state.speed,
         quality: state.quality,
-        isMuted: state.isMuted,
         isLooping: state.isLooping,
         feedType: state.feedType,
         watchLater: state.watchLater,

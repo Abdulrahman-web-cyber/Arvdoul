@@ -21,117 +21,117 @@ const ProfileScreen = lazyWithRetry(() => import("../screens/Profile/ProfileScre
 const ProfilePublicScreen = lazyWithRetry(() => import("../screens/Profile/ProfilePublicScreen.jsx"), "ProfilePublicScreen", "/src/screens/Profile/ProfilePublicScreen.jsx");
 const ProfileMyScreen = lazyWithRetry(() => import("../screens/Profile/ProfileMyScreen.jsx"), "ProfileMyScreen", "/src/screens/Profile/ProfileMyScreen.jsx");
 const EditProfile = lazyWithRetry(() => import("../screens/Profile/EditProfileScreen.jsx"), "EditProfile", "/src/screens/Profile/EditProfileScreen.jsx");
-const CreatorDashboardScreen = lazyWithRetry(() => import("../screens/Profile/CreatorDashboardScreen.jsx"), "CreatorDashboardScreen");
-const FollowersScreen = lazyWithRetry(() => import("../screens/Profile/FollowersScreen.jsx"), "FollowersScreen");
-const FollowingScreen = lazyWithRetry(() => import("../screens/Profile/FollowingScreen.jsx"), "FollowingScreen");
-const FriendsScreen = lazyWithRetry(() => import("../screens/Profile/FriendsScreen.jsx"), "FriendsScreen");
-const ConnectionsScreen = lazyWithRetry(() => import("../screens/Profile/ConnectionsScreen.jsx"), "ConnectionsScreen");
-const PassportScreen = lazyWithRetry(() => import("../screens/Citizenship/PassportScreen.jsx"), "PassportScreen");
+const CreatorDashboardScreen = lazyWithRetry(() => import("../screens/Profile/CreatorDashboardScreen.jsx"), "CreatorDashboardScreen", "/src/screens/Profile/CreatorDashboardScreen.jsx");
+const FollowersScreen = lazyWithRetry(() => import("../screens/Profile/FollowersScreen.jsx"), "FollowersScreen", "/src/screens/Profile/FollowersScreen.jsx");
+const FollowingScreen = lazyWithRetry(() => import("../screens/Profile/FollowingScreen.jsx"), "FollowingScreen", "/src/screens/Profile/FollowingScreen.jsx");
+const FriendsScreen = lazyWithRetry(() => import("../screens/Profile/FriendsScreen.jsx"), "FriendsScreen", "/src/screens/Profile/FriendsScreen.jsx");
+const ConnectionsScreen = lazyWithRetry(() => import("../screens/Profile/ConnectionsScreen.jsx"), "ConnectionsScreen", "/src/screens/Profile/ConnectionsScreen.jsx");
+const PassportScreen = lazyWithRetry(() => import("../screens/Citizenship/PassportScreen.jsx"), "PassportScreen", "/src/screens/Citizenship/PassportScreen.jsx");
 
 const SubscriptionScreen = lazyWithRetry(() => import("../screens/SubscriptionScreen.jsx"), "SubscriptionScreen", "/src/screens/SubscriptionScreen.jsx");
-const DataUsageScreen = lazyWithRetry(() => import("../screens/DataUsageScreen.jsx"), "DataUsageScreen");
-const BlockedAccountsScreen = lazyWithRetry(() => import("../screens/BlockedAccountsScreen.jsx"), "BlockedAccountsScreen");
-const ProjectDashboardScreen = lazyWithRetry(() => import("../screens/Collaboration/ProjectDashboardScreen.jsx"), "ProjectDashboardScreen");
-const ProjectDetailScreen = lazyWithRetry(() => import("../screens/Collaboration/ProjectDetailScreen.jsx"), "ProjectDetailScreen");
-const SignupStep1Personal = lazyWithRetry(() => import("../screens/SignupStep1Personal.jsx"), "SignupStep1Personal");
-const SignupStep2VerifyContact = lazyWithRetry(() => import("../screens/SignupStep2VerifyContact.jsx"), "SignupStep2VerifyContact");
-const OtpVerification = lazyWithRetry(() => import("../screens/OtpVerification.jsx"), "OtpVerification");
-const VerifyEmailScreen = lazyWithRetry(() => import("../screens/VerifyEmailScreen.jsx"), "VerifyEmailScreen");
-const ForgotPasswordScreen = lazyWithRetry(() => import("../screens/ForgotPassword.jsx"), "ForgotPasswordScreen");
-const ResetPasswordScreen = lazyWithRetry(() => import("../screens/ResetPassword.jsx"), "ResetPasswordScreen");
-const SetupProfile = lazyWithRetry(() => import("../screens/SetupProfile.jsx"), "SetupProfile");
+const DataUsageScreen = lazyWithRetry(() => import("../screens/DataUsageScreen.jsx"), "DataUsageScreen", "/src/screens/DataUsageScreen.jsx");
+const BlockedAccountsScreen = lazyWithRetry(() => import("../screens/BlockedAccountsScreen.jsx"), "BlockedAccountsScreen", "/src/screens/BlockedAccountsScreen.jsx");
+const ProjectDashboardScreen = lazyWithRetry(() => import("../screens/Collaboration/ProjectDashboardScreen.jsx"), "ProjectDashboardScreen", "/src/screens/Collaboration/ProjectDashboardScreen.jsx");
+const ProjectDetailScreen = lazyWithRetry(() => import("../screens/Collaboration/ProjectDetailScreen.jsx"), "ProjectDetailScreen", "/src/screens/Collaboration/ProjectDetailScreen.jsx");
+const SignupStep1Personal = lazyWithRetry(() => import("../screens/SignupStep1Personal.jsx"), "SignupStep1Personal", "/src/screens/SignupStep1Personal.jsx");
+const SignupStep2VerifyContact = lazyWithRetry(() => import("../screens/SignupStep2VerifyContact.jsx"), "SignupStep2VerifyContact", "/src/screens/SignupStep2VerifyContact.jsx");
+const OtpVerification = lazyWithRetry(() => import("../screens/OtpVerification.jsx"), "OtpVerification", "/src/screens/OtpVerification.jsx");
+const VerifyEmailScreen = lazyWithRetry(() => import("../screens/VerifyEmailScreen.jsx"), "VerifyEmailScreen", "/src/screens/VerifyEmailScreen.jsx");
+const ForgotPasswordScreen = lazyWithRetry(() => import("../screens/ForgotPassword.jsx"), "ForgotPasswordScreen", "/src/screens/ForgotPassword.jsx");
+const ResetPasswordScreen = lazyWithRetry(() => import("../screens/ResetPassword.jsx"), "ResetPasswordScreen", "/src/screens/ResetPassword.jsx");
+const SetupProfile = lazyWithRetry(() => import("../screens/SetupProfile.jsx"), "SetupProfile", "/src/screens/SetupProfile.jsx");
 const ChatScreen = lazyWithRetry(() => import("../screens/ChatScreen.jsx"), "ChatScreen", "/src/screens/ChatScreen.jsx");
-const NewConversationScreen = lazyWithRetry(() => import("../screens/NewConversationScreen.jsx"), "NewConversationScreen");
-const GroupInfoScreen = lazyWithRetry(() => import("../screens/GroupInfoScreen.jsx"), "GroupInfoScreen");
-const JoinGroupScreen = lazyWithRetry(() => import("../screens/JoinGroupScreen.jsx"), "JoinGroupScreen");
-const ConversationSettingsScreen = lazyWithRetry(() => import("../screens/ConversationSettingsScreen.jsx"), "ConversationSettingsScreen");
+const NewConversationScreen = lazyWithRetry(() => import("../screens/NewConversationScreen.jsx"), "NewConversationScreen", "/src/screens/NewConversationScreen.jsx");
+const GroupInfoScreen = lazyWithRetry(() => import("../screens/GroupInfoScreen.jsx"), "GroupInfoScreen", "/src/screens/GroupInfoScreen.jsx");
+const JoinGroupScreen = lazyWithRetry(() => import("../screens/JoinGroupScreen.jsx"), "JoinGroupScreen", "/src/screens/JoinGroupScreen.jsx");
+const ConversationSettingsScreen = lazyWithRetry(() => import("../screens/ConversationSettingsScreen.jsx"), "ConversationSettingsScreen", "/src/screens/ConversationSettingsScreen.jsx");
 const CreatePost = lazyWithRetry(() => import("../screens/CreatePost.jsx"), "CreatePost", "/src/screens/CreatePost.jsx");
 const CoinsScreen = lazyWithRetry(() => import("../screens/CoinsScreen.jsx"), "CoinsScreen", "/src/screens/CoinsScreen.jsx");
-const CreateStory = lazyWithRetry(() => import("../screens/CreateStory.jsx"), "CreateStory");
-const StoriesScreen = lazyWithRetry(() => import("../screens/StoriesScreen.jsx"), "StoriesScreen");
+const CreateStory = lazyWithRetry(() => import("../screens/CreateStory.jsx"), "CreateStory", "/src/screens/CreateStory.jsx");
+const StoriesScreen = lazyWithRetry(() => import("../screens/StoriesScreen.jsx"), "StoriesScreen", "/src/screens/StoriesScreen.jsx");
 // Profile secondary screens
-const HighlightsScreen = lazyWithRetry(() => import("../screens/Profile/HighlightsScreen.jsx"), "HighlightsScreen");
-const AboutScreen = lazyWithRetry(() => import("../screens/Profile/AboutScreen.jsx"), "AboutScreen");
-const ProfilePreviewScreen = lazyWithRetry(() => import("../screens/Profile/ProfilePreviewScreen.jsx"), "ProfilePreviewScreen");
+const HighlightsScreen = lazyWithRetry(() => import("../screens/Profile/HighlightsScreen.jsx"), "HighlightsScreen", "/src/screens/Profile/HighlightsScreen.jsx");
+const AboutScreen = lazyWithRetry(() => import("../screens/Profile/AboutScreen.jsx"), "AboutScreen", "/src/screens/Profile/AboutScreen.jsx");
+const ProfilePreviewScreen = lazyWithRetry(() => import("../screens/Profile/ProfilePreviewScreen.jsx"), "ProfilePreviewScreen", "/src/screens/Profile/ProfilePreviewScreen.jsx");
 const LevelRoadmapScreen = lazyWithRetry(() => import("../screens/Profile/LevelRoadmapScreen.jsx"), "LevelRoadmapScreen", "/src/screens/Profile/LevelRoadmapScreen.jsx");
 // Legacy / detail screens
 const PostDetails = lazyWithRetry(() => import("../screens/PostDetails.jsx"), "PostDetails", "/src/screens/PostDetails.jsx");
 const SettingsScreen = lazyWithRetry(() => import("../screens/SettingsScreen.jsx"), "SettingsScreen", "/src/screens/SettingsScreen.jsx");
 const SearchScreen = lazyWithRetry(() => import("../screens/SearchScreen.jsx"), "SearchScreen", "/src/screens/SearchScreen.jsx");
 const ExploreScreen = lazyWithRetry(() => import("../screens/ExploreScreen.jsx"), "ExploreScreen", "/src/screens/ExploreScreen.jsx");
-const SavedScreen = lazyWithRetry(() => import("../screens/SavedScreen.jsx"), "SavedScreen");
-const CollectionsScreen = lazyWithRetry(() => import("../screens/CollectionsScreen.jsx"), "CollectionsScreen");
-const LiveScreen = lazyWithRetry(() => import("../screens/LiveScreen.jsx"), "LiveScreen");
+const SavedScreen = lazyWithRetry(() => import("../screens/SavedScreen.jsx"), "SavedScreen", "/src/screens/SavedScreen.jsx");
+const CollectionsScreen = lazyWithRetry(() => import("../screens/CollectionsScreen.jsx"), "CollectionsScreen", "/src/screens/CollectionsScreen.jsx");
+const LiveScreen = lazyWithRetry(() => import("../screens/LiveScreen.jsx"), "LiveScreen", "/src/screens/LiveScreen.jsx");
 // Video & Post Analytics
-const VideoAnalyticsScreen = lazyWithRetry(() => import("../screens/VideoAnalyticsScreen.jsx"), "VideoAnalyticsScreen");
-const PostAnalyticsScreen = lazyWithRetry(() => import("../screens/PostAnalyticsScreen.jsx"), "PostAnalyticsScreen");
-const ReelsScreen = lazyWithRetry(() => import("../screens/ReelsScreen.jsx"), "ReelsScreen");
-const VideoDetailScreen = lazyWithRetry(() => import("../screens/VideoDetailScreen.jsx"), "VideoDetailScreen");
-const CallScreen = lazyWithRetry(() => import("../screens/CallScreen.jsx"), "CallScreen");
-const GiftScreen = lazyWithRetry(() => import("../screens/GiftScreen.jsx"), "GiftScreen");
+const VideoAnalyticsScreen = lazyWithRetry(() => import("../screens/VideoAnalyticsScreen.jsx"), "VideoAnalyticsScreen", "/src/screens/VideoAnalyticsScreen.jsx");
+const PostAnalyticsScreen = lazyWithRetry(() => import("../screens/PostAnalyticsScreen.jsx"), "PostAnalyticsScreen", "/src/screens/PostAnalyticsScreen.jsx");
+const ReelsScreen = lazyWithRetry(() => import("../screens/ReelsScreen.jsx"), "ReelsScreen", "/src/screens/ReelsScreen.jsx");
+const VideoDetailScreen = lazyWithRetry(() => import("../screens/VideoDetailScreen.jsx"), "VideoDetailScreen", "/src/screens/VideoDetailScreen.jsx");
+const CallScreen = lazyWithRetry(() => import("../screens/CallScreen.jsx"), "CallScreen", "/src/screens/CallScreen.jsx");
+const GiftScreen = lazyWithRetry(() => import("../screens/GiftScreen.jsx"), "GiftScreen", "/src/screens/GiftScreen.jsx");
 
 // Community Screens
-const CommunityDirectoryScreen = lazyWithRetry(() => import("../screens/Community/CommunityDirectoryScreen.jsx"), "CommunityDirectoryScreen");
-const CreateCommunityScreen = lazyWithRetry(() => import("../screens/Community/CreateCommunityScreen.jsx"), "CreateCommunityScreen");
-const CommunityDetailScreen = lazyWithRetry(() => import("../screens/Community/CommunityDetailScreen.jsx"), "CommunityDetailScreen");
-const CommunitySettingsScreen = lazyWithRetry(() => import("../screens/Community/CommunitySettingsScreen.jsx"), "CommunitySettingsScreen");
+const CommunityDirectoryScreen = lazyWithRetry(() => import("../screens/Community/CommunityDirectoryScreen.jsx"), "CommunityDirectoryScreen", "/src/screens/Community/CommunityDirectoryScreen.jsx");
+const CreateCommunityScreen = lazyWithRetry(() => import("../screens/Community/CreateCommunityScreen.jsx"), "CreateCommunityScreen", "/src/screens/Community/CreateCommunityScreen.jsx");
+const CommunityDetailScreen = lazyWithRetry(() => import("../screens/Community/CommunityDetailScreen.jsx"), "CommunityDetailScreen", "/src/screens/Community/CommunityDetailScreen.jsx");
+const CommunitySettingsScreen = lazyWithRetry(() => import("../screens/Community/CommunitySettingsScreen.jsx"), "CommunitySettingsScreen", "/src/screens/Community/CommunitySettingsScreen.jsx");
 
 // Event Screens
-const EventDiscoveryScreen = lazyWithRetry(() => import("../screens/Event/EventDiscoveryScreen.jsx"), "EventDiscoveryScreen");
-const CreateEventScreen = lazyWithRetry(() => import("../screens/Event/CreateEventScreen.jsx"), "CreateEventScreen");
-const EventDetailScreen = lazyWithRetry(() => import("../screens/Event/EventDetailScreen.jsx"), "EventDetailScreen");
+const EventDiscoveryScreen = lazyWithRetry(() => import("../screens/Event/EventDiscoveryScreen.jsx"), "EventDiscoveryScreen", "/src/screens/Event/EventDiscoveryScreen.jsx");
+const CreateEventScreen = lazyWithRetry(() => import("../screens/Event/CreateEventScreen.jsx"), "CreateEventScreen", "/src/screens/Event/CreateEventScreen.jsx");
+const EventDetailScreen = lazyWithRetry(() => import("../screens/Event/EventDetailScreen.jsx"), "EventDetailScreen", "/src/screens/Event/EventDetailScreen.jsx");
 
 // Admin Screens
-const AdminDashboardScreen = lazyWithRetry(() => import("../screens/Admin/AdminDashboardScreen.jsx"), "AdminDashboardScreen");
-const AdminUserManagementScreen = lazyWithRetry(() => import("../screens/Admin/AdminUserManagementScreen.jsx"), "AdminUserManagementScreen");
-const AdminContentManagementScreen = lazyWithRetry(() => import("../screens/Admin/AdminContentManagementScreen.jsx"), "AdminContentManagementScreen");
-const AdminModerationQueueScreen = lazyWithRetry(() => import("../screens/Admin/AdminModerationQueueScreen.jsx"), "AdminModerationQueueScreen");
-const AdminEconomyScreen = lazyWithRetry(() => import("../screens/Admin/AdminEconomyScreen.jsx"), "AdminEconomyScreen");
-const AdminVerificationScreen = lazyWithRetry(() => import("../screens/Admin/AdminVerificationScreen.jsx"), "AdminVerificationScreen");
-const AdminFeatureFlagsScreen = lazyWithRetry(() => import("../screens/Admin/AdminFeatureFlagsScreen.jsx"), "AdminFeatureFlagsScreen");
-const AdminSystemHealthScreen = lazyWithRetry(() => import("../screens/Admin/AdminSystemHealthScreen.jsx"), "AdminSystemHealthScreen");
-const AdminAuditLogsScreen = lazyWithRetry(() => import("../screens/Admin/AdminAuditLogsScreen.jsx"), "AdminAuditLogsScreen");
-const AdminSupportTicketsScreen = lazyWithRetry(() => import("../screens/Admin/AdminSupportTicketsScreen.jsx"), "AdminSupportTicketsScreen");
-const AdminCommunityManagementScreen = lazyWithRetry(() => import("../screens/Admin/AdminCommunityManagementScreen.jsx"), "AdminCommunityManagementScreen");
-const AdminAccessScreen = lazyWithRetry(() => import("../screens/Admin/AdminAccessScreen.jsx"), "AdminAccessScreen");
+const AdminDashboardScreen = lazyWithRetry(() => import("../screens/Admin/AdminDashboardScreen.jsx"), "AdminDashboardScreen", "/src/screens/Admin/AdminDashboardScreen.jsx");
+const AdminUserManagementScreen = lazyWithRetry(() => import("../screens/Admin/AdminUserManagementScreen.jsx"), "AdminUserManagementScreen", "/src/screens/Admin/AdminUserManagementScreen.jsx");
+const AdminContentManagementScreen = lazyWithRetry(() => import("../screens/Admin/AdminContentManagementScreen.jsx"), "AdminContentManagementScreen", "/src/screens/Admin/AdminContentManagementScreen.jsx");
+const AdminModerationQueueScreen = lazyWithRetry(() => import("../screens/Admin/AdminModerationQueueScreen.jsx"), "AdminModerationQueueScreen", "/src/screens/Admin/AdminModerationQueueScreen.jsx");
+const AdminEconomyScreen = lazyWithRetry(() => import("../screens/Admin/AdminEconomyScreen.jsx"), "AdminEconomyScreen", "/src/screens/Admin/AdminEconomyScreen.jsx");
+const AdminVerificationScreen = lazyWithRetry(() => import("../screens/Admin/AdminVerificationScreen.jsx"), "AdminVerificationScreen", "/src/screens/Admin/AdminVerificationScreen.jsx");
+const AdminFeatureFlagsScreen = lazyWithRetry(() => import("../screens/Admin/AdminFeatureFlagsScreen.jsx"), "AdminFeatureFlagsScreen", "/src/screens/Admin/AdminFeatureFlagsScreen.jsx");
+const AdminSystemHealthScreen = lazyWithRetry(() => import("../screens/Admin/AdminSystemHealthScreen.jsx"), "AdminSystemHealthScreen", "/src/screens/Admin/AdminSystemHealthScreen.jsx");
+const AdminAuditLogsScreen = lazyWithRetry(() => import("../screens/Admin/AdminAuditLogsScreen.jsx"), "AdminAuditLogsScreen", "/src/screens/Admin/AdminAuditLogsScreen.jsx");
+const AdminSupportTicketsScreen = lazyWithRetry(() => import("../screens/Admin/AdminSupportTicketsScreen.jsx"), "AdminSupportTicketsScreen", "/src/screens/Admin/AdminSupportTicketsScreen.jsx");
+const AdminCommunityManagementScreen = lazyWithRetry(() => import("../screens/Admin/AdminCommunityManagementScreen.jsx"), "AdminCommunityManagementScreen", "/src/screens/Admin/AdminCommunityManagementScreen.jsx");
+const AdminAccessScreen = lazyWithRetry(() => import("../screens/Admin/AdminAccessScreen.jsx"), "AdminAccessScreen", "/src/screens/Admin/AdminAccessScreen.jsx");
 
 // Creative Studio & Rankings
-const VideoEditorScreen = lazyWithRetry(() => import("../screens/VideoEditor/VideoEditorScreen.jsx"), "VideoEditorScreen");
-const AudioEditorScreen = lazyWithRetry(() => import("../screens/AudioEditor/AudioEditorScreen.jsx"), "AudioEditorScreen");
-const ThumbnailDesignerScreen = lazyWithRetry(() => import("../screens/ThumbnailDesigner/ThumbnailDesignerScreen.jsx"), "ThumbnailDesignerScreen");
-const RankingsScreen = lazyWithRetry(() => import("../screens/Rankings/RankingsScreen.jsx"), "RankingsScreen");
-const ReputationScreen = lazyWithRetry(() => import("../screens/Rankings/ReputationScreen.jsx"), "ReputationScreen");
+const VideoEditorScreen = lazyWithRetry(() => import("../screens/VideoEditor/VideoEditorScreen.jsx"), "VideoEditorScreen", "/src/screens/VideoEditor/VideoEditorScreen.jsx");
+const AudioEditorScreen = lazyWithRetry(() => import("../screens/AudioEditor/AudioEditorScreen.jsx"), "AudioEditorScreen", "/src/screens/AudioEditor/AudioEditorScreen.jsx");
+const ThumbnailDesignerScreen = lazyWithRetry(() => import("../screens/ThumbnailDesigner/ThumbnailDesignerScreen.jsx"), "ThumbnailDesignerScreen", "/src/screens/ThumbnailDesigner/ThumbnailDesignerScreen.jsx");
+const RankingsScreen = lazyWithRetry(() => import("../screens/Rankings/RankingsScreen.jsx"), "RankingsScreen", "/src/screens/Rankings/RankingsScreen.jsx");
+const ReputationScreen = lazyWithRetry(() => import("../screens/Rankings/ReputationScreen.jsx"), "ReputationScreen", "/src/screens/Rankings/ReputationScreen.jsx");
 
 // Progression, Achievements, Titles, Creator Onboarding, Wallet
-const ProgressScreen = lazyWithRetry(() => import("../screens/Progression/ProgressScreen.jsx"), "ProgressScreen");
-const PerksRewardsScreen = lazyWithRetry(() => import("../screens/Progression/PerksRewardsScreen.jsx"), "PerksRewardsScreen");
-const AchievementsScreen = lazyWithRetry(() => import("../screens/Achievements/AchievementsScreen.jsx"), "AchievementsScreen");
-const TitlesScreen = lazyWithRetry(() => import("../screens/Titles/TitlesScreen.jsx"), "TitlesScreen");
-const CreatorOnboardingScreen = lazyWithRetry(() => import("../screens/Creator/CreatorOnboardingScreen.jsx"), "CreatorOnboardingScreen");
-const WalletScreen = lazyWithRetry(() => import("../screens/Economy/WalletScreen.jsx"), "WalletScreen");
+const ProgressScreen = lazyWithRetry(() => import("../screens/Progression/ProgressScreen.jsx"), "ProgressScreen", "/src/screens/Progression/ProgressScreen.jsx");
+const PerksRewardsScreen = lazyWithRetry(() => import("../screens/Progression/PerksRewardsScreen.jsx"), "PerksRewardsScreen", "/src/screens/Progression/PerksRewardsScreen.jsx");
+const AchievementsScreen = lazyWithRetry(() => import("../screens/Achievements/AchievementsScreen.jsx"), "AchievementsScreen", "/src/screens/Achievements/AchievementsScreen.jsx");
+const TitlesScreen = lazyWithRetry(() => import("../screens/Titles/TitlesScreen.jsx"), "TitlesScreen", "/src/screens/Titles/TitlesScreen.jsx");
+const CreatorOnboardingScreen = lazyWithRetry(() => import("../screens/Creator/CreatorOnboardingScreen.jsx"), "CreatorOnboardingScreen", "/src/screens/Creator/CreatorOnboardingScreen.jsx");
+const WalletScreen = lazyWithRetry(() => import("../screens/Economy/WalletScreen.jsx"), "WalletScreen", "/src/screens/Economy/WalletScreen.jsx");
 
 // Menu, Offline, Ads
-const MenuScreen = lazyWithRetry(() => import("../screens/Menu/MenuScreen.jsx"), "MenuScreen");
-const OfflineStatusScreen = lazyWithRetry(() => import("../screens/OfflineStatusScreen.jsx"), "OfflineStatusScreen");
-const ConflictResolutionScreen = lazyWithRetry(() => import("../screens/ConflictResolutionScreen.jsx"), "ConflictResolutionScreen");
-const CreatorPayoutScreen = lazyWithRetry(() => import("../screens/CreatorPayoutScreen.jsx"), "CreatorPayoutScreen");
-const AdvertisingDashboardScreen = lazyWithRetry(() => import("../screens/Advertising/AdvertisingDashboardScreen.jsx"), "AdvertisingDashboardScreen");
-const CampaignBuilderScreen = lazyWithRetry(() => import("../screens/Advertising/CampaignBuilderScreen.jsx"), "CampaignBuilderScreen");
-const AdBillingScreen = lazyWithRetry(() => import("../screens/Advertising/AdBillingScreen.jsx"), "AdBillingScreen");
-const AdAnalyticsScreen = lazyWithRetry(() => import("../screens/Advertising/AdAnalyticsScreen.jsx"), "AdAnalyticsScreen");
-const AdReviewQueueScreen = lazyWithRetry(() => import("../screens/Advertising/AdReviewQueueScreen.jsx"), "AdReviewQueueScreen");
+const MenuScreen = lazyWithRetry(() => import("../screens/Menu/MenuScreen.jsx"), "MenuScreen", "/src/screens/Menu/MenuScreen.jsx");
+const OfflineStatusScreen = lazyWithRetry(() => import("../screens/OfflineStatusScreen.jsx"), "OfflineStatusScreen", "/src/screens/OfflineStatusScreen.jsx");
+const ConflictResolutionScreen = lazyWithRetry(() => import("../screens/ConflictResolutionScreen.jsx"), "ConflictResolutionScreen", "/src/screens/ConflictResolutionScreen.jsx");
+const CreatorPayoutScreen = lazyWithRetry(() => import("../screens/CreatorPayoutScreen.jsx"), "CreatorPayoutScreen", "/src/screens/CreatorPayoutScreen.jsx");
+const AdvertisingDashboardScreen = lazyWithRetry(() => import("../screens/Advertising/AdvertisingDashboardScreen.jsx"), "AdvertisingDashboardScreen", "/src/screens/Advertising/AdvertisingDashboardScreen.jsx");
+const CampaignBuilderScreen = lazyWithRetry(() => import("../screens/Advertising/CampaignBuilderScreen.jsx"), "CampaignBuilderScreen", "/src/screens/Advertising/CampaignBuilderScreen.jsx");
+const AdBillingScreen = lazyWithRetry(() => import("../screens/Advertising/AdBillingScreen.jsx"), "AdBillingScreen", "/src/screens/Advertising/AdBillingScreen.jsx");
+const AdAnalyticsScreen = lazyWithRetry(() => import("../screens/Advertising/AdAnalyticsScreen.jsx"), "AdAnalyticsScreen", "/src/screens/Advertising/AdAnalyticsScreen.jsx");
+const AdReviewQueueScreen = lazyWithRetry(() => import("../screens/Advertising/AdReviewQueueScreen.jsx"), "AdReviewQueueScreen", "/src/screens/Advertising/AdReviewQueueScreen.jsx");
 
 // ARVDOUL ADVANCED SUITE SCREENS
-const AIStudioScreen = lazyWithRetry(() => import("../screens/AIStudio/AIStudioScreen.jsx"), "AIStudioScreen");
-const SpacesScreen = lazyWithRetry(() => import("../screens/Spaces/SpacesScreen.jsx"), "SpacesScreen");
-const SoundsScreen = lazyWithRetry(() => import("../screens/Sounds/SoundsScreen.jsx"), "SoundsScreen");
-const MarketplaceScreen = lazyWithRetry(() => import("../screens/Marketplace/MarketplaceScreen.jsx"), "MarketplaceScreen");
-const PollsScreen = lazyWithRetry(() => import("../screens/Polls/PollsScreen.jsx"), "PollsScreen");
-const NotFoundScreen = lazyWithRetry(() => import("../screens/NotFoundScreen.jsx"), "NotFoundScreen");
-const HelpCenterScreen = lazyWithRetry(() => import("../screens/Help/HelpCenterScreen.jsx"), "HelpCenterScreen");
-const PublicAboutScreen = lazyWithRetry(() => import("../screens/Public/AboutScreen.jsx"), "PublicAboutScreen");
-const PublicLegalDocumentScreen = lazyWithRetry(() => import("../screens/Public/LegalDocumentScreen.jsx"), "PublicLegalDocumentScreen");
-const PublicContactScreen = lazyWithRetry(() => import("../screens/Public/ContactScreen.jsx"), "PublicContactScreen");
+const AIStudioScreen = lazyWithRetry(() => import("../screens/AIStudio/AIStudioScreen.jsx"), "AIStudioScreen", "/src/screens/AIStudio/AIStudioScreen.jsx");
+const SpacesScreen = lazyWithRetry(() => import("../screens/Spaces/SpacesScreen.jsx"), "SpacesScreen", "/src/screens/Spaces/SpacesScreen.jsx");
+const SoundsScreen = lazyWithRetry(() => import("../screens/Sounds/SoundsScreen.jsx"), "SoundsScreen", "/src/screens/Sounds/SoundsScreen.jsx");
+const MarketplaceScreen = lazyWithRetry(() => import("../screens/Marketplace/MarketplaceScreen.jsx"), "MarketplaceScreen", "/src/screens/Marketplace/MarketplaceScreen.jsx");
+const PollsScreen = lazyWithRetry(() => import("../screens/Polls/PollsScreen.jsx"), "PollsScreen", "/src/screens/Polls/PollsScreen.jsx");
+const NotFoundScreen = lazyWithRetry(() => import("../screens/NotFoundScreen.jsx"), "NotFoundScreen", "/src/screens/NotFoundScreen.jsx");
+const HelpCenterScreen = lazyWithRetry(() => import("../screens/Help/HelpCenterScreen.jsx"), "HelpCenterScreen", "/src/screens/Help/HelpCenterScreen.jsx");
+const PublicAboutScreen = lazyWithRetry(() => import("../screens/Public/AboutScreen.jsx"), "PublicAboutScreen", "/src/screens/Public/AboutScreen.jsx");
+const PublicLegalDocumentScreen = lazyWithRetry(() => import("../screens/Public/LegalDocumentScreen.jsx"), "PublicLegalDocumentScreen", "/src/screens/Public/LegalDocumentScreen.jsx");
+const PublicContactScreen = lazyWithRetry(() => import("../screens/Public/ContactScreen.jsx"), "PublicContactScreen", "/src/screens/Public/ContactScreen.jsx");
 
 import {
   SectionErrorBoundary,

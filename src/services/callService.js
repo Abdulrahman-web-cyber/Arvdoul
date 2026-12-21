@@ -450,13 +450,145 @@ class CallService {
    * every call stayed `ringing` until `expireStaleCalls` marked a *connected*
    * conversation `timed_out` and wrote a false "missed call" notification.
    */
-  async finishCall(callId, selfUid, { connected = false, isCaller = true } = {}) {
+  async recordCallLogMessage(callId, callData = null, finalStatus = CALL_STATUS.ENDED, {
+    durationSeconds = 0,
+    actorUid = null,
+    conversationId = null,
+    callType = null,
+  } = {}) {
+    if (!callId) return false;
+    try {
+      const db = await this._firestore();
+      const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = await this._fs();
+      let resolvedActorUid = actorUid || null;
+      if (!resolvedActorUid) {
+        const { getAuthInstance } = await import('../firebase/firebase.js');
+        const auth = await getAuthInstance().catch(() => null);
+        resolvedActorUid = auth?.currentUser?.uid || null;
+      }
+      if (!resolvedActorUid) return false;
+
+      let meta = callData || null;
+      if (!meta?.conversationId && !conversationId) {
+        const snap = await getDoc(doc(db, 'calls', callId)).catch(() => null);
+        if (snap?.exists?.()) meta = snap.data() || {};
+      }
+      const resolvedConvId = conversationId || meta?.conversationId || null;
+      if (!resolvedConvId) return false;
+
+      const resolvedCallType = (callType || meta?.callType) === 'video' ? 'video' : 'audio';
+      const normalizedStatus = String(finalStatus || CALL_STATUS.ENDED).toLowerCase();
+      let secs = Math.max(0, Math.round(Number(durationSeconds) || 0));
+      if (secs === 0 && normalizedStatus === CALL_STATUS.ENDED && meta?.connectedAt) {
+        const connectedMs = typeof meta.connectedAt?.toMillis === 'function'
+          ? meta.connectedAt.toMillis()
+          : (typeof meta.connectedAt?.seconds === 'number'
+            ? meta.connectedAt.seconds * 1000
+            : new Date(meta.connectedAt).getTime());
+        if (Number.isFinite(connectedMs) && connectedMs > 0) {
+          secs = Math.max(0, Math.round((Date.now() - connectedMs) / 1000));
+        }
+      }
+
+      const kindLabel = resolvedCallType === 'video' ? 'video call' : 'voice call';
+      const formatDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      let summary = resolvedCallType === 'video' ? 'Video call' : 'Voice call';
+      if (normalizedStatus === CALL_STATUS.MISSED || normalizedStatus === CALL_STATUS.TIMED_OUT) {
+        summary = `Missed ${kindLabel}`;
+      } else if (normalizedStatus === CALL_STATUS.REJECTED) {
+        summary = `Declined ${kindLabel}`;
+      } else if (normalizedStatus === CALL_STATUS.CANCELLED) {
+        summary = `Cancelled ${kindLabel}`;
+      } else if (normalizedStatus === CALL_STATUS.FAILED) {
+        summary = `Failed ${kindLabel}`;
+      } else if (secs > 0) {
+        summary = `${resolvedCallType === 'video' ? 'Video call' : 'Voice call'} · ${formatDur(secs)}`;
+      }
+
+      const messageRef = doc(db, 'conversations', resolvedConvId, 'messages', `call_${callId}`);
+      const existing = await getDoc(messageRef).catch(() => null);
+      if (existing?.exists?.()) {
+        // Server or peer already logged this call outcome.
+        return true;
+      }
+
+      const payload = {
+        conversationId: resolvedConvId,
+        senderId: resolvedActorUid,
+        type: 'call',
+        content: summary,
+        text: summary,
+        callData: {
+          callId,
+          callType: resolvedCallType,
+          status: normalizedStatus,
+          durationSeconds: secs,
+          callerId: meta?.callerId || resolvedActorUid,
+          calleeIds: Array.isArray(meta?.calleeIds) ? meta.calleeIds : [],
+        },
+        readBy: [resolvedActorUid],
+        deliveredTo: [],
+        deletedFor: [],
+        isDeleted: false,
+        isEdited: false,
+        createdAt: serverTimestamp(),
+        timestamp: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(messageRef, payload);
+
+      await updateDoc(doc(db, 'conversations', resolvedConvId), {
+        lastMessage: {
+          id: `call_${callId}`,
+          content: summary,
+          text: summary,
+          type: 'call',
+          senderId: resolvedActorUid,
+          createdAt: serverTimestamp(),
+        },
+        lastActivity: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }).catch((err) => {
+        logger.debug('[callService] conversation lastMessage update skipped', {
+          callId,
+          conversationId: resolvedConvId,
+          error: err?.message,
+        });
+      });
+
+      return true;
+    } catch (err) {
+      logger.warn('[callService] fallback call-log write failed', {
+        callId,
+        error: err?.message,
+      });
+      return false;
+    }
+  }
+
+  async finishCall(callId, selfUid, {
+    connected = false,
+    isCaller = true,
+    durationSeconds = 0,
+    conversationId = null,
+    callType = null,
+  } = {}) {
     if (!callId) return;
     let serverTransitioned = false;
     let terminalOutcomeRejected = false;
     try {
-      if (connected) await this.updateCallSessionState(callId, 'ended', 'hangup');
-      else await this.respondToCall(callId, isCaller ? 'cancel' : 'reject');
+      if (connected) {
+        await this.updateCallSessionState(callId, 'ended', 'hangup', {
+          durationSeconds,
+          conversationId,
+          callType,
+        });
+      } else {
+        await this.respondToCall(callId, isCaller ? 'cancel' : 'reject', {
+          conversationId,
+          callType,
+        });
+      }
       serverTransitioned = true;
     } catch (err) {
       // A terminal call rejects a second terminal transition. That is not a
@@ -477,14 +609,15 @@ class CallService {
     // Only fall back when the callable was unreachable and the server outcome
     // is not already terminal.
     if (!serverTransitioned && !terminalOutcomeRejected) {
+      const status = connected
+        ? CALL_STATUS.ENDED
+        : (isCaller ? CALL_STATUS.CANCELLED : CALL_STATUS.REJECTED);
       try {
         const db = await this._firestore();
         const { doc, updateDoc, serverTimestamp } = await this._fs();
-        const status = connected
-          ? CALL_STATUS.ENDED
-          : (isCaller ? CALL_STATUS.CANCELLED : CALL_STATUS.REJECTED);
         await updateDoc(doc(db, 'calls', callId), {
           status,
+          ...(durationSeconds > 0 ? { durationSeconds: Math.round(durationSeconds) } : {}),
           endedAt: serverTimestamp(),
           endedBy: selfUid,
           updatedAt: serverTimestamp(),
@@ -496,13 +629,19 @@ class CallService {
         });
         await this.endCall(callId, selfUid);
       }
+      await this.recordCallLogMessage(callId, null, status, {
+        durationSeconds,
+        actorUid: selfUid,
+        conversationId,
+        callType,
+      });
     }
     await this.clearIceCandidates(callId).catch((err) => {
       logger.debug('[callService] ICE cleanup skipped', { callId, error: err?.message });
     });
   }
 
-  async respondToCall(callId, action) {
+  async respondToCall(callId, action, { conversationId = null, callType = null } = {}) {
     if (!callId) throw new Error('callId is required');
     try {
       return await callFunction(FUNCTIONS.RESPOND_TO_CALL, { callId, action });
@@ -531,11 +670,22 @@ class CallService {
         if (uid) patch.endedBy = uid;
       }
       await updateDoc(doc(db, 'calls', callId), patch);
+      if (action !== 'accept') {
+        await this.recordCallLogMessage(callId, null, nextStatus, {
+          actorUid: uid,
+          conversationId,
+          callType,
+        });
+      }
       return { success: true, callId, status: nextStatus, fallback: true, ...this.getIceConfiguration() };
     }
   }
 
-  async updateCallSessionState(callId, state, reason = '') {
+  async updateCallSessionState(callId, state, reason = '', {
+    durationSeconds = 0,
+    conversationId = null,
+    callType = null,
+  } = {}) {
     if (!callId || !CALL_STATES.includes(state)) return { success: false };
     try {
       return await callFunction(FUNCTIONS.UPDATE_CALL_SESSION_STATE, { callId, state, reason });
@@ -551,9 +701,18 @@ class CallService {
       if (CALL_TERMINAL_STATES.has(state)) {
         patch.endedAt = serverTimestamp();
         if (uid) patch.endedBy = uid;
+        if (durationSeconds > 0) patch.durationSeconds = Math.round(durationSeconds);
         if (reason && typeof reason === 'string') patch.endReason = reason.slice(0, 120);
       }
       await updateDoc(doc(db, 'calls', callId), patch);
+      if (CALL_TERMINAL_STATES.has(state)) {
+        await this.recordCallLogMessage(callId, null, state, {
+          durationSeconds,
+          actorUid: uid,
+          conversationId,
+          callType,
+        });
+      }
       return { success: true, callId, status: state, fallback: true };
     }
   }

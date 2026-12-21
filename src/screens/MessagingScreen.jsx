@@ -414,6 +414,54 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     [activeVibeCreators]
   );
 
+  // Unified top strip: combines active Vibe creators AND online/recent direct friends
+  // (Messenger/WhatsApp style) instead of Vibes alone.
+  const topStripPeers = useMemo(() => {
+    const byUid = new Map();
+    for (const creator of otherVibeCreators) {
+      if (!creator?.userId || creator.userId === user?.uid) continue;
+      byUid.set(creator.userId, {
+        userId: creator.userId,
+        name: creator.name,
+        avatar: creator.avatar,
+        hasVibe: true,
+        hasUnseenVibe: Boolean(creator.hasUnseen),
+        isOnline: false,
+        conversation: null,
+      });
+    }
+    for (const conv of conversations) {
+      if (conv?.isAd || conv?.type !== 'direct' || !conv?.peerId || conv.peerId === user?.uid) continue;
+      if (conv.category === 'archived') continue;
+      const existing = byUid.get(conv.peerId);
+      if (existing) {
+        existing.isOnline = Boolean(existing.isOnline || conv.activeDot);
+        existing.conversation = conv;
+        if (!existing.avatar && conv.avatar) existing.avatar = conv.avatar;
+      } else {
+        byUid.set(conv.peerId, {
+          userId: conv.peerId,
+          name: conv.name,
+          avatar: conv.avatar,
+          hasVibe: false,
+          hasUnseenVibe: false,
+          isOnline: Boolean(conv.activeDot),
+          conversation: conv,
+        });
+      }
+    }
+    return Array.from(byUid.values())
+      .sort((a, b) => {
+        const score = (p) =>
+          (p.hasUnseenVibe && p.isOnline ? 4 : 0) +
+          (p.isOnline ? 3 : 0) +
+          (p.hasUnseenVibe ? 2 : 0) +
+          (p.hasVibe ? 1 : 0);
+        return score(b) - score(a);
+      })
+      .slice(0, 18);
+  }, [otherVibeCreators, conversations, user?.uid]);
+
   const pinnedItems = useMemo(
     () =>
       conversations
@@ -1901,13 +1949,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         </header>
 
         <div className="px-3 sm:px-4 pt-3 space-y-4">
-          {/* Active Vibes Strip — connected to live Stories/Vibes */}
+          {/* Active & Vibes Strip — combines Online/Recent Friends with live Stories/Vibes */}
           {!sidebarMode && user?.uid && (
-            <section aria-label="Active vibes">
+            <section aria-label="Active friends and vibes">
               <div className="flex items-center justify-between mb-2 px-1">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
                   <Sparkles className="w-3.5 h-3.5 text-purple-500" aria-hidden="true" />
-                  <span>Vibes</span>
+                  <span>Active &amp; Vibes</span>
                 </div>
                 {activeVibeCreators.length > 0 && (
                   <button
@@ -1974,30 +2022,57 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   </span>
                 </div>
 
-                {otherVibeCreators.map((creator) => (
+                {topStripPeers.map((peer) => (
                   <button
-                    key={creator.userId}
+                    key={peer.userId}
                     type="button"
-                    onClick={() => navigate('/vibes', { state: { vibeUserId: creator.userId } })}
+                    onClick={() => {
+                      if (peer.hasVibe) {
+                        navigate('/vibes', { state: { vibeUserId: peer.userId } });
+                      } else if (peer.conversation) {
+                        openConversationWithSeed(peer.conversation);
+                      } else {
+                        navigate(`/profile/${peer.userId}`);
+                      }
+                    }}
+                    aria-label={
+                      peer.hasVibe
+                        ? `View ${peer.name}'s Vibe`
+                        : peer.conversation
+                          ? `Message ${peer.name}${peer.isOnline ? ' (Online)' : ''}`
+                          : `Open ${peer.name}'s profile`
+                    }
                     className="w-16 shrink-0 flex flex-col items-center text-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl py-0.5"
                   >
-                    <div
-                      className={cn(
-                        'w-12 h-12 rounded-full p-[2px] mb-1 transition-transform group-hover:scale-105',
-                        !creator.hasUnseen && (isDark ? 'bg-white/20' : 'bg-slate-300')
-                      )}
-                      style={creator.hasUnseen ? { background: BRAND_GRADIENT } : undefined}
-                    >
-                      <LazyImage
-                        src={creator.avatar}
-                        alt={creator.name}
+                    <div className="relative mb-1 transition-transform group-hover:scale-105">
+                      <div
                         className={cn(
-                          'w-full h-full rounded-full object-cover border-2',
-                          isDark ? 'border-[#03071B]' : 'border-[#F6F8FC]'
+                          'w-12 h-12 rounded-full p-[2px]',
+                          peer.hasVibe && !peer.hasUnseenVibe && (isDark ? 'bg-white/20' : 'bg-slate-300'),
+                          !peer.hasVibe && (peer.isOnline ? 'bg-emerald-500/40' : 'bg-transparent')
                         )}
-                      />
+                        style={peer.hasUnseenVibe ? { background: BRAND_GRADIENT } : undefined}
+                      >
+                        <LazyImage
+                          src={peer.avatar}
+                          alt={peer.name}
+                          className={cn(
+                            'w-full h-full rounded-full object-cover border-2',
+                            isDark ? 'border-[#03071B]' : 'border-[#F6F8FC]'
+                          )}
+                        />
+                      </div>
+                      {peer.isOnline && (
+                        <span
+                          aria-label="Online"
+                          className={cn(
+                            'absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 shadow-sm',
+                            isDark ? 'border-[#03071B]' : 'border-[#F6F8FC]'
+                          )}
+                        />
+                      )}
                     </div>
-                    <span className="text-[11px] font-medium truncate max-w-full">{creator.name}</span>
+                    <span className="text-[11px] font-medium truncate max-w-full">{peer.name}</span>
                   </button>
                 ))}
               </div>
@@ -2282,7 +2357,30 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                       )}
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <LazyImage src={peerAvatar} alt={peerName} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!primaryPeerId) return;
+                            if (vibeAuthorIds.has(primaryPeerId)) {
+                              navigate('/vibes', { state: { vibeUserId: primaryPeerId } });
+                            } else {
+                              navigate(`/profile/${primaryPeerId}`);
+                            }
+                          }}
+                          aria-label={
+                            primaryPeerId && vibeAuthorIds.has(primaryPeerId)
+                              ? `View ${peerName}'s Vibe`
+                              : `Open ${peerName}'s profile`
+                          }
+                          className={cn(
+                            'relative shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                            primaryPeerId && vibeAuthorIds.has(primaryPeerId) && 'p-[2px]'
+                          )}
+                          style={primaryPeerId && vibeAuthorIds.has(primaryPeerId) ? { background: BRAND_GRADIENT } : undefined}
+                        >
+                          <LazyImage src={peerAvatar} alt={peerName} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                        </button>
                         <div className="min-w-0 flex-1">
                           <p className={cn('text-sm font-semibold truncate', isMissed && !isOutgoing ? 'text-rose-400' : '')}>
                             {peerName}
@@ -2295,9 +2393,15 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             ) : (
                               <PhoneIncoming className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
                             )}
-                            <span className="capitalize">{isMissed ? 'Missed' : isOutgoing ? 'Outgoing' : 'Incoming'}</span>
+                            <span>
+                              {isMissed
+                                ? `Missed ${call.callType === 'video' ? 'video' : 'voice'}`
+                                : isOutgoing
+                                  ? `Outgoing ${call.callType === 'video' ? 'video' : 'voice'}`
+                                  : `Incoming ${call.callType === 'video' ? 'video' : 'voice'}`}
+                            </span>
                             <span aria-hidden="true">·</span>
-                            <span>{durLabel}</span>
+                            <span className="tabular-nums">{durLabel}</span>
                             {created && !Number.isNaN(created.getTime()) && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -2513,15 +2617,32 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                       style={{ background: BRAND_GRADIENT }}
                     />
                   )}
-                  <button
-                    type="button"
-                    onMouseEnter={() => prefetchRoute('/messages/chat')}
-                    onTouchStart={() => prefetchRoute('/messages/chat')}
-                    onClick={() => openConversationWithSeed(item)}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                  >
-                    <div
-                      className={cn('relative shrink-0 rounded-full', hasActiveVibe && 'p-[2px]')}
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (item.type === 'direct' && item.peerId) {
+                          if (hasActiveVibe) {
+                            navigate('/vibes', { state: { vibeUserId: item.peerId } });
+                          } else {
+                            navigate(`/profile/${item.peerId}`);
+                          }
+                        } else {
+                          openConversationWithSeed(item);
+                        }
+                      }}
+                      aria-label={
+                        item.type === 'direct' && item.peerId
+                          ? hasActiveVibe
+                            ? `View ${item.name}'s Vibe`
+                            : `Open ${item.name}'s profile`
+                          : `Open ${item.name}`
+                      }
+                      className={cn(
+                        'relative shrink-0 rounded-full cursor-pointer transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                        hasActiveVibe && 'p-[2px]'
+                      )}
                       style={hasActiveVibe ? { background: BRAND_GRADIENT } : undefined}
                     >
                       <LazyImage
@@ -2541,9 +2662,15 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           aria-label="Online"
                         />
                       )}
-                    </div>
+                    </button>
 
-                    <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onMouseEnter={() => prefetchRoute('/messages/chat')}
+                      onTouchStart={() => prefetchRoute('/messages/chat')}
+                      onClick={() => openConversationWithSeed(item)}
+                      className="min-w-0 flex-1 text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1 min-w-0">
                           <h3
@@ -2682,8 +2809,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           </span>
                         )}
                       </div>
-                    </div>
-                  </button>
+                    </button>
+                  </div>
 
                   {/* Row Actions Menu Trigger (Sibling, Never Nested) */}
                   <button

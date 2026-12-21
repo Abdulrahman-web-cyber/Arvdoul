@@ -144,6 +144,11 @@ export default function CallScreen() {
     setMediaReady(false);
   }, [stopRingTone]);
 
+  const elapsedRef = useRef(0);
+  useEffect(() => {
+    elapsedRef.current = elapsed;
+  }, [elapsed]);
+
   const endCall = useCallback(async (reasonLabel = null) => {
     if (endedRef.current) return;
     endedRef.current = true;
@@ -157,6 +162,9 @@ export default function CallScreen() {
       await getCallService().finishCall(callIdRef.current, user.uid, {
         connected: connectedRef.current,
         isCaller: isCallerRef.current,
+        durationSeconds: elapsedRef.current,
+        conversationId,
+        callType: isAudioCall ? 'audio' : 'video',
       });
     }
     pcRef.current?.close();
@@ -165,7 +173,7 @@ export default function CallScreen() {
     setScreenSharing(false);
     if (reasonLabel) setEndReason(reasonLabel);
     setStatus(CALL_STATUS.ENDED);
-  }, [user?.uid, stopMediaHardware, stopRingTone]);
+  }, [user?.uid, conversationId, isAudioCall, stopMediaHardware, stopRingTone]);
 
   const endCallRef = useRef(endCall);
   useEffect(() => {
@@ -282,7 +290,10 @@ export default function CallScreen() {
             ringDeadlineTimerRef.current = null;
             if (endedRef.current || connectedRef.current || !callIdRef.current) return;
             try {
-              await getCallService().respondToCall(callIdRef.current, 'timeout');
+              await getCallService().respondToCall(callIdRef.current, 'timeout', {
+                conversationId,
+                callType: isAudioCall ? 'audio' : 'video',
+              });
             } catch (timeoutErr) {
               __log.warn('[Call] Ring timeout transition skipped:', timeoutErr?.message);
             }

@@ -524,7 +524,7 @@ export const TopAppBar = ({
     if (path.startsWith("/post/") && !path.endsWith("/analytics"))
       return "detail";
     if (path === "/messages") return "messages_inbox";
-    if (path.startsWith("/messages/")) {
+    if (path.startsWith("/messages/") || path.startsWith("/chat/")) {
       const parts = path.split("/").filter(Boolean);
       if (parts.length === 2 && parts[1].toLowerCase() !== "new") {
         return "messages_chat";
@@ -1578,14 +1578,67 @@ export const TopAppBar = ({
               })()}
 
               {currentMode === "messages_chat" && (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <CircularButton
                       icon={ChevronLeft}
                       label="Back to messages"
                       theme={theme}
                       onClick={() => navigate("/messages")}
                     />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (chatHeaderState?.hasVibe && chatHeaderState?.peerId) {
+                          navigate("/vibes", { state: { vibeUserId: chatHeaderState.peerId } });
+                        } else if (chatHeaderState?.isDirect && chatHeaderState?.peerId) {
+                          navigate(`/profile/${chatHeaderState.peerId}`);
+                        } else if (chatHeaderState?.conversationId) {
+                          window.dispatchEvent(
+                            new CustomEvent("arvdoul:chat_action", {
+                              detail: { action: "open_info", conversationId: chatHeaderState.conversationId },
+                            })
+                          );
+                        }
+                      }}
+                      aria-label={
+                        chatHeaderState?.hasVibe
+                          ? `View ${chatHeaderState.title || "user"}'s Vibe`
+                          : chatHeaderState?.isDirect
+                            ? `Open ${chatHeaderState.title || "user"}'s profile`
+                            : "Open conversation details"
+                      }
+                      className={cn(
+                        "relative shrink-0 rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                        chatHeaderState?.hasVibe && "p-[2px]"
+                      )}
+                      style={chatHeaderState?.hasVibe ? { background: BRAND_GRADIENT } : undefined}
+                    >
+                      {chatHeaderState?.avatar ? (
+                        <LazyImage
+                          src={chatHeaderState.avatar}
+                          alt={chatHeaderState.title || "Conversation"}
+                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover border border-white/10"
+                        />
+                      ) : (
+                        <div
+                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                          style={{ background: BRAND_GRADIENT }}
+                        >
+                          {(chatHeaderState?.title || "C").charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      {chatHeaderState?.isOnline && (
+                        <span
+                          className={cn(
+                            "absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2",
+                            isDark ? "ring-[#03071B]" : "ring-white"
+                          )}
+                          aria-label="Online"
+                        />
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1599,106 +1652,95 @@ export const TopAppBar = ({
                           );
                         }
                       }}
-                      className="flex items-center gap-2 min-w-0 text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="flex flex-col min-w-0 flex-1 text-left rounded-lg py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
-                      <div className={cn("relative shrink-0 rounded-full", chatHeaderState?.hasVibe && "p-[2px]")} style={chatHeaderState?.hasVibe ? { background: BRAND_GRADIENT } : undefined}>
-                        {chatHeaderState?.avatar ? (
-                          <LazyImage
-                            src={chatHeaderState.avatar}
-                            alt={chatHeaderState.title || "Conversation"}
-                            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover border border-white/10"
-                          />
-                        ) : (
-                          <div
-                            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-                            style={{ background: BRAND_GRADIENT }}
-                          >
-                            {(chatHeaderState?.title || "C").charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        {chatHeaderState?.isOnline && (
-                          <span
-                            className={cn(
-                              "absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2",
-                              isDark ? "ring-[#03071B]" : "ring-white"
-                            )}
-                            aria-label="Online"
-                          />
-                        )}
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-1 min-w-0">
-                          <span
-                            className="text-sm sm:text-base font-bold truncate leading-tight"
-                            style={{ color: tokens.textPrimary }}
-                          >
-                            {resolveActorName([chatHeaderState?.title, contextualTitle], chatHeaderState?.peerId || chatHeaderState?.conversationId)}
-                          </span>
-                          {chatHeaderState?.verified && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
-                          )}
-                          {chatHeaderState?.level ? (
-                            <span className="hidden sm:inline text-[11px] font-semibold text-purple-400 tabular-nums shrink-0">
-                              · Lv.{chatHeaderState.level}
-                            </span>
-                          ) : null}
-                        </div>
+                      <div className="flex items-center gap-1 min-w-0">
                         <span
-                          className={cn(
-                            "text-[11px] truncate leading-tight",
-                            chatHeaderState?.isTyping
-                              ? "text-purple-400 font-semibold"
-                              : chatHeaderState?.isOnline
-                                ? "text-emerald-500 dark:text-emerald-400 font-medium"
-                                : ""
-                          )}
-                          style={
-                            chatHeaderState?.isTyping || chatHeaderState?.isOnline
-                              ? undefined
-                              : { color: tokens.textSecondary }
-                          }
+                          className="text-[13px] sm:text-base font-bold truncate leading-tight"
+                          style={{ color: tokens.textPrimary }}
                         >
+                          {resolveActorName([chatHeaderState?.title, contextualTitle], chatHeaderState?.peerId || chatHeaderState?.conversationId)}
+                        </span>
+                        {chatHeaderState?.verified && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
+                        )}
+                        {chatHeaderState?.level ? (
+                          <span className="hidden sm:inline text-[11px] font-semibold text-purple-400 tabular-nums shrink-0">
+                            · Lv.{chatHeaderState.level}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span
+                        className={cn(
+                          "text-[11px] truncate leading-tight inline-flex items-center gap-1 min-w-0 max-w-full",
+                          chatHeaderState?.isTyping
+                            ? "text-purple-400 font-semibold"
+                            : chatHeaderState?.isOnline
+                              ? "text-emerald-500 dark:text-emerald-400 font-medium"
+                              : ""
+                        )}
+                        style={
+                          chatHeaderState?.isTyping || chatHeaderState?.isOnline
+                            ? undefined
+                            : { color: tokens.textSecondary }
+                        }
+                      >
+                        {chatHeaderState?.isOnline && !chatHeaderState?.isTyping && (
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 animate-pulse"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="truncate">
                           {chatHeaderState?.subtitle || (chatHeaderState?.isDirect ? "Direct message" : "Conversation")}
                         </span>
-                      </div>
+                      </span>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                  <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
                     {chatHeaderState?.conversationId && (
                       <>
-                        <CircularButton
-                          icon={Phone}
-                          label="Voice call"
-                          theme={theme}
-                          onClick={() => navigate(`/call/${chatHeaderState.conversationId}?type=audio`)}
-                        />
-                        <CircularButton
-                          icon={Video}
-                          label="Video call"
-                          theme={theme}
-                          onClick={() => navigate(`/call/${chatHeaderState.conversationId}?type=video`)}
-                        />
-                        {chatHeaderState?.isDirect && chatHeaderState?.peerId && (
+                        <div className="[&>button]:w-9 [&>button]:h-9 sm:[&>button]:w-11 sm:[&>button]:h-11">
                           <CircularButton
-                            icon={Gift}
-                            label="Send gift"
+                            icon={Phone}
+                            label="Voice call"
                             theme={theme}
-                            onClick={() => navigate(`/gift/${chatHeaderState.peerId}`)}
+                            onClick={() => navigate(`/call/${chatHeaderState.conversationId}?type=audio`)}
                           />
+                        </div>
+                        <div className="[&>button]:w-9 [&>button]:h-9 sm:[&>button]:w-11 sm:[&>button]:h-11">
+                          <CircularButton
+                            icon={Video}
+                            label="Video call"
+                            theme={theme}
+                            onClick={() => navigate(`/call/${chatHeaderState.conversationId}?type=video`)}
+                          />
+                        </div>
+                        {chatHeaderState?.isDirect && chatHeaderState?.peerId && (
+                          <div className="hidden sm:inline-flex">
+                            <CircularButton
+                              icon={Gift}
+                              label="Send gift"
+                              theme={theme}
+                              onClick={() => navigate(`/gift/${chatHeaderState.peerId}`)}
+                            />
+                          </div>
                         )}
-                        <CircularButton
-                          icon={Info}
-                          label="Conversation details"
-                          theme={theme}
-                          onClick={() => {
-                            window.dispatchEvent(
-                              new CustomEvent("arvdoul:chat_action", {
-                                detail: { action: "open_info", conversationId: chatHeaderState.conversationId },
-                              })
-                            );
-                          }}
-                        />
+                        <div className="[&>button]:w-9 [&>button]:h-9 sm:[&>button]:w-11 sm:[&>button]:h-11">
+                          <CircularButton
+                            icon={Info}
+                            label="Conversation details"
+                            theme={theme}
+                            onClick={() => {
+                              window.dispatchEvent(
+                                new CustomEvent("arvdoul:chat_action", {
+                                  detail: { action: "open_info", conversationId: chatHeaderState.conversationId },
+                                })
+                              );
+                            }}
+                          />
+                        </div>
                       </>
                     )}
                     <div className="hidden sm:block">

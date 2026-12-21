@@ -1745,6 +1745,12 @@ export default function ChatScreen() {
     return String(u).replace(/^@/, '');
   }, [otherParticipants, resolveParticipantProfile]);
 
+  const [presenceNow, setPresenceNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setPresenceNow(Date.now()), 60 * 1000);
+    return () => clearInterval(id);
+  }, []);
+
   const presenceText = useMemo(() => {
     if (otherParticipants.length !== 1) return null;
     const p = presence;
@@ -1753,7 +1759,7 @@ export default function ChatScreen() {
     const la = p.lastActive;
     if (la) {
       const when = la?.toDate ? la.toDate() : new Date(la);
-      const msDiff = Date.now() - when.getTime();
+      const msDiff = presenceNow - when.getTime();
       if (!Number.isFinite(msDiff) || msDiff < 0) return null;
       const mins = Math.floor(msDiff / 60000);
       if (mins < 1) return 'Last seen just now';
@@ -1766,7 +1772,7 @@ export default function ChatScreen() {
       return `Last seen ${when.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
     }
     return 'Offline';
-  }, [presence, otherParticipants]);
+  }, [presence, otherParticipants, presenceNow]);
 
   // Subscribe live to the 1:1 counterpart's `user_presence/{uid}` doc (scope-checked)
   // so "Online" and "Last seen" update in real time without fabricating access.
@@ -1786,7 +1792,7 @@ export default function ChatScreen() {
         const map = await graph.getPresenceMap([counterpart], { force: true }).catch(() => new Map());
         if (cancelled) return;
         const initialVal = map instanceof Map ? (map.get(counterpart) || null) : null;
-        if (initialVal !== null) setPresence(initialVal);
+        setPresence(initialVal);
         setPresenceResolved(true);
         if (typeof graph.subscribeToPresence === 'function') {
           unsubPresence = graph.subscribeToPresence(counterpart, uid, (liveVal) => {
@@ -2829,8 +2835,22 @@ export default function ChatScreen() {
           {headerAvatar && (
             <button
               type="button"
-              onClick={() => (otherParticipants.length === 1 ? navigate(`/profile/${otherParticipants[0]}`) : openInfoPanel())}
-              aria-label={otherParticipants.length === 1 ? `Open ${title}'s profile` : 'Open conversation details'}
+              onClick={() => {
+                if (peerMeta?.hasVibe && otherParticipants.length === 1) {
+                  navigate('/vibes', { state: { vibeUserId: otherParticipants[0] } });
+                } else if (otherParticipants.length === 1) {
+                  navigate(`/profile/${otherParticipants[0]}`);
+                } else {
+                  openInfoPanel();
+                }
+              }}
+              aria-label={
+                peerMeta?.hasVibe && otherParticipants.length === 1
+                  ? `View ${title}'s Vibe`
+                  : otherParticipants.length === 1
+                    ? `Open ${title}'s profile`
+                    : 'Open conversation details'
+              }
               className={cn('relative shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', peerMeta?.hasVibe && 'p-[2px]')}
               style={peerMeta?.hasVibe ? { background: BRAND_GRADIENT } : undefined}
             >

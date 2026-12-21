@@ -1,7 +1,7 @@
 // src/components/messaging/MessageInput.jsx
 
 import { logger as __log } from '../../utils/Logger.js';
-import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAuth } from '../../context/AuthContext';
@@ -34,7 +34,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
-const EmojiPicker = lazy(() => import('emoji-picker-react'));
+import EmojiDrawer from './EmojiDrawer';
 import GIFPicker from '../Shared/GIFPicker';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import {
@@ -233,6 +233,41 @@ const MessageInput = React.memo(
             const el = textInputRef.current;
             if (!el) return;
             const caretPos = Math.min(next.length, start + emoji.length);
+            if (!isTouchDevice) el.focus();
+            el.setSelectionRange?.(caretPos, caretPos);
+          } catch {
+            /* noop */
+          }
+        });
+      }
+    };
+
+    const handleBackspaceEmoji = () => {
+      if (!text) return;
+      const inputEl = textInputRef.current;
+      const start = typeof inputEl?.selectionStart === 'number' ? inputEl.selectionStart : text.length;
+      const end = typeof inputEl?.selectionEnd === 'number' ? inputEl.selectionEnd : text.length;
+      let next = text;
+      let caretPos = start;
+      if (start !== end) {
+        next = `${text.slice(0, start)}${text.slice(end)}`;
+        caretPos = start;
+      } else if (start > 0) {
+        const before = Array.from(text.slice(0, start));
+        before.pop();
+        const trimmed = before.join('');
+        next = `${trimmed}${text.slice(end)}`;
+        caretPos = trimmed.length;
+      }
+      setText(next);
+      if (!editingMessage && uid && conversationId) {
+        saveScopedDraft(uid, conversationId, { text: next, replyTo });
+      }
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          try {
+            const el = textInputRef.current;
+            if (!el) return;
             if (!isTouchDevice) el.focus();
             el.setSelectionRange?.(caretPos, caretPos);
           } catch {
@@ -657,11 +692,24 @@ const MessageInput = React.memo(
     };
 
     const handleStopRecording = () => {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.stop();
-      }
-      if (activeStreamRef.current) {
+      const rec = mediaRecorderRef.current;
+      if (rec && rec.state !== 'inactive') {
+        try {
+          if (rec.state === 'recording' && typeof rec.requestData === 'function') {
+            rec.requestData();
+          }
+        } catch {
+          /* ignore browsers that disallow requestData right before stop */
+        }
+        try {
+          rec.stop();
+        } catch (err) {
+          __log.warn('MediaRecorder stop error:', err?.message);
+        }
+      } else if (activeStreamRef.current) {
+        // Fallback cleanup only when no active MediaRecorder onstop will fire.
         activeStreamRef.current.getTracks().forEach((track) => track.stop());
+        activeStreamRef.current = null;
       }
     };
 
@@ -1854,81 +1902,16 @@ const MessageInput = React.memo(
         )}
 
         {showEmoji && (
-          <div
-            role="dialog"
-            aria-label="Emoji drawer"
-            className={cn(
-              'mb-1 w-[min(370px,calc(100vw-24px))] rounded-2xl border shadow-2xl overflow-hidden',
-              blurEnabled && 'backdrop-blur-2xl',
-              isDark ? 'border-white/15 bg-[#080F2E]/95' : 'border-slate-200 bg-white/95'
-            )}
-          >
-            <div className={cn('flex items-center justify-between gap-2 px-3 py-2 border-b', isDark ? 'border-white/10' : 'border-slate-200')}>
-              <span className={cn('text-xs font-bold', isDark ? 'text-slate-100' : 'text-slate-800')}>
-                Emojis
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setKeepEmojiOpen((prev) => !prev)}
-                  aria-pressed={keepEmojiOpen}
-                  className={cn(
-                    'min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    keepEmojiOpen
-                      ? 'text-white'
-                      : isDark
-                        ? 'bg-white/10 text-slate-300 hover:bg-white/15'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  )}
-                  style={keepEmojiOpen ? { background: BRAND_GRADIENT } : undefined}
-                >
-                  Keep open
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowEmoji(false)}
-                  aria-label="Close emoji drawer"
-                  className={cn(
-                    'w-7 h-7 rounded-lg flex items-center justify-center transition-colors',
-                    isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
-                  )}
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            {recentEmojis.length > 0 && (
-              <div className={cn('px-2.5 py-2 border-b', isDark ? 'border-white/10 bg-white/[0.02]' : 'border-slate-100 bg-slate-50/70')}>
-                <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar">
-                  {recentEmojis.map((emoji) => (
-                    <button
-                      key={`recent-input-${emoji}`}
-                      type="button"
-                      onClick={() => insertEmojiAtCursor(emoji)}
-                      aria-label={`Insert ${emoji}`}
-                      className={cn(
-                        'w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0 hover:scale-110 active:scale-95 transition-transform',
-                        isDark ? 'hover:bg-white/10' : 'hover:bg-slate-200/70'
-                      )}
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <Suspense fallback={<div className="h-[340px]" aria-hidden="true" />}>
-              <EmojiPicker
-                theme={isDark ? 'dark' : 'light'}
-                width="100%"
-                height={340}
-                lazyLoadEmojis
-                onEmojiClick={(e) => insertEmojiAtCursor(e?.emoji)}
-              />
-            </Suspense>
-          </div>
+          <EmojiDrawer
+            isDark={isDark}
+            blurEnabled={blurEnabled}
+            recentEmojis={recentEmojis}
+            keepOpen={keepEmojiOpen}
+            onToggleKeepOpen={() => setKeepEmojiOpen((prev) => !prev)}
+            onSelect={insertEmojiAtCursor}
+            onBackspace={handleBackspaceEmoji}
+            onClose={() => setShowEmoji(false)}
+          />
         )}
 
         <input

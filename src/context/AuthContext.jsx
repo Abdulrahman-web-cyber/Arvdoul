@@ -2253,6 +2253,7 @@ export function AuthProvider({ children }) {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') beat(false);
     };
+    const handleFocus = () => beat(false);
     const handlePageHide = () => {
       userService.setOfflinePresence?.(activeUid)?.catch?.(() => {});
     };
@@ -2261,6 +2262,7 @@ export function AuthProvider({ children }) {
       document.addEventListener('visibilitychange', handleVisibility);
     }
     if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocus);
       window.addEventListener('pagehide', handlePageHide);
     }
 
@@ -2270,6 +2272,7 @@ export function AuthProvider({ children }) {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
       if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus);
         window.removeEventListener('pagehide', handlePageHide);
       }
     };

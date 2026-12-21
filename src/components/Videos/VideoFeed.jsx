@@ -275,6 +275,9 @@ const VideoFeed = memo(({
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         e.preventDefault();
         scrollToIndex(safeIndex - 1);
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        useVideoStore.getState().toggleMute();
       }
     };
 

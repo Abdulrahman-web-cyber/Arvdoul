@@ -52,6 +52,8 @@ export default function VideoDetailScreen() {
   const [unlocking, setUnlocking] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
+  const [autoplayBlockedMute, setAutoplayBlockedMute] = useState(false);
+  const effectiveMuted = Boolean(muted || autoplayBlockedMute);
   const [showComments, setShowComments] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
   const [liked, setLiked] = useState(false);
@@ -329,13 +331,21 @@ export default function VideoDetailScreen() {
   };
 
   useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = effectiveMuted;
+    }
+  }, [effectiveMuted]);
+
+  useEffect(() => {
     const el = videoRef.current;
     if (!el || !video) return;
+    el.muted = Boolean(muted);
+    setAutoplayBlockedMute(false);
     if (isPlaying) {
       el.play().catch(() => {
         if (!el.muted) {
           el.muted = true;
-          setMuted(true);
+          setAutoplayBlockedMute(true);
           el.play().catch(() => setIsPlaying(false));
         } else {
           setIsPlaying(false);
@@ -344,9 +354,32 @@ export default function VideoDetailScreen() {
     } else {
       el.pause();
     }
-  }, [isPlaying, hls.src, video]);
+  }, [isPlaying, hls.src, video, muted]);
+
+  const handleToggleSound = (e) => {
+    e?.stopPropagation?.();
+    const el = videoRef.current;
+    if (autoplayBlockedMute) {
+      setAutoplayBlockedMute(false);
+      setMuted(false);
+      if (el) {
+        el.muted = false;
+        if (el.paused) el.play().then(() => setIsPlaying(true)).catch(() => {});
+      }
+      return;
+    }
+    setMuted((m) => {
+      const next = !m;
+      if (el) el.muted = next;
+      return next;
+    });
+  };
 
   const togglePlay = () => {
+    if (autoplayBlockedMute && !muted) {
+      handleToggleSound();
+      return;
+    }
     const el = videoRef.current;
     if (!el) return;
     if (el.paused) {
@@ -497,7 +530,7 @@ export default function VideoDetailScreen() {
                   poster={hls.thumbnailUrl || video.thumbnails?.[0] || video.thumbnailUrl || undefined}
                   autoPlay
                   loop
-                  muted={muted}
+                  muted={effectiveMuted}
                   playsInline
                   onPlay={() => setIsPlaying(true)}
                   onPause={() => setIsPlaying(false)}
@@ -536,6 +569,21 @@ export default function VideoDetailScreen() {
                   )}
                 </button>
 
+                {effectiveMuted && (
+                  <button
+                    type="button"
+                    onClick={handleToggleSound}
+                    aria-label="Tap to unmute Spark"
+                    className={cn(
+                      'absolute top-3 right-3 z-20 min-h-[36px] px-3 py-1.5 rounded-full border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95',
+                      blurEnabled ? 'bg-black/60 backdrop-blur-xl hover:bg-black/75' : 'bg-[#080F2E]/95 hover:bg-[#0D163E]'
+                    )}
+                  >
+                    <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span>{autoplayBlockedMute ? 'Tap for sound' : 'Sound off'}</span>
+                  </button>
+                )}
+
                 {/* Bottom Player Scrubber & Utility Bar */}
                 <div
                   className="absolute inset-x-0 bottom-0 z-10 px-3 sm:px-4 pt-8 pb-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center gap-2.5"
@@ -566,11 +614,11 @@ export default function VideoDetailScreen() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setMuted((m) => !m)}
-                    aria-label={muted ? 'Unmute' : 'Mute'}
+                    onClick={handleToggleSound}
+                    aria-label={effectiveMuted ? 'Unmute' : 'Mute'}
                     className="min-w-[36px] min-h-[36px] rounded-full text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
-                    {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+                    {effectiveMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
                   </button>
                   <button
                     type="button"

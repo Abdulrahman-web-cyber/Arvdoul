@@ -18,16 +18,26 @@ import {
 
 const SIGNED_URL_CACHE_MAX_AGE_MS = 50 * 60 * 1000;
 
+const HLS_RETRY_DELAYS_MS = [150, 450, 1000];
 let hlsModulePromise = null;
-function loadHls() {
-  if (!hlsModulePromise) {
-    hlsModulePromise = import('hls.js')
-      .then((module) => module.default)
-      .catch((error) => {
-        hlsModulePromise = null;
-        throw error;
-      });
-  }
+async function loadHls() {
+  if (hlsModulePromise) return hlsModulePromise;
+  hlsModulePromise = (async () => {
+    let lastError = null;
+    for (let attempt = 0; attempt <= HLS_RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        const mod = await import('hls.js');
+        return mod?.default || mod;
+      } catch (error) {
+        lastError = error;
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (offline || attempt === HLS_RETRY_DELAYS_MS.length) break;
+        await new Promise((resolve) => setTimeout(resolve, HLS_RETRY_DELAYS_MS[attempt]));
+      }
+    }
+    hlsModulePromise = null;
+    throw lastError;
+  })();
   return hlsModulePromise;
 }
 
@@ -338,6 +348,14 @@ export function useHlsVideo({
         })
         .catch((err) => {
           if (destroyed) return;
+          const supportsNativeHls = Boolean(
+            videoEl.canPlayType?.('application/vnd.apple.mpegurl') ||
+            videoEl.canPlayType?.('application/x-mpegURL')
+          );
+          if (supportsNativeHls) {
+            attachNative();
+            return;
+          }
           setError(err?.message || 'Unable to load HLS player');
           setErrorCode('hls-load-failed');
           onError?.(err);

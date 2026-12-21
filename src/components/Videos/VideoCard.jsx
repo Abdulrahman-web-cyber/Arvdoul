@@ -69,6 +69,7 @@ const VideoCard = memo(({
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
   const [paywallInfo, setPaywallInfo] = useState(null);
   const [unlocking, setUnlocking] = useState(false);
+  const [autoplayBlockedMute, setAutoplayBlockedMute] = useState(false);
 
   useEffect(() => {
     setIsFollowing(Boolean(followedByViewer));
@@ -110,11 +111,13 @@ const VideoCard = memo(({
     isFullscreen,
     setSpeed,
     setQuality,
+    setIsMuted,
     toggleMute,
     toggleLoop,
     toggleFullscreen,
     addToHistory,
   } = useVideoStore();
+  const effectiveMuted = Boolean(isMuted || autoplayBlockedMute);
 
   const { user } = useAuth();
   const { isDark = true } = useTheme() || {};
@@ -189,31 +192,56 @@ const VideoCard = memo(({
     }
   }, [isActive, hls.error, hls.src, video?.muxPlaybackId, video?.videoUrl, video?.url]);
 
-  // Auto-play when active
+  // Auto-play when active (unmuted first, graceful autoplay-policy fallback)
   useEffect(() => {
-    if (!videoRef.current) return;
+    const el = videoRef.current;
+    if (!el) return;
 
     if (isActive && autoPlay && hls.src) {
-      const playPromise = videoRef.current.play();
+      el.muted = Boolean(isMuted);
+      el.volume = isMuted ? 0 : volume;
+      setAutoplayBlockedMute(false);
+      const playPromise = el.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => setIsPlaying(true))
           .catch(() => {
             if (videoRef.current) {
+              setAutoplayBlockedMute(true);
               videoRef.current.muted = true;
+              videoRef.current.volume = 0;
               videoRef.current.play().then(() => setIsPlaying(true)).catch(() => { /* ignore autoplay policy lock */ });
             }
           });
       }
     } else if (!isActive) {
-      videoRef.current.pause();
+      el.pause();
+      setAutoplayBlockedMute(false);
       setIsPlaying(false);
       setIsLoading(false);
       setShowSettings(false);
       setShowQualityMenu(false);
       setShowSpeedMenu(false);
     }
-  }, [isActive, autoPlay, hls.src]);
+  }, [isActive, autoPlay, hls.src, isMuted, volume]);
+
+  // Auto-unlock audio on the viewer's first pointer/key gesture when browser autoplay blocked sound
+  useEffect(() => {
+    if (!isActive || !autoplayBlockedMute || isMuted) return undefined;
+    const unlockSound = () => {
+      setAutoplayBlockedMute(false);
+      if (videoRef.current) {
+        videoRef.current.muted = false;
+        videoRef.current.volume = volume > 0 ? volume : 0.8;
+      }
+    };
+    window.addEventListener('pointerdown', unlockSound, { once: true, capture: true });
+    window.addEventListener('keydown', unlockSound, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockSound, { capture: true });
+      window.removeEventListener('keydown', unlockSound, { capture: true });
+    };
+  }, [isActive, autoplayBlockedMute, isMuted, volume]);
 
   // Pause a backgrounded tab (battery/data) and resume only the Spark the user
   // was actually watching — a pause without a matching resume leaves the feed
@@ -245,11 +273,35 @@ const VideoCard = memo(({
 
   useEffect(() => {
     if (videoRef.current) {
-      videoRef.current.volume = isMuted ? 0 : volume;
+      videoRef.current.muted = effectiveMuted;
+      videoRef.current.volume = effectiveMuted ? 0 : volume;
       videoRef.current.playbackRate = speed;
       videoRef.current.loop = isLooping;
     }
-  }, [volume, speed, isMuted, isLooping]);
+  }, [volume, speed, effectiveMuted, isLooping]);
+
+  const handleToggleSound = useCallback((e) => {
+    e?.stopPropagation?.();
+    const el = videoRef.current;
+    if (autoplayBlockedMute) {
+      setAutoplayBlockedMute(false);
+      setIsMuted(false);
+      if (el) {
+        el.muted = false;
+        el.volume = volume > 0 ? volume : 0.8;
+        if (el.paused) {
+          el.play().then(() => setIsPlaying(true)).catch(() => {});
+        }
+      }
+      return;
+    }
+    const nextMuted = !isMuted;
+    toggleMute();
+    if (el) {
+      el.muted = nextMuted;
+      el.volume = nextMuted ? 0 : (volume > 0 ? volume : 0.8);
+    }
+  }, [autoplayBlockedMute, isMuted, setIsMuted, toggleMute, volume]);
 
   const togglePlayPause = useCallback(() => {
     if (!videoRef.current) return;
@@ -315,9 +367,17 @@ const VideoCard = memo(({
   const { onClick: detectDoubleTap } = useDoubleTap(handleDoubleTap);
 
   const handleContainerClick = useCallback((e) => {
+    if (autoplayBlockedMute && !isMuted) {
+      setAutoplayBlockedMute(false);
+      if (videoRef.current) {
+        videoRef.current.muted = false;
+        videoRef.current.volume = volume > 0 ? volume : 0.8;
+      }
+      return;
+    }
     if (detectDoubleTap(e)) return;
     togglePlayPause();
-  }, [detectDoubleTap, togglePlayPause]);
+  }, [autoplayBlockedMute, isMuted, volume, detectDoubleTap, togglePlayPause]);
 
   const handleProgressClick = useCallback((e) => {
     e.stopPropagation();
@@ -449,7 +509,7 @@ const VideoCard = memo(({
           preload={isActive ? 'auto' : 'none'}
           className="w-full h-full object-cover"
           playsInline
-          muted={isMuted}
+          muted={effectiveMuted}
           loop={isLooping}
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
@@ -464,6 +524,26 @@ const VideoCard = memo(({
           onCanPlay={() => setIsLoading(false)}
           onEnded={handleEnded}
         />
+
+        {/* Top-Right TikTok-Style Sound Unlock Pill */}
+        <AnimatePresence>
+          {isActive && effectiveMuted && showControls && (
+            <motion.button
+              type="button"
+              initial={motionEnabled ? { opacity: 0, y: -8, scale: 0.94 } : false}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={motionEnabled ? { opacity: 0, y: -6, scale: 0.94 } : undefined}
+              onClick={handleToggleSound}
+              aria-label="Tap to unmute Spark"
+              className={`absolute top-16 sm:top-4 right-3 sm:right-4 z-30 min-h-[38px] px-3 py-1.5 rounded-full border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95 ${
+                blurEnabled ? 'bg-black/60 backdrop-blur-xl hover:bg-black/75' : 'bg-[#080F2E]/95 hover:bg-[#0D163E]'
+              }`}
+            >
+              <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>{autoplayBlockedMute ? 'Tap for sound' : 'Sound off'}</span>
+            </motion.button>
+          )}
+        </AnimatePresence>
 
         {/* Subtle Top & Bottom Cinematic Vignette Gradients */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 via-black/25 to-transparent" />
@@ -1033,8 +1113,7 @@ const VideoCard = memo(({
                     type="button"
                     whileTap={motionEnabled ? { scale: 0.94 } : undefined}
                     onClick={handleFollowClick}
-                    disabled={followBusy}
-                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-bold shadow-md transition-all whitespace-nowrap shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                    className={`min-h-[40px] px-3.5 rounded-full text-xs font-bold shadow-md transition-all whitespace-nowrap shrink-0 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       isFollowing
                         ? 'bg-white/15 hover:bg-white/25 border-white/25 text-white backdrop-blur-md'
                         : isRequested
@@ -1231,14 +1310,14 @@ const VideoCard = memo(({
 
               <button
                 type="button"
-                onClick={toggleMute}
+                onClick={handleToggleSound}
                 className={`min-w-[40px] min-h-[40px] rounded-full border border-white/20 text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   blurEnabled ? 'bg-black/45 backdrop-blur-md' : 'bg-[#03071B]/80'
                 }`}
-                title={isMuted ? 'Unmute' : 'Mute'}
-                aria-label={isMuted ? 'Unmute' : 'Mute'}
+                title={effectiveMuted ? 'Unmute' : 'Mute'}
+                aria-label={effectiveMuted ? 'Unmute' : 'Mute'}
               >
-                {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-white" />}
+                {effectiveMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-white" />}
               </button>
             </div>
           </>

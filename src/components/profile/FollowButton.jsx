@@ -19,7 +19,7 @@
 
 import { memo, useCallback } from "react";
 import { cn } from '../../lib/utils';
-import { UserPlus, UserMinus, Clock, Loader2 } from 'lucide-react';
+import { UserPlus, UserCheck, Clock, Loader2 } from 'lucide-react';
 import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
 
 /**
@@ -93,12 +93,12 @@ const FollowButton = memo(({
       ? 'Following - Click to unfollow'
       : followLabel;
 
-  const isBrandFilled = actionState === 'following' || actionState === 'not_following';
+  const isBrandFilled = actionState === 'not_following';
   const Icon =
     actionState === 'requested'
       ? Clock
       : actionState === 'following'
-      ? UserMinus
+      ? UserCheck
       : UserPlus;
 
   return (
