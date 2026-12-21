@@ -54,7 +54,7 @@ const VALID_BUDGET_TYPES = new Set(['daily', 'lifetime']);
 const ADVERTISER_MUTABLE_STATUSES = new Set(['draft', 'active', 'paused', 'completed', 'cancelled', 'ended']);
 const MIN_AD_IMPRESSION_CENTS = 3;
 const MIN_AD_CLICK_CENTS = 15;
-const MIN_AD_BID_CAP_CENTS = 25;
+const MIN_AD_BID_CAP_CENTS = 50;
 
 function cleanText(val: unknown, maxLen = 200): string {
   if (typeof val !== 'string') return '';
@@ -950,6 +950,28 @@ export async function handleRecordAdDeliveryEvent(
         status: 'settled',
         metadata: { eventType, placement, balanceAfterCents: nextBal },
       });
+
+      const procCents = Math.max(1, Math.ceil(billedMinor * 0.03));
+      const reserveCents = Math.max(1, Math.ceil(billedMinor * 0.06));
+      const netProfitCents = Math.max(0, billedMinor - procCents - reserveCents);
+      await supabase.from('platform_revenue_entries').upsert({
+        idempotency_key: `ad_rev_${idempotencyKey}`,
+        entry_type: 'ad_delivery',
+        accounting_category: 'ad_delivery',
+        firebase_uid: campaign.owner_uid,
+        reference_type: 'ad_campaign',
+        reference_id: campaignId,
+        currency: 'USD',
+        gross_minor: billedMinor,
+        stripe_fee_minor: procCents,
+        reserve_minor: reserveCents,
+        coin_liability_minor: 0,
+        creator_share_minor: 0,
+        net_revenue_minor: billedMinor,
+        net_profit_minor: netProfitCents,
+        margin_bps: billedMinor > 0 ? Math.round((netProfitCents * 10000) / billedMinor) : 0,
+        metadata: { eventType, placement },
+      }, { onConflict: 'idempotency_key', ignoreDuplicates: true }).catch(() => null);
     }
   }
 

@@ -153,10 +153,8 @@ export const initAppBackgroundPrefetch = () => {
   if (typeof window === 'undefined' || backgroundPrefetchStarted) return;
   backgroundPrefetchStarted = true;
 
-  // Immediate startup: warm only the active Home screen chunk (MainLayout is statically bundled).
-  prefetchRoutesIdle([
-    () => import('../screens/HomeScreen.jsx'),
-  ]);
+  // Immediate startup: warm only the active Home screen chunk cleanly via deduplicated prefetchRoute.
+  prefetchRoute('/home');
 
   if (isConstrainedEnvironment()) {
     return;
@@ -166,35 +164,35 @@ export const initAppBackgroundPrefetch = () => {
     if ('requestIdleCallback' in window) {
       window.requestIdleCallback(fn, { timeout: timeoutMs });
     } else {
-      setTimeout(fn, Math.min(timeoutMs, 2200));
+      setTimeout(fn, Math.min(timeoutMs, 2400));
     }
   };
 
-  // Wave 2: Primary navigation tabs
+  // Wave 2: Primary navigation tabs (staggered to avoid cold dev-server contention)
   scheduleIdle(() => {
     if (isConstrainedEnvironment()) return;
     prefetchRoutesIdle([
-      () => import('../screens/VideosScreen.jsx'),
-      () => import('../screens/MessagingScreen.jsx'),
-      () => import('../screens/NotificationsScreen.jsx'),
-      () => import('../screens/Profile/ProfileMyScreen.jsx'),
+      () => prefetchRoute('/sparks'),
+      () => prefetchRoute('/messages'),
+      () => prefetchRoute('/notifications'),
+      () => prefetchRoute('/profile'),
     ]);
 
-    // Wave 3: High-traffic discovery, detail & messaging subroutes so tapping feels instant
-    scheduleIdle(() => {
+    // Wave 3: High-traffic discovery & detail subroutes in gentle sequential pairs
+    scheduleIdle(async () => {
       if (isConstrainedEnvironment()) return;
-      prefetchRoutesIdle([
-        () => import('../screens/SearchScreen.jsx'),
-        () => import('../screens/ExploreScreen.jsx'),
-        () => import('../screens/PostDetails.jsx'),
-        () => import('../screens/NewConversationScreen.jsx'),
-        () => import('../screens/ChatScreen.jsx'),
-        () => import('../screens/Profile/ProfileScreen.jsx'),
-        () => import('../screens/SavedScreen.jsx'),
-        () => import('../screens/AIStudio/AIStudioScreen.jsx'),
-      ]);
-    }, 3500);
-  }, 1800);
+      const wave3Pairs = [
+        ['/search', '/explore'],
+        ['/post/warm', '/messages/new'],
+        ['/messages/warm', '/profile/warm'],
+        ['/saved', '/ai-studio'],
+      ];
+      for (const pair of wave3Pairs) {
+        if (isConstrainedEnvironment()) break;
+        await Promise.allSettled(pair.map((routePath) => prefetchRoute(routePath)));
+      }
+    }, 4500);
+  }, 2200);
 };
 
 export default initAppBackgroundPrefetch;

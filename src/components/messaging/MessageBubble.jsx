@@ -1,6 +1,6 @@
 // src/components/messaging/MessageBubble.jsx
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { formatCountUnknown } from '../../lib/displayValue.js';
@@ -33,6 +33,7 @@ import {
   MapPin,
   ExternalLink,
   User,
+  Users,
   X,
   Play,
   Pause,
@@ -55,6 +56,7 @@ import {
   PhoneIncoming,
   PhoneOutgoing,
   Video,
+  Search,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -67,7 +69,66 @@ const ALL_REACTION_EMOJIS =
     ? MESSAGING_CONFIG.REACTION_TYPES
     : ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👏', '🙏', '💯', '🤩', '🤔', '🥂', '💜'];
 const REACTION_EMOJIS = ALL_REACTION_EMOJIS.slice(0, 6);
-const EXTRA_REACTION_EMOJIS = ALL_REACTION_EMOJIS.slice(6);
+
+const REACTION_CATALOG = [
+  { emoji: '👍', label: 'thumbs up like approve yes ok', category: 'Gestures' },
+  { emoji: '❤️', label: 'heart love red like', category: 'Love' },
+  { emoji: '😂', label: 'laugh lol funny haha joy', category: 'Smileys' },
+  { emoji: '😮', label: 'wow surprised omg shocked', category: 'Smileys' },
+  { emoji: '😢', label: 'sad cry tear sorry', category: 'Smileys' },
+  { emoji: '🔥', label: 'fire lit hot amazing', category: 'Vibes' },
+  { emoji: '🎉', label: 'party celebrate congrats confetti', category: 'Celebrate' },
+  { emoji: '👏', label: 'clap bravo applause kudos', category: 'Gestures' },
+  { emoji: '🙏', label: 'please thanks pray grateful', category: 'Gestures' },
+  { emoji: '💯', label: '100 hundred perfect facts agree', category: 'Vibes' },
+  { emoji: '🤩', label: 'star struck excited wow', category: 'Smileys' },
+  { emoji: '🤔', label: 'think hmm question ponder', category: 'Smileys' },
+  { emoji: '🥂', label: 'cheers toast celebrate drink', category: 'Celebrate' },
+  { emoji: '💜', label: 'purple heart arvdoul love', category: 'Love' },
+  { emoji: '😍', label: 'heart eyes love adore', category: 'Love' },
+  { emoji: '🥰', label: 'smiling hearts warm affection', category: 'Love' },
+  { emoji: '😭', label: 'sob crying laughing emotional', category: 'Smileys' },
+  { emoji: '🤯', label: 'mind blown shocked crazy', category: 'Smileys' },
+  { emoji: '😎', label: 'cool sunglasses chill', category: 'Smileys' },
+  { emoji: '🙌', label: 'raised hands celebrate praise', category: 'Gestures' },
+  { emoji: '🤝', label: 'handshake deal agree respect', category: 'Gestures' },
+  { emoji: '🫶', label: 'heart hands love care', category: 'Gestures' },
+  { emoji: '🏆', label: 'trophy winner champion gold', category: 'Celebrate' },
+  { emoji: '✨', label: 'sparkles shine magic clean', category: 'Vibes' },
+  { emoji: '⚡', label: 'bolt energy fast lightning', category: 'Vibes' },
+  { emoji: '👑', label: 'crown king queen royalty', category: 'Celebrate' },
+  { emoji: '🚀', label: 'rocket launch moon fast', category: 'Vibes' },
+  { emoji: '👀', label: 'eyes looking watch see', category: 'Vibes' },
+];
+
+const REACTION_CATEGORIES = ['All', 'Smileys', 'Love', 'Celebrate', 'Gestures', 'Vibes'];
+
+function getRecentReactionStorageKey(uid) {
+  return `arvdoul:chat:recent_reactions:${uid || 'anon'}`;
+}
+
+function readRecentReactions(uid) {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(getRecentReactionStorageKey(uid));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((e) => typeof e === 'string' && e.length > 0).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistRecentReaction(uid, emoji) {
+  if (typeof window === 'undefined' || !window.localStorage || !emoji) return [];
+  try {
+    const existing = readRecentReactions(uid).filter((e) => e !== emoji);
+    const next = [emoji, ...existing].slice(0, 8);
+    window.localStorage.setItem(getRecentReactionStorageKey(uid), JSON.stringify(next));
+    return next;
+  } catch {
+    return [];
+  }
+}
 
 function toMillis(val) {
   return toEpochMs(val);
@@ -158,9 +219,14 @@ const MessageBubble = React.memo(
     isGroupEnd = true,
     highlightQuery = '',
     preferMenuBelow = false,
+    participantProfiles = null,
   }) => {
     const [showReactions, setShowReactions] = useState(false);
     const [showExtraEmojis, setShowExtraEmojis] = useState(false);
+    const [reactionSearch, setReactionSearch] = useState('');
+    const [reactionCategory, setReactionCategory] = useState('All');
+    const [recentReactions, setRecentReactions] = useState(() => readRecentReactions(currentUid));
+    const [showReactionDetails, setShowReactionDetails] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
     const [showQuickActions, setShowQuickActions] = useState(false);
     const [previewImage, setPreviewImage] = useState(null);
@@ -177,6 +243,33 @@ const MessageBubble = React.memo(
       () => buildWaveformBars(message?.id || message?.media?.url, 24),
       [message?.id, message?.media?.url]
     );
+
+    useEffect(() => {
+      if (!showReactions && !showReactionDetails) return undefined;
+      const handleKeyDown = (evt) => {
+        if (evt.key === 'Escape') {
+          setShowReactions(false);
+          setShowExtraEmojis(false);
+          setShowReactionDetails(false);
+        }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [showReactions, showReactionDetails]);
+
+    const filteredReactionCatalog = useMemo(() => {
+      const q = reactionSearch.trim().toLowerCase();
+      const catalogSet = new Set(REACTION_CATALOG.map((item) => item.emoji));
+      const extraFromConfig = ALL_REACTION_EMOJIS
+        .filter((e) => !catalogSet.has(e))
+        .map((e) => ({ emoji: e, label: e, category: 'Vibes' }));
+      const combined = [...REACTION_CATALOG, ...extraFromConfig];
+      return combined.filter((item) => {
+        if (reactionCategory !== 'All' && item.category !== reactionCategory) return false;
+        if (!q) return true;
+        return item.emoji === q || item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
+      });
+    }, [reactionSearch, reactionCategory]);
 
     const { blurEnabled } = useAdaptiveMaterial();
 
@@ -236,8 +329,11 @@ const MessageBubble = React.memo(
 
     const handleReaction = (emoji) => {
       onReaction?.(id, emoji);
+      const updated = persistRecentReaction(currentUid, emoji);
+      if (updated.length > 0) setRecentReactions(updated);
       setShowReactions(false);
       setShowExtraEmojis(false);
+      setReactionSearch('');
     };
 
     const handleTouchStart = (e) => {
@@ -1229,9 +1325,9 @@ const MessageBubble = React.memo(
             </div>
           </div>
 
-          {/* Reactions */}
+          {/* Reactions + Who Reacted Breakdown Trigger */}
           {reactions && Object.keys(reactions).length > 0 && (
-            <div className={cn('flex flex-wrap gap-1 px-1', isOwn ? 'justify-end' : 'justify-start')}>
+            <div className={cn('relative flex flex-wrap items-center gap-1 px-1', isOwn ? 'justify-end' : 'justify-start')}>
               {Object.entries(
                 Object.values(reactions).reduce((acc, emoji) => {
                   acc[emoji] = (acc[emoji] || 0) + 1;
@@ -1261,6 +1357,118 @@ const MessageBubble = React.memo(
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => setShowReactionDetails((prev) => !prev)}
+                aria-label="View who reacted"
+                title="View who reacted"
+                className={cn(
+                  'min-h-[28px] px-2 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1 border transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark
+                    ? 'bg-[#121B3A] text-slate-300 border-white/10 hover:border-purple-400/50 hover:text-white'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-purple-400 hover:text-slate-900'
+                )}
+              >
+                <Users className="w-3 h-3" aria-hidden="true" />
+                <span>{Object.keys(reactions).length}</span>
+              </button>
+
+              {showReactionDetails && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close reaction breakdown"
+                    className="fixed inset-0 z-40 cursor-default bg-black/20 sm:bg-transparent"
+                    onClick={() => setShowReactionDetails(false)}
+                  />
+                  <div
+                    role="dialog"
+                    aria-label="Message reactions breakdown"
+                    className={cn(
+                      'fixed inset-x-3 bottom-3 sm:absolute sm:inset-auto z-50 sm:w-64 rounded-2xl border shadow-2xl p-3 space-y-2',
+                      blurEnabled && 'backdrop-blur-2xl',
+                      preferMenuBelow ? 'sm:top-full sm:mt-2' : 'sm:bottom-full sm:mb-2',
+                      isOwn ? 'sm:right-0' : 'sm:left-0',
+                      isDark
+                        ? (blurEnabled ? 'bg-[#080F2E]/95 border-white/15 text-slate-100' : 'bg-[#080F2E] border-white/15 text-slate-100')
+                        : (blurEnabled ? 'bg-white/95 border-slate-200 text-slate-900' : 'bg-white border-slate-200 text-slate-900')
+                    )}
+                  >
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/60 dark:border-white/10">
+                      <span className="text-xs font-bold">
+                        Reactions · {Object.keys(reactions).length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowReactionDetails(false)}
+                        aria-label="Close reaction details"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-black/10 dark:hover:bg-white/10"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="max-h-52 overflow-y-auto space-y-1">
+                      {Object.entries(reactions).map(([reactorUid, emoji]) => {
+                        const isMe = Boolean(currentUid && reactorUid === currentUid);
+                        const profile = participantProfiles?.[reactorUid] || null;
+                        const label = isMe
+                          ? 'You'
+                          : (profile?.displayName || profile?.username || (reactorUid === message?.senderId ? senderName : null) || 'Member');
+                        const initial = String(label || '?').trim().charAt(0).toUpperCase() || '?';
+                        return (
+                          <button
+                            key={`${reactorUid}_${emoji}`}
+                            type="button"
+                            onClick={() => {
+                              if (isMe) {
+                                handleReaction(emoji);
+                                setShowReactionDetails(false);
+                              }
+                            }}
+                            disabled={!isMe}
+                            className={cn(
+                              'w-full min-h-[40px] px-2 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors',
+                              isMe
+                                ? (isDark ? 'hover:bg-white/10 cursor-pointer' : 'hover:bg-slate-100 cursor-pointer')
+                                : 'cursor-default'
+                            )}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {profile?.photoURL ? (
+                                <img
+                                  src={profile.photoURL}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-6 h-6 rounded-full object-cover shrink-0"
+                                />
+                              ) : (
+                                <span
+                                  className={cn(
+                                    'w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0',
+                                    isDark ? 'bg-white/10 text-slate-200' : 'bg-slate-200 text-slate-700'
+                                  )}
+                                >
+                                  {initial}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold truncate">{label}</p>
+                                {isMe && (
+                                  <p className={cn('text-[10px]', isDark ? 'text-purple-300' : 'text-purple-600')}>
+                                    Tap to remove
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-base shrink-0">{emoji}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -1311,66 +1519,177 @@ const MessageBubble = React.memo(
             </div>
           )}
 
-          {/* Reactions Picker Popover */}
+          {/* Reactions Picker Popover / Viewport-Safe Reaction Drawer */}
           {showReactions && (
             <>
               <button
                 type="button"
                 aria-label="Close reactions picker"
-                className="fixed inset-0 z-40 cursor-default"
+                className="fixed inset-0 z-40 cursor-default bg-black/25 sm:bg-transparent"
                 onClick={() => {
                   setShowReactions(false);
                   setShowExtraEmojis(false);
+                  setReactionSearch('');
                 }}
               />
               <div
+                role="dialog"
+                aria-label="Choose a reaction"
                 className={cn(
-                  'absolute z-50 p-1.5 rounded-2xl shadow-2xl border',
+                  'fixed inset-x-3 bottom-3 sm:absolute sm:inset-auto z-50 rounded-2xl shadow-2xl border',
+                  showExtraEmojis ? 'sm:w-[320px] p-2.5' : 'sm:w-auto p-1.5',
                   blurEnabled && 'backdrop-blur-2xl',
-                  preferMenuBelow ? 'top-full mt-2' : 'bottom-full mb-2',
-                  isOwn ? 'right-0' : 'left-0',
+                  preferMenuBelow ? 'sm:top-full sm:mt-2' : 'sm:bottom-full sm:mb-2',
+                  isOwn ? 'sm:right-0' : 'sm:left-0',
                   isDark
-                    ? (blurEnabled ? 'bg-[#0B1230]/95 border-white/15' : 'bg-[#0B1230] border-white/15')
-                    : (blurEnabled ? 'bg-white/95 border-slate-200' : 'bg-white border-slate-200')
+                    ? (blurEnabled ? 'bg-[#080F2E]/95 border-white/15 text-slate-100' : 'bg-[#080F2E] border-white/15 text-slate-100')
+                    : (blurEnabled ? 'bg-white/95 border-slate-200 text-slate-900' : 'bg-white border-slate-200 text-slate-900')
                 )}
               >
-                <div className="flex items-center gap-1">
-                  {REACTION_EMOJIS.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      onClick={() => handleReaction(emoji)}
-                      aria-label={`React with ${emoji}`}
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-lg hover:scale-110 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between gap-1">
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {REACTION_EMOJIS.map((emoji) => {
+                      const isActive = Boolean(currentUid && reactions?.[currentUid] === emoji);
+                      return (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => handleReaction(emoji)}
+                          aria-label={`React with ${emoji}`}
+                          aria-pressed={isActive}
+                          className={cn(
+                            'w-10 h-10 rounded-xl flex items-center justify-center text-lg hover:scale-110 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple shrink-0',
+                            isActive && (isDark ? 'bg-purple-500/30 ring-1 ring-purple-400' : 'bg-purple-100 ring-1 ring-purple-500')
+                          )}
+                        >
+                          {emoji}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setShowExtraEmojis((v) => !v)}
-                    aria-label="More reactions"
+                    aria-label={showExtraEmojis ? 'Collapse reaction drawer' : 'More reactions'}
+                    aria-expanded={showExtraEmojis}
                     className={cn(
-                      'w-9 h-9 rounded-xl flex items-center justify-center transition-colors',
-                      isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                      'w-9 h-9 rounded-xl flex items-center justify-center transition-colors shrink-0',
+                      showExtraEmojis
+                        ? 'bg-purple-500/20 text-purple-400'
+                        : isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
                     )}
                   >
-                    <Plus className="w-4 h-4" />
+                    {showExtraEmojis ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   </button>
                 </div>
+
                 {showExtraEmojis && (
-                  <div className="flex items-center gap-1 pt-1 mt-1 border-t border-white/10">
-                    {EXTRA_REACTION_EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => handleReaction(emoji)}
-                        aria-label={`React with ${emoji}`}
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-base hover:scale-110 active:scale-95 transition-transform"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
+                  <div className={cn('pt-2 mt-2 border-t space-y-2', isDark ? 'border-white/10' : 'border-slate-200')}>
+                    <div className={cn(
+                      'flex items-center gap-2 px-2.5 py-1.5 rounded-xl border',
+                      isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'
+                    )}>
+                      <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={reactionSearch}
+                        onChange={(e) => setReactionSearch(e.target.value)}
+                        placeholder="Search reactions..."
+                        aria-label="Search reactions"
+                        className={cn(
+                          'w-full bg-transparent text-xs focus:outline-none',
+                          isDark ? 'text-white placeholder-slate-400' : 'text-slate-900 placeholder-slate-500'
+                        )}
+                      />
+                      {reactionSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setReactionSearch('')}
+                          aria-label="Clear reaction search"
+                          className="text-slate-400 hover:text-slate-200"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+
+                    {recentReactions.length > 0 && !reactionSearch.trim() && (
+                      <div className="space-y-1">
+                        <p className={cn('text-[10px] font-semibold uppercase tracking-wider px-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                          Recently used
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {recentReactions.map((emoji) => {
+                            const isActive = Boolean(currentUid && reactions?.[currentUid] === emoji);
+                            return (
+                              <button
+                                key={`recent-${emoji}`}
+                                type="button"
+                                onClick={() => handleReaction(emoji)}
+                                aria-label={`React with recent ${emoji}`}
+                                className={cn(
+                                  'w-9 h-9 rounded-xl flex items-center justify-center text-base hover:scale-110 active:scale-95 transition-transform',
+                                  isActive
+                                    ? (isDark ? 'bg-purple-500/30 ring-1 ring-purple-400' : 'bg-purple-100 ring-1 ring-purple-500')
+                                    : (isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200')
+                                )}
+                              >
+                                {emoji}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                      {REACTION_CATEGORIES.map((category) => (
+                        <button
+                          key={category}
+                          type="button"
+                          onClick={() => setReactionCategory(category)}
+                          className={cn(
+                            'px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors',
+                            reactionCategory === category
+                              ? 'text-white'
+                              : isDark
+                                ? 'bg-white/5 text-slate-300 hover:bg-white/10'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          )}
+                          style={reactionCategory === category ? { background: BRAND_GRADIENT } : undefined}
+                        >
+                          {category}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1 max-h-44 overflow-y-auto pr-0.5">
+                      {filteredReactionCatalog.map((item) => {
+                        const isActive = Boolean(currentUid && reactions?.[currentUid] === item.emoji);
+                        return (
+                          <button
+                            key={item.emoji}
+                            type="button"
+                            onClick={() => handleReaction(item.emoji)}
+                            aria-label={`React with ${item.emoji}`}
+                            aria-pressed={isActive}
+                            className={cn(
+                              'w-9 h-9 rounded-xl flex items-center justify-center text-lg hover:scale-110 active:scale-95 transition-transform',
+                              isActive
+                                ? (isDark ? 'bg-purple-500/30 ring-1 ring-purple-400' : 'bg-purple-100 ring-1 ring-purple-500')
+                                : (isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')
+                            )}
+                          >
+                            {item.emoji}
+                          </button>
+                        );
+                      })}
+                      {filteredReactionCatalog.length === 0 && (
+                        <p className={cn('col-span-7 text-center py-4 text-xs', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                          No matching reactions
+                        </p>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

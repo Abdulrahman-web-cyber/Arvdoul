@@ -3180,6 +3180,7 @@ export default function ChatScreen() {
               isGroupEnd={item.groupEnd}
               highlightQuery={showInlineSearch ? inlineSearchQuery.trim() : ''}
               preferMenuBelow={itemIdx < 3}
+              participantProfiles={participantProfiles}
               theme={isDark ? 'dark' : 'light'}
             />
             </div>

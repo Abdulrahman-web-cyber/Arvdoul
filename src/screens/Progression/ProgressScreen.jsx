@@ -7,13 +7,39 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { unknownNumber } from '../../lib/unknownNumber.js';
-import { levelSystemService, getCitizenTier, getPerksForLevel, LEVEL_PERKS, getPrestigeInfo, XP_RULES, getLevelInfo } from "../../services/levelSystemService";
+import {
+  levelSystemService,
+  CITIZEN_TIERS,
+  getCitizenTier,
+  getCreatorCapabilities,
+  getPerksForLevel,
+  LEVEL_PERKS,
+  getPrestigeInfo,
+  XP_RULES,
+  getLevelInfo,
+} from "../../services/levelSystemService";
 import { getMonetizationService } from "../../services/monetizationService.js";
 import { getUserService } from "../../services/userService.js";
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { CitizenTierIcon, PerkIcon } from '../../components/Shared/ProgressionIcons.jsx';
-import { Flame, ChevronRight, Lock, Coins, ShieldCheck, RefreshCw, Compass } from "lucide-react";
+import {
+  Flame,
+  ChevronRight,
+  Lock,
+  Coins,
+  ShieldCheck,
+  RefreshCw,
+  Compass,
+  CheckCircle2,
+  Award,
+  Crown,
+  Sparkles,
+  CalendarCheck,
+  Loader2,
+} from "lucide-react";
 import { toast } from 'sonner';
+
+const STREAK_MILESTONES = [7, 14, 30, 100];
 
 export default function ProgressScreen() {
   const navigate = useNavigate();
@@ -26,6 +52,8 @@ export default function ProgressScreen() {
   const currentUid = authProfile?.uid || user?.uid;
 
   const [refreshing, setRefreshing] = useState(false);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkedInToday, setCheckedInToday] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [levelInfo, setLevelInfo] = useState(null);
   const [liveProfile, setLiveProfile] = useState(null);
@@ -75,6 +103,12 @@ export default function ProgressScreen() {
       const rawDays = fetchedProfile?.activeDaysCount ?? fetchedProfile?.activeDays ?? levelData?.activeDaysCount;
       const hasDays = rawDays != null && Number.isFinite(Number(rawDays)) && Number(rawDays) >= 0;
       setActiveDaysCount(hasDays ? Number(rawDays) : null);
+
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const lastDay = fetchedProfile?.lastActiveDay || levelData?.lastActiveDay || null;
+      if (lastDay && String(lastDay).slice(0, 10) === todayKey) {
+        setCheckedInToday(true);
+      }
     } catch {
       setLoadError('Failed to load live progression data.');
       toast.error('Failed to load live progression data');
@@ -141,6 +175,27 @@ export default function ProgressScreen() {
     await loadProgression({ forceProfileRefresh: true });
   };
 
+  const handleDailyCheckIn = async () => {
+    if (!currentUid || checkingIn) return;
+    setCheckingIn(true);
+    try {
+      const res = await levelSystemService.recordActiveDay({ userId: currentUid });
+      if (res?.activeStreak != null) setActiveStreak(Number(res.activeStreak));
+      if (res?.activeDaysCount != null) setActiveDaysCount(Number(res.activeDaysCount));
+      setCheckedInToday(true);
+      if (res?.alreadyRecordedToday) {
+        toast.info('Today’s civic presence is already recorded.');
+      } else {
+        const gained = Number(res?.xpAwarded || XP_RULES.daily_login.xp);
+        toast.success(`Daily presence verified (+${gained} XP)`);
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Daily check-in service is currently unavailable.');
+    } finally {
+      setCheckingIn(false);
+    }
+  };
+
   const effectiveProfile = liveProfile || authProfile;
   const hasLevel = (levelInfo?.level != null && Number.isFinite(Number(levelInfo.level)))
     || (effectiveProfile?.level != null && Number.isFinite(Number(effectiveProfile.level)));
@@ -150,7 +205,22 @@ export default function ProgressScreen() {
   const coinsBalance = liveBalance !== undefined ? liveBalance : (effectiveProfile?.coins ?? null);
 
   const citizenTier = useMemo(() => (hasLevel ? getCitizenTier(level, activeDaysCount) : null), [hasLevel, level, activeDaysCount]);
+  const nextCitizenTier = useMemo(() => {
+    if (!hasLevel) return null;
+    return CITIZEN_TIERS.find((t) => (level ?? 0) < t.minLevel || (activeDaysCount ?? 0) < t.minDays) || null;
+  }, [hasLevel, level, activeDaysCount]);
   const prestige = useMemo(() => (hasLevel ? getPrestigeInfo(level) : null), [hasLevel, level]);
+  const creatorCaps = useMemo(() => (hasLevel ? getCreatorCapabilities(effectiveProfile) : null), [hasLevel, effectiveProfile]);
+
+  const nextStreakMilestone = useMemo(() => {
+    if (activeStreak == null) return STREAK_MILESTONES[0];
+    return STREAK_MILESTONES.find((m) => activeStreak < m) || STREAK_MILESTONES[STREAK_MILESTONES.length - 1];
+  }, [activeStreak]);
+
+  const streakProgressPct = useMemo(() => {
+    if (activeStreak == null) return null;
+    return Math.min(100, Math.round((activeStreak / nextStreakMilestone) * 100));
+  }, [activeStreak, nextStreakMilestone]);
 
   const unlockedPerks = useMemo(() => (hasLevel ? getPerksForLevel(level) : []), [hasLevel, level]);
   const upcomingPerks = useMemo(
@@ -177,7 +247,7 @@ export default function ProgressScreen() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={handleRefresh}
@@ -198,6 +268,26 @@ export default function ProgressScreen() {
             >
               <Compass className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Roadmap</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/titles')}
+              className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Titles</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/badges')}
+              className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Badges</span>
             </button>
             <button
               type="button"
@@ -232,7 +322,7 @@ export default function ProgressScreen() {
           </div>
         )}
 
-        {/* Section 1: Primary Progress Overview */}
+        {/* Section 1: Primary Progress Overview + Daily Presence Check-In */}
         <section
           aria-labelledby="progress-overview-heading"
           className={`p-6 rounded-3xl border transition-colors backdrop-blur-xl ${
@@ -326,7 +416,139 @@ export default function ProgressScreen() {
               <p className="text-xs text-slate-500 mt-0.5">Coins Balance</p>
             </div>
           </div>
+
+          {/* Daily Verified Presence Check-In & Streak Milestone */}
+          <div className={`mt-5 pt-5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isDark ? 'border-white/[0.08]' : 'border-slate-200'}`}>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold flex items-center gap-1.5">
+                  <CalendarCheck className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
+                  <span>Daily Presence &amp; Streak Milestone</span>
+                </span>
+                <span className={`tabular-nums font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                  {activeStreak != null ? `${activeStreak}/${nextStreakMilestone} days` : `—/${nextStreakMilestone} days`}
+                </span>
+              </div>
+              <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-white/[0.08]' : 'bg-slate-200'}`}>
+                <div
+                  className="h-full rounded-full transition-all duration-500 bg-emerald-500"
+                  style={{ width: `${streakProgressPct ?? 0}%` }}
+                />
+              </div>
+              <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Milestones at 7d, 14d, 30d &amp; 100d grant +{XP_RULES.streak_milestone.xp} bonus XP.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDailyCheckIn}
+              disabled={checkingIn || !currentUid}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:opacity-60 ${
+                checkedInToday
+                  ? isDark
+                    ? 'bg-emerald-500/15 border border-emerald-400/30 text-emerald-300'
+                    : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                  : 'text-white'
+              }`}
+              style={!checkedInToday ? { background: BRAND_GRADIENT } : undefined}
+            >
+              {checkingIn ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <span>Verifying...</span>
+                </>
+              ) : checkedInToday ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Checked In Today</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Record Daily Check-In (+{XP_RULES.daily_login.xp} XP)</span>
+                </>
+              )}
+            </button>
+          </div>
         </section>
+
+        {/* Section 1B: Digital Citizenship & Creator Capabilities Readiness */}
+        {hasLevel && (
+          <section aria-labelledby="citizenship-readiness-heading" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className={`p-5 rounded-2xl border space-y-3 ${isDark ? 'bg-[#080F2E]/80 border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-sm'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 id="citizenship-readiness-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Digital Citizenship Tier
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('/levels?tab=citizenship')}
+                  className={`text-xs font-semibold hover:underline cursor-pointer ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+                >
+                  View Tiers
+                </button>
+              </div>
+              <div className="flex items-start gap-3">
+                <div className={`p-2.5 rounded-xl border shrink-0 ${isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700'}`}>
+                  <CitizenTierIcon tier={citizenTier?.tier} className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-base font-bold">{citizenTier?.tier || '—'}</div>
+                  <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    {citizenTier?.description || 'Civic standing verified by server progression.'}
+                  </p>
+                </div>
+              </div>
+              {nextCitizenTier && (
+                <div className={`pt-2.5 border-t text-xs tabular-nums flex items-center justify-between gap-2 ${isDark ? 'border-white/[0.08] text-slate-300' : 'border-slate-100 text-slate-700'}`}>
+                  <span>Next: <strong>{nextCitizenTier.tier}</strong></span>
+                  <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>
+                    Lvl {nextCitizenTier.minLevel} · {nextCitizenTier.minDays}d active
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className={`p-5 rounded-2xl border space-y-3 ${isDark ? 'bg-[#080F2E]/80 border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-sm'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Creator Capabilities
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('/creator-payouts')}
+                  className={`text-xs font-semibold hover:underline cursor-pointer ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+                >
+                  Payout Studio
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {[
+                  { label: 'Live Streaming', ok: Boolean(creatorCaps?.canStreamLive) },
+                  { label: 'Gifts & Tips', ok: Boolean(creatorCaps?.canReceiveTips) },
+                  { label: 'Creator Shop', ok: Boolean(creatorCaps?.canCreateShop) },
+                  { label: 'Cash Payouts', ok: Boolean(creatorCaps?.canWithdraw) },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-1.5 ${
+                      item.ok
+                        ? isDark
+                          ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-300'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : isDark
+                          ? 'bg-white/[0.02] border-white/[0.08] text-slate-400'
+                          : 'bg-slate-50 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    <span className="truncate font-medium">{item.label}</span>
+                    {item.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> : <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Section 2: Next Milestones */}
         <section aria-labelledby="milestones-heading" className="space-y-3">

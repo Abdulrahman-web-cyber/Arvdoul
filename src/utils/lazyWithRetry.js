@@ -35,13 +35,18 @@ export async function purgeServiceWorkerState() {
   }
 }
 
+function isViteDevRuntime() {
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') return false;
+  return typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV);
+}
+
 /**
  * `React.lazy` with bounded retries and a one-shot reload for stale-chunk
  * failures. A deploy replaces hashed assets while an old tab is open; the old
  * index keeps requesting a chunk the CDN no longer serves. Reloading once picks
  * up the new index instead of crashing the whole application.
  */
-export function lazyWithRetry(loader, chunkKey) {
+export function lazyWithRetry(loader, chunkKey, devModulePath = null) {
   return lazy(async () => {
     let lastErr;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
@@ -52,6 +57,19 @@ export function lazyWithRetry(loader, chunkKey) {
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
         if (offline || !isDynamicImportError(err) || attempt === RETRY_DELAYS_MS.length) break;
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+        // Chromium negatively caches failed bare ESM URLs in Vite dev; retry with a cache-buster.
+        if (
+          isViteDevRuntime() &&
+          typeof window !== 'undefined' &&
+          typeof devModulePath === 'string' &&
+          devModulePath.startsWith('/src/')
+        ) {
+          try {
+            return await import(/* @vite-ignore */ `${devModulePath}?retry=${Date.now()}`);
+          } catch (retryErr) {
+            lastErr = retryErr;
+          }
+        }
       }
     }
 

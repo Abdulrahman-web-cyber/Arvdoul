@@ -38,6 +38,44 @@ import {
   handleTrackAdConversion,
   handleUpdateAdCampaign,
 } from '../_shared/commerceHandlers.ts';
+import {
+  COIN_PACKAGES_BY_ID,
+  SUBSCRIPTION_GRACE_PERIOD_MS,
+  SUBSCRIPTION_TIERS,
+  computeAllocationEligibleNetMinor,
+  computeCashEconomics,
+  creditPurchasedCoinPackage,
+  handleAdminListCreatorPayouts,
+  handleApproveCreatorPayout,
+  handleCancelSubscription,
+  handleChangeSubscriptionTier,
+  handleConfirmCoinPurchaseIntent,
+  handleCreateAffiliateLink,
+  handleCreatePayoutAccount,
+  handleCreatePromoCode,
+  handleCreateSubscription,
+  handleFundAdAccount,
+  handleGetAd,
+  handleGetCreatorCashBalance,
+  handleGetCreatorEarningsLedger,
+  handleGetCreatorPayouts,
+  handleGetPayoutSettings,
+  handleGetSponsoredSearchResult,
+  handleGetSubscriptionStatus,
+  handleGetUserBillingHistory,
+  handleListCreatorAffiliateAssets,
+  handlePayPerView,
+  handlePurchaseCoins,
+  handlePurchaseMarketplaceItem,
+  handleRecordAdImpression,
+  handleRejectCreatorPayout,
+  handleReportAd,
+  handleRequestCreatorPayout,
+  handleSendSparkTip,
+  handleTrackAffiliateConversion,
+  handleUpdateCreatorTaxProfile,
+  handleWatchAd,
+} from '../_shared/stripeAndMonetization.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
 import {
   GatewayHttpError,
@@ -139,8 +177,10 @@ Deno.serve(async (req: Request) => {
       }
       const obj = evt.data?.object || {};
       const metadata = (obj.metadata as Record<string, unknown>) || {};
-      const firebaseUid = typeof metadata.firebaseUid === 'string' ? metadata.firebaseUid : null;
-      const amountMinor = Number(obj.amount_received || obj.amount || 0);
+      const firebaseUid = typeof metadata.firebaseUid === 'string'
+        ? metadata.firebaseUid
+        : (typeof metadata.userId === 'string' ? metadata.userId : null);
+      const amountMinor = Number(obj.amount_received || obj.amount_paid || obj.amount || 0);
       const currency = String(obj.currency || 'usd').toUpperCase();
 
       const { error: insertErr } = await supabase.from('payment_events').upsert(
@@ -162,30 +202,53 @@ Deno.serve(async (req: Request) => {
       }
 
       if (eventType === 'payment_intent.succeeded' && firebaseUid && amountMinor > 0) {
-        const coinsToCredit = Math.max(0, Math.floor(Number(metadata.coins || 0)));
-        if (coinsToCredit > 0) {
-          const { error: ledgerErr } = await supabase.rpc('arvdoul_apply_ledger_entry', {
-            p_idempotency_key: `stripe_pi_${eventId}`,
-            p_entry_type: 'coin_purchase',
-            p_currency: 'COIN',
-            p_debit_uid: 'provider:stripe',
-            p_credit_uid: firebaseUid,
-            p_amount_minor: coinsToCredit,
-            p_actor_uid: firebaseUid,
-            p_reference_type: 'stripe_payment_intent',
-            p_reference_id: String(obj.id || eventId),
-            p_provider: 'stripe',
-            p_provider_event_id: eventId,
-            p_metadata: { amountMinor, currency },
-          });
-          if (ledgerErr) {
-            await supabase
-              .from('payment_events')
-              .update({ status: 'failed', last_error: ledgerErr.message.slice(0, 300) })
-              .eq('provider', 'stripe')
-              .eq('provider_event_id', eventId);
-            throw new GatewayHttpError(500, 'functions/internal', ledgerErr.message);
+        const pkgId = typeof metadata.packageId === 'string' ? metadata.packageId : '';
+        const pkg = COIN_PACKAGES_BY_ID[pkgId];
+        const coinsToCredit = pkg ? pkg.coins : Math.max(0, Math.floor(Number(metadata.coins || 0)));
+        if (metadata.type === 'ad_account_deposit') {
+          const piId = String(obj.id || eventId);
+          const { data: existingDep } = await supabase
+            .from('ad_billing_ledger')
+            .select('id')
+            .eq('stripe_payment_intent_id', piId)
+            .maybeSingle();
+          if (!existingDep) {
+            let { data: acc } = await supabase.from('ad_accounts').select('*').eq('owner_uid', firebaseUid).maybeSingle();
+            if (!acc) {
+              const { data: inserted } = await supabase
+                .from('ad_accounts')
+                .insert({ owner_uid: firebaseUid, currency: 'USD_CENTS', verification_status: 'verified' })
+                .select('*')
+                .single();
+              acc = inserted;
+            }
+            if (acc) {
+              const nextBal = Number(acc.balance_minor || 0) + Math.round(amountMinor);
+              await supabase.from('ad_accounts').update({ balance_minor: nextBal, updated_at: new Date().toISOString() }).eq('id', acc.id);
+              await supabase.from('ad_billing_ledger').insert({
+                ad_account_id: acc.id,
+                entry_type: 'deposit',
+                amount_minor: Math.round(amountMinor),
+                currency: 'USD_CENTS',
+                stripe_payment_intent_id: piId,
+                status: 'settled',
+                metadata: { webhookEventId: eventId, balanceAfterCents: nextBal },
+              });
+            }
           }
+        } else if (coinsToCredit > 0) {
+          const key = typeof metadata.idempotencyKey === 'string' && metadata.idempotencyKey
+            ? `coin_purchase:${metadata.idempotencyKey}`
+            : `stripe_pi_${eventId}`;
+          await creditPurchasedCoinPackage(supabase, {
+            uid: firebaseUid,
+            packageId: pkgId || 'stripe_pkg',
+            coins: coinsToCredit,
+            grossUsdCents: Math.round(amountMinor),
+            paymentIntentId: String(obj.id || eventId),
+            idempotencyKey: key,
+            sourceType: 'coin_purchase',
+          });
           await dispatchAuthoritativeNotification(supabase, {
             recipientId: firebaseUid,
             type: 'payment_received',
@@ -196,6 +259,95 @@ Deno.serve(async (req: Request) => {
             idempotencyKey: `stripe_notif_${eventId}`,
           }).catch(() => null);
         }
+      } else if (eventType === 'invoice.payment_succeeded') {
+        const subId = typeof obj.subscription === 'string' ? obj.subscription : null;
+        const invoiceId = String(obj.id || eventId);
+        if (subId && amountMinor > 0) {
+          const { data: subRow } = await supabase
+            .from('user_subscriptions')
+            .select('*')
+            .eq('stripe_subscription_id', subId)
+            .maybeSingle();
+          const tierCfg = subRow?.tier ? SUBSCRIPTION_TIERS[String(subRow.tier)] : null;
+          if (subRow && tierCfg && String(obj.billing_reason || '') !== 'subscription_create') {
+            await creditPurchasedCoinPackage(supabase, {
+              uid: subRow.firebase_uid,
+              packageId: `sub_${subRow.tier}`,
+              coins: tierCfg.coinsPerMonth,
+              grossUsdCents: Math.round(amountMinor),
+              paymentIntentId: invoiceId,
+              invoiceId,
+              idempotencyKey: `sub_grant_inv_${invoiceId}`,
+              sourceType: 'subscription_grant',
+            });
+            const eligibleNet = computeAllocationEligibleNetMinor(Math.round(amountMinor));
+            const subEcon = computeCashEconomics({ grossUsdCents: Math.round(amountMinor), coinsLiabilityCents: eligibleNet });
+            await supabase.from('platform_revenue_entries').upsert({
+              idempotency_key: `sub_inv_${invoiceId}`,
+              entry_type: 'subscription_invoice',
+              accounting_category: 'recognized_subscription_margin',
+              firebase_uid: subRow.firebase_uid,
+              reference_type: 'stripe_invoice',
+              reference_id: invoiceId,
+              currency: 'USD',
+              gross_minor: Math.round(amountMinor),
+              stripe_fee_minor: subEcon.stripeFeeCents,
+              reserve_minor: subEcon.reserveCents,
+              coin_liability_minor: eligibleNet,
+              net_revenue_minor: subEcon.netRevenueCents,
+              net_profit_minor: subEcon.netProfitCents,
+              margin_bps: subEcon.marginBps,
+              metadata: { tier: subRow.tier, subscriptionId: subId, billingReason: obj.billing_reason || 'subscription_cycle' },
+            }, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+          }
+          if (subRow) {
+            await supabase.from('user_subscriptions').update({
+              status: 'active',
+              latest_invoice_id: invoiceId,
+              grace_period_ends_at: null,
+              updated_at: new Date().toISOString(),
+            }).eq('firebase_uid', subRow.firebase_uid);
+          }
+        }
+      } else if (eventType === 'invoice.payment_failed') {
+        const subId = typeof obj.subscription === 'string' ? obj.subscription : null;
+        if (subId) {
+          const graceEnds = new Date(Date.now() + SUBSCRIPTION_GRACE_PERIOD_MS).toISOString();
+          await supabase.from('user_subscriptions').update({
+            status: 'past_due',
+            last_payment_failed_at: new Date().toISOString(),
+            last_failed_invoice: String(obj.id || eventId),
+            grace_period_ends_at: graceEnds,
+            updated_at: new Date().toISOString(),
+          }).eq('stripe_subscription_id', subId);
+        }
+      } else if (eventType === 'customer.subscription.deleted' || eventType === 'customer.subscription.updated') {
+        const subId = String(obj.id || '');
+        if (subId) {
+          const nextStatus = eventType === 'customer.subscription.deleted' ? 'canceled' : String(obj.status || 'active');
+          await supabase.from('user_subscriptions').update({
+            status: nextStatus,
+            cancel_at_period_end: Boolean(obj.cancel_at_period_end),
+            current_period_end: obj.current_period_end ? new Date(Number(obj.current_period_end) * 1000).toISOString() : undefined,
+            updated_at: new Date().toISOString(),
+          }).eq('stripe_subscription_id', subId);
+        }
+      } else if (eventType === 'account.updated') {
+        const acctId = String(obj.id || '');
+        if (acctId) {
+          const payoutsEnabled = Boolean(obj.payouts_enabled);
+          const chargesEnabled = Boolean(obj.charges_enabled);
+          const detailsSubmitted = Boolean(obj.details_submitted);
+          await supabase.from('payout_settings').update({
+            payouts_enabled: payoutsEnabled,
+            charges_enabled: chargesEnabled,
+            details_submitted: detailsSubmitted,
+            status: payoutsEnabled ? 'ready' : (detailsSubmitted ? 'onboarding' : 'restricted'),
+            updated_at: new Date().toISOString(),
+          }).eq('stripe_account_id', acctId);
+        }
+      } else if (eventType === 'charge.dispute.created' && firebaseUid) {
+        await supabase.from('wallet_balances').update({ payout_hold: true, updated_at: new Date().toISOString() }).eq('firebase_uid', firebaseUid);
       }
 
       await supabase
@@ -215,27 +367,47 @@ Deno.serve(async (req: Request) => {
     const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
 
     // ------------------------------------------------------------------
-    // Payments fail closed when provider secrets are absent
+    // Disabled legacy coin-inflation / cash-arbitrage RPCs (parity with monetization.js)
     // ------------------------------------------------------------------
-    if (rpc === 'purchaseCoins' || rpc === 'confirmCoinPurchaseIntent' || rpc === 'fundAdAccount') {
-      if (!stripeSecretConfigured) {
-        throw new GatewayHttpError(
-          503,
-          'functions/failed-precondition',
-          'Live payments are disabled until Stripe provider credentials and webhooks are configured.',
-        );
-      }
-      throw new GatewayHttpError(
-        503,
-        'functions/unimplemented',
-        'Payment settlement requires verified webhook confirmation from the payment provider.',
-      );
+    if (rpc === 'addCoins') {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Free coin rewards are disabled. Coins are available only through a verified purchase.');
+    }
+    if (rpc === 'transferCoins') {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Coin transfers are disabled. Send a gift/tip to support a creator.');
+    }
+    if (rpc === 'requestWithdrawal') {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Coin withdrawals are disabled. Creator payouts are requested from your cash earnings balance.');
     }
 
     // ------------------------------------------------------------------
-    // Atomic coin transfers, gifts, tips, boosts
+    // Stripe PaymentIntents & Subscriptions
     // ------------------------------------------------------------------
-    if (rpc === 'transferCoins' || rpc === 'sendGift') {
+    if (rpc === 'purchaseCoins') {
+      return jsonResponse(await handlePurchaseCoins(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'confirmCoinPurchaseIntent') {
+      return jsonResponse(await handleConfirmCoinPurchaseIntent(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'fundAdAccount') {
+      return jsonResponse(await handleFundAdAccount(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'getSubscriptionStatus') {
+      return jsonResponse(await handleGetSubscriptionStatus(supabase, caller), 200, req);
+    }
+    if (rpc === 'createSubscription') {
+      return jsonResponse(await handleCreateSubscription(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'changeSubscriptionTier') {
+      return jsonResponse(await handleChangeSubscriptionTier(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'cancelSubscription') {
+      return jsonResponse(await handleCancelSubscription(supabase, caller, body), 200, req);
+    }
+
+    // ------------------------------------------------------------------
+    // Gifts, Tips, Boosts, PPV & Marketplace
+    // ------------------------------------------------------------------
+    if (rpc === 'sendGift') {
       await enforceRateLimit(supabase, `wallet_tx:${caller.uid}`, 20, 60);
       const recipientUid = String(body.recipientId || body.toUserId || '').trim();
       const amount = Math.floor(Number(body.amount || body.coinCost || 0));
@@ -251,7 +423,7 @@ Deno.serve(async (req: Request) => {
       }
       const { data, error } = await supabase.rpc('arvdoul_apply_ledger_entry', {
         p_idempotency_key: idempotencyKey,
-        p_entry_type: rpc === 'sendGift' ? 'gift' : 'coin_transfer',
+        p_entry_type: 'gift',
         p_currency: 'COIN',
         p_debit_uid: caller.uid,
         p_credit_uid: recipientUid,
@@ -273,8 +445,8 @@ Deno.serve(async (req: Request) => {
       if (row?.applied) {
         await dispatchAuthoritativeNotification(supabase, {
           recipientId: recipientUid,
-          type: rpc === 'sendGift' ? 'gift_received' : 'coins_earned',
-          title: rpc === 'sendGift' ? 'You received a gift' : 'Coins received',
+          type: 'gift_received',
+          title: 'You received a gift',
           message: `You received ${amount.toLocaleString()} coins.`,
           senderId: caller.uid,
           actionUrl: '/coins',
@@ -308,18 +480,83 @@ Deno.serve(async (req: Request) => {
     if (rpc === 'boostPost') {
       return jsonResponse(await handleBoostPost(supabase, caller, body), 200, req);
     }
-
-    if (rpc === 'getCreatorCashBalance') {
-      const { data } = await supabase
-        .from('wallet_balances')
-        .select('currency, available_minor, pending_minor, lifetime_earned_minor, lifetime_spent_minor, payout_hold')
-        .eq('firebase_uid', caller.uid);
-      return jsonResponse({ success: true, balances: data || [] }, 200, req);
+    if (rpc === 'payPerView') {
+      return jsonResponse(await handlePayPerView(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'sendTip') {
+      return jsonResponse(await handleSendSparkTip(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'purchaseMarketplaceItem') {
+      return jsonResponse(await handlePurchaseMarketplaceItem(supabase, caller, body), 200, req);
     }
 
     // ------------------------------------------------------------------
-    // Internal Advertising Center (distinct from Google AdSense)
+    // Creator Cash Balance, Payouts, Tax Profiles, Billing History & Affiliates
     // ------------------------------------------------------------------
+    if (rpc === 'getCreatorCashBalance') {
+      return jsonResponse(await handleGetCreatorCashBalance(supabase, caller), 200, req);
+    }
+    if (rpc === 'getPayoutSettings') {
+      return jsonResponse(await handleGetPayoutSettings(supabase, caller), 200, req);
+    }
+    if (rpc === 'createPayoutAccount') {
+      return jsonResponse(await handleCreatePayoutAccount(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'requestCreatorPayout') {
+      return jsonResponse(await handleRequestCreatorPayout(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'getCreatorPayouts') {
+      return jsonResponse(await handleGetCreatorPayouts(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminListCreatorPayouts') {
+      return jsonResponse(await handleAdminListCreatorPayouts(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'approveCreatorPayout') {
+      return jsonResponse(await handleApproveCreatorPayout(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'rejectCreatorPayout') {
+      return jsonResponse(await handleRejectCreatorPayout(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'updateCreatorTaxProfile') {
+      return jsonResponse(await handleUpdateCreatorTaxProfile(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'getCreatorEarningsLedger') {
+      return jsonResponse(await handleGetCreatorEarningsLedger(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'getUserBillingHistory') {
+      return jsonResponse(await handleGetUserBillingHistory(supabase, caller), 200, req);
+    }
+    if (rpc === 'createAffiliateLink') {
+      return jsonResponse(await handleCreateAffiliateLink(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'createPromoCode') {
+      return jsonResponse(await handleCreatePromoCode(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'listCreatorAffiliateAssets') {
+      return jsonResponse(await handleListCreatorAffiliateAssets(supabase, caller), 200, req);
+    }
+    if (rpc === 'trackAffiliateConversion') {
+      return jsonResponse(await handleTrackAffiliateConversion(supabase, caller, body), 200, req);
+    }
+
+    // ------------------------------------------------------------------
+    // Internal Advertising Center & Non-Coin Watch/Impression/Report Endpoints
+    // ------------------------------------------------------------------
+    if (rpc === 'getAd') {
+      return jsonResponse(await handleGetAd(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'watchAd') {
+      return jsonResponse(await handleWatchAd(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'recordAdImpression') {
+      return jsonResponse(await handleRecordAdImpression(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'reportAd') {
+      return jsonResponse(await handleReportAd(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'getSponsoredSearchResult') {
+      return jsonResponse(await handleGetSponsoredSearchResult(supabase, caller, body), 200, req);
+    }
     if (rpc === 'getOrCreateAdAccount') {
       return jsonResponse(await handleGetOrCreateAdAccount(supabase, caller, body), 200, req);
     }
@@ -376,17 +613,26 @@ Deno.serve(async (req: Request) => {
       if (!(await checkIsAdminCaller(caller))) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
       }
-      const [{ count: ledgerCount }, { count: paymentEventCount }, { count: activeCampaignCount }] = await Promise.all([
+      const [{ count: ledgerCount }, { count: paymentEventCount }, { count: activeCampaignCount }, { data: revRows }] = await Promise.all([
         supabase.from('financial_ledger').select('id', { count: 'exact', head: true }),
         supabase.from('payment_events').select('id', { count: 'exact', head: true }),
         supabase.from('ad_campaigns').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+        supabase.from('platform_revenue_entries').select('gross_minor, net_profit_minor').limit(500),
       ]);
+      let totalGrossMinor = 0;
+      let totalNetProfitMinor = 0;
+      for (const r of revRows || []) {
+        totalGrossMinor += Number(r.gross_minor || 0);
+        totalNetProfitMinor += Number(r.net_profit_minor || 0);
+      }
       return jsonResponse({
         success: true,
         report: {
           ledgerEntries: ledgerCount ?? 0,
           paymentEvents: paymentEventCount ?? 0,
           activeInternalCampaigns: activeCampaignCount ?? 0,
+          totalGrossMinor,
+          totalNetProfitMinor,
           stripeConfigured: stripeSecretConfigured,
           webhookConfigured: Boolean(stripeWebhookSecret),
           generatedAt: new Date().toISOString(),

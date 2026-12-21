@@ -51,6 +51,40 @@ function formatClock(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+const DEFAULT_RECENT_EMOJIS = ['❤️', '😂', '🔥', '👍', '🙌', '🎉', '✨', '💜'];
+
+function getRecentEmojiStorageKey(uid) {
+  return `arvdoul:chat:recent_emojis:${uid || 'anon'}`;
+}
+
+function readRecentEmojis(uid) {
+  if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_RECENT_EMOJIS;
+  try {
+    const raw = window.localStorage.getItem(getRecentEmojiStorageKey(uid));
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.filter((e) => typeof e === 'string' && e.length > 0).slice(0, 8);
+    }
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_RECENT_EMOJIS;
+}
+
+function recordRecentEmoji(uid, emoji) {
+  if (!emoji) return DEFAULT_RECENT_EMOJIS;
+  const current = readRecentEmojis(uid).filter((item) => item !== emoji);
+  const next = [emoji, ...current].slice(0, 8);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(getRecentEmojiStorageKey(uid), JSON.stringify(next));
+    }
+  } catch {
+    /* ignore */
+  }
+  return next;
+}
+
 const PREVIEW_WAVEFORM_BARS = [34, 58, 42, 78, 64, 92, 48, 70, 84, 52, 66, 90, 44, 72, 60, 86, 50, 74, 46, 68, 82, 54, 62, 38];
 
 const MessageInput = React.memo(
@@ -108,6 +142,8 @@ const MessageInput = React.memo(
     const [showAiBar, setShowAiBar] = useState(false);
     const [aiAssistBusy, setAiAssistBusy] = useState(false);
     const [aiSuggestedReplies, setAiSuggestedReplies] = useState([]);
+    const [keepEmojiOpen, setKeepEmojiOpen] = useState(true);
+    const [recentEmojis, setRecentEmojis] = useState(() => readRecentEmojis(uid));
     const isTouchDevice = useMemo(() => {
       if (typeof window === 'undefined') return false;
       const coarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
@@ -160,6 +196,51 @@ const MessageInput = React.memo(
     const previewAudioRef = useRef(null);
 
     const isDark = theme === 'dark';
+
+    useEffect(() => {
+      setRecentEmojis(readRecentEmojis(uid));
+    }, [uid]);
+
+    useEffect(() => {
+      if (!showEmoji) return undefined;
+      const onKeyDown = (evt) => {
+        if (evt.key === 'Escape') {
+          setShowEmoji(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [showEmoji]);
+
+    const insertEmojiAtCursor = (emoji) => {
+      if (!emoji) return;
+      const inputEl = textInputRef.current;
+      const start = typeof inputEl?.selectionStart === 'number' ? inputEl.selectionStart : text.length;
+      const end = typeof inputEl?.selectionEnd === 'number' ? inputEl.selectionEnd : text.length;
+      const nextRaw = `${text.slice(0, start)}${emoji}${text.slice(end)}`;
+      const next = nextRaw.slice(0, MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH);
+      setText(next);
+      setRecentEmojis(recordRecentEmoji(uid, emoji));
+      if (!editingMessage && uid && conversationId) {
+        saveScopedDraft(uid, conversationId, { text: next, replyTo });
+      }
+      if (!keepEmojiOpen) {
+        setShowEmoji(false);
+      }
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          try {
+            const el = textInputRef.current;
+            if (!el) return;
+            const caretPos = Math.min(next.length, start + emoji.length);
+            if (!isTouchDevice) el.focus();
+            el.setSelectionRange?.(caretPos, caretPos);
+          } catch {
+            /* noop */
+          }
+        });
+      }
+    };
 
     const clearRecordedVoice = () => {
       if (previewAudioRef.current) {
@@ -1773,19 +1854,79 @@ const MessageInput = React.memo(
         )}
 
         {showEmoji && (
-          <div className={cn('max-h-72 overflow-y-auto rounded-2xl border shadow-xl', isDark ? 'border-white/10 bg-[#090F2D]' : 'border-slate-200 bg-white')}>
-            <Suspense fallback={<div className="h-72" aria-hidden="true" />}>
-            <EmojiPicker
-              theme={isDark ? 'dark' : 'light'}
-              onEmojiClick={(e) => {
-                const next = (text + e.emoji).slice(0, MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH);
-                setText(next);
-                if (!editingMessage && uid && conversationId) {
-                  saveScopedDraft(uid, conversationId, { text: next, replyTo });
-                }
-                setShowEmoji(false);
-              }}
-            />
+          <div
+            role="dialog"
+            aria-label="Emoji drawer"
+            className={cn(
+              'mb-1 w-[min(370px,calc(100vw-24px))] rounded-2xl border shadow-2xl overflow-hidden',
+              blurEnabled && 'backdrop-blur-2xl',
+              isDark ? 'border-white/15 bg-[#080F2E]/95' : 'border-slate-200 bg-white/95'
+            )}
+          >
+            <div className={cn('flex items-center justify-between gap-2 px-3 py-2 border-b', isDark ? 'border-white/10' : 'border-slate-200')}>
+              <span className={cn('text-xs font-bold', isDark ? 'text-slate-100' : 'text-slate-800')}>
+                Emojis
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setKeepEmojiOpen((prev) => !prev)}
+                  aria-pressed={keepEmojiOpen}
+                  className={cn(
+                    'min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    keepEmojiOpen
+                      ? 'text-white'
+                      : isDark
+                        ? 'bg-white/10 text-slate-300 hover:bg-white/15'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  )}
+                  style={keepEmojiOpen ? { background: BRAND_GRADIENT } : undefined}
+                >
+                  Keep open
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEmoji(false)}
+                  aria-label="Close emoji drawer"
+                  className={cn(
+                    'w-7 h-7 rounded-lg flex items-center justify-center transition-colors',
+                    isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                  )}
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {recentEmojis.length > 0 && (
+              <div className={cn('px-2.5 py-2 border-b', isDark ? 'border-white/10 bg-white/[0.02]' : 'border-slate-100 bg-slate-50/70')}>
+                <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar">
+                  {recentEmojis.map((emoji) => (
+                    <button
+                      key={`recent-input-${emoji}`}
+                      type="button"
+                      onClick={() => insertEmojiAtCursor(emoji)}
+                      aria-label={`Insert ${emoji}`}
+                      className={cn(
+                        'w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0 hover:scale-110 active:scale-95 transition-transform',
+                        isDark ? 'hover:bg-white/10' : 'hover:bg-slate-200/70'
+                      )}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <Suspense fallback={<div className="h-[340px]" aria-hidden="true" />}>
+              <EmojiPicker
+                theme={isDark ? 'dark' : 'light'}
+                width="100%"
+                height={340}
+                lazyLoadEmojis
+                onEmojiClick={(e) => insertEmojiAtCursor(e?.emoji)}
+              />
             </Suspense>
           </div>
         )}

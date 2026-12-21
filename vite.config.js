@@ -131,7 +131,21 @@ export default defineConfig({
     allowedHosts: true,
     open: false,
     hmr: false,
-    ws: false
+    ws: false,
+    warmup: {
+      clientFiles: [
+        './src/layouts/MainLayout.jsx',
+        './src/screens/HomeScreen.jsx',
+        './src/screens/VideosScreen.jsx',
+        './src/screens/MessagingScreen.jsx',
+        './src/screens/ChatScreen.jsx',
+        './src/screens/NotificationsScreen.jsx',
+        './src/screens/Profile/ProfileMyScreen.jsx',
+        './src/screens/ExploreScreen.jsx',
+        './src/screens/SearchScreen.jsx',
+        './src/screens/CoinsScreen.jsx',
+      ],
+    },
   },
   preview: {
     host: '0.0.0.0',

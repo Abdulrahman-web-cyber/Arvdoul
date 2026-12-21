@@ -141,19 +141,12 @@ export default function CoinsScreen() {
     }
     try {
       const svc = await getMonSvc();
-      const [bal, billingRes] = await Promise.all([
-        svc.getBalance(targetUid),
-        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY).catch((err) => {
-          logger.warn('[Coins] billing history unavailable', { error: err?.message });
-          return null;
-        }),
-      ]);
+      const bal = await svc.getBalance(targetUid);
       if (!mountedRef.current || seq !== balanceSeqRef.current) return;
       // An unknown balance stays null (renders —); coercing it to 0 would
       // claim an empty wallet the read never confirmed.
       const value = typeof bal === 'number' ? bal : (bal?.coins ?? bal?.balance ?? null);
       setBalance(value === null ? null : Number(value));
-      setBillingHistory(billingRes?.success ? billingRes : null);
     } catch (err) {
       if (mountedRef.current && seq === balanceSeqRef.current) {
         toast.error('Could not load your coin balance.');
@@ -164,6 +157,22 @@ export default function CoinsScreen() {
       }
     }
   }, [user?.uid, getMonSvc]);
+
+  const loadBillingHistory = useCallback(async () => {
+    const targetUid = user?.uid || null;
+    if (!targetUid) {
+      setBillingHistory(null);
+      return;
+    }
+    try {
+      const billingRes = await callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY);
+      if (mountedRef.current) {
+        setBillingHistory(billingRes?.success ? billingRes : null);
+      }
+    } catch (err) {
+      logger.warn('[Coins] billing history unavailable', { error: err?.message });
+    }
+  }, [user?.uid]);
 
   const loadTransactions = useCallback(async () => {
     const seq = ++txSeqRef.current;
@@ -218,6 +227,7 @@ export default function CoinsScreen() {
   }, [user?.uid, getMonSvc, transactionsCursor, transactionsLoadingMore]);
 
   useEffect(() => { loadBalance(); }, [loadBalance]);
+  useEffect(() => { loadBillingHistory(); }, [loadBillingHistory]);
   useEffect(() => { loadTransactions(); }, [loadTransactions]);
   useEffect(() => {
     if (!user?.uid) return undefined;
@@ -225,12 +235,13 @@ export default function CoinsScreen() {
       if (evt?.detail?.source === 'coins_screen') return;
       if (!evt?.detail?.userId || evt.detail.userId === user.uid) {
         loadBalance();
+        loadBillingHistory();
         loadTransactions();
       }
     };
     window.addEventListener('arvdoul:balance_updated', onBalanceUpdated);
     return () => window.removeEventListener('arvdoul:balance_updated', onBalanceUpdated);
-  }, [user?.uid, loadBalance, loadTransactions]);
+  }, [user?.uid, loadBalance, loadBillingHistory, loadTransactions]);
 
   // Track mount state on unmount
   useEffect(() => {

@@ -673,8 +673,10 @@ class UltimateCommentService {
         };
       }
 
-      await this._overlayReactionCounts(comments);
-      await this._hydrateViewerState(comments, viewerId);
+      await Promise.all([
+        this._overlayReactionCounts(comments),
+        this._hydrateViewerState(comments, viewerId),
+      ]);
 
       let processedComments = comments;
       if (options.nested === true && (options.parentId === null || options.parentId === undefined || options.parentId === 'all')) {

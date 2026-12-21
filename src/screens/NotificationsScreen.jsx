@@ -957,7 +957,7 @@ export default function NotificationsScreen() {
     const safetyTimer = setTimeout(() => {
       if (cancelled || initialSnapDone) return;
       runOneShotFallback('Taking longer than expected to reach notifications. Retry or check connection.');
-    }, 4500);
+    }, 2400);
     let initialSnapDone = false;
     try {
       unsub = notificationsService.subscribeToUserNotifications(user.uid, (payload) => {
