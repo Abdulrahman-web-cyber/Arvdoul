@@ -293,7 +293,20 @@ describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
       return null;
     };
     const storageClient = makeMockStorageClient();
-    app.use('/api/media', mediaRoutes.createMediaRouter({ verifyTokenClaims, storageClient }));
+    const getAdminFirestore = async () => ({
+      doc: (docPath) => ({
+        get: async () => ({
+          exists: docPath === 'users/u1' || docPath === 'users/u2',
+          data: () => ({ accountStatus: 'active' }),
+        }),
+      }),
+      collection: () => ({
+        where() { return this; },
+        limit() { return this; },
+        get: async () => ({ docs: [] }),
+      }),
+    });
+    app.use('/api/media', mediaRoutes.createMediaRouter({ verifyTokenClaims, storageClient, getAdminFirestore }));
     app.post('/api/link-preview', (req, res) => mediaRoutes.handleLinkPreviewRequest(req, res, verifyTokenClaims));
 
     const noAuth = await requestApp(app, 'POST', '/api/media/upload-url', {

@@ -11,6 +11,7 @@
  * Zero new npm dependencies (idb is already in package.json).
  */
 import { logger as __log } from './Logger.js';
+import { unrefTimer } from './timerHandle.js';
 
 import { openDB } from 'idb';
 import { Logger, getCorrelationId } from './Logger.js';
@@ -165,11 +166,11 @@ class AuditLogger {
    */
   startAutoFlush(firestore, { intervalMs = 300000 } = {}) {
     this.stopAutoFlush();
-    this._flushTimer = setInterval(() => {
+    this._flushTimer = unrefTimer(setInterval(() => {
       this.flushToFirestore(firestore).catch((e) => {
         __log.warn('Audit-log flush failed', e?.message);
       });
-    }, intervalMs);
+    }, intervalMs));
     if (typeof window !== 'undefined') {
       this._flushOnHide = () => this.flushToFirestore(firestore).catch((e) => {
         __log.warn('Audit-log flush on hide failed', e?.message);

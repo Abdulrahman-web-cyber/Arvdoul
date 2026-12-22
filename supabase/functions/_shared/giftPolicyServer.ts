@@ -1,5 +1,26 @@
-import { firestoreGetDoc } from './firebaseAdminRest.ts';
+import { firestoreGetDoc, firestoreRunQuery } from './firebaseAdminRest.ts';
 import { GatewayHttpError, checkBlockedPairServer } from './supabaseClient.ts';
+
+async function followEdgeExists(fromUid: string, toUid: string, callerToken: string): Promise<boolean> {
+  const rows = await firestoreRunQuery(
+    '',
+    {
+      from: [{ collectionId: 'follows' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'followerId' }, op: 'EQUAL', value: { stringValue: fromUid } } },
+            { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: toUid } } },
+          ],
+        },
+      },
+      limit: 1,
+    },
+    { callerToken },
+  ).catch(() => []);
+  return rows.length > 0;
+}
 
 // The recipient's settings are owner-readable only. Read them with server
 // credentials; if that read fails we cannot know the policy, so fail closed
@@ -9,8 +30,12 @@ export async function assertRecipientGiftPolicy(recipientUid: string, senderUid:
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
   }
   let settings: Record<string, unknown> | null;
+  let recipientProfile: Record<string, unknown> | null;
   try {
-    settings = await firestoreGetDoc(`user_settings/${recipientUid}`, { useAdmin: true });
+    [settings, recipientProfile] = await Promise.all([
+      firestoreGetDoc(`user_settings/${recipientUid}`, { useAdmin: true }),
+      firestoreGetDoc(`users/${recipientUid}`, { useAdmin: true }),
+    ]);
   } catch (err) {
     throw new GatewayHttpError(
       503,
@@ -18,19 +43,31 @@ export async function assertRecipientGiftPolicy(recipientUid: string, senderUid:
       `Gift policy could not be verified: ${err instanceof Error ? err.message : 'Firestore read failed'}`,
     );
   }
-  const privacy = settings?.privacy as Record<string, unknown> | undefined;
+  // The Settings screen writes `users/{uid}.settings.privacy` (the legacy
+  // server reads it) and mirrors notification preferences to `user_settings`.
+  // Read both so a recipient's "nobody" choice is enforced on the Edge path
+  // too, instead of defaulting to `everyone` when only one copy exists.
+  const settingsPrivacy = settings?.privacy as Record<string, unknown> | undefined;
+  const profilePrivacy = (recipientProfile?.settings as Record<string, unknown> | undefined)?.privacy as Record<string, unknown> | undefined;
+  // `users/{uid}.settings.privacy` is the current copy written by the Settings
+  // screen; `user_settings.privacy` is legacy. Merge with the current copy last
+  // so a stale legacy default cannot reopen gifts the recipient disabled.
+  const privacy: Record<string, unknown> = { ...(settingsPrivacy || {}), ...(profilePrivacy || {}) };
   const policy = String(privacy?.whoCanSendGifts || 'everyone').toLowerCase();
   if (policy === 'none' || policy === 'nobody') {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'This creator is not accepting gifts or tips.');
   }
   if (policy === 'friends' || policy === 'connections' || policy === 'followers') {
-    const f1 = await firestoreGetDoc(`follows/${senderUid}_${recipientUid}`, { callerToken }).catch(() => null);
-    if (!f1) {
+    // Resolve by actor fields, not a deterministic id: legacy follow rows can
+    // have an arbitrary id, and a missing point read would falsely deny a real
+    // follower.
+    const forward = await followEdgeExists(senderUid, recipientUid, callerToken);
+    if (!forward) {
       throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient limits gifts to followers/connections.');
     }
     if (policy === 'friends' || policy === 'connections') {
-      const f2 = await firestoreGetDoc(`follows/${recipientUid}_${senderUid}`, { callerToken }).catch(() => null);
-      if (!f2) {
+      const reverse = await followEdgeExists(recipientUid, senderUid, callerToken);
+      if (!reverse) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient limits gifts to mutual friends.');
       }
     }

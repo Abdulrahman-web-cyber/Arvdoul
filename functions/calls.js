@@ -171,6 +171,10 @@ async function sendMissedCallNotifications(callId, call) {
   await Promise.allSettled(
     callees.flatMap((calleeId) => [
       writeNotification(calleeId, {
+        // Deterministic: respondToCall, the scheduled sweeper and the durable
+        // outbox can all report the same timeout. A random id made each report
+        // a second inbox row and a second unread bump.
+        id: `missed_call_${callId}_${calleeId}`,
         type: 'missed_call',
         title: 'Missed call',
         message: `You missed a ${callTypeLabel} call from ${callerLabel}`,
@@ -260,13 +264,16 @@ async function canCallerReachRecipient(callerId, recipientId) {
       return { allowed: false, code: 'permission-denied', reason: 'Recipient only accepts calls from friends.' };
     }
   } else if (whoCanCall === 'followers') {
+    // 'Followers' means the caller follows the recipient (the caller is one of
+    // the recipient's followers). The reverse edge would let accounts the
+    // recipient follows call them while denying their actual followers.
     const f1 = await db.collection('follows')
-      .where('followerId', '==', recipientId)
-      .where('followingId', '==', callerId)
+      .where('followerId', '==', callerId)
+      .where('followingId', '==', recipientId)
       .limit(1)
       .get();
     if (f1.empty) {
-      return { allowed: false, code: 'permission-denied', reason: 'Recipient only accepts calls from accounts they follow.' };
+      return { allowed: false, code: 'permission-denied', reason: 'Recipient only accepts calls from followers.' };
     }
   }
   return { allowed: true };
@@ -348,6 +355,7 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
 
   const sameAttempt = (existing) => {
     if (!existing || TERMINAL_STATES.has(existing.status)) return false;
+    if (existing.callerId !== uid) return false;
     if (!(existing.expiresAt?.toMillis?.() > Date.now())) return false;
     const existingParticipants = Array.isArray(existing.participants) ? existing.participants : [];
     if (existingParticipants.length !== participants.length) return false;
@@ -541,6 +549,20 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
     if (action === 'cancel' && call.callerId !== uid) {
       throw httpError('permission-denied', 'Only the caller can cancel a ringing call.');
     }
+    if (action === 'miss' && !calleeIds.includes(uid)) {
+      throw httpError('permission-denied', 'Only a callee can mark this call missed.');
+    }
+    if (action === 'timeout') {
+      if (call.callerId !== uid) {
+        throw httpError('permission-denied', 'Only the caller can time out this call.');
+      }
+      // A caller must not be able to declare "no answer" before the ring
+      // deadline; otherwise they can mint missed-call notifications at will.
+      const expiresAtMs = call.expiresAt?.toMillis?.();
+      if (!expiresAtMs || expiresAtMs > Date.now() + 5000) {
+        throw httpError('failed-precondition', 'This call has not reached its ring deadline yet.');
+      }
+    }
 
     const currentStatus = call.status || 'ringing';
     if (!VALID_TRANSITIONS[currentStatus]?.has(nextStatus)) {
@@ -660,6 +682,13 @@ exports.updateCallSessionState = functions.https.onCall(async (data, context) =>
   if (!callId || typeof callId !== 'string' || !VALID_TRANSITIONS[state]) {
     throw httpError('invalid-argument', 'Valid callId and target state are required.');
   }
+  // This callable exists for the two states only the clients can observe:
+  // WebRTC `connected` and the local `ended` teardown. Accept/reject/cancel/
+  // miss/timeout go through `respondToCall`, which role-checks the actor and
+  // enforces the ring deadline. Allowing them here bypassed both.
+  if (state !== 'connected' && state !== 'ended') {
+    throw httpError('permission-denied', 'Only connected/ended can be written through this callable.');
+  }
 
   const callRef = db.collection('calls').doc(callId);
   const result = await db.runTransaction(async (tx) => {
@@ -676,6 +705,12 @@ exports.updateCallSessionState = functions.https.onCall(async (data, context) =>
     const current = call.status || 'initiated';
     if (!VALID_TRANSITIONS[current]?.has(state)) {
       throw httpError('failed-precondition', `Transition ${current} -> ${state} is not permitted.`);
+    }
+    if (state === 'connected' && !['accepted', 'connecting', 'active'].includes(current)) {
+      throw httpError('failed-precondition', 'A call can only connect after it was accepted.');
+    }
+    if (state === 'ended' && !['accepted', 'connecting', 'connected', 'active', 'reconnecting'].includes(current)) {
+      throw httpError('failed-precondition', 'Use cancel/reject to end a call that never connected.');
     }
 
     const patch = {

@@ -17,6 +17,7 @@
 // Nothing in this module performs an unbounded `getDocs`.
 
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 import { logger } from '../utils/Logger.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -1622,7 +1623,7 @@ class SocialGraphService {
           }
         );
 
-        decayTimer = setInterval(emitCurrent, 60 * 1000);
+        decayTimer = unrefTimer(setInterval(emitCurrent, 60 * 1000));
       } catch (err) {
         if (!disposed) {
           logger.debug('[SocialGraph] subscribeToPresence skipped', { targetUid, error: err?.message });

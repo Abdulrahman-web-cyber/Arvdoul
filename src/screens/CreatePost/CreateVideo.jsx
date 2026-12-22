@@ -554,6 +554,7 @@ export default function CreateVideo() {
               uid: uploaderUid,
               signal: controller.signal,
               maxSize: MAX_FILE_SIZE_BYTES,
+              visibility: state?.visibility || 'public',
               storageService: services?.storage,
               onProgress: (percent) => {
                 dispatch({

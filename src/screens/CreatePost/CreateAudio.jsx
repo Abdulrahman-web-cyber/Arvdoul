@@ -157,7 +157,7 @@ export default function CreateAudio() {
         return;
       }
       if (file.size > MAX_FILE_SIZE_BYTES) {
-        toast.error('Audio file must be under 100MB');
+        toast.error(`Audio file must be under ${Math.round(MAX_FILE_SIZE_BYTES / (1024 * 1024))}MB`);
         return;
       }
       if (ownedPreviewUrlRef.current) {
@@ -403,7 +403,7 @@ export default function CreateAudio() {
               <div>
                 <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Choose Audio File</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  MP3, WAV, AAC up to 100MB
+                  {`MP3, WAV, AAC up to ${Math.round(MAX_FILE_SIZE_BYTES / (1024 * 1024))}MB`}
                 </p>
               </div>
             </button>

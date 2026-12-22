@@ -270,6 +270,9 @@ jobs:
       - name: Lint the crash-bug gate (errors only)
         run: npx --no-install eslint src/ functions/ --ext .js,.jsx --quiet
 
+      - name: Type-check Supabase Edge functions
+        run: npm run check:edge
+
       # The Firestore emulator is a JVM process. firebase-tools requires
       # Java 21+; the JVM refuses to boot on older runtimes.
       - name: Setup Java (Firestore emulator)
@@ -413,6 +416,10 @@ jobs:
           src/__tests__/functionsContract.test.js
           src/__tests__/privacyPropagationAndSaml.test.js
           src/__tests__/featureFlagConsumption.test.js
+          src/__tests__/launchFlagDefaults.test.js
+          src/__tests__/cspHardeningGuard.test.js
+          src/__tests__/loggerTelemetryConsent.test.js
+          src/__tests__/callableRoutingCoverage.test.js
           src/__tests__/userServiceContract.test.js
           src/__tests__/designTokenDriftGuard.test.js
           src/__tests__/brandVioletRgbaRatchetGuard.test.js
@@ -506,6 +513,7 @@ jobs:
           src/__tests__/securityHeadersGuard.test.js
           src/__tests__/secretScanScript.test.js
           src/__tests__/supabaseEdgeModuleGraph.test.js
+          src/__tests__/docsVerificationCounts.test.js
           src/__tests__/edgeFinancialOwnershipGuard.test.js
 
       # The rules/graph adversarial checks only run against a live emulator.

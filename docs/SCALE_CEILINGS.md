@@ -21,6 +21,12 @@ Do not cite this document as a throughput benchmark.
 | Live-room sweeper | 40 rooms × 5 pages × 200 rows | `functions/liveRooms.js` |
 | Notification inbox page | 50 rows | cursor-paged |
 | Search directory sweep | 3 pages × 50 | bounded fallback for legacy accounts |
+| Firestore reads (Spark) | 50,000/day | one feed page + shard overlays can exhaust this in hours |
+| Firestore writes (Spark) | 20,000/day | chat, counters and notifications exceed this quickly |
+| Composite indexes (no billing) | 200 | the repo declares 223; deploy fails on Spark |
+| Supabase object size (Free) | 50 MB | Spark video/audio uploads must stay under this |
+| Supabase storage (Free) | 1 GB | media is the binding storage cost |
+| Firebase Hosting (Spark) | 360 MB/day | a video-heavy launch exceeds this |
 
 ## Per-subsystem notes
 

@@ -246,8 +246,10 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     if (rpcAction === 'sendMentionNotifications' && req.method === 'POST') {
       await enforceRateLimit(supabase, `mentions:${caller.uid}`, 20, 60);
-      const rawIds = Array.isArray(body.mentionedUserIds) ? body.mentionedUserIds : [];
-      const recipientIds = Array.from(new Set(rawIds.map((id) => String(id || '').trim()).filter((id) => id && id !== caller.uid))).slice(0, 20);
+      const rawIds: unknown[] = Array.isArray(body.mentionedUserIds) ? body.mentionedUserIds : [];
+      const recipientIds: string[] = Array.from(new Set<string>(
+        rawIds.map((id: unknown) => String(id || '').trim()).filter((id: string) => Boolean(id) && id !== caller.uid),
+      )).slice(0, 20);
       const conversationId = String(body.conversationId || '').trim();
       const postId = String(body.postId || '').trim();
       if (recipientIds.length === 0) return jsonResponse({ success: true, sent: 0 }, 200, req);

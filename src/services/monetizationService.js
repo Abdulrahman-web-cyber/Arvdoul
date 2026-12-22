@@ -1,6 +1,7 @@
 // src/services/monetizationService.js
 
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { getFirestoreInstance, auth } from '../firebase/firebase.js';
 import { collection, doc, getDoc, getDocs, query, where, orderBy, limit as firestoreLimit, addDoc, serverTimestamp } from "firebase/firestore";
@@ -439,7 +440,7 @@ class MonetizationService {
       }
 
       this.initialized = true;
-      this.cleanupInterval = setInterval(() => this._cleanupExpiredAds(), 5 * 60 * 1000);
+      this.cleanupInterval = unrefTimer(setInterval(() => this._cleanupExpiredAds(), 5 * 60 * 1000));
       this.offlineQueue.sync();
       return this.db;
     })().finally(() => {

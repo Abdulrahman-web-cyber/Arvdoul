@@ -1478,7 +1478,6 @@ async function applyCoinDebitToLedger(
   }
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
   const newBalance = row?.new_balance != null ? Number(row.new_balance) : null;
-  const applied = Boolean(row?.applied);
   const valueMinor = Math.max(0, Math.round(Number(row?.value_minor) || 0));
   const allocations = Array.isArray(row?.allocations) ? row.allocations as Array<Record<string, unknown>> : [];
 
@@ -1487,6 +1486,14 @@ async function applyCoinDebitToLedger(
   // moves cash, so there is no recipient coin balance to mirror.
   if (getFirebaseAdminAvailability().configured && newBalance != null) {
     try {
+      // PostgreSQL commits before this projection. A retry therefore returns
+      // `applied: false`; the coin transaction doc is the atomic-batch marker,
+      // so replay the supply/ledger/allocation writes only while it is absent.
+      const projectionMarker = await firestoreGetDoc(
+        `coin_transactions/${params.idempotencyKey.slice(0, 120)}`,
+        { useAdmin: true },
+      );
+      const needsProjectionReplay = !projectionMarker;
       const writes: Array<Record<string, unknown>> = [
         {
           update: {
@@ -1496,7 +1503,7 @@ async function applyCoinDebitToLedger(
           updateMask: { fieldPaths: ['coins', 'updatedAt'] },
         },
       ];
-      if (applied) {
+      if (needsProjectionReplay) {
         writes.push({
           transform: {
             document: fullFirestoreDocResourceName('system/coin_supply'),
@@ -1528,7 +1535,7 @@ async function applyCoinDebitToLedger(
           supabase,
           { idempotencyKey: params.idempotencyKey },
           allocations,
-        ).catch(() => []);
+        );
         writes.push(...allocationWrites);
       }
       await firestoreCommitWrites(writes);
@@ -1569,12 +1576,40 @@ export async function handleSendCreatorTip(
   if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000) {
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'amount must be between 1 and 100000 coins.');
   }
+  if (await checkBlockedPairServer(caller.uid, recipientUid, caller.token)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
+  }
   await assertRecipientGiftPolicy(recipientUid, caller.uid, caller.token);
 
   const key = safeKey(body.idempotencyKey, `tip_${caller.uid}_${recipientUid}`);
   const contextType = cleanText(body.contextType || 'profile', 40) || 'profile';
   const contextId = typeof body.contextId === 'string' ? body.contextId.slice(0, 200) : null;
   const message = cleanText(body.message || '', 300);
+  if (contextType === 'space') {
+    if (!contextId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'contextId is required for a Space tip.');
+    const space = await firestoreGetDoc(`spaces/${contextId}`, { useAdmin: true });
+    if (!space) throw new GatewayHttpError(404, 'functions/not-found', 'Space not found.');
+    const participantIds = new Set<string>();
+    const addParticipant = (value: unknown) => {
+      if (typeof value === 'string' && value) participantIds.add(value);
+    };
+    addParticipant(space.hostId);
+    addParticipant((space.host as { id?: unknown } | undefined)?.id);
+    for (const entry of [
+      ...(Array.isArray(space.speakers) ? space.speakers : []),
+      ...(Array.isArray(space.listeners) ? space.listeners : []),
+    ]) {
+      const record = entry as { id?: unknown; uid?: unknown } | null;
+      addParticipant(record?.id);
+      addParticipant(record?.uid);
+    }
+    for (const entry of Array.isArray(space.participants) ? space.participants : []) {
+      addParticipant(entry);
+    }
+    if (!participantIds.has(recipientUid)) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'The tip recipient is not in this Space.');
+    }
+  }
   const operationKey = safeKey(`${key}_${recipientUid}_${amount}_${contextType}_${contextId || ''}`, 'tip');
 
   const ledger = await applyCoinDebitToLedger(supabase, {
@@ -1622,11 +1657,35 @@ export async function handleSendCreatorTip(
       { useAdmin: true },
     );
 
-    const tipActionUrl = contextId && (contextType === 'post')
-      ? `/post/${contextId}`
-      : contextId && (contextType === 'video' || contextType === 'spark')
-        ? `/sparks/${contextId}`
-        : '/wallet';
+    const tipActionUrl = contextType === 'profile'
+      ? `/profile/${recipientUid}`
+      : contextId && contextType === 'post'
+        ? `/post/${contextId}`
+        : contextId && (contextType === 'video' || contextType === 'spark')
+          ? `/sparks/${contextId}`
+          : contextId && contextType === 'space'
+            ? `/spaces/${contextId}`
+            : '/wallet';
+    if (contextType === 'space' && contextId) {
+      await applyMoneySideEffectsOnce(`creator_tip_effects/${tipId}`, [
+        {
+          transform: {
+            document: fullFirestoreDocResourceName(`spaces/${contextId}`),
+            fieldTransforms: [
+              { fieldPath: 'tipsTotalCoins', increment: { integerValue: String(amount) } },
+            ],
+          },
+        },
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`creator_tip_effects/${tipId}`),
+            fields: encodeFirestoreFields({ tipId, spaceId: contextId, amount, createdAt: new Date() }),
+          },
+          currentDocument: { exists: false },
+        },
+      ]);
+    }
+
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: recipientUid,
       type: 'gift_received',

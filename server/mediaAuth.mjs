@@ -298,6 +298,16 @@ export function createFirestoreReader({
       const data = await this.getDoc(docPath);
       return data !== null;
     },
+
+    async query(collectionId, filters = [], limit = 1) {
+      if (skipAdminFirestore || !adminFirestore) return null;
+      let query = adminFirestore.collection(collectionId);
+      for (const filter of filters) {
+        query = query.where(filter.field, '==', filter.value);
+      }
+      const snap = await query.limit(limit).get();
+      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    },
   };
 }
 
@@ -488,7 +498,8 @@ function toMs(val) {
 
 export async function checkIsAdmin(fsReader, caller) {
   if (!caller?.uid) return false;
-  if (caller.claims?.admin === true) return true;
+  // `admins/{uid}` is not client-readable and a stale custom claim is not
+  // authority. The grant document is the only source, read with Admin access.
   if (!fsReader) return false;
   return fsReader.exists(`admins/${caller.uid}`);
 }
@@ -505,11 +516,51 @@ export async function assertActiveAccountStatus(fsReader, uid) {
 
 export async function checkBidirectionalBlock(fsReader, uidA, uidB) {
   if (!fsReader || !uidA || !uidB || uidA === uidB) return false;
+  if (typeof fsReader.query === 'function') {
+    try {
+      const [ab, ba] = await Promise.all([
+        fsReader.query('blocks', [
+          { field: 'blockerId', value: uidA },
+          { field: 'blockedId', value: uidB },
+        ]),
+        fsReader.query('blocks', [
+          { field: 'blockerId', value: uidB },
+          { field: 'blockedId', value: uidA },
+        ]),
+      ]);
+      if (ab === null || ba === null) {
+        // The query helper exists but Admin Firestore is unavailable; the
+        // canonical-id fallback misses legacy arbitrary-id edges.
+        return true;
+      }
+      return ab.length > 0 || ba.length > 0;
+    } catch {
+      // A safety lookup that cannot be proven must not open media.
+      return true;
+    }
+  }
   const [ab, ba] = await Promise.all([
     fsReader.exists(`blocks/${uidA}_${uidB}`),
     fsReader.exists(`blocks/${uidB}_${uidA}`),
   ]);
   return ab || ba;
+}
+
+async function isRestrictedByOwner(fsReader, ownerUid, viewerUid) {
+  if (!fsReader || !ownerUid || !viewerUid || ownerUid === viewerUid) return false;
+  if (typeof fsReader.query === 'function') {
+    try {
+      const rows = await fsReader.query('restricts', [
+        { field: 'restricterId', value: ownerUid },
+        { field: 'restrictedId', value: viewerUid },
+      ]);
+      if (rows === null) return true;
+      return rows.length > 0;
+    } catch {
+      return true;
+    }
+  }
+  return fsReader.exists(`restricts/${ownerUid}_${viewerUid}`);
 }
 
 async function checkMutualFriendsOrPair(fsReader, uidA, uidB) {
@@ -598,6 +649,13 @@ export async function authorizeUploadRequest({
     convPromise,
     staticExistsPromise,
   ]);
+
+  // A still-valid token whose profile document is gone is not an active
+  // account. Uploads must fail closed instead of writing into a namespace
+  // nobody owns.
+  if (!callerUserDoc) {
+    throw makeHttpError(403, 'storage/unauthorized', 'Account profile not found. Complete onboarding before uploading.');
+  }
 
   if (rule.scope === 'conversation') {
     const participants = Array.isArray(conv?.participants) ? conv.participants : [];
@@ -776,7 +834,7 @@ export async function authorizeReadRequest({
         throw makeHttpError(403, 'storage/unauthorized', 'Story has expired.');
       }
 
-      if (await fsReader?.exists(`restricts/${ownerUid}_${uid}`)) {
+      if (await isRestrictedByOwner(fsReader, ownerUid, uid)) {
         throw makeHttpError(403, 'storage/unauthorized', 'Access restricted by author.');
       }
 
@@ -818,7 +876,7 @@ export async function authorizeReadRequest({
       if (Number.isFinite(expMs) && expMs <= Date.now()) {
         throw makeHttpError(403, 'storage/unauthorized', 'Story has expired.');
       }
-      if (await fsReader?.exists(`restricts/${ownerUid}_${uid}`)) {
+      if (await isRestrictedByOwner(fsReader, ownerUid, uid)) {
         throw makeHttpError(403, 'storage/unauthorized', 'Access restricted by owner.');
       }
       const vis = String(storyDoc.visibility || 'public').toLowerCase();
@@ -844,7 +902,7 @@ export async function authorizeReadRequest({
     const ownerDoc = await fsReader?.getDoc(`users/${ownerUid}`);
     if (ownerDoc?.isPrivate === true) {
       const follows = await fsReader?.exists(`follows/${uid}_${ownerUid}`);
-      const isAdmin = await fsReader?.exists(`admins/${uid}`);
+      const isAdmin = await checkIsAdmin(fsReader, { uid });
       if (!follows && !isAdmin) {
         throw makeHttpError(403, 'storage/unauthorized', 'Private account story media requires approved follow.');
       }

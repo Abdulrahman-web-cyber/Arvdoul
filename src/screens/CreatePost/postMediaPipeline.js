@@ -570,7 +570,7 @@ export async function uploadComposerMedia(
   return results.filter(Boolean);
 }
 
-export async function uploadAudioCoverIfNeeded(audioData, { uid, storageService, signal } = {}) {
+export async function uploadAudioCoverIfNeeded(audioData, { uid, storageService, signal, visibility = 'public' } = {}) {
   if (!audioData) return '';
   if (
     typeof audioData.coverUrl === 'string' &&
@@ -592,6 +592,7 @@ export async function uploadAudioCoverIfNeeded(audioData, { uid, storageService,
     folder: 'posts',
     uid,
     signal,
+    visibility,
     storageService,
   });
   return res.downloadURL;

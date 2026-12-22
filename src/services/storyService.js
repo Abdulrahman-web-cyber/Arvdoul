@@ -1,4 +1,5 @@
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 // src/services/storyService.js
 
 import { cacheManager } from '../utils/CacheManager.js';
@@ -393,11 +394,11 @@ class UltimateStoryService {
 
   _startAnalyticsFlushTimer() {
     if (typeof window === 'undefined' || this._analyticsFlushTimer) return;
-    this._analyticsFlushTimer = setInterval(() => {
+    this._analyticsFlushTimer = unrefTimer(setInterval(() => {
       this.flushAnalyticsBuffer().catch((e) => {
         logger.debug('Story analytics flush failed', { error: e?.message });
       });
-    }, 30000);
+    }, 30000));
     window.addEventListener('beforeunload', () => {
       this.flushAnalyticsBuffer().catch((e) => {
         logger.debug('Story analytics flush on unload failed', { error: e?.message });

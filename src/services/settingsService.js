@@ -6,7 +6,7 @@
  * a real system:
  *
  *  - Typed DEFAULT_SETTINGS merged with the user's Firestore doc
- *    (`users/{uid}/settings`) - missing keys fall back to defaults
+ *    (`users/{uid}.settings`) - missing keys fall back to defaults
  *  - getSettings(): local cache → Firestore, realtime subscription support
  *  - updateSetting(path, value): optimistic local update + Firestore write
  *    (merge), offline ops go through the offline queue with idempotency
@@ -205,7 +205,10 @@ class SettingsService {
 
     try {
       const { fstore, ref, db } = await this._settingsRef(userId);
-      await fstore.setDoc(ref, { settings: updated }, { merge: true });
+      // Write only the changed branch. Replacing the whole `settings` map with
+      // this session's cached copy lets a second device's concurrent change be
+      // silently erased; `merge: true` deep-merges maps.
+      await fstore.setDoc(ref, { settings: setSettingAt({}, path, value) }, { merge: true });
       if (path.startsWith('notifications.')) {
         const key = path.slice('notifications.'.length);
         await fstore.setDoc(

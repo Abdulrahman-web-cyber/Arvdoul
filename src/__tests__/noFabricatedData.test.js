@@ -4072,12 +4072,14 @@ describe('N320 — lifetime earnings are never a fabricated measured zero', () =
   });
 
   test('the wallet and creator surfaces render absent earnings as unknown, not 0', () => {
-    // QuickAccessPanel already guards `!= null`; WalletScreen renders "—" for a
-    // null total. Guard both so a future refactor cannot default to 0.
+    // QuickAccessPanel already guards `!= null`; WalletScreen now reads the
+    // creator cash balance and renders "—" when that callable is unavailable.
     const qap = read('src/components/Shared/QuickAccessPanel.jsx');
     expect(qap).toContain('userStats.totalEarned != null');
     const wallet = read('src/screens/Economy/WalletScreen.jsx');
-    expect(wallet).toContain("wallet?.totalEarned == null ? '—'");
+    expect(wallet).toContain('creatorEarningsService.getCashBalance()');
+    expect(wallet).toContain("creatorCash ? formatMoneyMinor(creatorCash.lifetimeEarnedMinor) : '—'");
+    expect(wallet).not.toContain("wallet?.totalEarned == null ? '—'");
   });
 });
 

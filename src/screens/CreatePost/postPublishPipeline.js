@@ -620,6 +620,7 @@ export async function executePostPublish({
       effectiveType === 'audio'
         ? await uploadAudioCoverIfNeeded(current.typeData?.audio, {
             uid: userNow.uid,
+            visibility: current.visibility || 'public',
             storageService: services?.storage,
           })
         : '';
@@ -926,6 +927,7 @@ export async function executePostPublish({
         effectiveType === 'audio'
           ? await uploadAudioCoverIfNeeded(current.typeData?.audio, {
               uid: userNow.uid,
+              visibility: current.visibility || 'public',
               storageService: services?.storage,
             })
           : '';

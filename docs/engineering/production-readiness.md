@@ -34,11 +34,12 @@ suites (`firestoreRulesCompile`, `socialGraphEdgeReadRules`, `readScopePrivacyRu
 
 - **Structured logging**: `src/utils/Logger.js` emits JSON with level filtering,
   correlation-id propagation and PII/secret redaction.
-- **Remote sink** (`#15`): `Logger` now supports a pluggable transport via
+- **Remote sink** (`#15`): `Logger` supports a pluggable transport via
   `setLogSink(fn, { minLevel })`. When `VITE_LOG_ENDPOINT` is set at build time a
   batched `fetch` transport auto-installs and flushes on `visibilitychange`. With
-  no endpoint the path is a **no-op** — nothing is fabricated. Tested in
-  `src/__tests__/loggerSink.test.js`.
+  no endpoint the path is a **no-op** — nothing is fabricated. The sink is gated
+  by `privacy.shareUsageData` (`setTelemetryEnabled`), tested in
+  `src/__tests__/loggerTelemetryConsent.test.js`.
 - **Metrics**: `src/services/metricsService.js` holds counters/gauges/histograms
   with percentile computation and a Prometheus text export.
 - **Crash reporting**: `src/services/crashReportingService.js` buffers crashes in
@@ -81,10 +82,11 @@ not configured in this repository. Do not claim a target without the drill.
 
 ## 5. Security controls (enforced paths)
 
-`firestore.rules` (authorization), `functions/rateLimit.js` (server-side per-user
-limits), Firebase App Check, the `index.html` meta CSP and the `firebase.json`
-headers. Client-side "security" services were removed
-(`securityServices.test.js` bans their return).
+`firestore.rules` (authorization), Edge Firebase ID-token verification,
+`functions/rateLimit.js` (server-side per-user limits), App Check on the Firebase
+callable path (the Edge gateways do **not** verify App Check yet), the
+`index.html` meta CSP and the `firebase.json` headers. Client-side "security"
+services were removed (`securityServices.test.js` bans their return).
 
 ## 6. What is NOT done (honest list)
 
@@ -93,9 +95,18 @@ headers. Client-side "security" services were removed
 - `counter_shards` is client-writable — integrity hole, needs all counter
   mutations moved server-side (N207).
 - Live streaming is signalling-only (Firestore `calls`), no media/SFU server —
-  **BLOCKED (infra)**.
-- Payment provider checkout is config-gated (`VITE_STRIPE_PUBLIC_KEY`); without
-  it the flow reports unavailable rather than faking a success.
+  **BLOCKED (infra)**. Calls are off by default (`messaging.calls=false`) until
+  coturn/SFU is provisioned; TURN credentials are minted server-side.
+- 99 UI-called callables have no Supabase Edge route and the CI deploy does not
+  deploy Firebase Functions (`N1105`); the frozen baseline is
+  `scripts/callableRoutingBaseline.json`.
+- The free tiers cannot host the product (Firestore 50k reads/day, Supabase 1 GB
+  storage / 50 MB object, 223 indexes > 200). See `docs/ENVIRONMENT.md` §6.
+- CSP is explicit-origin now, but `'unsafe-inline'` remains (N1070 partial).
+- Payment provider checkout is **not live**. Paystack is the preferred Nigerian
+  provider but is not implemented; Stripe is optional and unconfigured. All paid
+  flags default off; the UI must report unavailable rather than fake a success.
+  See `docs/PRODUCTION_READINESS_2026-12-22.md` N1107.
 - Hosted observability vendor (see §2).
 - Communities/events roles, appeals workflow, search relevance depth — planned
   (see `implementation-backlog.md`).

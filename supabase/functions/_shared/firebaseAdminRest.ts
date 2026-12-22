@@ -132,7 +132,7 @@ async function importSigningKey(pem: string): Promise<CryptoKey> {
   const der = pemToDerBytes(pem);
   const key = await crypto.subtle.importKey(
     'pkcs8',
-    der,
+    der as unknown as BufferSource,
     { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
     false,
     ['sign'],
@@ -372,11 +372,15 @@ export class FirestoreRestError extends Error {
 }
 
 export function isFirestoreConflictError(err: unknown): boolean {
-  if (err instanceof FirestoreRestError) {
-    if (err.status === 409) return true;
-    if (err.status === 400 && /FAILED_PRECONDITION|ABORTED|update_time|ALREADY_EXISTS/i.test(err.rawBody)) {
-      return true;
-    }
+  const status = Number((err as { status?: unknown } | null)?.status);
+  if (status === 409) return true;
+  if (status === 400) {
+    const body = String(
+      (err as { rawBody?: unknown } | null)?.rawBody
+        ?? (err instanceof Error ? err.message : '')
+        ?? '',
+    );
+    if (/FAILED_PRECONDITION|ABORTED|update_time|ALREADY_EXISTS/i.test(body)) return true;
   }
   const msg = err instanceof Error ? err.message : String(err || '');
   return /\(409\)|FAILED_PRECONDITION|ABORTED|ALREADY_EXISTS/i.test(msg);

@@ -1,6 +1,7 @@
 // src/services/storageService.js
 
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
@@ -1029,9 +1030,9 @@ class EnterpriseStorageService {
     // Auto-cleanup old logs. The handle is kept so `destroy()` can stop it — an
     // interval that nothing can clear keeps firing after teardown (HMR, tests,
     // account switch).
-    this._logCleanupTimer = setInterval(() => {
+    this._logCleanupTimer = unrefTimer(setInterval(() => {
       this.logger.clearOldLogs();
-    }, 60 * 60 * 1000); // Every hour
+    }, 60 * 60 * 1000)); // Every hour
   }
 
   async initialize() {

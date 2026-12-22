@@ -1,4 +1,5 @@
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 // src/services/userService.js
 
 import { addCoins as monetizationAddCoins } from './monetizationService.js';
@@ -71,7 +72,7 @@ class ProfessionalUserService {
     // User service ready
 
     if (typeof window !== 'undefined') {
-      this._cacheCleanupInterval = setInterval(() => this._cleanupExpiredCache(), 10 * 60 * 1000);
+      this._cacheCleanupInterval = unrefTimer(setInterval(() => this._cleanupExpiredCache(), 10 * 60 * 1000));
     }
   }
 

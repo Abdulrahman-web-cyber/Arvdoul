@@ -125,6 +125,6 @@ describe('N682 — a gift notification opens the surface the gift happened on', 
     const monetization = read('functions/monetization.js');
     expect(monetization).toMatch(/actionUrl: `\/post\/\$\{postId\}`/);
     expect(monetization).toMatch(/actionUrl: conversationId \? `\/messages\/\$\{conversationId\}` : null/);
-    expect(monetization).toMatch(/actionUrl: '\/stories'/);
+    expect(monetization).toContain('actionUrl: `/stories?vibeId=${vibeId}`');
   });
 });

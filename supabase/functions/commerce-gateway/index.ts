@@ -89,7 +89,6 @@ import {
   authenticateFirebaseRequest,
   checkIsAdminCaller,
   createServiceSupabaseClient,
-  enforceRateLimit,
   extractFunctionSubpath,
   handleGatewayError,
 } from '../_shared/supabaseClient.ts';

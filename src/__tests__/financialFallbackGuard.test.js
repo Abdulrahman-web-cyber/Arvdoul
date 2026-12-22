@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@jest/globals';
 import {
   FUNCTIONS,
@@ -44,5 +47,47 @@ describe('financial fallback guard', () => {
     expect(canFallbackAfterEdgeFailure(FUNCTIONS.GET_USER_NOTIFICATIONS)).toBe(true);
     expect(canFallbackAfterEdgeFailure(FUNCTIONS.SEARCH_GLOBAL_USERS)).toBe(true);
     expect(canFallbackAfterEdgeFailure('anUnknownFutureCallable')).toBe(false);
+  });
+});
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+describe('financial Firestore projection replay', () => {
+  it('replays a missing purchase projection after the PostgreSQL ledger committed', () => {
+    const src = read('supabase/functions/_shared/stripeAndMonetization.ts');
+    expect(src).toContain('projectionMarker = await firestoreGetDoc(');
+    expect(src).toContain('const needsProjectionReplay = !projectionMarker;');
+    expect(src).not.toMatch(/if \(applied\) \{\s*\/\/ Never re-seed/);
+  });
+
+  it('enforces the recipient gift policy from both settings copies', () => {
+    const src = read('supabase/functions/_shared/giftPolicyServer.ts');
+    expect(src).toContain('user_settings/${recipientUid}');
+    expect(src).toContain('users/${recipientUid}');
+    expect(src).toContain('profilePrivacy');
+  });
+
+  it('sends a received tip to the recipient wallet, not the sender profile', () => {
+    const src = read('functions/creatorFinance.js');
+    expect(src).toContain("contextType === 'profile') actionUrl = `/profile/${recipientUid}`");
+    expect(src).toContain("contextType === 'coin_send' || contextType === 'gift') actionUrl = '/wallet'");
+    const edge = read('supabase/functions/_shared/commerceHandlers.ts');
+    expect(edge).toContain("contextType === 'profile'");
+    expect(edge).toContain('`/profile/${recipientUid}`');
+  });
+
+  it('moves a Space tip total once and validates the recipient', () => {
+    const src = read('supabase/functions/_shared/commerceHandlers.ts');
+    expect(src).toContain('creator_tip_effects/${tipId}');
+    expect(src).toContain('tipsTotalCoins');
+    expect(src).toContain("contextId && contextType === 'space'");
+    expect(src).toContain('The tip recipient is not in this Space.');
+  });
+
+  it('replays gift spend projections and does not swallow allocation sync failures', () => {
+    const src = read('supabase/functions/_shared/commerceHandlers.ts');
+    expect(src).toContain('const needsProjectionReplay = !projectionMarker;');
+    expect(src).not.toContain('.catch(() => [])');
   });
 });

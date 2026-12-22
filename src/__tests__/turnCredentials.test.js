@@ -28,5 +28,10 @@ describe('short-lived TURN credentials (N1066)', () => {
     const server = fs.readFileSync('functions/calls.js', 'utf8');
     expect(server).toContain('TURN_STATIC_AUTH_SECRET');
     expect(server).not.toContain('TURN_USERNAME');
+    const edge = fs.readFileSync('supabase/functions/social-gateway/index.ts', 'utf8');
+    expect(edge).toContain('TURN_STATIC_AUTH_SECRET');
+    expect(edge).toContain('buildTurnCredentials');
+    expect(edge).not.toContain('TURN_USERNAME');
+    expect(edge).not.toContain('TURN_CREDENTIAL');
   });
 });

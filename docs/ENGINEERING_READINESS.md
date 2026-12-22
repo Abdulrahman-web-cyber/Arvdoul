@@ -1,3 +1,9 @@
+> **Historical record (do not treat as current).** This document describes earlier
+> hardening passes. Client-side WAF/CSRF/DDoS/CSP/header "services" named below were
+> later removed as security theatre (`securityServices.test.js` bans them); the real
+> controls are `firestore.rules`, Edge/Functions authorization, rate limits and the
+> `index.html`/`firebase.json` CSP. Current status: `docs/PRODUCTION_READINESS_2026-12-22.md`.
+
 # 🏗️ Arvdoul Engineering Readiness — Status & Roadmap
 
 > Last updated: 2026-08-20. This document is the operational counterpart of the
@@ -142,8 +148,10 @@
   with audio-only content-type + 25 MB cap.
 - Added `videos/` and `thumbnails/` paths (video uploads were denied).
 - All user-media paths now enforce size/content-type limits in place
-  (avatars/banners 10 MB image-only, posts 200 MB, stories 100 MB, messages
-  25 MB participant-only, live 500 MB, temp 50 MB).
+  (avatars 10 MB image-only, posts 50 MiB, stories 50 MiB, messages 25 MB
+  participant-only, temp 50 MB). The current Supabase upload path caps every
+  object at 50 MiB (Supabase Free), so the product limit is 50 MiB until the
+  project moves to a paid plan or an external object store.
 
 **CDN/performance (global users)**
 - `firebase.json` hosting headers: hashed `/assets/**` immutable 1y,

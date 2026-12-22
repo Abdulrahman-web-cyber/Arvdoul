@@ -21,8 +21,10 @@ import {
   firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
+  isFirestoreConflictError,
 } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
+import { buildTurnCredentials } from '../_shared/turnCredentials.ts';
 import {
   handleAcceptAnswer,
   handleAddAnswer,
@@ -68,6 +70,193 @@ import {
 const SERVICE_NAME = 'social-gateway';
 const RING_TIMEOUT_MS = 45_000;
 const MAX_GROUP_CALL_PARTICIPANTS = 6;
+
+const GROUP_MAX_PARTICIPANTS = 250;
+const GROUP_INVITE_BATCH_MAX = 50;
+const MAX_PENDING_JOIN_REQUESTS = 200;
+
+function pendingJoinRequestCount(conv: Record<string, unknown>): number {
+  const map = conv.joinRequests && typeof conv.joinRequests === 'object'
+    ? conv.joinRequests as Record<string, unknown>
+    : {};
+  return Object.values(map).filter((entry) => {
+    const status = (entry as { status?: unknown } | null)?.status;
+    return status === 'pending';
+  }).length;
+}
+
+function readConversationSettings(conv: Record<string, unknown>): Record<string, unknown> {
+  return conv.settings && typeof conv.settings === 'object'
+    ? conv.settings as Record<string, unknown>
+    : {};
+}
+
+function readJoinRequests(conv: Record<string, unknown>): Record<string, unknown> {
+  return conv.joinRequests && typeof conv.joinRequests === 'object'
+    ? conv.joinRequests as Record<string, unknown>
+    : {};
+}
+
+function normalizeGroupPolicy(value: unknown, allowed: string[], fallback: string): string {
+  const mapped = value === 'all' ? 'everyone' : String(value || '').toLowerCase();
+  return allowed.includes(mapped) ? mapped : fallback;
+}
+
+async function followEdgeExists(fromUid: string, toUid: string): Promise<boolean> {
+  const rows = await firestoreRunQuery(
+    '',
+    {
+      from: [{ collectionId: 'follows' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'followerId' }, op: 'EQUAL', value: { stringValue: fromUid } } },
+            { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: toUid } } },
+          ],
+        },
+      },
+      limit: 1,
+    },
+    { useAdmin: true },
+  ).catch(() => []);
+  return rows.length > 0;
+}
+
+async function notifyGroupReviewers(
+  supabase: any,
+  conv: Record<string, unknown>,
+  convId: string,
+  requesterUid: string,
+): Promise<void> {
+  const roleReviewers = Object.entries((conv.roles as Record<string, unknown> | undefined) || {})
+    .filter(([, role]) => role === 'admin' || role === 'moderator')
+    .map(([id]) => id);
+  const reviewers = Array.from(new Set([
+    ...(conv.ownerId ? [String(conv.ownerId)] : []),
+    ...(conv.createdBy ? [String(conv.createdBy)] : []),
+    ...(Array.isArray(conv.admins) ? conv.admins.map(String) : []),
+    ...(Array.isArray(conv.moderators) ? conv.moderators.map(String) : []),
+    ...roleReviewers,
+  ].filter((id) => id && id !== requesterUid)));
+  if (!reviewers.length) return;
+  const requester = await firestoreGetDoc(`users/${requesterUid}`, { useAdmin: true }).catch(() => null);
+  const senderName = String(requester?.displayName || requester?.username || `user ${requesterUid.slice(0, 6)}`);
+  await Promise.all(reviewers.map((reviewerId) =>
+    dispatchAuthoritativeNotification(supabase, {
+      recipientId: reviewerId,
+      type: 'group_join_request',
+      title: 'New request to join a group',
+      message: `${senderName} wants to join the group`,
+      senderId: requesterUid,
+      senderName,
+      actionUrl: `/messages/${convId}/info`,
+      metadata: { conversationId: convId, event: 'join_request' },
+      idempotencyKey: `group_join_${convId}_${requesterUid}_${reviewerId}`,
+    }).catch((err) => console.warn('group_join_request notification failed', {
+      convId,
+      reviewerId,
+      error: err instanceof Error ? err.message : String(err),
+    }))
+  ));
+}
+
+function formatCallDurationLabel(seconds: number): string {
+  const secs = Math.max(0, Math.round(Number(seconds) || 0));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+}
+
+async function writeEdgeCallLog(
+  callId: string,
+  callDoc: Record<string, unknown>,
+  finalStatus: string,
+  durationSeconds = 0,
+): Promise<void> {
+  if (!['ended', 'rejected', 'cancelled', 'missed', 'timed_out'].includes(finalStatus)) return;
+  const convId = String(callDoc.conversationId || '').trim();
+  if (!convId) return;
+  const callType = callDoc.callType === 'video' ? 'video' : 'audio';
+  const typeLabel = callType === 'video' ? 'video call' : 'voice call';
+  const secs = Math.max(0, Math.round(Number(durationSeconds || callDoc.durationSeconds || 0)));
+  const summary = finalStatus === 'ended'
+    ? (secs > 0 ? `${callType === 'video' ? 'Video' : 'Voice'} call · ${formatCallDurationLabel(secs)}` : `${callType === 'video' ? 'Video' : 'Voice'} call ended`)
+    : finalStatus === 'rejected'
+      ? `Declined ${typeLabel}`
+      : finalStatus === 'cancelled'
+        ? `Cancelled ${typeLabel}`
+        : `Missed ${typeLabel}`;
+  const msgId = `call_${callId}`;
+  const callData = {
+    callId,
+    callType,
+    status: finalStatus,
+    durationSeconds: secs,
+    callerId: callDoc.callerId || null,
+    calleeIds: Array.isArray(callDoc.calleeIds) ? callDoc.calleeIds : [],
+  };
+  const messagePath = `conversations/${convId}/messages/${msgId}`;
+  const existing = await firestoreGetDoc(messagePath, { useAdmin: true }).catch(() => null);
+  if (existing) {
+    await firestorePatchDoc(messagePath, {
+      content: summary,
+      callData,
+      updatedAt: new Date(),
+    }, { useAdmin: true, fieldPaths: ['content', 'callData', 'updatedAt'] });
+  } else {
+    const message = {
+      id: msgId,
+      conversationId: convId,
+      senderId: callDoc.callerId || 'system',
+      senderName: callDoc.callerName || (callDoc.callerId ? `user ${String(callDoc.callerId).slice(0, 6)}` : null),
+      type: 'call',
+      content: summary,
+      callData,
+      readBy: callDoc.callerId ? [callDoc.callerId] : [],
+      deliveredTo: [],
+      isDeleted: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    await firestorePatchDoc(messagePath, message, { useAdmin: true, fieldPaths: Object.keys(message) });
+  }
+  const lastMessage = {
+    messageId: msgId,
+    text: summary,
+    senderId: callDoc.callerId || 'system',
+    type: 'call',
+    callData,
+    timestamp: new Date(),
+  };
+  await firestorePatchDoc(`last_messages/${convId}`, {
+    ...lastMessage,
+    updatedAt: new Date(),
+  }, { useAdmin: true, fieldPaths: Object.keys(lastMessage).concat('updatedAt') }).catch(() => null);
+  await firestorePatchDoc(`conversations/${convId}`, {
+    lastMessage,
+    lastActivity: new Date(),
+    updatedAt: new Date(),
+  }, { useAdmin: true, fieldPaths: ['lastMessage', 'lastActivity', 'updatedAt'] }).catch(() => null);
+}
+
+async function canAddTargetToGroupEdge(callerUid: string, targetUid: string, token: string): Promise<boolean> {
+  if (!targetUid || callerUid === targetUid) return true;
+  if (await checkBlockedPairServer(callerUid, targetUid, token)) return false;
+  const target = await firestoreGetDoc(`users/${targetUid}`, { useAdmin: true }).catch(() => null);
+  if (!target) return false;
+  const legacyPrivacy = (target?.privacy as Record<string, unknown> | undefined) || {};
+  const currentPrivacy = ((target?.settings as Record<string, unknown> | undefined)?.privacy as Record<string, unknown> | undefined) || {};
+  const mergedPrivacy = { ...legacyPrivacy, ...currentPrivacy };
+  const scope = String(mergedPrivacy.whoCanAddToGroups || 'everyone').toLowerCase();
+  if (scope === 'none' || scope === 'nobody') return false;
+  if (scope === 'everyone' || scope === 'all') return true;
+  if (scope === 'friends') {
+    return (await followEdgeExists(callerUid, targetUid)) && (await followEdgeExists(targetUid, callerUid));
+  }
+  if (scope === 'followers') return followEdgeExists(callerUid, targetUid);
+  return true;
+}
 
 const VALID_CALL_TRANSITIONS: Record<string, Set<string>> = {
   initiated: new Set(['initiated', 'ringing', 'cancelled', 'failed']),
@@ -115,7 +304,10 @@ Deno.serve(async (req: Request) => {
     if (route === '/health' && req.method === 'GET') {
       const env = getSupabaseEnv();
       const admin = getFirebaseAdminAvailability();
-      const hasTurn = Boolean(String(Deno.env.get('TURN_URLS') || '').trim());
+      const hasTurn = Boolean(
+        String(Deno.env.get('TURN_URLS') || '').trim() &&
+        String(Deno.env.get('TURN_STATIC_AUTH_SECRET') || '').trim(),
+      );
       return jsonResponse({
         success: true,
         service: SERVICE_NAME,
@@ -174,23 +366,19 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     const getCallIceConfig = () => {
       const turnUrlsRaw = String(Deno.env.get('TURN_URLS') || '').trim();
-      const turnUsername = String(Deno.env.get('TURN_USERNAME') || '').trim();
-      const turnCredential = String(Deno.env.get('TURN_CREDENTIAL') || '').trim();
+      const turnSecret = String(Deno.env.get('TURN_STATIC_AUTH_SECRET') || '').trim();
       const sfuEndpoint = String(Deno.env.get('SFU_ENDPOINT') || '').trim();
       const iceServers: Array<{ urls: string[]; username?: string; credential?: string }> = [
         { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
       ];
-      let turnConfigured = false;
-      if (turnUrlsRaw && turnUsername && turnCredential) {
-        const urls = turnUrlsRaw.split(',').map((u) => u.trim()).filter(Boolean);
-        if (urls.length > 0) {
-          iceServers.push({ urls, username: turnUsername, credential: turnCredential });
-          turnConfigured = true;
-        }
+      const turn = buildTurnCredentials({ urls: turnUrlsRaw, secret: turnSecret, uid: caller.uid });
+      if (turn) {
+        iceServers.push({ urls: turn.urls, username: turn.username, credential: turn.credential });
       }
       return {
         iceServers,
-        turnConfigured,
+        turnConfigured: Boolean(turn),
+        turnExpiresAt: turn ? turn.expiresAt : null,
         sfuConfigured: Boolean(sfuEndpoint),
         sfuEndpoint: sfuEndpoint || null,
       };
@@ -218,12 +406,14 @@ Deno.serve(async (req: Request) => {
       }
 
       if (participants.length < 2) {
-        const rawCallees = Array.isArray(body.recipientIds)
+        const rawCallees: unknown[] = Array.isArray(body.recipientIds)
           ? body.recipientIds
           : (Array.isArray(body.calleeIds)
             ? body.calleeIds
             : (body.calleeId ? [body.calleeId] : []));
-        const cleanedCallees = rawCallees.map((id) => String(id || '').trim()).filter((id) => id && id !== caller.uid);
+        const cleanedCallees = rawCallees
+          .map((id: unknown) => String(id || '').trim())
+          .filter((id): id is string => Boolean(id) && id !== caller.uid);
         participants = Array.from(new Set([caller.uid, ...cleanedCallees]));
       }
 
@@ -245,22 +435,26 @@ Deno.serve(async (req: Request) => {
         ]);
         const settingsPrivacy = calleeSettings?.privacy as Record<string, unknown> | undefined;
         const userPrivacy = (calleeUser?.settings as Record<string, unknown> | undefined)?.privacy as Record<string, unknown> | undefined;
-        const whoCanCall = String(settingsPrivacy?.whoCanCall || userPrivacy?.whoCanCall || 'everyone').toLowerCase();
+        // `users/{uid}.settings` is what the current settings screen writes;
+        // `user_settings.privacy` is the legacy copy. Merge with the current
+        // copy last so a stale legacy default cannot re-open calls the user
+        // switched off.
+        const mergedPrivacy = { ...(settingsPrivacy || {}), ...(userPrivacy || {}) };
+        const whoCanCall = String(mergedPrivacy.whoCanCall || 'everyone').toLowerCase();
         if (whoCanCall === 'none' || whoCanCall === 'nobody') {
           throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient has disabled incoming calls.');
         }
         if (whoCanCall === 'friends') {
-          const [f1, f2] = await Promise.all([
-            firestoreGetDoc(`follows/${caller.uid}_${calleeId}`, { useAdmin: true }).catch(() => null),
-            firestoreGetDoc(`follows/${calleeId}_${caller.uid}`, { useAdmin: true }).catch(() => null),
+          const [forward, reverse] = await Promise.all([
+            followEdgeExists(caller.uid, calleeId),
+            followEdgeExists(calleeId, caller.uid),
           ]);
-          if (!f1 || !f2) {
+          if (!forward || !reverse) {
             throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient only accepts calls from friends.');
           }
         } else if (whoCanCall === 'followers') {
-          const fBack = await firestoreGetDoc(`follows/${calleeId}_${caller.uid}`, { useAdmin: true }).catch(() => null);
-          if (!fBack) {
-            throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient only accepts calls from accounts they follow.');
+          if (!(await followEdgeExists(caller.uid, calleeId))) {
+            throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient only accepts calls from followers.');
           }
         }
       }
@@ -423,6 +617,13 @@ Deno.serve(async (req: Request) => {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'You are not a participant in this call.');
       }
       const current = String(callDoc.status || 'initiated').toLowerCase();
+      if (rpc === 'updateCallSessionState' && !['connected', 'ended'].includes(targetState)) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only connected/ended can be written through this callable.');
+      }
+      if (rpc === 'updateCallSessionState' && targetState === 'ended'
+        && !['accepted', 'connecting', 'connected', 'active', 'reconnecting'].includes(current)) {
+        throw new GatewayHttpError(409, 'functions/failed-precondition', 'Use cancel/reject to end a call that never connected.');
+      }
       const mapped = targetState === 'accept'
         ? 'accepted'
         : targetState === 'reject' || targetState === 'decline'
@@ -437,8 +638,24 @@ Deno.serve(async (req: Request) => {
                   ? 'ended'
                   : targetState;
 
-      if (mapped === 'cancelled' && callDoc.callerId !== caller.uid && participants.length <= 2) {
+      const calleeIds = Array.isArray(callDoc.calleeIds)
+        ? callDoc.calleeIds.map(String)
+        : participants.filter((id) => id !== String(callDoc.callerId || ''));
+      const isCallee = calleeIds.includes(caller.uid);
+      if (['accepted', 'rejected', 'missed'].includes(mapped) && !isCallee) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only a callee can accept, reject, or miss this call.');
+      }
+      if (mapped === 'cancelled' && callDoc.callerId !== caller.uid) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the caller can cancel a ringing call.');
+      }
+      const expMs = Date.parse(String(callDoc.expiresAt || ''));
+      if (mapped === 'timed_out') {
+        if (callDoc.callerId !== caller.uid) {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the caller can time out this call.');
+        }
+        if (!Number.isFinite(expMs) || expMs > Date.now() + 5000) {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'This call has not reached its ring deadline yet.');
+        }
       }
       const allowed = VALID_CALL_TRANSITIONS[current];
       if (!allowed || !allowed.has(mapped)) {
@@ -446,7 +663,6 @@ Deno.serve(async (req: Request) => {
       }
 
       const iceConfig = getCallIceConfig();
-      const expMs = Date.parse(String(callDoc.expiresAt || ''));
       if (mapped === 'accepted' && Number.isFinite(expMs) && expMs < Date.now()) {
         const timeoutPatch = {
           status: 'timed_out',
@@ -455,7 +671,7 @@ Deno.serve(async (req: Request) => {
           endReason: 'ring_timeout',
           updatedAt: new Date(),
         };
-        await firestorePatchDoc(`calls/${callId}`, timeoutPatch, { callerToken: caller.token, fieldPaths: Object.keys(timeoutPatch) });
+        await firestorePatchDoc(`calls/${callId}`, timeoutPatch, { useAdmin: true, fieldPaths: Object.keys(timeoutPatch) });
         return jsonResponse({ success: false, expired: true, callId, status: 'timed_out', ...iceConfig }, 200, req);
       }
 
@@ -470,7 +686,35 @@ Deno.serve(async (req: Request) => {
         patch.endedAt = new Date();
         patch.endedBy = caller.uid;
       }
-      await firestorePatchDoc(`calls/${callId}`, patch, { callerToken: caller.token, fieldPaths: Object.keys(patch) });
+      // The rules reserve `missed`/`timed_out` for server writers; the Edge
+      // function has proved the caller's role above, so it uses the admin path
+      // for those two transitions and the caller token for the rest.
+      const patchOptions = ['missed', 'timed_out'].includes(mapped)
+        ? { useAdmin: true, fieldPaths: Object.keys(patch) }
+        : { callerToken: caller.token, fieldPaths: Object.keys(patch) };
+      await firestorePatchDoc(`calls/${callId}`, patch, patchOptions);
+      await writeEdgeCallLog(callId, callDoc, mapped, Number(body.durationSeconds || callDoc.durationSeconds || 0))
+        .catch((err) => console.warn('call log write failed', { callId, error: err instanceof Error ? err.message : String(err) }));
+      if (['missed', 'timed_out'].includes(mapped)) {
+        // The outbox only retries a notification for a call that is still
+        // `ringing` at its deadline, so a callee who explicitly marks the call
+        // missed would otherwise never notify the other callees.
+        for (const calleeId of calleeIds) {
+          if (calleeId === caller.uid) continue;
+          await dispatchAuthoritativeNotification(supabase, {
+            recipientId: calleeId,
+            type: 'missed_call',
+            title: 'Missed call',
+            message: `You missed a ${callDoc.callType === 'video' ? 'video' : 'voice'} call from ${String(callDoc.callerName || 'A member')}`,
+            senderId: typeof callDoc.callerId === 'string' ? callDoc.callerId : null,
+            senderName: String(callDoc.callerName || 'A member'),
+            actionUrl: `/messages/${String(callDoc.conversationId || callId)}`,
+            metadata: { callId, conversationId: String(callDoc.conversationId || callId), callType: String(callDoc.callType || 'audio') },
+            priority: 'high',
+            idempotencyKey: `missed_call_${callId}_${calleeId}`,
+          }).catch((err) => console.warn('missed_call notification failed', { callId, calleeId, error: err instanceof Error ? err.message : String(err) }));
+        }
+      }
       return jsonResponse({ success: true, callId, status: mapped, ...iceConfig }, 200, req);
     }
 
@@ -611,12 +855,30 @@ Deno.serve(async (req: Request) => {
     if (rpc === 'createGroupConversation') {
       await enforceRateLimit(supabase, `group_create:${caller.uid}`, 10, 60);
       const name = String(body.name || '').trim().slice(0, 80);
-      const rawMembers = Array.isArray(body.participantIds || body.members) ? (body.participantIds || body.members) : [];
-      const participants = Array.from(new Set([caller.uid, ...rawMembers.map((id: unknown) => String(id || '').trim()).filter(Boolean)])).slice(0, 250);
+      const rawMembers: unknown[] = Array.isArray(body.participantIds || body.members) ? (body.participantIds || body.members) as unknown[] : [];
+      const candidates: string[] = Array.from(new Set<string>(
+        rawMembers.map((id: unknown) => String(id || '').trim()).filter((id: string) => Boolean(id) && id !== caller.uid),
+      )).slice(0, GROUP_INVITE_BATCH_MAX);
       if (!name) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Group name is required.');
+      const allowedMembers = [caller.uid];
+      const skippedInvitees: string[] = [];
+      for (const targetUid of candidates) {
+        if (await canAddTargetToGroupEdge(caller.uid, targetUid, caller.token)) allowedMembers.push(targetUid);
+        else skippedInvitees.push(targetUid);
+      }
+      const participants = allowedMembers.slice(0, GROUP_MAX_PARTICIPANTS);
       const convId = `group_${crypto.randomUUID()}`;
       const typingBytes = crypto.getRandomValues(new Uint8Array(16));
       const typingChannelId = `tc_${Array.from(typingBytes).map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+      const rawSettings = (body.settings && typeof body.settings === 'object') ? body.settings as Record<string, unknown> : {};
+      const settings = {
+        whoCanSend: normalizeGroupPolicy(rawSettings.whoCanSend, ['everyone', 'moderators', 'admins'], 'everyone'),
+        whoCanInvite: normalizeGroupPolicy(rawSettings.whoCanInvite, ['everyone', 'moderators', 'admins'], 'moderators'),
+        whoCanEditInfo: normalizeGroupPolicy(rawSettings.whoCanEditInfo, ['everyone', 'moderators', 'admins'], 'admins'),
+        whoCanModerate: normalizeGroupPolicy(rawSettings.whoCanModerate, ['moderators', 'admins'], 'moderators'),
+        whoCanPin: normalizeGroupPolicy(rawSettings.whoCanPin, ['everyone', 'moderators', 'admins'], 'moderators'),
+        approvalRequired: rawSettings.approvalRequired === true,
+      };
       if (getFirebaseAdminAvailability().configured) {
         await firestoreCommitWrites([{
           update: {
@@ -627,8 +889,13 @@ Deno.serve(async (req: Request) => {
               name,
               description: String(body.description || '').slice(0, 300),
               ownerId: caller.uid,
+              createdBy: caller.uid,
               admins: [caller.uid],
               participants,
+              participantCount: participants.length,
+              roles: Object.fromEntries(participants.map((id: string) => [id, id === caller.uid ? 'owner' : 'member'])),
+              settings,
+              joinRequests: {},
               typingChannelId,
               createdAt: new Date(),
               updatedAt: new Date(),
@@ -637,7 +904,7 @@ Deno.serve(async (req: Request) => {
           },
         }]);
       }
-      return jsonResponse({ success: true, conversationId: convId, typingChannelId, participants }, 200, req);
+      return jsonResponse({ success: true, conversationId: convId, typingChannelId, participants, skippedInvitees }, 200, req);
     }
 
     if (rpc === 'joinGroupViaInvite') {
@@ -654,9 +921,74 @@ Deno.serve(async (req: Request) => {
       const convId = String(invite.conversationId || '');
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
       if (!conv) throw new GatewayHttpError(404, 'functions/not-found', 'Conversation not found.');
+      const expiresAtMs = invite.expiresAt ? Date.parse(String(invite.expiresAt)) : NaN;
+      if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
+        throw new GatewayHttpError(410, 'functions/failed-precondition', 'This invite has expired.');
+      }
+      if (invite.maxUses != null && Number(invite.uses || 0) >= Number(invite.maxUses)) {
+        throw new GatewayHttpError(410, 'functions/resource-exhausted', 'This invite has reached its use limit.');
+      }
       const participants = Array.isArray(conv.participants) ? [...conv.participants] : [];
-      if (!participants.includes(caller.uid)) participants.push(caller.uid);
-      await firestorePatchDoc(`conversations/${convId}`, { participants, updatedAt: new Date() }, { useAdmin: true, fieldPaths: ['participants', 'updatedAt'] });
+      if (participants.includes(caller.uid)) {
+        return jsonResponse({ success: true, conversationId: convId, joined: true, alreadyMember: true }, 200, req);
+      }
+      const inviteOwnerUid = String(conv.ownerId || conv.createdBy || '');
+      if (inviteOwnerUid && inviteOwnerUid !== caller.uid && await checkBlockedPairServer(caller.uid, inviteOwnerUid, caller.token)) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot join a group hosted by a blocked account.');
+      }
+      if (readConversationSettings(conv).approvalRequired === true) {
+        if (pendingJoinRequestCount(conv) >= MAX_PENDING_JOIN_REQUESTS) {
+          throw new GatewayHttpError(409, 'functions/resource-exhausted', 'The join-request queue for this group is full.');
+        }
+        await firestorePatchDoc(
+          `conversations/${convId}`,
+          { joinRequests: { [caller.uid]: { userId: caller.uid, status: 'pending', requestedAt: new Date() } }, updatedAt: new Date() },
+          { useAdmin: true, fieldPaths: [`joinRequests.${caller.uid}`, 'updatedAt'] },
+        );
+        await notifyGroupReviewers(supabase, conv, convId, caller.uid);
+        return jsonResponse({ success: true, conversationId: convId, joined: false, pendingApproval: true }, 200, req);
+      }
+      if (participants.length >= GROUP_MAX_PARTICIPANTS) {
+        throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
+      }
+      participants.push(caller.uid);
+      const invitePrecondition = invite.__updateTime
+        ? { updateTime: String(invite.__updateTime) }
+        : { exists: true };
+      const convPrecondition = conv.__updateTime
+        ? { updateTime: String(conv.__updateTime) }
+        : { exists: true };
+      try {
+        // The participant append and the use counter must move together, or
+        // concurrent joins can exceed maxUses and a retry can add twice.
+        await firestoreCommitWrites([
+          {
+            update: {
+              name: fullFirestoreDocResourceName(`conversations/${convId}`),
+              fields: encodeFirestoreFields({
+                participants,
+                participantCount: participants.length,
+                updatedAt: new Date(),
+              }),
+            },
+            updateMask: { fieldPaths: ['participants', 'participantCount', 'updatedAt'] },
+            currentDocument: convPrecondition,
+          },
+          {
+            update: {
+              name: fullFirestoreDocResourceName(`group_invites/${inviteCode}`),
+              fields: encodeFirestoreFields({ uses: Number(invite.uses || 0) + 1 }),
+            },
+            updateMask: { fieldPaths: ['uses'] },
+            currentDocument: invitePrecondition,
+          },
+        ]);
+      } catch (err) {
+        if (isFirestoreConflictError(err)) {
+          throw new GatewayHttpError(409, 'functions/aborted', 'The group or invite changed while joining. Try again.');
+        }
+        throw err;
+      }
       return jsonResponse({ success: true, conversationId: convId, joined: true }, 200, req);
     }
 
@@ -781,7 +1113,17 @@ Deno.serve(async (req: Request) => {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Only group admins can manage members.');
       }
       const participants = new Set<string>(Array.isArray(conv.participants) ? conv.participants.map(String) : []);
-      if (action === 'add') participants.add(targetUserId);
+      if (action === 'add') {
+        if (!participants.has(targetUserId)) {
+          if (participants.size >= GROUP_MAX_PARTICIPANTS) {
+            throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
+          }
+          if (!(await canAddTargetToGroupEdge(caller.uid, targetUserId, caller.token))) {
+            throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient privacy settings or a block prevent adding them.');
+          }
+          participants.add(targetUserId);
+        }
+      }
       if (action === 'remove') {
         if (targetUserId === conv.ownerId && !isOwner) {
           throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot remove the group owner.');
@@ -793,8 +1135,8 @@ Deno.serve(async (req: Request) => {
       if (action === 'demote' && isOwner && targetUserId !== conv.ownerId) admins.delete(targetUserId);
       await firestorePatchDoc(
         `conversations/${convId}`,
-        { participants: [...participants], admins: [...admins], updatedAt: new Date() },
-        { useAdmin: true, fieldPaths: ['participants', 'admins', 'updatedAt'] },
+        { participants: [...participants], participantCount: participants.size, admins: [...admins], updatedAt: new Date() },
+        { useAdmin: true, fieldPaths: ['participants', 'participantCount', 'admins', 'updatedAt'] },
       );
       return jsonResponse({ success: true, conversationId: convId, participants: [...participants], admins: [...admins] }, 200, req);
     }
@@ -814,7 +1156,18 @@ Deno.serve(async (req: Request) => {
       if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim().slice(0, 80);
       if (typeof body.description === 'string') patch.description = body.description.trim().slice(0, 300);
       if (typeof body.avatar === 'string' && (/^https?:\/\//i.test(body.avatar) || body.avatar === '')) patch.avatar = body.avatar;
-      if (body.settings && typeof body.settings === 'object') patch.settings = body.settings;
+      if (body.settings && typeof body.settings === 'object') {
+        const existing = (conv.settings && typeof conv.settings === 'object') ? conv.settings as Record<string, unknown> : {};
+        const incoming = body.settings as Record<string, unknown>;
+        patch.settings = {
+          whoCanSend: normalizeGroupPolicy(incoming.whoCanSend, ['everyone', 'moderators', 'admins'], String(existing.whoCanSend || 'everyone')),
+          whoCanInvite: normalizeGroupPolicy(incoming.whoCanInvite, ['everyone', 'moderators', 'admins'], String(existing.whoCanInvite || 'moderators')),
+          whoCanEditInfo: normalizeGroupPolicy(incoming.whoCanEditInfo, ['everyone', 'moderators', 'admins'], String(existing.whoCanEditInfo || 'admins')),
+          whoCanModerate: normalizeGroupPolicy(incoming.whoCanModerate, ['moderators', 'admins'], String(existing.whoCanModerate || 'moderators')),
+          whoCanPin: normalizeGroupPolicy(incoming.whoCanPin, ['everyone', 'moderators', 'admins'], String(existing.whoCanPin || 'moderators')),
+          approvalRequired: typeof incoming.approvalRequired === 'boolean' ? incoming.approvalRequired : Boolean(existing.approvalRequired),
+        };
+      }
       await firestorePatchDoc(`conversations/${convId}`, patch, { useAdmin: true, fieldPaths: Object.keys(patch) });
       return jsonResponse({ success: true, conversationId: convId }, 200, req);
     }
@@ -838,6 +1191,9 @@ Deno.serve(async (req: Request) => {
           conversationId: convId,
           createdBy: caller.uid,
           revoked: false,
+          uses: 0,
+          maxUses: 50,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           createdAt: new Date(),
         },
         { useAdmin: true },
@@ -868,13 +1224,39 @@ Deno.serve(async (req: Request) => {
       const convId = String(body.conversationId || '').trim();
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
       if (!conv || conv.type !== 'group') throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
-      const requestId = `${convId}_${caller.uid}`;
+      const participants = Array.isArray(conv.participants) ? conv.participants.map(String) : [];
+      if (participants.includes(caller.uid)) {
+        return jsonResponse({ success: true, conversationId: convId, joined: true, alreadyMember: true }, 200, req);
+      }
+      const ownerUid = String(conv.ownerId || conv.createdBy || '');
+      if (ownerUid && ownerUid !== caller.uid && await checkBlockedPairServer(caller.uid, ownerUid, caller.token)) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot join a group hosted by a blocked account.');
+      }
+      if ((readJoinRequests(conv)[caller.uid] as { status?: unknown } | undefined)?.status === 'pending') {
+        return jsonResponse({ success: true, conversationId: convId, joined: false, pendingApproval: true, alreadyRequested: true }, 200, req);
+      }
+      if (readConversationSettings(conv).approvalRequired === true) {
+        if (pendingJoinRequestCount(conv) >= MAX_PENDING_JOIN_REQUESTS) {
+          throw new GatewayHttpError(409, 'functions/resource-exhausted', 'The join-request queue for this group is full.');
+        }
+        await firestorePatchDoc(
+          `conversations/${convId}`,
+          { joinRequests: { [caller.uid]: { userId: caller.uid, status: 'pending', requestedAt: new Date() } }, updatedAt: new Date() },
+          { useAdmin: true, fieldPaths: [`joinRequests.${caller.uid}`, 'updatedAt'] },
+        );
+        await notifyGroupReviewers(supabase, conv, convId, caller.uid);
+        return jsonResponse({ success: true, conversationId: convId, joined: false, pendingApproval: true }, 200, req);
+      }
+      if (participants.length >= GROUP_MAX_PARTICIPANTS) {
+        throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
+      }
+      participants.push(caller.uid);
       await firestorePatchDoc(
-        `group_join_requests/${requestId}`,
-        { id: requestId, conversationId: convId, userId: caller.uid, status: 'pending', createdAt: new Date() },
-        { useAdmin: true },
+        `conversations/${convId}`,
+        { participants, participantCount: participants.length, updatedAt: new Date() },
+        { useAdmin: true, fieldPaths: ['participants', 'participantCount', 'updatedAt'] },
       );
-      return jsonResponse({ success: true, requestId, status: 'pending' }, 200, req);
+      return jsonResponse({ success: true, conversationId: convId, joined: true, pendingApproval: false }, 200, req);
     }
 
     if (rpc === 'respondGroupJoinRequest') {
@@ -886,17 +1268,39 @@ Deno.serve(async (req: Request) => {
       const approve = body.approve === true || body.decision === 'approve';
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
       if (!conv || conv.type !== 'group') throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
+      if (!requesterId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'requesterId is required.');
       const admins = Array.isArray(conv.admins) ? conv.admins : [];
       if (conv.ownerId !== caller.uid && !admins.includes(caller.uid)) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Only group admins can respond to join requests.');
       }
-      const requestId = `${convId}_${requesterId}`;
-      if (approve) {
-        const participants = new Set<string>(Array.isArray(conv.participants) ? conv.participants.map(String) : []);
-        participants.add(requesterId);
-        await firestorePatchDoc(`conversations/${convId}`, { participants: [...participants], updatedAt: new Date() }, { useAdmin: true, fieldPaths: ['participants', 'updatedAt'] });
+      const pendingRequest = readJoinRequests(conv)[requesterId] as { status?: unknown } | undefined;
+      if (!pendingRequest || pendingRequest.status !== 'pending') {
+        throw new GatewayHttpError(409, 'functions/failed-precondition', 'No pending join request for this user.');
       }
-      await firestorePatchDoc(`group_join_requests/${requestId}`, { status: approve ? 'approved' : 'declined', resolvedAt: new Date(), resolvedBy: caller.uid }, { useAdmin: true, fieldPaths: ['status', 'resolvedAt', 'resolvedBy'] });
+      const participants = new Set<string>(Array.isArray(conv.participants) ? conv.participants.map(String) : []);
+      if (approve) {
+        if (participants.size >= GROUP_MAX_PARTICIPANTS) {
+          throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
+        }
+        participants.add(requesterId);
+      }
+      await firestorePatchDoc(
+        `conversations/${convId}`,
+        {
+          participants: [...participants],
+          participantCount: participants.size,
+          joinRequests: {
+            [requesterId]: {
+              userId: requesterId,
+              status: approve ? 'approved' : 'declined',
+              resolvedAt: new Date(),
+              resolvedBy: caller.uid,
+            },
+          },
+          updatedAt: new Date(),
+        },
+        { useAdmin: true, fieldPaths: ['participants', 'participantCount', `joinRequests.${requesterId}`, 'updatedAt'] },
+      );
       return jsonResponse({ success: true, approved: approve }, 200, req);
     }
 

@@ -129,3 +129,33 @@ describe('N625 · group settings are written where the server reads them', () =>
     expect(fn).not.toMatch(/payload\.groupSettings\s*=/);
   });
 });
+
+describe('Edge gateway must enforce the same group consent contract', () => {
+  const edge = read('supabase/functions/social-gateway/index.ts');
+
+  test('create/manage paths check whoCanAddToGroups and the group cap', () => {
+    expect(edge).toMatch(/canAddTargetToGroupEdge\(caller\.uid, targetUid, caller\.token\)/);
+    expect(edge).toMatch(/canAddTargetToGroupEdge\(caller\.uid, targetUserId, caller\.token\)/);
+    expect(edge).toMatch(/GROUP_MAX_PARTICIPANTS/);
+    expect(edge).toMatch(/whoCanAddToGroups/);
+  });
+
+  test('the canonical joinRequests map is the Edge queue, not a separate collection', () => {
+    expect(edge).toMatch(/fieldPaths: \[`joinRequests\.\$\{caller\.uid\}`/);
+    expect(edge).toContain('`joinRequests.${requesterId}`');
+    // The PATCH body must be a nested map, not a literal dotted field name.
+    expect(edge).toContain('joinRequests: { [caller.uid]:');
+    expect(edge).not.toMatch(/\[`joinRequests\.\$\{caller\.uid\}`\]:/);
+    expect(edge).not.toMatch(/group_join_requests/);
+    expect(edge).toContain('pendingJoinRequestCount(conv) >= MAX_PENDING_JOIN_REQUESTS');
+    expect(edge).not.toContain('Object.keys(conv.joinRequests || {}).length');
+    expect(edge).toContain('await firestoreCommitWrites([');
+    expect(edge).toContain('currentDocument: invitePrecondition');
+    expect(edge).toContain('isFirestoreConflictError(err)');
+  });
+
+  test('an approval-required invite join stays pending', () => {
+    expect(edge).toMatch(/pendingApproval: true/);
+    expect(edge).toMatch(/readConversationSettings\(conv\)\.approvalRequired === true/);
+  });
+});

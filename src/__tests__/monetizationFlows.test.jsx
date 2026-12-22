@@ -10,6 +10,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import WalletScreen from '../screens/Economy/WalletScreen.jsx';
 import SubscriptionScreen from '../screens/SubscriptionScreen.jsx';
+import { featureFlagService } from '../services/featureFlagService.js';
 
 jest.mock('../lib/utils', () => ({
   cn: (...args) => args.filter(Boolean).join(' '),
@@ -150,6 +151,12 @@ describe('WalletScreen Ledger & Payout Readiness', () => {
 describe('SubscriptionScreen PaymentModal Checkout', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // This suite exercises the checkout wiring, not the launch kill switch.
+    featureFlagService.setOverride('monetization.coin_purchases', true);
+  });
+
+  afterEach(() => {
+    featureFlagService.clearOverride('monetization.coin_purchases');
   });
 
   test('opens PaymentModal and passes paymentMethodId to createSubscription', async () => {

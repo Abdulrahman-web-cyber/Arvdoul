@@ -8,6 +8,9 @@ Arvdoul — Vite + React SPA with Firebase (Firestore/Auth/Storage), Cloud Funct
 - Build: `npm run build`
 - Lint: `npm run lint`
 - Test: `npm test` (requires `NODE_OPTIONS=--experimental-vm-modules`, already set in the script)
+- Record measured test counts: `npm run test:record` (writes `docs/verification/latest-run.json` and updates README/status/audit; `docsVerificationCounts` fails on drift)
+- Edge checks: `npm run check:edge` (Deno lint, 10 runtime tests, and `deno check` over all 7 entrypoints)
+- Bundle budget: `npm run check:bundle` (also runs as `postbuild`; 750 KiB per chunk / 11 MiB total JS)
 
 ESLint reports 0 errors. `react/jsx-uses-vars` is enabled, so JSX-used components are no
 longer flagged; the remaining `no-unused-vars` warnings are genuine leftovers (mostly
@@ -2142,3 +2145,41 @@ A few fixes are operations, not commits — do not report them as shipped until 
 - **The Firestore index count is 223 against Spark's 200 cap.** `indexBudgetGuard` freezes
   it; production deploy requires billing or pruning 23 indexes. Do not raise the guard
   without a matching deploy decision.
+
+## Supabase Edge functions are type-checked, not just parsed
+`npm run check:edge` runs `scripts/check-edge-types.mjs`, which lints
+`supabase/functions/**` and discovers every `supabase/functions/*/index.ts`
+entrypoint for `deno check`. `node --check`
+only parses TypeScript; it does not resolve imports or verify the Supabase/Firebase
+helper types. A missing `VerifiedCaller` export and a `.catch()` on a Postgrest
+builder both passed syntax check and would have failed at runtime. Add the check to
+any change that touches `supabase/functions/**`, and keep `supabaseEdgeModuleGraph`
+green for the relative-import graph.
+
+## Production launch gates (2026-12-22)
+
+- **Environment contract:** `.env.example` + `docs/ENVIRONMENT.md` are the matrix.
+  `envTemplateCoverage.test.js` matches both `import.meta.env.VITE_*` and helper
+  reads like `env.VITE_*`; do not add an undocumented variable.
+- **Provider-dependent flags default off.** `src/shared/featureFlagRegistry.cjs`
+  defaults AI, E2EE, calls, ads, PPV, coin purchases, payouts, marketplace, paid
+  events, brand collabs and vector search to `false`. Flip one only with the
+  provider configured and smoke-tested. `launchFlagDefaults.test.js` (guards job)
+  fails if one returns to a default-on state.
+- **CSP is explicit.** `index.html` and `firebase.json` must carry the same
+  policy, `default-src 'self'`, and no blanket `https:` in `default-src` or
+  `connect-src`. `cspHardeningGuard.test.js` pins it. Add a new origin only with
+  the code that needs it.
+- **Telemetry consent covers every sink.** `privacy.shareUsageData=false` must
+  stop metrics, crash export **and** the remote `Logger` sink
+  (`setTelemetryEnabled`). `loggerTelemetryConsent.test.js` pins the log path.
+- **Upload ceiling is 50 MiB.** `videoConfig.cjs` is the single limit, synced to
+  `functions/videoConfig.cjs`. Supabase Free rejects a larger object; do not
+  advertise 100 MB unless the backend plan/object store changes in the same diff.
+- **Callable routing is frozen.** 99 UI-called `FUNCTIONS.*` keys have no Edge
+  route (`scripts/callableRoutingBaseline.json`). The baseline may only shrink.
+  A new unmigrated callable fails `callableRoutingCoverage.test.js` (guards job).
+  Do not claim the Supabase migration is complete while the baseline is non-empty.
+- **Launch blockers are tracked, not solved by a doc.** The authoritative list is
+  `docs/PRODUCTION_READINESS_2026-12-22.md` B1–B10. Do not mark one closed
+  without the deployment/smoke-test evidence it names.

@@ -20,6 +20,7 @@ import {
 import {
   firestoreDocExists,
   firestoreGetDoc,
+  firestoreRunQuery,
   getFirebaseAdminAvailability,
   getFirebaseProjectId,
   lookupFirebaseAuthUser,
@@ -172,7 +173,47 @@ export async function checkIsAdminCaller(
   // and `functions/auth.js` check). A stale custom claim must not outlive a
   // revoked grant, so the claim is not an authority here.
   if (!getFirebaseAdminAvailability().configured) return false;
-  return firestoreDocExists(`admins/${caller.uid}`, { useAdmin: true }).catch(() => false);
+  try {
+    return await firestoreDocExists(`admins/${caller.uid}`, { useAdmin: true });
+  } catch {
+    return false;
+  }
+}
+
+async function hasBlockEdge(
+  blockerId: string,
+  blockedId: string,
+  callerToken?: string,
+): Promise<boolean> {
+  // `blocks` documents can carry a legacy arbitrary id, so a deterministic
+  // `blocks/{a}_{b}` point read misses an older edge. Query the actor fields
+  // instead (the same shape functions/calls.js uses) and bound it to one row.
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'blocks' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          {
+            fieldFilter: {
+              field: { fieldPath: 'blockerId' },
+              op: 'EQUAL',
+              value: { stringValue: blockerId },
+            },
+          },
+          {
+            fieldFilter: {
+              field: { fieldPath: 'blockedId' },
+              op: 'EQUAL',
+              value: { stringValue: blockedId },
+            },
+          },
+        ],
+      },
+    },
+    limit: 1,
+  }, getFirebaseAdminAvailability().configured ? { useAdmin: true } : { callerToken });
+  return rows.length > 0;
 }
 
 export async function checkBlockedPairServer(
@@ -183,8 +224,8 @@ export async function checkBlockedPairServer(
   if (!uidA || !uidB || uidA === uidB) return false;
   try {
     const [ab, ba] = await Promise.all([
-      firestoreDocExists(`blocks/${uidA}_${uidB}`, { callerToken }),
-      firestoreDocExists(`blocks/${uidB}_${uidA}`, { callerToken }),
+      hasBlockEdge(uidA, uidB, callerToken),
+      hasBlockEdge(uidB, uidA, callerToken),
     ]);
     return ab || ba;
   } catch {

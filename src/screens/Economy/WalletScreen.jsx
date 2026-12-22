@@ -8,12 +8,13 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import walletService from '../../services/walletService';
 import { getMonetizationService } from '../../services/monetizationService';
+import creatorEarningsService from '../../services/creatorEarningsService.js';
 import { callFunction, FUNCTIONS } from '../../services/callableService.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import PaymentModal from '../../components/Shared/PaymentModal';
 import { Coins, ArrowUpRight, ArrowDownLeft, AlertCircle, Plus, Building, RefreshCw, Receipt, ShieldCheck, Sparkles, Ticket, ShoppingBag } from "lucide-react";
 import { toast } from 'sonner';
-import { MIN_CREATOR_PAYOUT_MINOR, formatCoinsAsUsd, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, LEVEL_GATES, getCreatorCapabilities } from '../../shared/levelConfig.cjs';
+import { MIN_CREATOR_PAYOUT_MINOR, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, LEVEL_GATES, getCreatorCapabilities } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { formatMoneyMinor } from '../../lib/displayValue.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -81,6 +82,7 @@ export default function WalletScreen() {
   const [showLoadingShell, setShowLoadingShell] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [wallet, setWallet] = useState(warmSnapshot?.wallet || null);
+  const [creatorCash, setCreatorCash] = useState(warmSnapshot?.creatorCash || null);
   const [payoutSettings, setPayoutSettings] = useState(warmSnapshot?.payoutSettings || null);
   const [billingHistory, setBillingHistory] = useState(warmSnapshot?.billingHistory || null);
   const [transactions, setTransactions] = useState(Array.isArray(warmSnapshot?.transactions) ? warmSnapshot.transactions : []);
@@ -101,7 +103,7 @@ export default function WalletScreen() {
     if (!user?.uid) return;
     try {
       const monetizationService = getMonetizationService();
-      const [wData, txData, payoutRes, billingRes] = await Promise.all([
+      const [wData, txData, payoutRes, billingRes, cashRes] = await Promise.all([
         walletService.getWalletOverview(user.uid),
         walletService.getTransactions(user.uid, 50),
         monetizationService.getPayoutSettings().catch((err) => {
@@ -112,17 +114,23 @@ export default function WalletScreen() {
           logger.warn('[Wallet] billing history unavailable', { error: err?.message });
           return null;
         }),
+        creatorEarningsService.getCashBalance().catch((err) => {
+          logger.warn('[Wallet] creator cash balance unavailable', { error: err?.message });
+          return null;
+        }),
       ]);
       setWallet(wData);
       setTransactions(txData);
       setPayoutSettings(payoutRes);
       setBillingHistory(billingRes?.success ? billingRes : null);
+      setCreatorCash(cashRes?.success ? cashRes : null);
       setLoadError(null);
       writeWarmEconomy(user.uid, 'wallet', {
         wallet: wData,
         transactions: txData.slice(0, 50),
         payoutSettings: payoutRes,
         billingHistory: billingRes?.success ? billingRes : null,
+        creatorCash: cashRes?.success ? cashRes : null,
       });
     } catch (err) {
       // A failed read is *unknown*, not an empty wallet: the balance card must
@@ -385,12 +393,12 @@ export default function WalletScreen() {
               </span>
             </div>
             <div>
-              <span className="text-slate-500 dark:text-slate-400 block">Lifetime Earned</span>
+              <span className="text-slate-500 dark:text-slate-400 block">Lifetime Cash Earned</span>
               <span className="font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5 block tabular-nums">
-                {fmtCoins(wallet?.totalEarned)} Coins
+                {creatorCash ? formatMoneyMinor(creatorCash.lifetimeEarnedMinor) : '—'}
               </span>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 block tabular-nums">
-                {wallet?.totalEarned == null ? '—' : `${formatCoinsAsUsd(wallet.totalEarned)} USD`}
+                Lifetime cash earnings
               </span>
             </div>
             <div>

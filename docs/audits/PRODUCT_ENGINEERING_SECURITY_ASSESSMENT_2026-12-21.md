@@ -207,7 +207,7 @@ VITE_FIREBASE_APP_ID
 | Algolia search | `searchService` reads `VITE_ALGOLIA_APP_ID` | Firestore fallback |
 | GIF search | `GIFPicker` reads `VITE_GIPHY_API_KEY` | picker unavailable |
 | AdSense / AdMob | ad loaders read `VITE_ADSENSE_*` / `VITE_ADMOB_*` | house/fallback only or unavailable |
-| TURN / SFU | `callService` reads `VITE_TURN_*` / `VITE_SFU_ENDPOINT` | no relay for restrictive NATs; server ICE config can still supply it if Functions are deployed/configured |
+| TURN / SFU | `callService` reads the server-minted `iceServers`; `VITE_SFU_ENDPOINT` is optional | no relay for restrictive NATs until coturn/SFU is provisioned (N1110); calls are off by default |
 | AI Gateway | `aiStudioService` reads `VITE_AI_GATEWAY_URL` | callable path only; relative Express path is not served by Hosting |
 | Supabase media base | `VITE_MEDIA_API_BASE_URL` | no external gateway; same-origin HTML fallback |
 
@@ -291,14 +291,14 @@ Status: **Real** = UI + service + persisted data + backend enforcement with test
 
 | Issue | Evidence | Impact |
 |---|---|---|
-| Broad CSP | `index.html:32`: `default-src 'self' https: data: blob:`; `connect-src 'self' https: ws: wss:`; `script-src 'unsafe-inline'` + ad hosts | A successful XSS or malicious ad script can exfiltrate to any HTTPS origin |
+| CSP `unsafe-inline` | `index.html`/`firebase.json` now use `default-src 'self'` and explicit origins, but `script-src`/`style-src` still allow `'unsafe-inline'` (no nonce/hash pipeline) | Inline-script injection is still possible; the exfiltration boundary is narrower but not complete |
 | App Check inert in production | `firebase.js` requires `VITE_FIREBASE_APPCHECK_SITE_KEY`; CI does not pass it; enforcement opt-in | advertised bot/abuse control is not active |
 | Client-only content controls | comments, gifts, reposts, shares (N1058–N1060) | creator choices bypassed; safety/product integrity issue |
 | Edge functions untested at runtime | `supabase/functions/*`; CI only static JS guards | auth/SQL/RPC can break on deploy without a failing test |
 | Storage provisioning not in migrations | `supabase/storage_rls.sql` outside `supabase/migrations` | missing buckets/policies; wrong visibility |
 | Rules deploy can be skipped | `firebase-hosting-merge.yml:65-82` | production can run stale/absent rules while CI is green |
 | Unencrypted device caches | `localContentCache` stores posts/feeds/profiles in `localStorage` | shared/stolen-device risk; purges on sign-out but plaintext at rest |
-| Static TURN credentials | `VITE_TURN_USERNAME` / `VITE_TURN_CREDENTIAL` public build vars | anyone can use the relay; no per-user rotation |
+| TURN relay not provisioned | coturn/SFU credentials are minted server-side (`TURN_STATIC_AUTH_SECRET`), but no relay is live | calls are disabled by default; enabling them without a relay fails on NAT |
 | Ad funding metadata IDOR | existing ledger entry returned by `stripePaymentIntentId` without owner check | leaks coin/balance metadata for another payment intent |
 | No browser E2E security test | strong emulator rules tests, no Playwright/Cypress adversarial suite | a UI-only control can regress without a denial test |
 
@@ -416,11 +416,11 @@ All IDs are new and unique. Existing open findings are carried forward in §10. 
 | **N1063** | App Check | **Medium** | Open | App Check is inert unless a site key is built in; enforcement opt-in | `src/firebase/firebase.js:89-95`; `functions/callableOptions.js`; no site key in CI | advertised bot/abuse protection not active in production | ship site key, initialise App Check, set `ENFORCE_APP_CHECK=true` on money/admin callables, monitor; add `appCheckWiring.test` |
 | **N1064** | Reliability / lazy chunks | **Medium** | Open | Several optional/large panels use bare `React.lazy`, not `lazyWithRetry` | `HomeScreen.jsx:31-32`; `CreatePost.jsx:114-118`; similar panels | stale tab after deploy can crash when opening comments/editor | replace with `lazyWithRetry`; wrap optional overlays in `OptionalChunkBoundary`; guard bare `lazy(() => import(` |
 | **N1065** | Ads / IDOR | **Medium** | Open | Existing ad-funding ledger entry returned by `stripePaymentIntentId` without caller ownership check | `stripeAndMonetization.ts` `handleFundAdAccount` existing-entry lookup | leaks coin amount/balance metadata for another payment intent | add `advertiser_uid = uid` to lookup; return not-found on mismatch; two-account IDOR test |
-| **N1066** | Calls / TURN | **Medium** | Open | Static TURN username/credential exposed as public Vite vars | `callService.js:290-293`; `.env.example` `VITE_TURN_*` | anyone can use the relay; cost/abuse; no per-user rotation | mint short-lived TURN credentials server-side per call; do not ship a static credential |
+| **N1066** | Calls / TURN | **Medium** | Fixed | Static TURN username/credential exposed as public Vite vars | `callService.js`; `.env.example` | anyone could use the relay; no per-user rotation | short-lived TURN credentials are minted server-side; `TURN_STATIC_AUTH_SECRET` is the only secret; calls stay off until a relay is live (`N1110`) |
 | **N1067** | Test infrastructure | **Medium** | Open | Jest workers leak Firestore gRPC listeners/timers; default force-exits, `--runInBand` does not exit | `npm test` warning; `--runInBand` alive after 600 s; detect-open-handles shows Firestore Listen streams | flaky CI, slow local runs, hidden async races | make tests hermetic, close listeners in `afterAll`, prune module timers; add detect-open-handles job or forceExit only as last resort |
 | **N1068** | Documentation / honesty | **Medium** | Open | Readiness/status/README counts and claims are stale or contradictory | `README.md` 3500/347; `ENGINEERING_READINESS.md` 17 suites/3522/103 indexes; `ARVDOUL_STATUS.md` 135 indexes and 386/3756; actual 391/3866 and 223 | operators/reviewers cannot trust readiness claims | generate counts/index count in CI and fail docs on drift; date-stamp each number |
 | **N1069** | PWA / navigation | **Low** | Open | Manifest shortcut points to `/creator-dashboard`, not a route | `public/manifest.json`; actual `/creator/dashboard` at `AppRoutes.jsx:1299` | PWA shortcut opens 404/splash | change to `/creator/dashboard`; add manifest shortcut route guard |
-| **N1070** | CSP / privacy | **Low** | Open | CSP is a broad compatibility allowlist | `index.html:32`: `default-src https:`, `connect-src https:`, `unsafe-inline`, many ad hosts | weaker XSS exfiltration boundary; broad third-party load | move CSP to Hosting header with nonces/hashes; restrict connect/img; add `frame-ancestors 'none'` |
+| **N1070** | CSP / privacy | **Low** | Partial | CSP is a broad compatibility allowlist | `index.html`/`firebase.json`: `default-src 'self'`, explicit origins; `unsafe-inline` remains | weaker XSS boundary than nonce/hash; broad third-party load | add nonces/hashes and remove `unsafe-inline`; `cspHardeningGuard` pins the explicit-origin half |
 | **N1071** | Bundle / performance | **Low** | Open | 731 KB largest chunk, 261 KB entry, `modulePreload:false`, 59 deps, no budget | prior build report; `vite.config.js`; `package.json` | slow first load on low-end mobile | split editors/Konva/tiptap/charts; selective modulePreload; bundle budget; audit deps |
 | **N1072** | Functions / latency | **Low** | Open | ~245 trigger sites with no `minInstances`/concurrency plan | `functions/*`; `functions/index.js` | cold-start latency on first feed/chat/money action | group hot callables, set minInstances for top paths, measure p95, add SLO |
 | **N1073** | SEO / routing | **Low** | Open | Sitemap/robots advertise `/explore` (protected) and use the `web.app` origin | `public/sitemap.xml`, `public/robots.txt` | crawlers hit login redirects; custom-domain SEO split | generate sitemap from public routes + canonical domain; exclude protected routes |
@@ -515,10 +515,11 @@ The remaining honesty problem is **stale claims**: README says 3,500 tests/347 s
 
 ### P1 — before public beta
 
+8. Route or migrate the 99 UI-called callables that have no Edge route (N1105).
 9. App Check end-to-end (N1063).
 10. Replace bare lazy imports (N1064).
 11. Fix ad-funding IDOR (N1065) with a two-account test.
-12. Ephemeral TURN credentials (N1066).
+12. Provision a TURN relay (N1110); credentials are already ephemeral (N1066 fixed).
 13. Hermetic tests/close handles (N1067).
 14. Generate docs from measurements (N1068).
 15. Browser E2E for signup → profile → post → comment → like/save/share; follow request/approve; block denial; gift/tip/PPV/boost/purchase → ledger → refund; call/live join/teardown; admin/moderation/audit.
@@ -529,7 +530,7 @@ The remaining honesty problem is **stale claims**: README says 3,500 tests/347 s
 17. Bundle/dependency budget (N1071).
 18. Functions grouping/min-instances (N1072).
 19. Manifest/sitemap/robots cleanup (N1069/N1073).
-20. CSP tightening with a Hosting header and nonces (N1070).
+20. CSP nonces/hashes; the explicit-origin half is done and guarded (N1070).
 21. Localize high-traffic screens or label preview.
 22. Age gate/parental controls or remove the mature-content claim.
 23. Cache-age/offline indicators and data-saver.
@@ -855,7 +856,7 @@ verification/hardening pass. Summary:
 - **Partially fixed / residual work:** N1056 (index budget frozen; billing or pruning still
   required), N1061 (module graph only, no Deno runtime smoke), N1063 (production build now
   requires App Check, site key and server enforcement still operational), N1068 (counts
-  refreshed, no generated-count guard), N1070 (CSP header served, sources still broad),
+  refreshed, no generated-count guard), N1070 (explicit origins served; `unsafe-inline` remains),
   N1071 (lazy chunks split, no bundle budget), N1073 (protected `/explore` removed, sitemap
   still hand-written).
 - **Still open:** N1067 (Jest worker does not exit gracefully), N1072 (no Functions
