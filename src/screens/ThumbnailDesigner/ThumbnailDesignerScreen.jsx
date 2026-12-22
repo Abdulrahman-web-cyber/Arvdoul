@@ -660,7 +660,7 @@ export default function ThumbnailDesignerScreen() {
     <div
       className={cn(
         'fixed inset-0 z-50 flex flex-col select-none overflow-hidden font-sans transition-colors',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+        'arv-page'
       )}
     >
       {/* 1. TOP APP BAR */}

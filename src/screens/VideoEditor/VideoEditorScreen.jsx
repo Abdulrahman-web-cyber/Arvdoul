@@ -1100,7 +1100,7 @@ export default function VideoEditorScreen() {
   };
 
   return (
-    <div className={`flex flex-col h-[100dvh] w-full overflow-hidden select-none font-sans ${isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'}`}>
+    <div className={`flex flex-col h-[100dvh] w-full overflow-hidden select-none font-sans arv-page`}>
       {/* 1. Studio Header */}
       <EditorHeader
         projectName={projectName}

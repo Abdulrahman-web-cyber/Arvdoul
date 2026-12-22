@@ -11,23 +11,23 @@ import { cn } from '../lib/utils.js';
 
 const VARIANTS = {
   primary:
-    'bg-arvdoul-gradient text-white shadow-sm shadow-black/15 hover:brightness-105',
+    'bg-arvdoul-gradient text-white border border-white/15 shadow-sm hover:brightness-[1.04] active:brightness-95',
   secondary:
-    'bg-white/85 dark:bg-white/[0.08] text-slate-800 dark:text-slate-100 border border-slate-200/90 dark:border-white/12 hover:bg-white dark:hover:bg-white/[0.14] backdrop-blur-md',
+    'bg-[var(--arv-surface-raised)] text-[var(--arv-text-primary)] border border-[var(--arv-border-subtle)] hover:bg-[var(--arv-surface-inset)]',
   ghost:
-    'text-slate-700 dark:text-slate-200 hover:bg-slate-900/5 dark:hover:bg-white/10',
+    'text-[var(--arv-text-secondary)] hover:bg-[var(--arv-surface-inset)]',
   outline:
-    'border-2 border-indigo-500 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10',
+    'border border-[var(--arv-border-strong)] text-arvdoul-purple dark:text-purple-300 hover:bg-arvdoul-purple/10',
   destructive:
-    'bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-black/15',
+    'bg-red-500 text-white border border-red-400/40 shadow-sm hover:bg-red-600',
   success:
-    'bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-black/15',
+    'bg-emerald-500 text-white border border-emerald-400/40 shadow-sm hover:bg-emerald-600',
 };
 
 const SIZES = {
-  sm: 'px-3 py-1.5 text-xs rounded-lg gap-1.5',
-  md: 'px-4 py-2.5 text-sm rounded-xl gap-2',
-  lg: 'px-6 py-3 text-base rounded-xl gap-2.5',
+  sm: 'min-h-[var(--arv-size-touch)] px-3.5 py-2 text-xs rounded-lg gap-1.5',
+  md: 'min-h-12 px-5 py-2.5 text-sm rounded-xl gap-2',
+  lg: 'min-h-14 px-6 py-3 text-base rounded-xl gap-2.5',
 };
 
 /**
@@ -56,10 +56,13 @@ export default function Button({
       disabled={isDisabled}
       aria-disabled={isDisabled || undefined}
       aria-busy={loading || undefined}
+      data-variant={variant}
+      data-size={size}
       className={cn(
         'inline-flex items-center justify-center font-semibold select-none',
-        'transition-all duration-150 active:scale-[0.97]',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-arvdoul-purple',
+        'transition-[transform,background-color,border-color,filter] duration-150 active:scale-[0.98]',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
+        'focus-visible:ring-[var(--arv-focus-ring)] focus-visible:ring-offset-[var(--arv-canvas)]',
         'disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100',
         VARIANTS[variant],
         SIZES[size],

@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import Button from './Button.jsx';
 
 /**
  * @param {Object} props
@@ -42,13 +43,9 @@ export default function EmptyState({ title, description, icon, action, actionLab
   const renderedIcon = renderIcon();
   const renderedAction = renderAction() || (
     actionLabel && typeof onAction === 'function' ? (
-      <button
-        type="button"
-        onClick={onAction}
-        className="inline-flex items-center justify-center rounded-xl bg-[var(--arv-brand-indigo)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
-      >
+      <Button type="button" variant="primary" size="md" onClick={onAction}>
         {actionLabel}
-      </button>
+      </Button>
     ) : null
   );
 
@@ -58,15 +55,15 @@ export default function EmptyState({ title, description, icon, action, actionLab
       className={`flex flex-col items-center justify-center text-center px-6 py-14 ${className}`}
     >
       {renderedIcon && (
-        <div aria-hidden="true" className="mb-4 w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-500 dark:text-indigo-400">
+        <div aria-hidden="true" className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--arv-border-subtle)] bg-[var(--arv-surface-inset)] text-arvdoul-purple dark:text-purple-300">
           {renderedIcon}
         </div>
       )}
-      <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">
+      <h3 className="arv-type-component">
         {typeof title === 'string' || typeof title === 'number' ? title : (React.isValidElement(title) ? title : String(title || ''))}
       </h3>
       {description && (
-        <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400 max-w-sm">
+        <p className="arv-type-secondary mt-1.5 max-w-sm">
           {typeof description === 'string' || typeof description === 'number' ? description : (React.isValidElement(description) ? description : String(description || ''))}
         </p>
       )}

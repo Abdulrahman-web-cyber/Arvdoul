@@ -59,9 +59,9 @@ const GlassButton = memo(({
   const variantStyles = useMemo(() => {
     const variants = {
       gradient: {
-        base: `bg-arvdoul-gradient text-white font-semibold ${isDark ? 'shadow-md shadow-black/35' : 'shadow-sm shadow-black/15'}`,
-        hover: 'hover:brightness-110 hover:shadow-xl',
-        active: 'active:scale-95',
+        base: `bg-arvdoul-gradient text-white font-semibold ${isDark ? 'shadow-sm shadow-black/25' : 'shadow-sm shadow-black/12'}`,
+        hover: 'hover:brightness-105',
+        active: 'active:scale-[0.98]',
       },
       glass: {
         base: blurEnabled && tier === 'liquid'
@@ -126,15 +126,6 @@ const GlassButton = memo(({
       data-material-tier={tier}
       type={type}
       className={buttonClass}
-      style={
-        variant === 'gradient' && !disabled && !loading
-          ? {
-              boxShadow: isDark
-                ? '0 10px 26px rgba(2, 4, 18, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.24)'
-                : '0 8px 22px rgba(17, 24, 39, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.34)',
-            }
-          : undefined
-      }
       onClick={disabled || loading ? undefined : onClick}
       disabled={disabled || loading}
       aria-busy={loading}

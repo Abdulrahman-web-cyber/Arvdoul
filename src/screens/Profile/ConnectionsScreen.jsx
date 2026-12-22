@@ -1863,8 +1863,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     <div className={cn(
       "min-h-screen pb-24 transition-colors duration-200",
       isDark
-        ? "bg-[#03071B] text-white selection:bg-purple-500/30"
-        : "bg-[#F6F8FC] text-slate-900 selection:bg-purple-500/20"
+        ? "arv-page text-white selection:bg-purple-500/30"
+        : "arv-page text-slate-900 selection:bg-purple-500/20"
     )}>
       <div className="max-w-3xl mx-auto px-4 pt-2 sm:pt-4 space-y-4">
         {/* Segmented iOS Tab Switcher */}

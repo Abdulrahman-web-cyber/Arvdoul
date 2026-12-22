@@ -78,9 +78,8 @@ describe('search and menu match the premium liquid-glass shell', () => {
   const menu = read('src/screens/Menu/MenuScreen.jsx');
   const routes = read('src/routes/AppRoutes.jsx');
 
-  test('search has ambient glass, a keyboard shortcut, and an announced status', () => {
-    expect(search).toContain('Ambient liquid-glass wash');
-    expect(search).toContain('brandRgba(0.34)');
+  test('search has a tokenised ambient wash, a keyboard shortcut, and an announced status', () => {
+    expect(search).toContain('arv-ambient-wash');
     expect(search).toContain('aria-keyshortcuts="/"');
     expect(search).toContain('handleClearFilters');
     expect(search).toMatch(/role="status"\s+aria-live="polite"/);

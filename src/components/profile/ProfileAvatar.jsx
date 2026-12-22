@@ -21,7 +21,7 @@ import PropTypes from 'prop-types';
 import { BadgeCheck } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { getSafeAvatarUrl, generateDefaultAvatarSvg } from '../../utils/avatarUtils.js';
-import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 
 /**
@@ -66,8 +66,8 @@ const ProfileAvatar = memo(({
     }
   }, [hasStory, onStoryPress, onPress]);
 
-  const ringPadding = hasStory ? (size >= 80 ? 3 : 2.5) : 0;
-  const ringGap = hasStory ? 2 : 0;
+  const ringPadding = hasStory ? (size >= 80 ? tokens.vibeRing.padding : tokens.vibeRing.paddingCompact) : 0;
+  const ringGap = hasStory ? tokens.vibeRing.gap : 0;
   const outerSize = size + (ringPadding + ringGap) * 2;
   const radiusClass = shape === 'rounded' ? 'rounded-xl' : 'rounded-full';
   const levelBadgeSize = Math.max(22, size * 0.25);
@@ -82,10 +82,9 @@ const ProfileAvatar = memo(({
         <div
           className={cn(
             "absolute inset-0 pointer-events-none",
-            radiusClass,
-            !hasUnseen && "bg-slate-400/45 dark:bg-white/25"
+            radiusClass
           )}
-          style={hasUnseen ? { background: BRAND_GRADIENT } : undefined}
+          style={{ background: hasUnseen ? BRAND_GRADIENT : 'var(--arv-seen-ring)' }}
           aria-hidden="true"
         />
       )}
@@ -93,8 +92,8 @@ const ProfileAvatar = memo(({
       {/* Separator gap so the portrait never bleeds into the Stories Ring */}
       {hasStory && (
         <div
-          className={cn("absolute bg-[#F6F8FC] dark:bg-[#03071B] pointer-events-none", radiusClass)}
-          style={{ inset: ringPadding }}
+          className={cn("absolute pointer-events-none", radiusClass)}
+          style={{ inset: ringPadding, background: 'var(--arv-canvas)' }}
           aria-hidden="true"
         />
       )}

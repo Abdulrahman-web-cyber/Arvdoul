@@ -28,33 +28,36 @@ export const ARVDOUL_COLORS = {
 };
 
 /**
- * Spacing Scale - Consistent spacing throughout
+ * Spacing Scale - derived from the design-system tokens so a screen cannot
+ * receive a second, drifting spacing rhythm through context.
  */
-export const SPACING = {
-  xs: 4,
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
-  '2xl': 24,
-  '3xl': 32,
-  '4xl': 40,
-  '5xl': 48,
-  '6xl': 64,
-};
+export const SPACING = Object.freeze({
+  '2xs': tokens.spacing['2xs'],
+  xs: tokens.spacing.xs,
+  sm: tokens.spacing.sm,
+  12: tokens.spacing['12'],
+  md: tokens.spacing.md,
+  20: tokens.spacing['20'],
+  lg: tokens.spacing.lg,
+  xl: tokens.spacing.xl,
+  40: tokens.spacing['40'],
+  '2xl': tokens.spacing['2xl'],
+  '3xl': tokens.spacing['3xl'],
+});
 
 /**
- * Border Radius Scale
+ * Border Radius Scale - derived from the same token source.
  */
-export const RADIUS = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
-  '2xl': 24,
-  '3xl': 28,
-  full: 9999,
-};
+export const RADIUS = Object.freeze({
+  sm: tokens.radius.sm,
+  md: tokens.radius.md,
+  lg: tokens.radius.lg,
+  xl: tokens.radius.xl,
+  '2xl': tokens.radius['2xl'],
+  modal: tokens.radius.modal,
+  sheet: tokens.radius.sheet,
+  full: tokens.radius.full,
+});
 
 
 
@@ -113,13 +116,13 @@ export const EASING = {
 /**
  * Animation Durations
  */
-export const DURATION = {
+export const DURATION = Object.freeze({
   instant: 0,
-  fast: 150,
-  normal: 300,
-  slow: 500,
-  slower: 750,
-};
+  fast: tokens.motion.duration.fast,
+  normal: tokens.motion.duration.base,
+  slow: tokens.motion.duration.slow,
+  slower: tokens.motion.duration.enter,
+});
 
 const ThemeContext = createContext(null);
 
@@ -160,6 +163,13 @@ const getDefaultTheme = () => ({
   easing: EASING,
   duration: DURATION,
   gradient: ARVDOUL_GRADIENT,
+  surfaces: tokens.color.surface,
+  type: tokens.typography.roles,
+  sizing: tokens.sizing,
+  border: tokens.border,
+  opacity: tokens.opacity,
+  layout: tokens.layout,
+  tokenVersion: tokens.version,
 });
 
 /**
@@ -294,6 +304,13 @@ export const ThemeProvider = memo(({ children }) => {
     // Design tokens
     spacing: SPACING,
     radius: RADIUS,
+    surfaces: tokens.color.surface,
+    type: tokens.typography.roles,
+    sizing: tokens.sizing,
+    border: tokens.border,
+    opacity: tokens.opacity,
+    layout: tokens.layout,
+    tokenVersion: tokens.version,
     
     // Animation configs
     spring: SPRING_CONFIG,

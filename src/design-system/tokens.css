@@ -63,6 +63,22 @@
   --arv-bg-light-elevated: #FFFFFF;
   --arv-bg-light-deep: #EEF2F8;
 
+  /* Semantic surfaces (light defaults; .dark overrides below) */
+  --arv-canvas: #F6F8FC;
+  --arv-surface-raised: #FFFFFF;
+  --arv-surface-inset: #E9EDFB;
+  --arv-surface-overlay: rgba(246, 248, 252, 0.86);
+  --arv-surface-input: rgba(255, 255, 255, 0.92);
+  --arv-text-primary: #0B1020;
+  --arv-text-secondary: #4B5563;
+  --arv-text-muted: #6B7280;
+  --arv-border-subtle: rgba(15, 23, 42, 0.08);
+  --arv-border-strong: rgba(15, 23, 42, 0.16);
+  --arv-selection: rgba(139, 30, 243, 0.18);
+  --arv-ambient: rgba(139, 30, 243, 0.045);
+  --arv-focus-ring: var(--arv-brand-violet);
+  --arv-seen-ring: rgba(100, 116, 139, 0.45);
+
   /* Surfaces & Glass */
   --arv-surface-dark: rgba(255, 255, 255, 0.06);
   --arv-surface-light: rgba(255, 255, 255, 0.8);
@@ -99,14 +115,56 @@
   --arv-error-light: #DC2626;
   --arv-info: #055BFB;
 
-  /* Spacing (4px base) */
+  /* Spacing (4px base, with 12/20/40 rhythm aliases) */
+  --arv-space-2xs: 2px;
   --arv-space-xs: 4px;
   --arv-space-sm: 8px;
+  --arv-space-12: 12px;
   --arv-space-md: 16px;
+  --arv-space-20: 20px;
   --arv-space-lg: 24px;
   --arv-space-xl: 32px;
+  --arv-space-40: 40px;
   --arv-space-2xl: 48px;
   --arv-space-3xl: 64px;
+
+  /* Sizing */
+  --arv-size-control-sm: 32px;
+  --arv-size-control-md: 40px;
+  --arv-size-control-lg: 48px;
+  --arv-size-control-xl: 56px;
+  --arv-size-touch: 44px;
+  --arv-size-input: 44px;
+  --arv-size-icon-button: 44px;
+  --arv-size-top-bar: 64px;
+  --arv-size-bottom-nav: 68px;
+  --arv-size-avatar-xs: 24px;
+  --arv-size-avatar-sm: 32px;
+  --arv-size-avatar-md: 40px;
+  --arv-size-avatar-lg: 48px;
+  --arv-size-avatar-xl: 64px;
+  --arv-size-sidebar: 248px;
+  --arv-size-discovery-rail: 320px;
+  --arv-size-reading-max: 720px;
+  --arv-size-content-max: 1440px;
+  --arv-size-dialog-max: 560px;
+  --arv-size-sheet-max: 640px;
+
+  /* Border and opacity roles */
+  --arv-border-hairline: 1px;
+  --arv-border-medium: 2px;
+  --arv-border-focus: 2px;
+  --arv-opacity-disabled: 0.5;
+  --arv-opacity-muted: 0.72;
+  --arv-opacity-secondary: 0.82;
+  --arv-opacity-scrim: 0.78;
+
+  /* Layout */
+  --arv-layout-content: 1440px;
+  --arv-layout-reading: 720px;
+  --arv-layout-sidebar: 248px;
+  --arv-layout-discovery-rail: 320px;
+  --arv-layout-gutter: 16px;
 
   /* Radius */
   --arv-radius-sm: 8px;
@@ -143,6 +201,7 @@
   /* Typography */
   --arv-font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --arv-font-display: 'Clash Display', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --arv-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Z-index */
   --arv-z-base: 0;
@@ -152,6 +211,7 @@
   --arv-z-modal: 60;
   --arv-z-sheet: 70;
   --arv-z-toast: 80;
+  --arv-z-progress: 90;
   --arv-z-max: 100;
 
   /* Aether Glass layered depth tokens (additive — preserves canonical --arv-brand-* palette) */
@@ -171,6 +231,21 @@
 }
 
 .dark {
+  --arv-canvas: #03071B;
+  --arv-surface-raised: #040C2C;
+  --arv-surface-inset: #04041C;
+  --arv-surface-overlay: rgba(4, 4, 28, 0.78);
+  --arv-surface-input: rgba(255, 255, 255, 0.06);
+  --arv-text-primary: #F5F6FF;
+  --arv-text-secondary: rgba(245, 246, 255, 0.72);
+  --arv-text-muted: rgba(245, 246, 255, 0.52);
+  --arv-border-subtle: rgba(213, 215, 252, 0.12);
+  --arv-border-strong: rgba(213, 215, 252, 0.20);
+  --arv-selection: rgba(139, 30, 243, 0.32);
+  --arv-ambient: rgba(139, 30, 243, 0.07);
+  --arv-focus-ring: #B07CFF;
+  --arv-seen-ring: rgba(255, 255, 255, 0.25);
+
   --arv-material-a-bg: rgba(3, 7, 27, 0.78);
   --arv-material-a-border: rgba(255, 255, 255, 0.09);
   --arv-material-a-highlight: rgba(255, 255, 255, 0.10);

@@ -266,7 +266,7 @@ export default function LevelRoadmapScreen() {
       data-material-tier={tier}
       className={cn(
         'min-h-screen w-full transition-colors pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+        'arv-page'
       )}
     >
       {/* Subtle Ambient Aura */}

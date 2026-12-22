@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { RefreshCw, Compass, AlertCircle, ChevronDown, ChevronUp, Coins, Check, Trophy, Radio, Wand2, Film, Headphones, Image as ImageIcon, ArrowRight } from "lucide-react";
+import { RefreshCw, Compass, ChevronDown, ChevronUp, Coins, Check, Trophy, Radio, Wand2, Film, Headphones, Image as ImageIcon, ArrowRight } from "lucide-react";
 import { Virtuoso } from 'react-virtuoso';
 import feedService from '../services/feedService';
 import userService from '../services/userService';
@@ -27,6 +27,9 @@ import { getBalance } from '../services/monetizationService.js';
 import { trackAnalyticsEvent } from '../services/analyticsService';
 import PostCard from './PostCard';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import EmptyState from '../design-system/EmptyState.jsx';
+import ErrorState from '../design-system/ErrorState.jsx';
+import Button from '../design-system/Button.jsx';
 
 import { lazyWithRetry } from '../utils/lazyWithRetry.js';
 
@@ -2217,10 +2220,7 @@ export default function HomeScreen() {
 
   if (authLoading && feed.length === 0) {
     return (
-      <div className={cn(
-        'h-full min-h-0 w-full flex flex-col overflow-hidden max-w-6xl mx-auto px-4 py-6',
-        isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
-      )}>
+      <div className="arv-page flex h-full min-h-0 w-full max-w-6xl flex-col overflow-hidden px-4 py-6">
         <FeedLoadingBanner isDark={isDark} />
       </div>
     );
@@ -2230,10 +2230,7 @@ export default function HomeScreen() {
 
   return (
     <VisibilityProvider root={scrollerRootEl}>
-      <div className={cn(
-        'h-full min-h-0 w-full max-w-6xl mx-auto xl:grid xl:grid-cols-[minmax(0,640px)_320px] xl:justify-center xl:gap-8 overflow-hidden',
-        isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
-      )}>
+      <div className="arv-page mx-auto grid h-full min-h-0 w-full max-w-6xl overflow-hidden xl:grid-cols-[minmax(0,640px)_320px] xl:justify-center xl:gap-8">
         <div className="h-full min-h-0 w-full flex flex-col overflow-hidden max-w-2xl mx-auto xl:mx-0">
           {/* Banners */}
           <div className="relative flex-shrink-0 z-10">
@@ -2289,48 +2286,35 @@ export default function HomeScreen() {
           <div className="relative flex-1 min-h-0 w-full">
             <PullToRefresh pull={pull} threshold={threshold} isRefreshing={isRefreshing} />
             {showErrorState ? (
-              <div className="min-h-[60vh] flex items-center justify-center px-4">
-                <div className="text-center">
-                  <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-                  <h3 className="text-xl font-bold mb-2 dark:text-white">Connection Error</h3>
-                  <p className="text-gray-500 dark:text-gray-400 mb-6">{error}</p>
-                  <button type="button" onClick={handleRetry} className="min-h-[44px] px-6 py-3 rounded-xl bg-arvdoul-gradient text-white font-medium shadow-lg cursor-pointer hover:opacity-95 transition-opacity">Retry</button>
-                </div>
+              <div className="flex min-h-[60vh] items-center justify-center px-4">
+                <ErrorState
+                  title="Connection error"
+                  message={error}
+                  onRetry={handleRetry}
+                />
               </div>
             ) : showEmptyState ? (
-              <div className="min-h-[60vh] flex items-center justify-center px-4">
-                <div className="text-center max-w-sm">
-                  <div className="w-16 h-16 rounded-full bg-arvdoul-purple/10 text-arvdoul-purple dark:text-purple-300 flex items-center justify-center mx-auto mb-4">
-                    <Compass className="w-8 h-8" />
-                  </div>
-                  <h3 className="text-xl font-bold mb-2 text-gray-900 dark:text-white">
-                    {activeFeedTab === 'following' ? "No posts from following creators" : "No posts found yet"}
-                  </h3>
-                  <p className="text-gray-500 dark:text-gray-400 text-sm mb-6">
-                    {activeFeedTab === 'following'
-                      ? "Creators you follow will show up here. Switch to 'For You' or create your own post!"
-                      : "Be the first to share a post, thought, photo, or vibe with the community!"}
-                  </p>
-                  <div className="flex gap-3 justify-center">
-                    <button
-                      type="button"
-                      onClick={() => navigate('/create-post')}
-                      className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-arvdoul-gradient text-white font-semibold text-sm shadow-lg hover:opacity-95 transition-opacity cursor-pointer"
-                    >
-                      Create Post
-                    </button>
-                  {activeFeedTab !== 'foryou' && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveFeedTab('foryou')}
-                      className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-gray-100 dark:bg-white/10 text-gray-800 dark:text-white font-semibold text-sm hover:bg-gray-200 dark:hover:bg-white/20 transition-colors cursor-pointer"
-                    >
-                      View For You
-                    </button>
+              <div className="flex min-h-[60vh] items-center justify-center px-4">
+                <EmptyState
+                  title={activeFeedTab === 'following' ? "No posts from following creators" : "No posts found yet"}
+                  description={activeFeedTab === 'following'
+                    ? "Creators you follow will show up here. Switch to For You or create your own post."
+                    : "Be the first to share a post, thought, photo, or vibe with the community."}
+                  icon={Compass}
+                  action={(
+                    <div className="flex flex-wrap justify-center gap-3">
+                      <Button type="button" variant="primary" size="md" onClick={() => navigate('/create-post')}>
+                        Create Post
+                      </Button>
+                      {activeFeedTab !== 'foryou' && (
+                        <Button type="button" variant="secondary" size="md" onClick={() => setActiveFeedTab('foryou')}>
+                          View For You
+                        </Button>
+                      )}
+                    </div>
                   )}
-                </div>
+                />
               </div>
-            </div>
           ) : isInitialLoading ? (
             <div className="h-full flex flex-col overflow-hidden">
               <FeedLoadingBanner isDark={isDark} />

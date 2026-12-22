@@ -1693,12 +1693,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   }, [user?.uid, sidebarMode]);
 
   return (
-    <div
-      className={cn(
-        'flex flex-1 min-h-0 w-full h-full overflow-hidden font-sans',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
-      )}
-    >
+    <div className="arv-page flex h-full min-h-0 w-full flex-1 overflow-hidden font-sans">
       {/* Left Conversation List / Sidebar Pane */}
       <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col select-none relative pb-24 lg:pb-6 transition-colors duration-150 ${
         sidebarMode
@@ -1708,12 +1703,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         {/* Unified Inbox Header — title bar & search bar omitted when TopAppBar owns top chrome */}
         <header
           className={cn(
-            'sticky top-0 z-20 px-4 border-b',
-            blurEnabled && 'backdrop-blur-2xl',
-            hasTopAppBar && !sidebarMode ? 'pt-2 pb-2.5' : 'pt-3 pb-3',
-            isDark
-              ? (blurEnabled ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#03071B] border-white/[0.08]')
-              : (blurEnabled ? 'bg-[#F6F8FC]/90 border-slate-200/80' : 'bg-[#F6F8FC] border-slate-200/80')
+            'arv-surface-overlay sticky top-0 z-20 border-b border-[var(--arv-border-subtle)] px-4',
+            hasTopAppBar && !sidebarMode ? 'pt-2 pb-2.5' : 'pt-3 pb-3'
           )}
         >
           {!hasTopAppBar && (

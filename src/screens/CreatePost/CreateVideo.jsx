@@ -591,7 +591,7 @@ export default function CreateVideo() {
         }
       }
     },
-    [mediaItems.length, resolveLiveUid, dispatch, selectedId, services?.storage, state?.scheduledTime, state?.typeData?.video]
+    [mediaItems.length, resolveLiveUid, dispatch, selectedId, services?.storage, state?.scheduledTime, state?.visibility, state?.typeData?.video]
   );
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({

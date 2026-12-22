@@ -171,12 +171,12 @@ function MainLayoutShell({ children }) {
                 id="main-content"
                 tabIndex={-1}
                 className={cn(
-                  "flex-1 overflow-y-auto overscroll-contain lg:pb-8 w-full",
+                  "arv-scroll flex-1 overflow-y-auto overscroll-contain lg:pb-8 w-full",
                   hideBottomNav ? "pb-0" : "pb-24",
                   isProfileRoute ? "pt-1 sm:pt-2" : "pt-4"
                 )}
               >
-                <div className="w-full px-2 sm:px-4 md:px-6 lg:px-8 max-w-7xl mx-auto">
+                <div className="arv-container">
                   {children}
                 </div>
               </main>
