@@ -14,7 +14,7 @@
  * trigger a visual regression review of the whole app.
  */
 
-export const TOKEN_VERSION = '1.3.0';
+export const TOKEN_VERSION = '1.5.0';
 
 export const tokens = {
   version: TOKEN_VERSION,
@@ -31,6 +31,33 @@ export const tokens = {
       glowPink: '#C82BFF',
       glowBlue: '#0088FF',
       gradient: 'linear-gradient(135deg, #8B1EF3 0%, #4431F7 50%, #055BFB 100%)',
+    },
+    /**
+     * Surface clusters supplied with the Arvdoul Chats reference. The image
+     * itself is not stored in this repository, so these are the documented
+     * reference samples rather than a re-sampled claim. They drive the raised,
+     * inset and border roles below; the base canvas keeps the established
+     * #03071B / #F6F8FC values for continuity with shipped assets.
+     */
+    reference: {
+      source: 'Arvdoul Chats reference (two-device light/dark surface clusters)',
+      darkSurfaces: {
+        navy950: '#04041C',
+        navy900: '#040C24',
+        navy850: '#040C2C',
+        navy800: '#040C34',
+        indigo900: '#0C0C34',
+        indigo850: '#0C0C3C',
+        indigo800: '#0C143C',
+      },
+      lightSurfaces: {
+        lavender100: '#E4E4FC',
+        lavender200: '#DCDCFC',
+        lavender300: '#D4DCFC',
+        lavender350: '#D4D4FC',
+        lavender400: '#CCD4FC',
+        lavender450: '#C4CCFC',
+      },
     },
     bg: {
       dark: '#03071B',
@@ -67,18 +94,63 @@ export const tokens = {
       overlay: 'rgba(3, 7, 27, 0.75)',
       borderDark: 'rgba(255, 255, 255, 0.08)',
       borderLight: 'rgba(15, 23, 42, 0.08)',
+      canvasDark: '#03071B',
+      canvasLight: '#F6F8FC',
+      raisedDark: '#040C2C',
+      raisedLight: '#FFFFFF',
+      insetDark: '#04041C',
+      insetLight: '#E9EDFB',
+      overlayDark: 'rgba(4, 4, 28, 0.78)',
+      overlayLight: 'rgba(246, 248, 252, 0.86)',
+      borderSubtleDark: 'rgba(213, 215, 252, 0.12)',
+      borderSubtleLight: 'rgba(15, 23, 42, 0.08)',
+      borderStrongDark: 'rgba(213, 215, 252, 0.20)',
+      borderStrongLight: 'rgba(15, 23, 42, 0.16)',
+      inputDark: 'rgba(255, 255, 255, 0.06)',
+      inputLight: 'rgba(255, 255, 255, 0.92)',
+      selectionDark: 'rgba(139, 30, 243, 0.32)',
+      selectionLight: 'rgba(139, 30, 243, 0.18)',
     },
   },
 
-  /** 4px-based spacing scale. */
+  /** 4px-based spacing scale. Named steps stay stable; the numeric aliases
+   * expose the 12 / 20 / 40px rhythm without redefining an existing role. */
   spacing: {
+    '2xs': 2,
     xs: 4,
     sm: 8,
+    12: 12,
     md: 16,
+    20: 20,
     lg: 24,
     xl: 32,
+    40: 40,
     '2xl': 48,
     '3xl': 64,
+  },
+
+  /** Semantic component dimensions (CSS px). */
+  sizing: {
+    controlSm: 32,
+    controlMd: 40,
+    controlLg: 48,
+    controlXl: 56,
+    touchTarget: 44,
+    input: 44,
+    iconButton: 44,
+    topBar: 64,
+    bottomNav: 68,
+    avatarXs: 24,
+    avatarSm: 32,
+    avatarMd: 40,
+    avatarLg: 48,
+    avatarXl: 64,
+    sidebar: 248,
+    discoveryRail: 320,
+    readingMax: 720,
+    contentMax: 1440,
+    dialogMax: 560,
+    sheetMax: 640,
   },
 
   /** Border radius scale. */
@@ -91,6 +163,36 @@ export const tokens = {
     modal: 24,
     sheet: 28,
     full: 9999,
+  },
+
+  /** Border weights and alpha roles. */
+  border: {
+    hairline: 1,
+    thin: 1,
+    medium: 2,
+    focus: 2,
+    subtleAlpha: 0.08,
+    strongAlpha: 0.16,
+  },
+
+  /** Opacity roles, so disabled/muted/scrim states do not drift. */
+  opacity: {
+    disabled: 0.5,
+    muted: 0.72,
+    secondary: 0.82,
+    scrim: 0.78,
+    overlay: 0.92,
+  },
+
+  /** Layout and composition rules. */
+  layout: {
+    contentMax: 1440,
+    readingMax: 720,
+    sidebar: 248,
+    discoveryRail: 320,
+    gutter: { mobile: 16, tablet: 24, desktop: 32 },
+    minTouchTarget: 44,
+    safeArea: true,
   },
 
   /** Zero-glow elevation + optical glass specular rims. */
@@ -108,6 +210,17 @@ export const tokens = {
     backdropBlur: '24px',
     backdropBlurHeavy: '40px',
     saturate: '180%',
+  },
+
+  /** Vibes/Stories ring geometry. One identity state, one ring. */
+  vibeRing: {
+    padding: 3,
+    paddingCompact: 2,
+    gap: 2,
+    stroke: 2,
+    unseenGradient: 'brand',
+    seenColorDark: 'rgba(255, 255, 255, 0.25)',
+    seenColorLight: 'rgba(100, 116, 139, 0.45)',
   },
 
   /** Six-tier Liquid Glass Material Architecture (Material A–F, zero-glow). */
@@ -203,6 +316,19 @@ export const tokens = {
       // body copy. Do not add a third family without adding an @font-face.
       sans: "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
       display: "'Clash Display', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+    },
+    /** Semantic type roles. Prefer these over one-off text-[Npx] values. */
+    roles: {
+      display: { size: '2.75rem', lineHeight: '1.04', weight: 700, tracking: '-0.035em' },
+      page: { size: '1.875rem', lineHeight: '1.12', weight: 700, tracking: '-0.025em' },
+      section: { size: '1.375rem', lineHeight: '1.2', weight: 700, tracking: '-0.015em' },
+      component: { size: '1.125rem', lineHeight: '1.3', weight: 600, tracking: '-0.01em' },
+      bodyLarge: { size: '1.0625rem', lineHeight: '1.55', weight: 400, tracking: '0' },
+      body: { size: '0.9375rem', lineHeight: '1.55', weight: 400, tracking: '0' },
+      secondary: { size: '0.875rem', lineHeight: '1.45', weight: 400, tracking: '0' },
+      caption: { size: '0.8125rem', lineHeight: '1.35', weight: 500, tracking: '0.005em' },
+      metadata: { size: '0.75rem', lineHeight: '1.3', weight: 500, tracking: '0.01em' },
     },
   },
 
@@ -215,16 +341,19 @@ export const tokens = {
     modal: 60,
     sheet: 70,
     toast: 80,
+    progress: 90,
     max: 100,
   },
 
   /** Layout breakpoints (px). */
   breakpoints: {
+    xs: 360,
     sm: 640,
     md: 768,
     lg: 1024,
     xl: 1280,
     '2xl': 1536,
+    '3xl': 1920,
   },
 
   /** Accessibility minimums. */
@@ -233,6 +362,8 @@ export const tokens = {
     contrastAA: 4.5,
     contrastAALarge: 3,
     focusRingWidth: 2,
+    focusRingOffset: 2,
+    reducedMotion: 'user',
   },
 };
 
@@ -268,18 +399,22 @@ export const brandHexRgba = (hex, alpha) => {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
+/** Opacity of the restrained top brand wash on the canvas. */
+export const CANVAS_GLOW = Object.freeze({ dark: 0.035, light: 0.018 });
+
 /**
  * The Arvdoul screen canvas: the base background colour with a soft brand-violet
  * radial glow anchored at the top. Several screens hand-rolled this identical
- * `radial-gradient(circle at 50% 0%, rgba(139,30,243,0.1) 0%, transparent 50%),
- * #03071B` string with the brand violet as a decimal literal; this is the one
+ * gradient string with the brand violet as a decimal literal; this is the one
  * implementation so the glow tracks the tokens.
  *
  * @param {boolean} isDark
  * @returns {string} a CSS `background` value
  */
 export function brandCanvasBackground(isDark) {
-  const glow = isDark ? 0.1 : 0.05;
-  const base = isDark ? tokens.color.bg.dark : tokens.color.bg.light;
-  return `radial-gradient(circle at 50% 0%, ${brandRgba(glow)} 0%, transparent 50%), ${base}`;
+  // A restrained top wash, not a luminous halo: the reference surfaces carry
+  // the depth, so the canvas only needs a hint of brand temperature.
+  const glow = isDark ? CANVAS_GLOW.dark : CANVAS_GLOW.light;
+  const base = isDark ? tokens.color.surface.canvasDark : tokens.color.surface.canvasLight;
+  return `radial-gradient(ellipse 120% 55% at 50% 0%, ${brandRgba(glow)} 0%, transparent 62%), ${base}`;
 }

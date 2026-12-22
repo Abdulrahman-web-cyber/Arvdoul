@@ -762,23 +762,8 @@ const SearchScreen = memo(() => {
   };
 
   return (
-    <div
-      className={cn(
-        'relative min-h-screen overflow-x-hidden',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
-      )}
-    >
-      {/* Ambient liquid-glass wash. Decorative only. */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div
-          className="absolute -top-24 -right-16 h-64 w-64 rounded-full blur-3xl opacity-35"
-          style={{ background: `radial-gradient(circle, ${brandRgba(0.34)} 0%, transparent 70%)` }}
-        />
-        <div
-          className="absolute top-1/3 -left-24 h-72 w-72 rounded-full blur-3xl opacity-20"
-          style={{ background: `radial-gradient(circle, ${brandRgba(0.22)} 0%, transparent 72%)` }}
-        />
-      </div>
+    <div className="arv-page relative min-h-screen overflow-x-hidden">
+      <div aria-hidden="true" className="arv-ambient-wash pointer-events-none absolute inset-0" />
 
       {/* Search Header Controls & Browse Strip */}
       <div className="relative z-10 max-w-5xl mx-auto px-4 pt-2 pb-2 space-y-2.5">
@@ -814,12 +799,7 @@ const SearchScreen = memo(() => {
                 onFocus={handleFocus}
                 onBlur={handleBlur}
                 placeholder="Search people globally, cities, countries, tags..."
-                className={cn(
-                  'w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-2xl text-sm font-medium transition-all outline-none',
-                  isDark
-                    ? 'bg-white/[0.06] border border-white/10 text-white placeholder-slate-400 focus:bg-white/[0.10] focus:border-arvdoul-purple'
-                    : 'bg-white border border-slate-200 text-slate-900 placeholder-slate-400 shadow-sm focus:border-arvdoul-purple'
-                )}
+                className="arv-field w-full rounded-2xl py-2.5 pl-10 pr-10 text-sm font-medium outline-none"
               />
               {query && (
                 <button

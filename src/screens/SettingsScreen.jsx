@@ -765,7 +765,7 @@ export default function SettingsScreen() {
 
   if (loadError) {
     return (
-      <div className={cn('min-h-screen pb-24 transition-colors duration-200', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}>
+      <div className={'arv-page min-h-screen pb-24 transition-colors duration-200'}>
         <ErrorState
           title="Settings couldn't load"
           message={loadError}
@@ -777,7 +777,7 @@ export default function SettingsScreen() {
 
   if (!settings) {
     return (
-      <div className={cn('min-h-screen pb-24 transition-colors duration-200', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}>
+      <div className={'arv-page min-h-screen pb-24 transition-colors duration-200'}>
         <main className="max-w-3xl mx-auto px-4 pt-4 sm:pt-6 space-y-5">
           <div className="space-y-2">
             <Skeleton className="h-7 w-56 rounded-xl" />
@@ -792,7 +792,7 @@ export default function SettingsScreen() {
   }
 
   return (
-    <div className={cn('min-h-screen pb-24 transition-colors duration-200', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}>
+    <div className={'arv-page min-h-screen pb-24 transition-colors duration-200'}>
       <main className="max-w-3xl mx-auto px-4 pt-4 sm:pt-6 space-y-6">
         {/* Page Heading & Summary */}
         <div className="pb-1">

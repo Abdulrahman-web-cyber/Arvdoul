@@ -1642,26 +1642,12 @@ export default function NotificationsScreen() {
   ]);
 
   return (
-    <div className={cn(
-      "min-h-screen pb-24 transition-colors duration-200",
-      isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
-    )}>
+    <div className="arv-page min-h-screen pb-24 transition-colors duration-200">
       {/* Navigation & Filter Bar (standalone header omitted when TopAppBar is active) */}
       <div className={cn(
-        "border-b transition-colors",
-        !hasTopAppBar && cn("sticky top-0 z-30 px-4 pt-3", blurEnabled && "backdrop-blur-xl"),
-        hasTopAppBar && "px-3 sm:px-4 pt-2",
-        isDark
-          ? hasTopAppBar
-            ? "bg-transparent border-white/[0.08]"
-            : blurEnabled
-              ? "bg-[#03071B]/90 border-white/[0.08]"
-              : "bg-[#03071B] border-white/[0.08]"
-          : hasTopAppBar
-            ? "bg-transparent border-slate-200/80"
-            : blurEnabled
-              ? "bg-[#F6F8FC]/90 border-slate-200"
-              : "bg-[#F6F8FC] border-slate-200"
+        "border-b border-[var(--arv-border-subtle)] transition-colors",
+        !hasTopAppBar && "arv-surface-overlay sticky top-0 z-30 px-4 pt-3",
+        hasTopAppBar && "px-3 pt-2 sm:px-4"
       )}>
         <div className="max-w-3xl mx-auto">
           {!hasTopAppBar && (
@@ -1748,10 +1734,7 @@ export default function NotificationsScreen() {
                 transition={motionEnabled ? undefined : { duration: 0 }}
                 className="overflow-hidden pb-2.5"
               >
-                <div className={cn(
-                  "p-2 rounded-2xl border flex items-center justify-between gap-2 text-xs",
-                  isDark ? cn("bg-[#03071B]/95 border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]", blurEnabled && "backdrop-blur-md") : "bg-white border-slate-200 shadow-sm"
-                )}>
+                <div className="arv-surface-inset flex items-center justify-between gap-2 rounded-2xl border p-2 text-xs">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"

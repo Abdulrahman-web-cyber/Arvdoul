@@ -242,6 +242,14 @@ as failures.
   if the `ThemeProvider` palettes (`src/context/themePalettes.js`) stop deriving
   from the tokens, or if `tokens.js`/`tokens.css`/`tokens.json` drift.
   Signup/login/onboarding keep their own 125deg/52% geometry by policy.
+- **Semantic visual foundation**: screens compose `.arv-page`, `.arv-surface-card`,
+  `.arv-surface-overlay`, `.arv-surface-inset`, `.arv-field`, `.arv-type-*`,
+  `.arv-ambient-wash` and `.arv-container` from `src/styles/tailwind.css` instead of
+  re-declaring canvas/card/input values. The CSS values resolve to `--arv-*` tokens;
+  `ThemeProvider` derives its spacing/radius/duration/surfaces from the same `tokens`
+  object. Glass is the `.arv-glass-a..f` tier system (liquid → frosted → solid) with a
+  Lite Mode fallback — do not add a component-local `backdrop-blur` + `rgba` stack.
+  Bump `TOKEN_VERSION` and regenerate `tokens.json` on any visual token change.
 - **Feature flags**: `src/shared/featureFlagRegistry.cjs` is the canonical flag
   list (synced to `functions/featureFlagRegistry.cjs`, guarded by
   `sharedConfigSync.test.js`). Platform-wide overrides live in Firestore

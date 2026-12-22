@@ -57,8 +57,8 @@ const GlassCard = memo(({
       return isDark ? 'shadow-md shadow-black/40' : 'shadow-sm shadow-slate-900/10';
     }
     return isDark
-      ? 'shadow-xl shadow-black/40 ring-1 ring-inset ring-white/[0.12]'
-      : 'shadow-md shadow-slate-900/12 ring-1 ring-inset ring-white/80';
+      ? 'shadow-md shadow-black/25 ring-1 ring-inset ring-white/[0.08]'
+      : 'shadow-sm shadow-slate-900/8 ring-1 ring-inset ring-white/70';
   }, [isDark, blurEnabled, tier]);
 
   // Animation variants
@@ -76,8 +76,8 @@ const GlassCard = memo(({
   return (
     <motion.div
       {...motionProps}
-      whileHover={hoverable && !disabled && motionEnabled ? { scale: 1.015, y: -2 } : {}}
-      whileTap={hoverable && !disabled && motionEnabled ? { scale: 0.98 } : {}}
+      whileHover={hoverable && !disabled && motionEnabled ? { y: -1 } : {}}
+      whileTap={hoverable && !disabled && motionEnabled ? { scale: 0.99 } : {}}
       data-material-tier={tier}
       className={`
         ${glassClass}

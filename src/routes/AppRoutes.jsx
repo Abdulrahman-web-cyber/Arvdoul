@@ -179,11 +179,10 @@ const RouteFallback = RouteLoadingFallback;
 // Layoutless routes (Intro, Login, Signup, Join Group) match Arvdoul's exact
 // background theme without flashing an extra full-screen BrandBootCanvas.
 const PublicRouteFallback = () => {
-  const { isDark } = useTheme();
   const showBar = useDelayedVisibility(150);
   return (
     <div
-      className={`min-h-[100dvh] w-full transition-colors ${isDark ? "bg-[#03071B]" : "bg-[#F6F8FC]"}`}
+      className="arv-page min-h-[100dvh] w-full transition-colors"
       aria-busy={showBar ? "true" : undefined}
     >
       {showBar && <RouteProgressBar isAnimating={true} />}

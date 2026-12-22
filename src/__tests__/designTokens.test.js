@@ -111,13 +111,13 @@ describe('design-system helpers - brandRgba / brandCanvasBackground', () => {
   });
 
   test('brandCanvasBackground returns the canvas + brand glow for both themes', async () => {
-    const { brandCanvasBackground } = await import('../design-system/tokens.js');
+    const { brandCanvasBackground, brandRgba, CANVAS_GLOW } = await import('../design-system/tokens.js');
     const dark = brandCanvasBackground(true);
     const light = brandCanvasBackground(false);
-    expect(dark).toContain(tokens.color.bg.dark);
-    expect(light).toContain(tokens.color.bg.light);
-    expect(dark).toContain('rgba(139, 30, 243, 0.1)');
-    expect(light).toContain('rgba(139, 30, 243, 0.05)');
+    expect(dark).toContain(tokens.color.surface.canvasDark);
+    expect(light).toContain(tokens.color.surface.canvasLight);
+    expect(dark).toContain(brandRgba(CANVAS_GLOW.dark));
+    expect(light).toContain(brandRgba(CANVAS_GLOW.light));
     expect(dark).toContain('radial-gradient');
   });
 

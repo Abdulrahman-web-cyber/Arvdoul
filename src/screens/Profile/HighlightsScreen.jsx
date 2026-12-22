@@ -180,7 +180,7 @@ export default function HighlightsScreen() {
   return (
     <div className={cn(
       'min-h-screen pb-20',
-      theme === 'dark' ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+      'arv-page'
     )}>
       {/* Content */}
       <div className="max-w-2xl mx-auto px-4 py-4 space-y-4">
@@ -275,7 +275,7 @@ export default function HighlightsScreen() {
                   )}>
                     <div className={cn(
                       'w-full h-full rounded-xl overflow-hidden',
-                      'bg-white dark:bg-[#03071B]'
+                      'arv-surface-card'
                     )}>
                       {(() => {
                         const coverSrc = highlight.coverUrl || highlight.cover || highlight.thumbnailUrl || highlight.mediaURL;
@@ -329,7 +329,7 @@ export default function HighlightsScreen() {
                   <div className={cn(
                     'absolute top-10 right-2 z-10',
                     'w-36 py-1 rounded-xl',
-                    'bg-white/95 dark:bg-[#03071B]/90 backdrop-blur-2xl',
+                    'arv-surface-overlay',
                     'shadow-lg border border-slate-200 dark:border-white/10'
                   )}>
                     <button
@@ -374,7 +374,7 @@ export default function HighlightsScreen() {
             aria-modal="true"
             aria-label="New Highlight"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm p-6 rounded-3xl border border-slate-200 dark:border-white/[0.10] bg-white dark:bg-[#03071B]/88 dark:backdrop-blur-2xl shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200"
+            className="w-full max-w-sm p-6 rounded-3xl border border-slate-200 dark:border-white/[0.10] arv-surface-overlay shadow-md space-y-4 animate-in fade-in zoom-in-95 duration-200"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -577,7 +577,7 @@ export default function HighlightsScreen() {
             aria-modal="true"
             aria-label="Edit Highlight Title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm p-5 rounded-3xl border border-slate-200 dark:border-white/[0.10] bg-white dark:bg-[#03071B]/88 dark:backdrop-blur-2xl shadow-2xl space-y-4"
+            className="w-full max-w-sm p-5 rounded-3xl border border-slate-200 dark:border-white/[0.10] arv-surface-overlay shadow-md space-y-4"
           >
             <h3 className="font-bold text-base text-slate-900 dark:text-white">Edit Highlight Title</h3>
             <input

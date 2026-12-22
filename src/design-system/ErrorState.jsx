@@ -21,16 +21,16 @@ export default function ErrorState({ title, message, onRetry, retryLabel = 'Retr
       role="alert"
       className={`flex flex-col items-center justify-center text-center px-6 py-14 ${className}`}
     >
-      <div aria-hidden="true" className="mb-4 w-14 h-14 rounded-full bg-red-500/10 border border-red-500/25 flex items-center justify-center text-red-500 dark:text-red-400">
-        <AlertTriangle className="w-6 h-6" />
+      <div aria-hidden="true" className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-red-500/25 bg-red-500/10 text-red-500 dark:text-red-400">
+        <AlertTriangle className="h-6 w-6" />
       </div>
-      <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">{title}</h3>
+      <h3 className="arv-type-component">{title}</h3>
       {message && (
-        <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400 max-w-sm">{message}</p>
+        <p className="arv-type-secondary mt-1.5 max-w-sm">{message}</p>
       )}
       {onRetry && (
         <div className="mt-5">
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button variant="outline" size="md" onClick={onRetry}>
             {retryLabel}
           </Button>
         </div>

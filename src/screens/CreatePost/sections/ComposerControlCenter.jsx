@@ -228,7 +228,7 @@ export default function ComposerControlCenter() {
       {/* Sticky 01..10 Jump Navigation */}
       <nav
         aria-label="Composer control center sections"
-        className="sticky top-[64px] z-10 -mx-1 px-2 py-2 rounded-2xl bg-[#F6F8FC] dark:bg-[#0A1332] border border-slate-200/80 dark:border-white/[0.08] overflow-x-auto"
+        className="sticky top-[64px] z-10 -mx-1 overflow-x-auto rounded-2xl border border-[var(--arv-border-subtle)] bg-[var(--arv-canvas)] px-2 py-2"
       >
         <div className="flex items-center gap-1.5 min-w-max">
           {COMPOSER_SECTIONS.map((sec) => {

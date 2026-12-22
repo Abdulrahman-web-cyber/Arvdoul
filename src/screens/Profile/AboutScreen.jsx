@@ -227,7 +227,7 @@ export default function AboutScreen() {
   return (
     <div className={cn(
       'min-h-screen pb-24 transition-colors',
-      isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+      'arv-page'
     )}>
       {/* Top Bar (inline panel inside MainLayout, ScreenHeader standalone) */}
       {hasTopAppBar ? (

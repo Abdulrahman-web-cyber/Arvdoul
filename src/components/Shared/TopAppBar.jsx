@@ -11,7 +11,7 @@ import { cn } from "../../lib/utils.js";
 import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, Share2, MoreVertical, Phone, Video, Gift, Info, CheckCircle2, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check, Eye } from "lucide-react";
 import { resolveActorName } from "../../services/profileReadModel.js";
 import { ArvdoulEmblem, ArvdoulWordmark } from "./ArvdoulLogo";
-import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { backgroundSyncService } from '../../services/BackgroundSyncService.js';
 import { subscribeSyncStatus } from '../../offline/syncEngine.js';
@@ -31,15 +31,15 @@ const TOKENS = {
   dark: {
     bg: tokens.color.bg.dark,
     surface: "rgba(255, 255, 255, 0.06)",
-    glassBg: `linear-gradient(155deg, ${brandHexRgba(tokens.color.bg.darkElevated, 0.88)} 0%, ${brandHexRgba(tokens.color.bg.dark, 0.92)} 100%)`,
-    border: "rgba(255, 255, 255, 0.11)",
+    glassBg: tokens.color.surface.overlayDark,
+    border: tokens.color.surface.borderSubtleDark,
     textPrimary: "#FFFFFF",
     textSecondary: "rgba(255, 255, 255, 0.72)",
     brandGradient:
       BRAND_GRADIENT,
     brandLine:
       `linear-gradient(90deg, ${tokens.color.brand.pink} 0%, ${tokens.color.brand.violet} 34%, ${tokens.color.brand.indigo} 66%, ${tokens.color.brand.cyan} 100%)`,
-    shadow: "0 20px 48px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
+    shadow: tokens.shadow.md,
     iconPrimary: "#FFFFFF",
     iconSecondary: "rgba(255,255,255,0.82)",
     iconActive: "#FFFFFF",
@@ -50,8 +50,8 @@ const TOKENS = {
   light: {
     bg: tokens.color.bg.light,
     surface: "rgba(255, 255, 255, 0.85)",
-    glassBg: `linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, ${brandHexRgba(tokens.color.bg.light, 0.88)} 100%)`,
-    border: "rgba(15, 23, 42, 0.09)",
+    glassBg: tokens.color.surface.overlayLight,
+    border: tokens.color.surface.borderSubtleLight,
     textPrimary: "#111827",
     textSecondary: "rgba(17, 24, 39, 0.62)",
     brandGradient:
@@ -727,13 +727,11 @@ export const TopAppBar = ({
             style={{
               background: useGlassSurface ? tokens.glassBg : (isDark ? "#070E2A" : "#FFFFFF"),
               borderColor: useGlassSurface ? tokens.border : (isDark ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.10)"),
-              boxShadow: useGlassSurface
-                ? tokens.shadow
-                : (isDark ? "0 10px 28px rgba(2,4,18,0.45)" : "0 4px 14px rgba(15,23,42,0.08)"),
+              boxShadow: tokens.shadow,
               ...(useGlassSurface
                 ? {
-                    backdropFilter: "blur(26px) saturate(180%)",
-                    WebkitBackdropFilter: "blur(26px) saturate(180%)",
+                    backdropFilter: "blur(16px) saturate(145%)",
+                    WebkitBackdropFilter: "blur(16px) saturate(145%)",
                   }
                 : {}),
             }}
@@ -1944,12 +1942,7 @@ export const TopAppBar = ({
                       }}
                       placeholder="Search Arvdoul posts, creators, tags..."
                       autoFocus={false}
-                      className={cn(
-                        "w-full h-10 sm:h-11 pl-9 pr-10 py-1.5 rounded-2xl text-sm outline-none transition-all border",
-                        isDark
-                          ? "bg-white/[0.07] border-white/10 text-white placeholder-white/45 focus:bg-white/[0.11] focus:border-arvdoul-purple"
-                          : "bg-slate-100/80 border-slate-200/80 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-arvdoul-purple"
-                      )}
+                      className="arv-field h-10 w-full py-1.5 pl-9 pr-10 text-sm sm:h-11"
                     />
                     {searchQuery && (
                       <button
@@ -1960,7 +1953,7 @@ export const TopAppBar = ({
                           onSearch?.("");
                           window.dispatchEvent(new CustomEvent("arvdoul:search_query", { detail: "" }));
                         }}
-                        className="absolute right-1 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                        className="absolute right-0 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple dark:hover:bg-white/10"
                         style={{ color: tokens.iconSecondary }}
                       >
                         <X className="w-3.5 h-3.5" />

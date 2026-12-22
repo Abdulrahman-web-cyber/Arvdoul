@@ -19,12 +19,162 @@
   border-radius: inherit;
 }
 
-/* Smoother type on the dark canvas. */
+/* ---------------------------------------------------------------------------
+ * SEMANTIC VISUAL FOUNDATION
+ * The classes below are the composition layer over tokens.css. Screens use
+ * these roles instead of re-declaring canvas, card, field and type values.
+ * ------------------------------------------------------------------------- */
+html {
+  background: var(--arv-canvas);
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+::selection {
+  background: var(--arv-selection);
+  color: var(--arv-text-primary);
+}
+
 body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   font-family: var(--arv-font-sans);
+  background: var(--arv-canvas);
+  color: var(--arv-text-primary);
+}
+
+.arv-page {
+  background: var(--arv-canvas);
+  color: var(--arv-text-primary);
+}
+
+.arv-container {
+  width: 100%;
+  max-width: var(--arv-layout-content);
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 2.2vw, 2rem);
+}
+
+.arv-surface-card {
+  background: var(--arv-surface-raised);
+  border: 1px solid var(--arv-border-subtle);
+  box-shadow: var(--arv-shadow-sm);
+}
+
+.arv-surface-inset {
+  background: var(--arv-surface-inset);
+  border: 1px solid var(--arv-border-subtle);
+}
+
+.arv-surface-overlay {
+  background: var(--arv-surface-overlay);
+  border: 1px solid var(--arv-border-strong);
+  box-shadow: var(--arv-shadow-md);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(145%);
+}
+
+html.arvdoul-lite-mode .arv-surface-overlay {
+  background: var(--arv-surface-raised);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.arv-field {
+  min-height: var(--arv-size-input);
+  background: var(--arv-surface-input);
+  border: 1px solid var(--arv-border-subtle);
+  color: var(--arv-text-primary);
+  border-radius: var(--arv-radius-md);
+  transition: border-color var(--arv-duration-fast) var(--arv-ease-standard),
+    background-color var(--arv-duration-fast) var(--arv-ease-standard);
+}
+.arv-field::placeholder {
+  color: var(--arv-text-muted);
+}
+.arv-field:focus-visible {
+  border-color: var(--arv-focus-ring);
+  outline: 2px solid var(--arv-focus-ring);
+  outline-offset: 2px;
+}
+
+.arv-text-primary { color: var(--arv-text-primary); }
+.arv-text-secondary { color: var(--arv-text-secondary); }
+.arv-text-muted { color: var(--arv-text-muted); }
+
+.arv-type-display,
+.arv-type-page,
+.arv-type-section,
+.arv-type-component {
+  font-family: var(--arv-font-display);
+  color: var(--arv-text-primary);
+  text-wrap: balance;
+}
+.arv-type-display { font-size: clamp(2.25rem, 6vw, 2.75rem); line-height: 1.04; font-weight: 700; letter-spacing: -0.035em; }
+.arv-type-page { font-size: clamp(1.65rem, 3.2vw, 1.875rem); line-height: 1.12; font-weight: 700; letter-spacing: -0.025em; }
+.arv-type-section { font-size: clamp(1.2rem, 2.2vw, 1.375rem); line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
+.arv-type-component { font-size: 1.125rem; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+.arv-type-body-large { font-size: 1.0625rem; line-height: 1.55; color: var(--arv-text-secondary); text-wrap: pretty; }
+.arv-type-body { font-size: 0.9375rem; line-height: 1.55; color: var(--arv-text-secondary); text-wrap: pretty; }
+.arv-type-secondary { font-size: 0.875rem; line-height: 1.45; color: var(--arv-text-secondary); }
+.arv-type-caption { font-size: 0.8125rem; line-height: 1.35; color: var(--arv-text-muted); }
+.arv-type-metadata { font-size: 0.75rem; line-height: 1.3; color: var(--arv-text-muted); letter-spacing: 0.01em; }
+.arv-type-mono { font-family: var(--arv-font-mono); font-variant-numeric: tabular-nums; }
+
+.arv-focus-ring:focus-visible {
+  outline: var(--arv-border-focus) solid var(--arv-focus-ring);
+  outline-offset: 2px;
+}
+
+.arv-pressable {
+  transition: transform var(--arv-duration-fast) var(--arv-ease-standard),
+    background-color var(--arv-duration-fast) var(--arv-ease-standard),
+    border-color var(--arv-duration-fast) var(--arv-ease-standard);
+}
+.arv-pressable:active { transform: scale(0.98); }
+
+.arv-divider {
+  height: 1px;
+  background: var(--arv-border-subtle);
+}
+
+.arv-scroll {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--arv-border-strong) transparent;
+}
+.arv-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.arv-scroll::-webkit-scrollbar-thumb {
+  background: var(--arv-border-strong);
+  border-radius: 9999px;
+}
+.arv-scroll::-webkit-scrollbar-track { background: transparent; }
+
+.arv-ambient-wash {
+  background: radial-gradient(ellipse 110% 55% at 50% -8%, var(--arv-ambient) 0%, transparent 66%);
+}
+
+/* Reference surface migration for legacy root/card utilities. These are
+ * layout-level surfaces, not content imagery; keeping them on the semantic
+ * roles prevents a screen from silently using the old flat navy. */
+html.dark .bg-\[\#03071B\],
+html.dark .dark\:bg-\[\#03071B\] { background-color: var(--arv-canvas) !important; }
+html:not(.dark) .bg-\[\#F6F8FC\] { background-color: var(--arv-canvas) !important; }
+html.dark .bg-\[\#080F2E\],
+html.dark .dark\:bg-\[\#080F2E\],
+html.dark .bg-\[\#080E2B\] { background-color: var(--arv-surface-raised) !important; }
+
+/* Indeterminate progress: never a fabricated percentage. */
+@keyframes arv-progress-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(410%); }
+}
+.arv-progress-indeterminate {
+  width: 32%;
+  animation: arv-progress-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Safe-area insets: notch / home-indicator aware padding for the fixed shell.
@@ -75,10 +225,13 @@ body {
   }
 }
 
-/* Better touch targets */
-button, [role="button"] {
-  min-height: 44px;
-  min-width: 44px;
+/* Better touch targets. Kept in the base layer so a component's own
+ * min-height utility (e.g. a 48px or 56px CTA) can still take precedence. */
+@layer base {
+  button, [role="button"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 /* Hide scrollbar but allow scrolling */
@@ -160,45 +313,45 @@ button, [role="button"] {
 .arv-glass-a {
   background: var(--arv-material-a-bg);
   border: 1px solid var(--arv-material-a-border);
-  box-shadow: inset 0 1px 0 var(--arv-material-a-highlight), inset 0 0 0 1px rgba(255, 255, 255, 0.04), var(--arv-shadow-sm);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
-  backdrop-filter: blur(26px) saturate(185%);
+  box-shadow: inset 0 1px 0 var(--arv-material-a-highlight), var(--arv-shadow-sm);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  backdrop-filter: blur(16px) saturate(145%);
 }
 .arv-glass-b {
   background: var(--arv-material-b-bg);
   border: 1px solid var(--arv-material-b-border);
-  box-shadow: inset 0 1px 0 var(--arv-material-b-highlight), inset 0 0 0 1px rgba(255, 255, 255, 0.05), var(--arv-shadow-md);
-  -webkit-backdrop-filter: blur(34px) saturate(190%);
-  backdrop-filter: blur(34px) saturate(190%);
+  box-shadow: inset 0 1px 0 var(--arv-material-b-highlight), var(--arv-shadow-sm);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
 }
 .arv-glass-c {
   background: var(--arv-material-c-bg);
   border: 1px solid var(--arv-material-c-border);
-  box-shadow: inset 0 1px 0 var(--arv-material-c-highlight), inset 0 0 0 1px rgba(255, 255, 255, 0.04), var(--arv-shadow-sm);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--arv-material-c-highlight), var(--arv-shadow-sm);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  backdrop-filter: blur(14px) saturate(145%);
 }
 .arv-glass-d {
   background: var(--arv-material-d-bg);
   border: 1px solid var(--arv-material-d-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.04), var(--arv-shadow-lg);
-  -webkit-backdrop-filter: blur(28px) saturate(185%);
-  backdrop-filter: blur(28px) saturate(185%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--arv-shadow-md);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
 }
 .arv-glass-e {
   background: var(--arv-material-e-bg);
   border: 1px solid var(--arv-material-e-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   color: #FFFFFF;
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
 }
 .arv-glass-f {
   background: var(--arv-material-f-bg);
   border: 1px solid var(--arv-material-f-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.04), var(--arv-shadow-dialog);
-  -webkit-backdrop-filter: blur(30px) saturate(185%);
-  backdrop-filter: blur(30px) saturate(185%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--arv-shadow-lg);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
 }
 
 html.arvdoul-lite-mode :where(.arv-glass-a, .arv-glass-b, .arv-glass-c, .arv-glass-d, .arv-glass-e, .arv-glass-f),
