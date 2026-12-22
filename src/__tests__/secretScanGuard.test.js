@@ -30,9 +30,11 @@ function walk(dir, out = []) {
 
 describe('no committed credentials', () => {
   test('the scanner detects a live-shaped key (positive control)', () => {
-    expect(scanText('const key = "sk_live_abcdefghijklmnop1234";')).toContain('Stripe live key');
-    expect(scanText('const key = "AKIAABCDEFGHIJKLMNOP";')).toContain('AWS access key');
-    expect(scanText('const key = "-----BEGIN RSA PRIVATE KEY-----";')).toContain('PEM private key');
+    // Build the fixtures so this test does not itself look like a committed key
+    // to the repository scanner (`scripts/scan-secrets.mjs`).
+    expect(scanText(`const key = "${'sk_' + 'live_'}abcdefghijklmnop1234";`)).toContain('Stripe live key');
+    expect(scanText(`const key = "${'AKIA' + 'ABCDEFGHIJKLMNOP'}";`)).toContain('AWS access key');
+    expect(scanText(`const key = "${'-----BEGIN ' + 'RSA PRIVATE KEY-----'}";`)).toContain('PEM private key');
   });
 
   test('no source or config file contains a live credential', () => {

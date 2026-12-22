@@ -33,9 +33,9 @@ describe('featureFlagService', () => {
 
   test('defaults apply before any remote fetch', () => {
     expect(featureFlagService.isEnabled('feed.diversity_rerank')).toBe(DEFAULT_FLAGS['feed.diversity_rerank'].defaultValue);
-    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(true);
-    expect(featureFlagService.isEnabled('stories.music_library')).toBe(true);
-    expect(featureFlagService.isEnabled('search.vector')).toBe(true);
+    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(DEFAULT_FLAGS['feed.ml_ranking'].defaultValue);
+    expect(featureFlagService.isEnabled('stories.music_library')).toBe(DEFAULT_FLAGS['stories.music_library'].defaultValue);
+    expect(featureFlagService.isEnabled('search.vector')).toBe(DEFAULT_FLAGS['search.vector'].defaultValue);
   });
 
   test('admin override beats remote and default values', () => {
@@ -63,8 +63,8 @@ describe('featureFlagService', () => {
     featureFlagService.setOverride('feed.ads', false);
     featureFlagService.setOverride('messaging.e2ee', false);
     featureFlagService.resetOverrides();
-    expect(featureFlagService.isEnabled('feed.ads')).toBe(true);
-    expect(featureFlagService.isEnabled('messaging.e2ee')).toBe(true);
+    expect(featureFlagService.isEnabled('feed.ads')).toBe(DEFAULT_FLAGS['feed.ads'].defaultValue);
+    expect(featureFlagService.isEnabled('messaging.e2ee')).toBe(DEFAULT_FLAGS['messaging.e2ee'].defaultValue);
   });
 
   test('onUpdate notifies subscribers on override changes and unsubscribes', () => {

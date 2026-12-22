@@ -5,7 +5,7 @@
 // deletion jobs with idempotent inbox deduplication, stale-lock recovery,
 // paginated deletions, strict error checking, and exponential backoff.
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import {
   buildCorsHeaders,
   constantTimeEqual,
@@ -73,8 +73,10 @@ interface PaginatedUserDeletionResult {
   lastError: string | null;
 }
 
+type AnySupabaseClient = SupabaseClient<any, any, any>;
+
 async function deleteUserMediaAssetsPaginated(
-  supabase: ReturnType<typeof createClient>,
+  supabase: AnySupabaseClient,
   supabaseUrl: string,
   serviceKey: string,
   targetUid: string,
@@ -109,8 +111,8 @@ async function deleteUserMediaAssetsPaginated(
       const delRes = await deleteStorageObjectViaRest(
         supabaseUrl,
         serviceKey,
-        asset.bucket_id,
-        asset.object_key,
+        String(asset.bucket_id),
+        String(asset.object_key),
       );
       if (!delRes.ok) {
         failedCount += 1;
@@ -122,7 +124,7 @@ async function deleteUserMediaAssetsPaginated(
       const { error: updErr } = await supabase
         .from('media_assets')
         .update({ status: 'deleted', deleted_at: new Date().toISOString() })
-        .eq('id', asset.id);
+        .eq('id', String(asset.id));
 
       if (updErr) {
         failedCount += 1;
@@ -386,12 +388,26 @@ Deno.serve(async (req: Request) => {
         if (getFirebaseAdminAvailability().configured) {
           const callDoc = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true });
           const status = String(callDoc?.status || '').toLowerCase();
-          if (callDoc && status === 'ringing' && !callDoc.connectedAt) {
+          const expiresAtMs = callDoc?.expiresAt ? Date.parse(String(callDoc.expiresAt)) : NaN;
+          const expired = Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now();
+          const stillRingable = callDoc != null
+            && !callDoc.connectedAt
+            && expired
+            && (status === 'ringing' || status === 'initiated');
+          // A previous run may have committed `timed_out` and then failed while
+          // delivering notifications. Retry the (idempotent) notification step
+          // for an already-timed-out call instead of silently losing it.
+          const needsNotificationRetry = callDoc != null
+            && !callDoc.connectedAt
+            && status === 'timed_out';
+          if (stillRingable) {
             await firestorePatchDoc(
               `calls/${callId}`,
               { status: 'timed_out', endedAt: new Date(), updatedAt: new Date() },
               { useAdmin: true, fieldPaths: ['status', 'endedAt', 'updatedAt'] },
             );
+          }
+          if (callDoc && (stillRingable || needsNotificationRetry)) {
             const callees = Array.isArray(callDoc.calleeIds) ? callDoc.calleeIds : [];
             for (const calleeId of callees) {
               if (typeof calleeId !== 'string' || !calleeId) continue;
@@ -406,9 +422,14 @@ Deno.serve(async (req: Request) => {
                 metadata: { callId, conversationId: String(callDoc.conversationId || callId), callType: String(callDoc.callType || 'audio') },
                 priority: 'high',
                 idempotencyKey: `missed_call_${callId}_${calleeId}`,
-              }).catch(() => null);
+              });
             }
-            resultSummary = { ...resultSummary, callId, expired: true };
+            resultSummary = {
+              ...resultSummary,
+              callId,
+              expired: stillRingable,
+              notificationsRetried: needsNotificationRetry,
+            };
           } else {
             resultSummary = { ...resultSummary, callId, expired: false, status };
           }

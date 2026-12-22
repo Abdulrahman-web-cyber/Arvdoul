@@ -1052,9 +1052,12 @@ async function canAddTargetToGroup(actorUid, targetUid) {
     return !f1.empty && !f2.empty;
   }
   if (scope === 'followers') {
+    // The actor must follow the target (the actor is one of the target's
+    // followers). Reading the reverse edge allowed people the target follows
+    // to add them while blocking their actual followers.
     const f = await db.collection('follows')
-      .where('followerId', '==', targetUid)
-      .where('followingId', '==', actorUid)
+      .where('followerId', '==', actorUid)
+      .where('followingId', '==', targetUid)
       .limit(1)
       .get();
     return !f.empty;

@@ -31,6 +31,8 @@ jobs:
         run: supabase db push
 
       - name: Deploy Edge Functions
+        # The gateways verify the caller's Firebase ID token themselves. Supabase
+        # JWT verification would reject that token, so keep --no-verify-jwt.
         run: |
           for fn in media-gateway media-lifecycle outbox-worker notify-gateway social-gateway commerce-gateway community-events-gateway; do
             supabase functions deploy "$fn" --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt

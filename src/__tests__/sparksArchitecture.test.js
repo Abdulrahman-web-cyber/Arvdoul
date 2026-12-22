@@ -38,7 +38,7 @@ describe('shared videoConfig.cjs contracts', () => {
   test('enforces canonical duration, file size, and daily tier quotas', () => {
     expect(MIN_DURATION_SEC).toBe(1);
     expect(MAX_DURATION_SEC).toBe(600);
-    expect(MAX_FILE_SIZE_BYTES).toBe(100 * 1024 * 1024);
+    expect(MAX_FILE_SIZE_BYTES).toBe(50 * 1024 * 1024);
 
     expect(getDailyUploadLimit(null)).toBe(DAILY_UPLOAD_LIMITS.standard);
     expect(getDailyUploadLimit({ isCreator: true })).toBe(DAILY_UPLOAD_LIMITS.creator);

@@ -1,6 +1,7 @@
 // src/services/analyticsService.js
 
 import { logger } from '../utils/Logger.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { cacheManager } from '../utils/CacheManager.js';
@@ -102,7 +103,7 @@ class UltimateAnalyticsService {
     this._cacheCleanupInterval = null;
 
     if (typeof window !== 'undefined') {
-      this._cacheCleanupInterval = setInterval(() => this.clearExpiredCache(), 5 * 60 * 1000);
+      this._cacheCleanupInterval = unrefTimer(setInterval(() => this.clearExpiredCache(), 5 * 60 * 1000));
     }
 
   }

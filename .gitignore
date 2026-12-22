@@ -83,3 +83,6 @@ dist/
 # Backups
 .ultra_backups/
 .aistudio/
+
+# Jest machine-readable summary used by scripts/record-verification.mjs
+.jest-summary.json

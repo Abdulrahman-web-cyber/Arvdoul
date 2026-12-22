@@ -33,11 +33,24 @@ let GLOBAL_CORRELATION_ID = null;
  * caller or lose the local console record.
  */
 let REMOTE_SINK = null;
+let TELEMETRY_ENABLED = true;
 let SINK_MIN_LEVEL = LOG_LEVELS.warn;
 let SINK_QUEUE = [];
 let SINK_TIMER = null;
 const SINK_BATCH_SIZE = 25;
 const SINK_FLUSH_MS = 2000;
+
+/**
+ * Apply the signed-in user's `privacy.shareUsageData` choice to the remote log
+ * sink. Local console logging is unaffected; only the network export stops.
+ */
+export function setTelemetryEnabled(enabled) {
+  TELEMETRY_ENABLED = enabled !== false;
+  if (!TELEMETRY_ENABLED) {
+    SINK_QUEUE = [];
+    if (SINK_TIMER) { clearTimeout(SINK_TIMER); SINK_TIMER = null; }
+  }
+}
 
 /** Install (or clear, with a falsy value) the remote sink. */
 export function setLogSink(sink, { minLevel = 'warn' } = {}) {
@@ -72,7 +85,7 @@ export function flushLogSink() {
 }
 
 function enqueueForSink(entry) {
-  if (!REMOTE_SINK) return;
+  if (!REMOTE_SINK || !TELEMETRY_ENABLED) return;
   if (LOG_LEVELS[entry.level] < SINK_MIN_LEVEL) return;
   SINK_QUEUE.push(entry);
   if (SINK_QUEUE.length >= SINK_BATCH_SIZE) {

@@ -11,7 +11,7 @@
 
 const MIN_DURATION_SEC = 1;
 const MAX_DURATION_SEC = 600; // 10 minutes
-const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MiB — Supabase Free single-object ceiling
 const MAX_SPONSORED_VIDEOS_PER_DAY = 3;
 
 const ALLOWED_VIDEO_MIME_TYPES = Object.freeze([

@@ -501,7 +501,6 @@ export async function creditPurchasedCoinPackage(
     throw new GatewayHttpError(500, 'functions/internal', error.message);
   }
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
-  const applied = Boolean(row?.applied);
   const newBalance = row?.balance_after != null ? Number(row.balance_after) : null;
   const allocationId = row?.allocation_id ? String(row.allocation_id) : null;
   const ledgerId = row?.ledger_id ? String(row.ledger_id) : null;
@@ -555,6 +554,22 @@ export async function creditPurchasedCoinPackage(
   }
 
   if (row?.ledger_id && getFirebaseAdminAvailability().configured) {
+    // The PostgreSQL ledger commits before this Firestore read model. If the
+    // mirror failed, a retry returns `applied: false` (the ledger is
+    // idempotent), so replaying only the `applied` branch would permanently
+    // lose the allocation, coin ledger row and supply counter. The coin
+    // transaction doc is the projection marker: its absence means the atomic
+    // Firestore batch never committed.
+    let projectionMarker: Record<string, unknown> | null;
+    try {
+      projectionMarker = await firestoreGetDoc(
+        `coin_transactions/${ledgerId}`,
+        { useAdmin: true },
+      );
+    } catch {
+      throw new GatewayHttpError(503, 'functions/unavailable', 'Coin projection status is unavailable. Please retry.');
+    }
+    const needsProjectionReplay = !projectionMarker;
     const writes: Array<Record<string, unknown>> = [];
     if (newBalance != null) {
       writes.push({
@@ -565,10 +580,12 @@ export async function creditPurchasedCoinPackage(
         updateMask: { fieldPaths: ['coins', 'updatedAt'] },
       });
     }
-    if (applied) {
+    if (needsProjectionReplay) {
       // Never re-seed `remainingCoins` on a webhook replay: the allocation is
       // decremented as the user spends, and a replay that reset it to the full
-      // purchase would make already-spent coins spendable again.
+      // purchase would make already-spent coins spendable again. The marker
+      // check above ensures this only runs while the atomic projection is
+      // missing.
       writes.push({
         update: {
           name: fullFirestoreDocResourceName(`coin_allocations/${safeKey(idempotencyKey, 'alloc')}`),
@@ -611,7 +628,7 @@ export async function creditPurchasedCoinPackage(
         }),
       },
     });
-    if (applied) {
+    if (needsProjectionReplay) {
       writes.push({
         transform: {
           document: fullFirestoreDocResourceName('system/coin_supply'),
@@ -661,7 +678,7 @@ export async function buildFirestoreAllocationSpendWrites(
   if (!getFirebaseAdminAvailability().configured || allocations.length === 0) return [];
   const syncId = safeKey(`alloc_sync_${params.idempotencyKey}`, 'alloc_sync');
   const syncPath = `coin_spend_syncs/${syncId}`;
-  const existingSync = await firestoreGetDoc(syncPath, { useAdmin: true }).catch(() => null);
+  const existingSync = await firestoreGetDoc(syncPath, { useAdmin: true });
   if (existingSync) return [];
 
   const allocationIds = allocations
@@ -684,7 +701,7 @@ export async function buildFirestoreAllocationSpendWrites(
     .filter((key): key is string => Boolean(key))
     .map((key) => `coin_allocations/${safeKey(key, 'alloc')}`);
   const docs = paths.length > 0
-    ? await firestoreBatchGetDocs(paths, { useAdmin: true }).catch(() => ({}))
+    ? await firestoreBatchGetDocs(paths, { useAdmin: true })
     : {};
 
   allocations.forEach((part) => {
@@ -761,11 +778,24 @@ async function applyInternalCoinSpend(
     throw new GatewayHttpError(500, 'functions/internal', error.message);
   }
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
-  const applied = Boolean(row?.applied);
   const newBalance = row?.new_balance != null ? Number(row.new_balance) : null;
   const valueMinor = Math.max(0, Math.round(Number(row?.value_minor) || 0));
   const allocations = Array.isArray(row?.allocations) ? row.allocations as Array<Record<string, unknown>> : [];
   if (getFirebaseAdminAvailability().configured) {
+    // Same projection-marker contract as a purchase: the PostgreSQL spend is
+    // committed first, so a retry has `applied: false`. The coin transaction
+    // doc proves the atomic Firestore batch committed; if it is absent, replay
+    // the supply delta and ledger row as well as the balance.
+    let projectionMarker: Record<string, unknown> | null;
+    try {
+      projectionMarker = await firestoreGetDoc(
+        `coin_transactions/${params.idempotencyKey.slice(0, 120)}`,
+        { useAdmin: true },
+      );
+    } catch {
+      throw new GatewayHttpError(503, 'functions/unavailable', 'Coin projection status is unavailable. Please retry.');
+    }
+    const needsProjectionReplay = !projectionMarker;
     const writes: Array<Record<string, unknown>> = [];
     if (newBalance != null) {
       writes.push({
@@ -775,7 +805,7 @@ async function applyInternalCoinSpend(
         },
         updateMask: { fieldPaths: ['coins', 'updatedAt'] },
       });
-      if (applied) {
+      if (needsProjectionReplay) {
         writes.push({
           transform: {
             document: fullFirestoreDocResourceName('system/coin_supply'),
@@ -925,7 +955,8 @@ export async function handlePurchaseCoins(
     paymentIntentId: pi.id,
   };
 
-  await supabase.from('payment_events').upsert({
+  // The ledger commit already succeeded; the audit row is best-effort.
+  await Promise.resolve(supabase.from('payment_events').upsert({
     provider: 'stripe',
     provider_event_id: `coin:${key}`,
     event_type: 'purchaseCoins',
@@ -936,7 +967,7 @@ export async function handlePurchaseCoins(
     currency: 'USD',
     payload: { result },
     processed_at: new Date().toISOString(),
-  }, { onConflict: 'provider,provider_event_id', ignoreDuplicates: true }).catch(() => null);
+  }, { onConflict: 'provider,provider_event_id', ignoreDuplicates: true })).catch(() => null);
 
   return result;
 }
@@ -1552,7 +1583,7 @@ export async function handleChangeSubscriptionTier(
 export async function handleCancelSubscription(
   supabase: SupabaseClient,
   caller: VerifiedCaller,
-  body: Record<string, unknown>,
+  _body: Record<string, unknown>,
 ) {
   requireFirebaseAdminForMoney();
   await enforceRateLimit(supabase, `sub_cancel:${caller.uid}`, 5, 60, true);
@@ -1924,7 +1955,7 @@ export async function handlePurchaseMarketplaceItem(
           ...(product.__updateTime ? { currentDocument: { updateTime: String(product.__updateTime) } } : {}),
         },
       ]);
-    } catch (err) {
+    } catch {
       // The debit already moved the coins into escrow. Return them from escrow;
       // a system debit cannot fail on the seller's balance.
       const refund = await applyInternalCoinSpend(supabase, {

@@ -187,8 +187,8 @@ export async function verifyFirebaseIdToken(
     const valid = await crypto.subtle.verify(
       'RSASSA-PKCS1-v1_5',
       cryptoKey,
-      sigBytes,
-      dataBytes,
+      sigBytes as unknown as BufferSource,
+      dataBytes as unknown as BufferSource,
     );
     if (!valid) return null;
     return {

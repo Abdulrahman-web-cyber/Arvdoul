@@ -16,7 +16,7 @@
 > below was checked against the working tree; a ✅ requires a real frontend +
 > service + backend (rules/functions) path, not just a file.
 
-_Last updated: 2026-12-21. Latest full run: `407/407` suites, `3903` passed, `5` skipped, `0` failed; ESLint `0` errors, `0` warnings; `npm run build` clean. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
+_Last updated: 2026-12-22. Latest full run: `417/417` suites, `3,976` passed, `5` skipped, `0` failed; ESLint `0` errors, 1 warning; `npm run build` clean; `npm run check:edge` 7/7 Edge entrypoints type-check cleanly. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
 
 ---
 
@@ -38,7 +38,7 @@ _Last updated: 2026-12-21. Latest full run: `407/407` suites, `3903` passed, `5`
 | 5 | "Jest configuration" ☐, "Firebase emulator setup" ☐, "Sentry integration" ☐ | `jest.config.cjs` + emulator-backed rule tests exist; `crashReportingService.js`/`rumService.js` exist | marked complete except Firebase Performance Monitoring + custom metrics, which remain **not implemented** |
 | 30 | "Cloud Run containerized deployment build" ✅ | **No `Dockerfile`, no Cloud Run config** | corrected to Firebase Hosting only |
 | 33 | "Lite Mode toggle" ✅, "pull-to-refresh (`usePullToRefresh.js`, `PullToRefresh.jsx`)" ✅ | those files **do not exist** | corrected; recorded as **not implemented** |
-| 34 | "601 tests / 40 suites" | live tree: **3,908 tests / 407 suites** (5 skipped) | corrected |
+| 34 | "601 tests / 40 suites" | live tree: **3,981 tests / 417 suites** (5 skipped) | corrected |
 | 36 | "span tracking (`observabilityService.js`)" ✅ | **`observabilityService.js` does not exist** | corrected |
 | 38 | "sharded counter engine (`src/utils/shardedCounter.js`)" ✅ | the real engine is `src/utils/CountersManager.js` | corrected |
 | 39 | "100% sign-off", "634+ tests / 43 suites" | unverifiable | replaced with live numbers |
@@ -48,13 +48,14 @@ _Last updated: 2026-12-21. Latest full run: `407/407` suites, `3903` passed, `5`
 
 ## PHASE 1 — FOUNDATION
 
-### 1. Authentication System — ✅ COMPLETE (MFA is service-only)
+### 1. Authentication System — ✅ COMPLETE (MFA wired)
 `src/services/authService.js`, `src/screens/{LoginScreen,SignupStep1Personal,SignupStep2VerifyContact,VerifyEmailScreen,OtpVerification,ForgotPassword,ResetPassword,IntroScreen,SetupProfile}.jsx`, `functions/auth.js`.
 Email/password, Google OAuth, phone OTP, password reset, email verification, account
 recovery and account deletion (`userService.deleteAccount` → `deleteUserData`) are wired.
 - **MFA (TOTP)** is implemented in `authService` (`enrollMFA`, `finalizeMFAEnrollment`,
-  `disableMFA`, `signInWithEmailPasswordAndMFA`, `verifyMFAAndSignIn`) but **no screen or
-  component calls it** — the capability exists, the UI does not. Recorded honestly.
+  `disableMFA`, `signInWithEmailPasswordAndMFA`, `verifyMFAAndSignIn`) and wired:
+  `LoginScreen` renders the 6-digit challenge, `SettingsScreen` enrols/disables it,
+  and `mfaWiring.test.js` pins the path. A user with a second factor can sign in.
 
 ### 2. Identity & Profiles — ✅ COMPLETE (cover photo removed by policy)
 Username uniqueness, avatar upload + crop (`AvatarUploadModal`, `cropImage.js`), bio
@@ -140,7 +141,7 @@ thumbnail editors.
 `functions/withdrawalSettlement.js`, `src/utils/IdempotencyKey.js`, wallet/gifts/tips/
 subscriptions/payouts screens. Balances are server-authoritative; `MIN_WITHDRAWAL_COINS`
 and `COINS_PER_DOLLAR` live in `src/shared/levelConfig.cjs`.
-- **Stripe**: the SDK is wired (`@stripe/stripe-js`, `VITE_STRIPE_PUBLIC_KEY`) but with no
+- **Stripe**: the SDK is wired (`@stripe/stripe-js`, `VITE_STRIPE_PUBLISHABLE_KEY`) but with no
   key it logs *"operating in dynamic double-entry fallback simulation mode"* — the real
   hosted-checkout path is **not active in this environment**. Recorded as a config
   dependency.
@@ -229,7 +230,7 @@ service-worker lifecycle.
 ## PHASE 8 — AUTOMATED TEST SUITES & LOAD BENCHMARKING
 
 ### 34. Automated Test Suites — ✅ COMPLETE
-**407 suites, 3,908 tests (3,903 passing, 5 skipped)** with enforced coverage floors.
+**417 suites, 3,981 tests (3,976 passing, 5 skipped)** with enforced coverage floors.
 
 ### 35. Load & Stress Benchmarking — ⚠️ HARNESS READY, NOT MEASURED
 `tests/load/k6-health.js` makes real HTTP requests to `healthCheck` and the

@@ -43,6 +43,22 @@ describe('DM permission wiring', () => {
     expect(src).not.toMatch(/data\(\)\.messagePermission/);
   });
 
+  test('followers-only call and group policies read the follower edge in the right direction', () => {
+    const calls = read('functions/calls.js');
+    expect(calls).toContain("where('followerId', '==', callerId)");
+    expect(calls).toContain("where('followingId', '==', recipientId)");
+    const messaging = read('functions/messaging.js');
+    const groupBlock = messaging.slice(messaging.indexOf('async function canAddTargetToGroup'));
+    expect(groupBlock).toContain("where('followerId', '==', actorUid)");
+    expect(groupBlock).toContain("where('followingId', '==', targetUid)");
+    const edge = read('supabase/functions/social-gateway/index.ts');
+    expect(edge).toContain('async function followEdgeExists');
+    expect(edge).toContain("field: { fieldPath: 'followerId' }");
+    expect(edge).toContain("field: { fieldPath: 'followingId' }");
+    expect(edge).toContain('followEdgeExists(caller.uid, calleeId)');
+    expect(edge).not.toContain('firestoreGetDoc(`follows/${caller.uid}_${calleeId}`');
+  });
+
   test('a DECLINED message request no longer authorises the conversation (N204)', () => {
     // `dmRequestFrom` once checked only `exists()`. Nothing ever deletes a
     // `message_requests` doc, so a request the recipient declined still granted

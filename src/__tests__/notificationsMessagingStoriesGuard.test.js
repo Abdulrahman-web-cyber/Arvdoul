@@ -44,6 +44,16 @@ describe('notification push routing (N653)', () => {
   test('a replayed gift does not write a second gift_received notification', () => {
     const fnm = read('functions/monetization.js');
     expect(fnm).toMatch(/if \(isFreshGiftCommit && result && result\.receiverId/);
+    // The deterministic id is the second layer: even a retry that reaches the
+    // writer cannot create a second row.
+    expect(fnm).toContain('id: `gift_post_${result.giftTxId}_${result.receiverId}`');
+    expect(fnm).toContain('id: `gift_chat_${result.giftTxId}_${recipientId}`');
+    expect(fnm).toContain('id: `gift_live_${result.giftId}_${result.recipientId}`');
+  });
+
+  test('a Vibe gift opens the Vibe, not the bare Stories tab', () => {
+    const fnm = read('functions/monetization.js');
+    expect(fnm).toContain('actionUrl: `/stories?vibeId=${vibeId}`');
   });
 });
 

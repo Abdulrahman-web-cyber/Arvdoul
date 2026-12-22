@@ -296,6 +296,17 @@ describe('2. Media Authorization, Account Status Enforcement & Read Bypasses', (
   });
 });
 
+describe('2b. Unproven safety queries fail closed', () => {
+  test('a query helper with no Admin credentials does not fall back to canonical ids', async () => {
+    const { checkBidirectionalBlock } = await import('../../server/mediaAuth.mjs');
+    const reader = {
+      async query() { return null; },
+      async exists() { return false; },
+    };
+    await expect(checkBidirectionalBlock(reader, 'a', 'b')).resolves.toBe(true);
+  });
+});
+
 describe('3. Media Gateway Routes (/health, /confirm, /list, Outbox Delete Fallback)', () => {
   test('exposes /health, /confirm, /list, and enqueues outbox on storage remove failure', async () => {
     const { createMediaRouter } = await import('../../server/mediaRoutes.mjs');
@@ -707,6 +718,19 @@ describe('7. Honest Upload Progress & Image Pipeline Performance', () => {
 
     expect(result.allowed).toBe(true);
     expect(requestedPaths.some((p) => p.includes('admins/'))).toBe(false);
+    expect(result.allowed).toBe(true);
+    expect(requestedPaths.some((p) => p.includes('admins/'))).toBe(false);
+
+    await expect(
+      authorizeUploadRequest({
+        caller: { uid: 'ghost', claims: { email_verified: true } },
+        bucketHint: 'posts',
+        rawPath: 'posts/ghost/orphan.jpg',
+        mimeType: 'image/jpeg',
+        fileSize: 1024,
+        fsReader: { async getDoc() { return null; }, async exists() { return false; } },
+      })
+    ).rejects.toMatchObject({ status: 403, code: 'storage/unauthorized' });
 
     let adminCalls = 0;
     let unavailableCount = 0;

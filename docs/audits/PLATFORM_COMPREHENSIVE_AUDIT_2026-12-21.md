@@ -295,3 +295,53 @@ The N1052–N1073 remediation status is recorded in
 N1057, N1058, N1059, N1060, N1062, N1064, N1065, N1066, N1069. Partial: N1056, N1061,
 N1063, N1068, N1070, N1071, N1073. Open: N1067 (Jest worker exit) and N1072 (Functions
 latency/cost). No production deploy, migration, provider change or load test was run.
+
+---
+
+## Addendum — call, gift, group-consent and settings hardening (N1074–N1098)
+
+This pass is recorded in `docs/audits/ARVDOUL_DEFECT_REGISTER.md` Batch 14. It found
+four critical/high-impact controls that were enforced on one backend but not the other:
+
+- the `calls` collection accepted a client-created document, bypassing `whoCanCall`, blocks, the participant cap and the initiation rate limit;
+- the Edge gift policy let a stale legacy `user_settings.privacy` copy override the
+  current `users/{uid}.settings.privacy` copy;
+- the Edge call state machine only role-checked `cancel`, so any participant could
+  accept, reject, miss or time out a call for another participant, and the Firestore
+  rules allowed any participant to write any `status`;
+- the Edge group routes added arbitrary users without `whoCanAddToGroups`, a block
+  check, the 250-member cap or the canonical `approvalRequired` queue.
+
+Also fixed: `'followers'` policies were checking the reverse follow edge; a caller
+could force a timeout before the ring deadline; explicit missed calls produced no
+notification on the Edge path; legacy creator tips deep-linked the sender's profile;
+the coin screen sold a creator cash tip as spendable coins; settings updates rewrote
+the whole cached map; and gift notifications had no deterministic id (plus Vibe gifts
+opened `/stories` instead of the Vibe).
+
+Follow-up batch closed N1090 (Edge call-log mirror), N1091 (media safety queries
+now fail closed when Admin Firestore is unavailable), N1092 (missing uploader profile
+is denied), N1093 (wallet reads the real creator cash balance), N1094 (invite join
+uses an atomic conditional commit) and N1095 (only pending join requests consume the
+queue cap).
+
+Verification: targeted suites pass; final full Jest run is 417/417 suites (3,976 passed,
+5 skipped), ESLint has 0 errors, `npm run build` passes, `npx tsc --noEmit` passes,
+and `npm run check:edge` type-checks all 7 Supabase Edge entrypoints. No
+emulator-backed rules run or deployment was possible in this container.
+
+---
+
+## 2026-12-22 follow-up
+
+Batch 15 (`docs/audits/ARVDOUL_DEFECT_REGISTER.md` N1099–N1118) and
+`docs/PRODUCTION_READINESS_2026-12-22.md` supersede the open items in this
+assessment where they overlap:
+
+- N1070 (broad CSP) is fixed for blanket `https:` sources; `'unsafe-inline'`
+  remains, so it is still partial.
+- N1056 (223 indexes) remains open as N1109.
+- N1063 (App Check) remains open as N1106; the Edge gateways do not verify it.
+- N1105 is the new critical item: 99 UI-called callables have no Edge route and
+  the CI deploy does not deploy Firebase Functions.
+- N1102 turns every unconfigured provider-dependent feature off by default.

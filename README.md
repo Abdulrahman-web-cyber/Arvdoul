@@ -2,10 +2,14 @@
 
 **The privacy-first social platform** — feed, stories, reels, messaging,
 live streaming, audio spaces, AI studio, marketplace, and creator
-monetization, built on Firebase (Firestore, Auth, Functions, Hosting).
+monetization. The runtime is Firebase Auth + Firestore + Hosting plus Supabase
+Edge Functions/Storage; the legacy `functions/` tree is **not deployed by the
+current CI**.
 
-> Production readiness: **being hardened — see [Engineering Readiness](docs/ENGINEERING_READINESS.md)**.
-> No self-assigned quality scores; the gates below and the audit ledger are the source of truth.
+> Production readiness: **not launch-ready — see
+> [Production Readiness 2026-12-22](docs/PRODUCTION_READINESS_2026-12-22.md)**.
+> No self-assigned quality scores; the gates below and the audit ledger are the
+> source of truth.
 
 ---
 
@@ -14,20 +18,22 @@ monetization, built on Firebase (Firestore, Auth, Functions, Hosting).
 ```bash
 npm install
 npm run dev          # http://localhost:3000 (binds 0.0.0.0)
-npm test             # 3903 unit/integration/a11y tests across 407 suites
+npm test             # 3,976 unit/integration/a11y tests across 417 suites
 npm run test:coverage # same + enforced coverage floor (see jest.config.cjs)
 npm run lint         # ESLint (0 errors is the CI gate)
 npm run build        # production bundle (dist/)
 ```
 
-Cloud Functions live in [`functions/`](functions/) (deploy separately).
+Legacy Cloud Functions live in [`functions/`](functions/); they are not part of
+the current deploy. 99 UI-called callables still have no Supabase Edge route
+(`scripts/callableRoutingBaseline.json`).
 
 ## What's inside
 
 | Area | Highlights |
 |---|---|
 | **Core** | 48 services (feed, messaging, monetization, moderation, wallet…) under `src/services/`, shared toolkit in `src/utils/` (CacheManager, RateLimiter, IdempotencyKey, Logger, AuditLogger) |
-| **Security** | Server-enforced controls — `firestore.rules`, callable auth (`functions/auth.js`), `functions/rateLimit.js`, App Check and the `index.html` CSP. Messaging is **not** end-to-end encrypted: no key provisioning exists, so no lock badge or E2EE claim is rendered. Browser-side WAF/CSRF/DDoS "services" were removed as theatre (§11). |
+| **Security** | Server-enforced controls — `firestore.rules`, Edge Firebase ID-token verification, `functions/rateLimit.js`, an explicit-origin CSP and App Check on the Firebase callable path (the Edge gateways do **not** verify App Check yet). Messaging is **not** end-to-end encrypted: no key provisioning exists, so no lock badge or E2EE claim is rendered. Browser-side WAF/CSRF/DDoS "services" were removed as theatre (§11). |
 | **Observability** | Prometheus-format metrics + RUM web vitals (`metricsService`, `rumService`), `ops/` stack (Prometheus + Grafana + alerts) — see [OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | **Feature flags** | `src/services/featureFlagService.js` — Firebase Remote Config with static fallback and admin kill-switches |
 | **i18n** | Scaffolding, not a localized product: a 164-key catalog (en, es, fr, de, pt, hi, ar — key-parity tested, Arabic sets `dir="rtl"`) wired into 2 screens. The rest of the UI copy is hardcoded English. `src/i18n/` |
@@ -50,6 +56,8 @@ Cloud Functions live in [`functions/`](functions/) (deploy separately).
 
 ## Docs
 
+- [Production Readiness 2026-12-22](docs/PRODUCTION_READINESS_2026-12-22.md)
+- [Environment contract](docs/ENVIRONMENT.md)
 - [Engineering Readiness & roadmap](docs/ENGINEERING_READINESS.md)
 - [Observability stack (Prometheus/Grafana)](docs/OBSERVABILITY.md)
 - [Disaster recovery](docs/DISASTER_RECOVERY.md)

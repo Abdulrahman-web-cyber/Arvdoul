@@ -602,6 +602,7 @@ exports.sendGift = functions.https.onCall(callableOptions(), async (data, contex
       const receiverSnap = await admin.firestore().collection('users').doc(senderUid).get();
       const senderName = receiverSnap.exists ? (receiverSnap.data().displayName || senderUid) : `user ${String(senderUid).slice(0, 6)}`;
       await writeNotification(result.receiverId, {
+        id: `gift_post_${result.giftTxId}_${result.receiverId}`,
         type: 'gift_received',
         title: 'Gift received! 🎁',
         message: `You received a ${giftType} gift worth ${giftValue} coins`,
@@ -798,6 +799,7 @@ exports.sendMessageGift = functions.https.onCall(callableOptions(), async (data,
       if (prefs?.giftNotifications !== false) {
         const safeSenderName = result.senderName || `user ${String(senderUid).slice(0, 6)}`;
         await writeNotification(recipientId, {
+          id: `gift_chat_${result.giftTxId}_${recipientId}`,
           type: 'gift_received',
           title: 'Chat gift received',
           message: `${safeSenderName} sent you a ${giftType} gift (${giftValue} coins)`,
@@ -4032,6 +4034,7 @@ exports.sendLiveGift = functions.https.onCall(callableOptions(), async (data, co
           data: { from: senderUid, streamId, giftType },
         }),
         writeNotification(result.recipientId, {
+          id: `gift_live_${result.giftId}_${result.recipientId}`,
           type: 'gift_received',
           title: 'Live gift received',
           message: `You received a ${giftType} gift worth ${giftValue} coins`,
@@ -4474,12 +4477,13 @@ exports.sendVibeGift = functions.https.onCall(callableOptions(), async (data, co
         }).catch((e) => logger.warn('Vibe gift push failed', { error: e.message }));
 
         await writeNotification(result.receiverId, {
+          id: `gift_vibe_${result.giftId || vibeId}_${result.receiverId}`,
           type: 'gift_received',
           title: 'Vibe gift received',
           message: `${senderName} sent a ${giftType} gift (${giftValue} coins) on your Vibe.`,
           senderId: senderUid,
           senderName,
-          actionUrl: '/stories',
+          actionUrl: `/stories?vibeId=${vibeId}`,
           metadata: {
             vibeId,
             storyId: vibeId,

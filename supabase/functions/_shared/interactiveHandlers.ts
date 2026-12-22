@@ -28,7 +28,7 @@ import {
   checkBlockedPairServer,
   checkIsAdminCaller,
   enforceRateLimit,
-  type AuthenticatedCaller,
+  type VerifiedCaller,
 } from './supabaseClient.ts';
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
@@ -200,7 +200,7 @@ async function withCasRetry<T>(fn: () => Promise<T>): Promise<T> {
 // ---------------------------------------------------------------------------
 export async function handleVotePoll(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   callerDoc: Record<string, unknown> | null,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -332,7 +332,7 @@ export async function handleVotePoll(
 
 export async function handleGetMyPollVotes(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -363,7 +363,7 @@ export async function handleGetMyPollVotes(
 // ---------------------------------------------------------------------------
 export async function handleVotePostPoll(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   callerDoc: Record<string, unknown> | null,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -506,7 +506,7 @@ export async function handleVotePostPoll(
 // ---------------------------------------------------------------------------
 export async function handleAddAnswer(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   callerDoc: Record<string, unknown> | null,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -626,7 +626,7 @@ export async function handleAddAnswer(
 
 export async function handleEditAnswer(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -676,7 +676,7 @@ export async function handleEditAnswer(
 
 export async function handleDeleteAnswer(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -727,7 +727,7 @@ export async function handleDeleteAnswer(
 
 export async function handleCastAnswerVote(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -804,7 +804,7 @@ export async function handleCastAnswerVote(
 
 export async function handleAcceptAnswer(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   callerDoc: Record<string, unknown> | null,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -876,7 +876,7 @@ export async function handleAcceptAnswer(
 // ---------------------------------------------------------------------------
 export async function handleRecordPostView(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -917,7 +917,7 @@ export async function handleRecordPostView(
 
 export async function handleReportContent(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   targetType: string,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {

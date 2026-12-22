@@ -18,6 +18,11 @@ import {
   verifyFirebaseIdToken,
   type VerifiedFirebaseCaller,
 } from '../_shared/firebaseAuth.ts';
+import {
+  firestoreGetDoc as adminFirestoreGetDoc,
+  firestoreRunQuery as adminFirestoreRunQuery,
+  getFirebaseAdminAvailability,
+} from '../_shared/firebaseAdminRest.ts';
 
 const PUBLIC_BUCKETS = new Set([
   'avatars', 'posts', 'videos', 'thumbnails', 'sounds', 'comments', 'events',
@@ -247,6 +252,7 @@ function parseMediaPath(rawInput: unknown, bucketHint = ''): { bucket: string; o
   if (/%(?:2e|2f|5c|00)/i.test(working)) {
     throw new HttpError(400, 'storage/invalid-argument', 'Encoded path traversal characters are forbidden.');
   }
+  // deno-lint-ignore no-control-regex -- reject control bytes in a storage path
   if (/[\x00-\x1f\x7f]/.test(working) || working.includes('//')) {
     throw new HttpError(400, 'storage/invalid-argument', 'Invalid or empty path segments are forbidden.');
   }
@@ -348,7 +354,7 @@ function extractRouteSubpath(reqUrl: string): string {
   return sub || '/';
 }
 
-async function resolveStorageHeaders(serviceKey: string, extra: Record<string, string> = {}) {
+function resolveStorageHeaders(serviceKey: string, extra: Record<string, string> = {}) {
   return {
     Authorization: `Bearer ${serviceKey}`,
     apikey: serviceKey,
@@ -497,15 +503,83 @@ async function createSignedDownloadUrl(supabaseUrl: string, serviceKey: string, 
   };
 }
 
-async function checkIsAdmin(reader: ReturnType<typeof createFirestoreRestReader>, caller: VerifiedFirebaseCaller): Promise<boolean> {
-  if (caller.claims?.admin === true) return true;
-  return reader.exists(`admins/${caller.uid}`);
+async function checkIsAdmin(_reader: ReturnType<typeof createFirestoreRestReader>, caller: VerifiedFirebaseCaller): Promise<boolean> {
+  // `admins/{uid}` is not client-readable, so a caller-token point read always
+  // denies. A stale custom claim is not authority either: the grant document is.
+  if (!getFirebaseAdminAvailability().configured) return false;
+  try {
+    return Boolean(await adminFirestoreGetDoc(`admins/${caller.uid}`, { useAdmin: true }));
+  } catch {
+    return false;
+  }
+}
+
+function blockPairFilters(a: string, b: string): Record<string, unknown> {
+  return {
+    compositeFilter: {
+      op: 'AND',
+      filters: [
+        { fieldFilter: { field: { fieldPath: 'blockerId' }, op: 'EQUAL', value: { stringValue: a } } },
+        { fieldFilter: { field: { fieldPath: 'blockedId' }, op: 'EQUAL', value: { stringValue: b } } },
+      ],
+    },
+  };
 }
 
 async function checkBlockedPair(reader: ReturnType<typeof createFirestoreRestReader>, a: string, b: string): Promise<boolean> {
   if (!a || !b || a === b) return false;
+  if (getFirebaseAdminAvailability().configured) {
+    try {
+      const [ab, ba] = await Promise.all([
+        adminFirestoreRunQuery('', {
+          from: [{ collectionId: 'blocks' }],
+          where: blockPairFilters(a, b),
+          limit: 1,
+        }, { useAdmin: true }),
+        adminFirestoreRunQuery('', {
+          from: [{ collectionId: 'blocks' }],
+          where: blockPairFilters(b, a),
+          limit: 1,
+        }, { useAdmin: true }),
+      ]);
+      return ab.length > 0 || ba.length > 0;
+    } catch {
+      return true;
+    }
+  }
+  // Without Admin credentials only the canonical id is readable. That misses
+  // legacy arbitrary-id edges, so this fallback is availability-only.
   const [ab, ba] = await Promise.all([reader.exists(`blocks/${a}_${b}`), reader.exists(`blocks/${b}_${a}`)]);
   return ab || ba;
+}
+
+async function isRestricted(reader: ReturnType<typeof createFirestoreRestReader>, ownerUid: string, viewerUid: string): Promise<boolean> {
+  if (!ownerUid || !viewerUid || ownerUid === viewerUid) return false;
+  if (getFirebaseAdminAvailability().configured) {
+    try {
+      const rows = await adminFirestoreRunQuery('', {
+        from: [{ collectionId: 'restricts' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'restricterId' }, op: 'EQUAL', value: { stringValue: ownerUid } } },
+              { fieldFilter: { field: { fieldPath: 'restrictedId' }, op: 'EQUAL', value: { stringValue: viewerUid } } },
+            ],
+          },
+        },
+        limit: 1,
+      }, { useAdmin: true });
+      return rows.length > 0;
+    } catch {
+      return true;
+    }
+  }
+  // A restrict edge is readable only by its restricter, so a caller-token
+  // point read cannot prove it. Keep the legacy best-effort check when Admin
+  // credentials are unset; the health probe reports the gap rather than
+  // blocking every private story for every viewer.
+  return reader.exists(`restricts/${ownerUid}_${viewerUid}`);
 }
 
 async function checkMutualFriends(reader: ReturnType<typeof createFirestoreRestReader>, a: string, b: string): Promise<boolean> {
@@ -582,7 +656,7 @@ async function authorizeRead(
       if (storyDoc.userId && storyDoc.userId !== ownerUid) throw new HttpError(403, 'storage/unauthorized', 'Story ownership mismatch.');
       const expMs = toMs(storyDoc.expiresAt);
       if (expMs !== null && expMs <= Date.now()) throw new HttpError(403, 'storage/unauthorized', 'Story has expired.');
-      if (await reader.exists(`restricts/${ownerUid}_${uid}`)) throw new HttpError(403, 'storage/unauthorized', 'Access restricted.');
+      if (await isRestricted(reader, ownerUid, uid)) throw new HttpError(403, 'storage/unauthorized', 'Access restricted.');
       const vis = String(storyDoc.visibility || 'public').toLowerCase();
       if (vis === 'private' || vis === 'only_me') throw new HttpError(403, 'storage/unauthorized', 'Private story.');
       if (vis === 'followers' && !(await reader.exists(`follows/${uid}_${ownerUid}`))) throw new HttpError(403, 'storage/unauthorized', 'Followers only.');
@@ -607,7 +681,7 @@ async function authorizeRead(
       if (storyDoc.userId && storyDoc.userId !== ownerUid) throw new HttpError(403, 'storage/unauthorized', 'Story ownership mismatch.');
       const expMs = toMs(storyDoc.expiresAt);
       if (expMs !== null && expMs <= Date.now()) throw new HttpError(403, 'storage/unauthorized', 'Story has expired.');
-      if (await reader.exists(`restricts/${ownerUid}_${uid}`)) throw new HttpError(403, 'storage/unauthorized', 'Access restricted.');
+      if (await isRestricted(reader, ownerUid, uid)) throw new HttpError(403, 'storage/unauthorized', 'Access restricted.');
       const vis = String(storyDoc.visibility || 'public').toLowerCase();
       if (vis === 'private' || vis === 'only_me') throw new HttpError(403, 'storage/unauthorized', 'Private story.');
       if (vis === 'followers' && !(await reader.exists(`follows/${uid}_${ownerUid}`))) throw new HttpError(403, 'storage/unauthorized', 'Followers only.');

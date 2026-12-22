@@ -469,7 +469,7 @@ export default function CoinsScreen() {
 
   const openShareModal = () => {
     if (!user?.uid) {
-      toast.info('Sign in to share coins.');
+      toast.info('Sign in to send a coin tip.');
       return;
     }
     setShareModalOpen(true);
@@ -490,16 +490,16 @@ export default function CoinsScreen() {
     if (!user?.uid || sharingCoins) return;
     const recipientUid = selectedRecipient?.uid || selectedRecipient?.id;
     if (!recipientUid || recipientUid === user.uid) {
-      toast.error('Please select another member to send coins to.');
+      toast.error('Please select another member to tip.');
       return;
     }
     const parsedAmount = Math.floor(Number(shareAmount));
     if (!Number.isFinite(parsedAmount) || parsedAmount < 1) {
-      toast.error('Enter at least 1 coin to send.');
+      toast.error('Enter at least 1 coin to tip.');
       return;
     }
     if (typeof balance === 'number' && parsedAmount > balance) {
-      toast.error('Insufficient coin balance for this transfer.');
+      toast.error('Insufficient coin balance for this tip.');
       return;
     }
 
@@ -518,12 +518,12 @@ export default function CoinsScreen() {
         message: shareNote.trim().slice(0, 120),
         idempotencyKey: newIdempotencyKey(),
       });
-      toast.success(`Sent ${parsedAmount.toLocaleString()} coins to ${recipientName}`);
+      toast.success(`Sent a ${parsedAmount.toLocaleString()} coin tip to ${recipientName}`);
       window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
       closeShareModal();
       await Promise.all([loadBalance(), loadTransactions()]);
     } catch (err) {
-      toast.error(err?.message || 'Could not send coins. Please try again.');
+      toast.error(err?.message || 'Could not send the tip. Please try again.');
     } finally {
       if (mountedRef.current) setSharingCoins(false);
     }
@@ -578,7 +578,7 @@ export default function CoinsScreen() {
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Send className="w-4 h-4 shrink-0" />
-                  <span>Send Golden Coins</span>
+                  <span>Tip a Creator</span>
                 </button>
                 <button
                   type="button"
@@ -1123,7 +1123,7 @@ export default function CoinsScreen() {
                 </span>
                 <div>
                   <h3 id="share-coins-modal-title" className="text-base font-extrabold">
-                    Send Golden Coins
+                    Tip a Creator
                   </h3>
                   <p className={cn("text-xs tabular-nums", colors.secondary)}>
                     Available: {typeof balance === 'number' ? balance.toLocaleString() : '—'} Golden Coins
@@ -1285,6 +1285,9 @@ export default function CoinsScreen() {
                     isDark ? "bg-white/[0.04] border-white/12 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
                   )}
                 />
+                <p className={cn("text-[11px] leading-snug", colors.secondary)}>
+                  The recipient receives the value as creator earnings, not spendable coins.
+                </p>
               </div>
 
               {/* Optional Note */}
@@ -1326,7 +1329,7 @@ export default function CoinsScreen() {
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {sharingCoins ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  <span>{sharingCoins ? 'Sending…' : 'Send Golden Coins'}</span>
+                  <span>{sharingCoins ? 'Sending…' : 'Send Coin Tip'}</span>
                 </button>
               </div>
             </form>

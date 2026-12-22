@@ -64,8 +64,8 @@ module.exports = {
   // documented engineering decision. Baselines verified against the current
   // 49-service tree (the 54 dead services were removed).
   coverageThreshold: {
-    // Measured on the full 349-suite run: 33.8% statements / 30.6% branches /
-    // 30.3% functions / 35.5% lines. The floor sits ~2 points below the
+    // Measured on the full 417-suite run (2026-12-22): 33.87% statements /
+    // 30.69% branches / 30.75% functions / 35.7% lines. The floor sits below the
     // measurement so a single skipped suite cannot fail CI, while a real
     // regression (a deleted test file, a new untested subsystem) does.
     global: {

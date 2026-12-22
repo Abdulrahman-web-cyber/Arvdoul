@@ -12,9 +12,10 @@
 
 import { logger } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 import { pickDisplayName } from './profileReadModel.js';
 import { callFunction, FUNCTIONS, isCallableUnavailableError } from './callableService.js';
-import { CALL_STATES, CALL_TERMINAL_STATES, getDefaultRingTimeoutMs } from '../config/messagingContracts.js';
+import { CALL_STATES, CALL_TERMINAL_STATES } from '../config/messagingContracts.js';
 
 
 const CALL_STATUS = {
@@ -228,7 +229,7 @@ class CallService {
     };
 
     await tick();
-    const timer = setInterval(tick, intervalMs);
+    const timer = unrefTimer(setInterval(tick, intervalMs));
     return () => {
       stopped = true;
       clearInterval(timer);
@@ -353,11 +354,14 @@ class CallService {
       if (!isCallableUnavailableError(err)) {
         throw err;
       }
-      logger.warn('[callService] initiateCall unavailable; attempting policy-checked direct signaling', {
+      logger.warn('[callService] initiateCall unavailable; direct client signaling is disabled', {
         code: err?.code,
         error: err?.message,
       });
-      return this._startCallDirectFallback({ conversationId, selfUid, peerId, callType });
+      // Calls are server-authoritative. A client-side fallback used to write a
+      // participant-visible `calls` document directly, bypassing whoCanCall,
+      // blocks, the participant cap and the initiation rate limit.
+      throw new Error('Calling is temporarily unavailable. Please try again shortly.');
     }
     const callId = result?.call?.id;
     if (!callId) throw new Error('The call could not be started.');
@@ -366,80 +370,6 @@ class CallService {
       reused: Boolean(result?.reused),
       call: result?.call || null,
       iceServers: Array.isArray(result?.iceServers) ? result.iceServers : null,
-    };
-  }
-
-  async _startCallDirectFallback({ conversationId, selfUid, peerId, callType = 'audio' }) {
-    // Enforce the same mutual-block and whoCanCall checks the callable enforces
-    // before opening a direct signaling document when Cloud Functions are unavailable.
-    const { getSocialGraphService } = await import('./socialGraphService.js');
-    const rel = await getSocialGraphService().getRelationship(selfUid, peerId).catch(() => null);
-    if (rel?.isBlocked || rel?.isBlockedBy) {
-      throw new Error('Calls are unavailable between blocked accounts.');
-    }
-
-    const db = await this._firestore();
-    const { doc, getDoc, collection, addDoc, serverTimestamp, Timestamp } = await this._fs();
-
-    const [callerSnap, targetSnap] = await Promise.all([
-      getDoc(doc(db, 'users', selfUid)).catch(() => null),
-      getDoc(doc(db, 'users', peerId)).catch(() => null),
-    ]);
-    if (!targetSnap?.exists()) {
-      throw new Error('Recipient account not found.');
-    }
-    const targetData = targetSnap.data() || {};
-    const whoCanCall = targetData?.settings?.privacy?.whoCanCall || 'everyone';
-    if (whoCanCall === 'none') {
-      throw new Error('Recipient has disabled incoming calls.');
-    }
-    if (whoCanCall === 'friends') {
-      if (!rel?.isFollowing || !rel?.isFollower) {
-        throw new Error('Recipient only accepts calls from friends.');
-      }
-    } else if (whoCanCall === 'followers') {
-      // `isFollower` means the recipient follows the caller.
-      if (!rel?.isFollower) {
-        throw new Error('Recipient only accepts calls from accounts they follow.');
-      }
-    }
-
-    const callerData = callerSnap?.exists() ? (callerSnap.data() || {}) : {};
-    const callerName = pickDisplayName([callerData.displayName, callerData.username], {
-      fallback: `user ${selfUid.slice(0, 6)}`,
-    });
-    const timeoutMs = Number(getDefaultRingTimeoutMs()) || 45000;
-    const ice = this.getIceConfiguration();
-    const targetList = [peerId];
-    const callPayload = {
-      conversationId: conversationId || null,
-      callerId: selfUid,
-      callerName,
-      callerPhoto: callerData.photoURL || null,
-      calleeIds: targetList,
-      participants: [selfUid, peerId],
-      acceptedBy: [selfUid],
-      callType: callType === 'video' ? 'video' : 'audio',
-      isGroup: false,
-      status: CALL_STATUS.RINGING,
-      ringTimeoutMs: timeoutMs,
-      initiatedAt: serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(Date.now() + timeoutMs),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      endedAt: null,
-      durationSeconds: 0,
-      turnConfigured: Boolean(ice.turnConfigured),
-      sfuConfigured: Boolean(ice.sfuConfigured),
-    };
-
-    const callRef = await addDoc(collection(db, 'calls'), callPayload);
-    return {
-      callId: callRef.id,
-      reused: false,
-      call: { id: callRef.id, ...callPayload },
-      iceServers: ice.iceServers,
-      fallback: true,
     };
   }
 
@@ -647,12 +577,14 @@ class CallService {
       return await callFunction(FUNCTIONS.RESPOND_TO_CALL, { callId, action });
     } catch (err) {
       if (!isCallableUnavailableError(err)) throw err;
+      // `missed`/`timed_out` are server-only states (they mint notifications and
+      // are reserved in the rules). A client cannot safely reproduce them, so
+      // surface the transport failure instead of writing a denied transition.
+      if (action === 'miss' || action === 'timeout') throw err;
       const statusMap = {
         accept: CALL_STATUS.ACCEPTED,
         reject: CALL_STATUS.REJECTED,
         cancel: CALL_STATUS.CANCELLED,
-        miss: CALL_STATUS.MISSED,
-        timeout: CALL_STATUS.TIMED_OUT,
       };
       const nextStatus = statusMap[action];
       if (!nextStatus) throw err;

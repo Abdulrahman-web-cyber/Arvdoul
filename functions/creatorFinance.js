@@ -1309,7 +1309,10 @@ module.exports.sendCreatorTip = functions.https.onCall(callableOptions(), async 
     else if ((contextType === 'video' || contextType === 'spark') && contextId) actionUrl = `/sparks/${contextId}`;
     else if (contextType === 'space' && contextId) actionUrl = `/spaces/${contextId}`;
     else if (contextType === 'message' && contextId) actionUrl = `/messages/${contextId}`;
-    else if (contextType === 'profile' || contextType === 'coin_send' || contextType === 'gift') actionUrl = `/profile/${senderUid}`;
+    else if (contextType === 'profile') actionUrl = `/profile/${recipientUid}`;
+    // A coin transfer or gift lands in the recipient's wallet; the sender's
+    // profile is not where the received value lives.
+    else if (contextType === 'coin_send' || contextType === 'gift') actionUrl = '/wallet';
     await writeNotification(recipientUid, {
       id: `tip_${tipRef.id}`,
       type: 'tip_received',

@@ -31,7 +31,7 @@ import {
   GatewayHttpError,
   checkBlockedPairServer,
   enforceRateLimit,
-  type AuthenticatedCaller,
+  type VerifiedCaller,
 } from './supabaseClient.ts';
 
 const MAX_CAS_RETRIES = 3;
@@ -145,7 +145,7 @@ interface AchievementDef {
   points: number;
   rarity: string;
   criteriaVersion: number;
-  criteria: Record<string, number | boolean>;
+  criteria: Record<string, number | boolean | undefined>;
 }
 
 const ACHIEVEMENTS_CATALOG: readonly AchievementDef[] = Object.freeze([
@@ -815,7 +815,7 @@ async function resolveRecipientXp(
 // ---------------------------------------------------------------------------
 export async function handleAwardExperience(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -849,7 +849,7 @@ export async function handleAwardExperience(
 
 export async function handleRecordActiveDay(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
   await enforceRateLimit(supabase, `active_day:${caller.uid}`, 30, 60);
@@ -1143,7 +1143,7 @@ export async function evaluateAchievementsInternal(
 
 export async function handleEvaluateAchievements(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
   await enforceRateLimit(supabase, `eval_ach:${caller.uid}`, 20, 60);
@@ -1152,7 +1152,7 @@ export async function handleEvaluateAchievements(
 
 export async function handleClaimTitle(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -1242,7 +1242,7 @@ export async function handleClaimTitle(
 
 export async function handleSetActiveTitle(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -1286,7 +1286,7 @@ export async function handleSetActiveTitle(
 
 export async function handleApplyForCreator(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();
@@ -1362,7 +1362,7 @@ export async function handleApplyForCreator(
 // ---------------------------------------------------------------------------
 export async function handleTrackProfileView(
   supabase: SupabaseClient,
-  caller: AuthenticatedCaller,
+  caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   requireFirebaseAdmin();

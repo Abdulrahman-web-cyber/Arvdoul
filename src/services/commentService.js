@@ -15,6 +15,7 @@ const COMMENTS_CONFIG = {
 };
 
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import {
   LOCAL_COMMENTS_PREFIX,
@@ -113,7 +114,7 @@ class UltimateCommentService {
       // Firestore connection, so the periodic cache cleanup is armed on first
       // real use instead.
       if (!this.cleanupInterval) {
-        this.cleanupInterval = setInterval(() => this.cleanupStaleData(), 60 * 1000);
+        this.cleanupInterval = unrefTimer(setInterval(() => this.cleanupStaleData(), 60 * 1000));
       }
 
       logger.warn('// Comment service initialized successfully');

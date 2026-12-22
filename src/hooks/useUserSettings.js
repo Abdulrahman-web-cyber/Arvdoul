@@ -1,4 +1,4 @@
-import { logger as __log } from '../utils/Logger.js';
+import { logger as __log, setTelemetryEnabled } from '../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { settingsService, mergeSettings } from '../services/settingsService.js';
 import { setSoundFxEnabled } from './useSound.js';
@@ -67,6 +67,7 @@ export function useUserSettings(uid) {
       if (cancelled) return;
       metricsService.setEnabled(shareUsageData);
       crashReportingService.setEnabled(shareUsageData);
+      setTelemetryEnabled(shareUsageData);
     }).catch((err) => __log.warn('[Settings] telemetry consent not applied', err?.message));
     return () => { cancelled = true; };
   }, [shareUsageData]);

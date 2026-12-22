@@ -1,4 +1,5 @@
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 // src/services/realtimeRoomClient.js
 //
 // Multi-peer WebRTC room client for Live video and Spaces audio.
@@ -324,10 +325,10 @@ export function createRealtimeRoomClient() {
         onStatus('error', { code: 'room-events-unavailable', error });
       }));
 
-      heartbeat = setInterval(() => {
+      heartbeat = unrefTimer(setInterval(() => {
         if (closed) return;
         updateDoc(meRef, { lastSeenMs: Date.now(), updatedAt: serverTimestamp() }).catch(logIgnored('src/services/realtimeRoomClient.js:presence-heartbeat'));
-      }, 25000);
+      }, 25000));
 
       if (typeof window !== 'undefined') {
         window.addEventListener('beforeunload', handleUnload);
@@ -431,7 +432,7 @@ export function createRealtimeRoomClient() {
             role: localRole,
             authToken,
           });
-          pingTimer = setInterval(() => { sendJson({ type: 'ping' }); }, 25000);
+          pingTimer = unrefTimer(setInterval(() => { sendJson({ type: 'ping' }); }, 25000));
           emit({ type: 'connected', roomId: activeRoomId });
         };
         ws.onmessage = (ev) => {

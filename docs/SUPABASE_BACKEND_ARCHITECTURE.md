@@ -1,6 +1,6 @@
 # Arvdoul Supabase Backend Architecture & Deployment Runbook
 
-**Status (Verified Live Probe — 2026-12-19):** All **7 Supabase Edge Functions**, **16/16 database tables**, **4/4 PostgreSQL RPCs**, and **22 Storage buckets (`7` public, `15` private)** are **LIVE** on `pnwyyaqgmghlwkyxrgsu` (Firebase Spark preserved — zero Firebase Cloud Functions required). Remaining live blockers are **unset Supabase Edge secrets** (`FIREBASE_SERVICE_ACCOUNT_JSON`, `OUTBOX_CRON_SECRET`, `TURN_URLS`/`TURN_USERNAME`/`TURN_CREDENTIAL`, `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`), **pending redeploy** (`bash scripts/deploy-supabase.sh`) of updated `social-gateway` and `commerce-gateway` (containing progression, profile analytics, full Advertising Center, Gifts/Tips/Boost, multi-device security sessions, and GDPR Article 20 `exportUserData`), and **128/235** specialized `FUNCTIONS.*` callables not yet migrated from Firebase Cloud Functions.
+**Status (last live probe 2026-12-19; not re-probed in this environment):** The seven Supabase Edge Functions, the database tables/RPCs and the Storage buckets were reported live on `pnwyyaqgmghlwkyxrgsu`. The Firebase project is still described as Spark, which cannot deploy the legacy Functions or the 223 composite indexes. Remaining live blockers are **unset Supabase Edge secrets** (`FIREBASE_SERVICE_ACCOUNT_JSON`, `OUTBOX_CRON_SECRET`, `TURN_URLS`/`TURN_STATIC_AUTH_SECRET`, and optionally `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`), **pending redeploy** (`bash scripts/deploy-supabase.sh`), **99 UI-called `FUNCTIONS.*` keys with no Edge route** (frozen in `scripts/callableRoutingBaseline.json`; see N1105), and **App Check is not verified by the Edge gateways** (N1106).
 
 ## 1. Authoritative Data Ownership Matrix
 
@@ -9,7 +9,7 @@
 | Identity & Auth sessions | Firebase Authentication (`arvdoul-8057b`) | Verified RS256 ID tokens in Edge Functions | Single canonical UID (`firebase_uid`) across all services |
 | User profiles, social graph, posts, comments, Vibes, Sparks, conversations, calls, settings, progression, profile analytics | Firestore `(default)` | Read-only / Admin REST checks from Edge Functions | Existing app contracts preserved untouched (`activeTitle` object, `counter_shards`) |
 | Ephemeral typing / presence | Firebase Realtime Database | Capability channel IDs (`tc_<32 hex>`) in Firestore | Rotating on member removal; `database.rules.json` denies root read/write |
-| Static SPA & PWA | Firebase Hosting | `dist/ads.txt` generated at build when configured | Security headers configured (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`); **CSP header pending** |
+| Static SPA & PWA | Firebase Hosting | `dist/ads.txt` generated at build when configured | Security headers configured, including an enforced CSP with explicit Firebase/Supabase/Stripe/embed origins (no blanket `https:`) |
 | Push transport | Firebase Cloud Messaging (HTTP v1) | Supabase `notification_dispatch_queue` + `push_device_tokens` | Never uses legacy FCM server keys |
 | In-app notification history | Firestore `users/{uid}/notifications` | Supabase `notification_dispatch_queue` (push retry/dedupe only) | Independent of push delivery |
 | New media objects (22 buckets: 7 public, 15 private) | Supabase Storage (`pnwyyaqgmghlwkyxrgsu`) | Supabase `media_assets` registry | Legacy Firebase Storage URLs stay readable |
@@ -32,9 +32,10 @@
 All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because callers authenticate with Firebase Auth RS256 tokens verified inside `supabase/functions/_shared/firebaseAuth.ts`.
 
 ### Migration Coverage (`FUNCTIONS.*` → `SUPABASE_EDGE_ROUTES`)
-- **Total `FUNCTIONS.*` keys:** `235`
-- **Migrated to Supabase Edge:** `107` (including progression/analytics, multi-device security sessions & `exportUserData`, complete Advertising Center, and Gifts/Tips/Boost in local Edge sources)
-- **Remaining unmigrated:** `128` (admin/moderation subsets, community channels, collaborations, video/Mux, Stripe Connect/payouts/affiliates, search/personalized feed, `deleteUserData`)
+- **Total `FUNCTIONS.*` keys:** `237`
+- **Edge-routed:** `138`
+- **UI-called but not Edge-routed:** `99` (frozen in `scripts/callableRoutingBaseline.json`; includes admin/moderation subsets, community channels, collaborations, video/Mux, search/personalized feed, `deleteUserData`, and `publishVibe`)
+- **A new unmigrated callable fails `callableRoutingCoverage.test.js`.**
 
 ## 3. Environment Variable Matrix
 
@@ -49,7 +50,7 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 | `ALLOWED_ORIGINS` | Express / Edge | Optional | Server | Comma-separated extra CORS origins |
 | `STRIPE_SECRET_KEY` | Edge Secrets | For live payments | **Secret** | Live payment intent creation (fails closed `503` when unset) — **currently unset live** |
 | `STRIPE_WEBHOOK_SECRET` | Edge Secrets | For live webhooks | **Secret** | HMAC-SHA256 `Stripe-Signature` verification — **currently unset live** |
-| `TURN_URLS` / `TURN_USERNAME` / `TURN_CREDENTIAL` | Edge Secrets | For NAT calling | Server / **Secret** | TURN relay capability indicator on `/health` — **currently unset live** |
+| `TURN_URLS` / `TURN_STATIC_AUTH_SECRET` | Edge Secrets | For NAT calling | Server / **Secret** | coturn REST credentials are minted per call with a 10-minute TTL; there is no static TURN username/credential — **currently unset live** |
 | `VITE_SUPABASE_URL` | Frontend | Yes | Public | Base Supabase URL for `supabaseMediaClient` & `supabaseEdgeClient` |
 | `VITE_SUPABASE_FUNCTIONS_BASE_URL` | Frontend | Optional | Public | Overrides `${VITE_SUPABASE_URL}/functions/v1` |
 | `VITE_MEDIA_API_BASE_URL` | Frontend | Optional | Public | Overrides Express/Edge media gateway base URL |
@@ -73,7 +74,7 @@ supabase login
 # 2. Set required secrets in Supabase Dashboard -> Edge Functions -> Secrets
 #    - OUTBOX_CRON_SECRET (random 32+ bytes, distinct from service key)
 #    - FIREBASE_SERVICE_ACCOUNT_JSON (for Firestore Admin REST + FCM HTTP v1)
-#    - TURN_URLS, TURN_USERNAME, TURN_CREDENTIAL (for reliable NAT calling)
+#    - TURN_URLS, TURN_STATIC_AUTH_SECRET (for reliable NAT calling; credentials are minted per call)
 #    - ALLOWED_ORIGINS (if custom domains added)
 #    - STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET (when activating live payments)
 
@@ -86,7 +87,7 @@ bash scripts/deploy-supabase.sh
 ## 6. Security & Design Token Audit Notes (2026-12-19)
 
 - **`database.rules.json`:** Solid — denies root `.read`/`.write`, scopes user paths to `auth.uid == $userId`, and requires `tc_<32 hex>` capability tokens on typing/presence channels.
-- **`firebase.json`:** Includes `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, immutable `/assets/**`, and `sw.js` `no-cache`. **Planned hardening:** add a tested `Content-Security-Policy` header after auditing Firebase, Supabase, and AdSense origins.
+- **`firebase.json`:** Includes `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, immutable `/assets/**`, `sw.js` `no-cache`, and an enforced CSP whose meta tag and Hosting header are identical (`cspHardeningGuard.test.js`).
 - **`outbox-worker`:** Verified fail-closed `HTTP 503` when `OUTBOX_CRON_SECRET` is unset (never falls back to `SUPABASE_SERVICE_ROLE_KEY`).
 - **Aether Glass tokens (`src/design-system/tokens.css`):** Added non-breaking additive `--arv-aether-*` tokens preserving canonical `--arv-brand-*` (`#8B1EF3 → #4431F7 → #055BFB`) guarded by `designTokenDriftGuard.test.js`. Note: no reference image was attached during the 2026-12-19 turn, so the canonical brand gradient was intentionally left untouched.
 
@@ -115,4 +116,4 @@ bash scripts/deploy-supabase.sh
 | Wallet / Gifts / Tips / Boost / Internal Ads / Stripe Webhooks | `monetizationService.js`, `advertisingService.js`, `creatorEarningsService.js`, `GiftScreen.jsx` | `commerce-gateway` (full ad lifecycle, analytics, invoices, disputes, admin moderation, tips/gifts/boost) | Supabase PostgreSQL ledger & ad tables (`16/16` live) + Firestore content sync | Source complete & parity-tested; **pending deploy**; Stripe live checkout blocked by missing `STRIPE_*` |
 | Media Uploads (22 buckets) | `supabaseMediaClient.js` | `media-gateway`, `media-lifecycle` | Supabase Storage (`7` public, `15` private) | **LIVE (`HTTP 200`, configured)** |
 | Direct Posts, Comments, Likes, Saves, Follows, Blocks, Mutes, Search (Spark Firestore) | `firestoreService.js`, `commentService.js`, `socialGraphService.js`, `ExploreScreen.jsx`, `SearchScreen.jsx` | Direct Firestore (rules-enforced) | Firestore `(default)` | Operational under existing Spark rules; cross-screen follower counts synchronized |
-| Remaining Specialized Callables (`128/235`) | `collaborationService.js`, `videoService.js`, creator payouts/affiliates, admin subsets | Not yet migrated to Supabase Edge | Mixed | **Blocked under Spark** pending further Edge migration & external keys (Mux/Stripe Connect) |
+| Remaining Specialized Callables (`99/237`) | `collaborationService.js`, `videoService.js`, community channels, admin subsets | Not yet migrated to Supabase Edge | Mixed | **Blocked** until migrated or Firebase Functions are explicitly deployed; `callableRoutingCoverage.test.js` freezes the set |

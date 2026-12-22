@@ -11,6 +11,7 @@ import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { playUiSound } from '../hooks/useSound.js';
 import { syncPushDeviceToSupabase } from './supabaseEdgeClient.js';
 import { logIgnored } from '../utils/logIgnored.js';
+import { unrefTimer } from '../utils/timerHandle.js';
 
 // SAFE BROWSER GLOBALS
 const hasWindow = typeof window !== 'undefined';
@@ -468,12 +469,12 @@ class UltimateNotificationsService {
         }
 
         // Dedupe cache cleanup
-        this.dedupeCleanupInterval = setInterval(() => {
+        this.dedupeCleanupInterval = unrefTimer(setInterval(() => {
           const now = Date.now();
           for (const [key, ts] of this.dedupeCache.entries()) {
             if (now - ts > 60000) this.dedupeCache.delete(key);
           }
-        }, 60000);
+        }, 60000));
 
         this.offlineQueue.processAll();
         this.initialized = true;
@@ -1004,12 +1005,12 @@ class UltimateNotificationsService {
 
   _startPeriodicTokenRefresh(userId) {
     if (this.tokenRefreshInterval) clearInterval(this.tokenRefreshInterval);
-    this.tokenRefreshInterval = setInterval(async () => {
+    this.tokenRefreshInterval = unrefTimer(setInterval(async () => {
       const currentUser = this.authMethods.getCurrentUser();
       if (currentUser?.uid === userId && hasNotification && Notification.permission === 'granted') {
         await this._refreshPushToken(userId);
       }
-    }, NOTIFICATIONS_CONFIG.TOKEN.REFRESH_INTERVAL_MS);
+    }, NOTIFICATIONS_CONFIG.TOKEN.REFRESH_INTERVAL_MS));
   }
 
   async _savePushToken(userId, token) {

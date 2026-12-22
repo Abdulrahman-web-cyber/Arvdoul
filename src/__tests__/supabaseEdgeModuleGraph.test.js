@@ -34,4 +34,18 @@ describe('Supabase Edge module graph', () => {
     const offenders = files.filter((file) => /from\s+['"][^'"]*\/src\//.test(fs.readFileSync(file, 'utf8')));
     expect(offenders.map((file) => path.relative(process.cwd(), file))).toEqual([]);
   });
+
+  it('every Edge entrypoint is covered by an executable Deno type-check', () => {
+    const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+    expect(pkg.scripts['check:edge']).toBe('node scripts/check-edge-types.mjs');
+    const script = fs.readFileSync('scripts/check-edge-types.mjs', 'utf8');
+    expect(script).toContain("'deno', 'check'");
+    expect(script).toContain("'deno', 'lint'");
+    expect(script).toContain("'deno', 'test'");
+    const entrypoints = fs.readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(root, entry.name, 'index.ts'))
+      .filter((file) => fs.existsSync(file));
+    expect(entrypoints.length).toBeGreaterThan(0);
+  });
 });
