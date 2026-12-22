@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { formatWatchTime } from '../utils/videoUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import postAnalyticsService from '../services/postAnalyticsService.js';
+import { countersManager } from '../utils/CountersManager.js';
 import { logger } from '../utils/Logger.js';
 
 export default function PostAnalyticsScreen() {
@@ -66,7 +67,6 @@ export default function PostAnalyticsScreen() {
           const stat = (value) => (typeof value === 'number' ? value : null);
           let views = null;
           try {
-            const { countersManager } = await import('../utils/CountersManager.js');
             views = await countersManager.get({
               docPath: `posts/${postId}`,
               field: 'views',

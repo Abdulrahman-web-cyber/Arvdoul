@@ -26,6 +26,9 @@ const { getUserIdFromContext, getUserEmail, getRuntimeConfig, checkIsAdmin } = r
 const { settleWithdrawal, reverseFailedPayout } = require('./withdrawalSettlement');
 const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { writeNotification } = require('./notificationWriter');
+const { readMutualBlockIds } = require('./graphHelpers');
+const { createPostAccess } = require('./postAccess');
+const { incrementShardedCounter } = require('./analytics');
 const {
   settlePurchasedGift,
   spendPurchasedCoins,
@@ -150,10 +153,8 @@ const {
   LEVEL_GATES,
   getCreatorCapabilities,
   STRIPE_DISPUTE_FEE_CENTS,
-  MIN_AD_IMPRESSION_CENTS,
   computeCashEconomics,
   computeAllocationEligibleNetMinor,
-  computeAdEventEconomics,
 } = require('./levelConfig.cjs');
 const { awardXpSafe } = require('./xpAward');
 
@@ -420,6 +421,16 @@ exports.transferCoins = functions.https.onCall(callableOptions(), async (data, c
  * "Friends" recipient accepted gifts from strangers.
  */
 
+function isPostGiftable(post) {
+  if (!post || post.isDeleted === true) return false;
+  if (post.status && post.status !== 'published') return false;
+  if (post.moderationStatus === 'rejected' || post.moderationStatus === 'removed') return false;
+  if (post.enableGifts === false) return false;
+  if (post.engagementControls?.enableGifts === false) return false;
+  if (post.creatorPrograms?.enableGiftsForPost === false) return false;
+  return true;
+}
+
 exports.sendGift = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
@@ -429,10 +440,10 @@ exports.sendGift = functions.https.onCall(callableOptions(), async (data, contex
     const { postId, giftType, idempotencyKey } = data;
     if (!postId || !giftType) throw new functions.https.HttpsError('invalid-argument', 'postId and giftType required.');
 
-    const rawGiftConfig = getRuntimeConfig('APP_GIFT_TYPES', 'app.gift_types');
-    const parsedGiftTypes = typeof rawGiftConfig === 'string' ? (() => { try { return JSON.parse(rawGiftConfig); } catch { return {}; } })() : (rawGiftConfig || {});
-    const giftConfig = { ...DEFAULT_GIFT_TYPES, ...parsedGiftTypes };
-    const giftValue = giftConfig[giftType];
+    // Price comes only from the shared `GIFT_VALUES` table. A runtime
+    // `APP_GIFT_TYPES` override let post/chat gifts charge a different price
+    // than live gifts and than the catalog every client renders.
+    const giftValue = DEFAULT_GIFT_TYPES[giftType];
     if (!Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }
@@ -448,6 +459,9 @@ exports.sendGift = functions.https.onCall(callableOptions(), async (data, contex
     // Pre-read post author for fraud checks outside the atomic coin transaction.
     const postPreSnap = await admin.firestore().collection('posts').doc(postId).get();
     if (postPreSnap.exists) {
+      if (!isPostGiftable(postPreSnap.data())) {
+        throw new functions.https.HttpsError('failed-precondition', 'This post is not available for gifts.');
+      }
       const preAuthorUid = postPreSnap.data().authorId || postPreSnap.data().userId;
       if (preAuthorUid && senderUid === preAuthorUid) {
         // The debit has no counterpart credit (the transaction only credits when
@@ -485,14 +499,21 @@ exports.sendGift = functions.https.onCall(callableOptions(), async (data, contex
       // the communities writer). Reading `userId` returned undefined, so every
       // gift failed with 'Post has no author'.
       const postData = postSnap.data();
+      if (!isPostGiftable(postData)) {
+        throw new functions.https.HttpsError('failed-precondition', 'This post is not available for gifts.');
+      }
       const authorUid = postData.authorId || postData.userId;
       if (!authorUid) throw new functions.https.HttpsError('internal', 'Post has no author.');
+      // A gift is a read of the post: private, followers-only, friends-only,
+      // community and blocked posts must not be giftable by id alone.
+      await createPostAccess({ db: admin.firestore() }).assertVisible(t, postData, senderUid);
       await assertGiftPolicyAllowed(authorUid, senderUid, { transaction: t });
 
-      t.update(postRef, {
-        'stats.gifts': admin.firestore.FieldValue.increment(1),
-        'stats.giftValue': admin.firestore.FieldValue.increment(giftValue),
-      });
+      // `gifts`/`giftValue` are sharded post counters (the same source every
+      // post reader overlays). Do not also write the numeric `stats` fields: a
+      // second writer is what let the scheduled mirror reset them to 0.
+      await incrementShardedCounter(`posts/${postId}`, 'gifts', 1, t);
+      await incrementShardedCounter(`posts/${postId}`, 'giftValue', giftValue, t);
 
       const giftDetailRef = postRef.collection('gift_details').doc();
       t.set(giftDetailRef, {
@@ -620,12 +641,7 @@ exports.sendMessageGift = functions.https.onCall(callableOptions(), async (data,
       throw new functions.https.HttpsError('invalid-argument', 'You cannot send a chat gift to yourself.');
     }
 
-    const rawGiftConfig = getRuntimeConfig('APP_GIFT_TYPES', 'app.gift_types');
-    const parsedGiftTypes = typeof rawGiftConfig === 'string'
-      ? (() => { try { return JSON.parse(rawGiftConfig); } catch { return {}; } })()
-      : (rawGiftConfig || {});
-    const giftConfig = { ...DEFAULT_GIFT_TYPES, ...parsedGiftTypes };
-    const giftValue = giftConfig[giftType];
+    const giftValue = DEFAULT_GIFT_TYPES[giftType];
     if (!Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }
@@ -638,14 +654,8 @@ exports.sendMessageGift = functions.https.onCall(callableOptions(), async (data,
     await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
     await checkNewAccountAbuse(senderUid, giftValue);
 
-    const [block1, block2] = await Promise.all([
-      admin.firestore().collection('blocks').doc(`${senderUid}_${recipientId}`).get(),
-      admin.firestore().collection('blocks').doc(`${recipientId}_${senderUid}`).get(),
-    ]);
-    if (block1.exists || block2.exists) {
-      throw new functions.https.HttpsError('permission-denied', 'Gifting is unavailable between blocked accounts.');
-    }
-
+    // The shared gift policy (called below inside the transaction) owns the
+    // mutual block gate; a duplicate canonical-id read here missed legacy rows.
     await checkMutualTransfer(senderUid, recipientId, giftValue);
 
     const result = await createFirestoreTransaction(async (t) => {
@@ -677,8 +687,10 @@ exports.sendMessageGift = functions.https.onCall(callableOptions(), async (data,
         transaction: t,
       });
 
-      const senderName = senderSnap.data()?.displayName || senderSnap.data()?.username || 'Citizen';
-      const recipientName = recipientSnap.data()?.displayName || recipientSnap.data()?.username || 'Citizen';
+      const senderName = senderSnap.data()?.displayName || senderSnap.data()?.username
+        || `user ${String(senderUid).slice(0, 6)}`;
+      const recipientName = recipientSnap.data()?.displayName || recipientSnap.data()?.username
+        || `user ${String(recipientId).slice(0, 6)}`;
       const cleanedNote = typeof note === 'string' ? note.trim().slice(0, 140) : '';
 
       const giftTxRef = admin.firestore().collection('gift_transactions').doc();
@@ -800,6 +812,7 @@ exports.sendMessageGift = functions.https.onCall(callableOptions(), async (data,
             title: 'Chat gift received',
             body: `${safeSenderName} sent you a ${giftType} gift (${giftValue} coins)`,
             type: 'gift_received',
+            senderId: senderUid,
             conversationId,
             clickAction: `/messages/${conversationId}`,
           }).catch((e) => logger.warn('Chat gift push failed', { error: e.message }));
@@ -872,8 +885,17 @@ exports.boostPost = functions.https.onCall(callableOptions(), async (data, conte
       if (boostPostData.isDeleted === true || boostPostData.status === 'deleted') {
         throw new functions.https.HttpsError('failed-precondition', 'Deleted posts cannot be boosted.');
       }
-      if (boostPostData.visibility === 'private') {
-        throw new functions.https.HttpsError('failed-precondition', 'Private posts cannot be boosted.');
+      if (boostPostData.status && boostPostData.status !== 'published') {
+        throw new functions.https.HttpsError('failed-precondition', 'Only published posts can be boosted.');
+      }
+      if (boostPostData.authorIsPrivate === true) {
+        throw new functions.https.HttpsError('failed-precondition', 'Posts from private accounts cannot be promoted.');
+      }
+      // The boosted-post rail only serves public posts; charging for a
+      // followers-only promotion would take coins for an impression that can
+      // never be delivered.
+      if ((boostPostData.visibility || 'public') !== 'public') {
+        throw new functions.https.HttpsError('failed-precondition', 'Only public posts can be boosted.');
       }
       // Only an *active* boost blocks a new one; an expired promotion must be
       // re-purchasable (the old check blocked the post forever).
@@ -1137,24 +1159,22 @@ exports.getSponsoredSearchResult = functions.https.onCall(callableOptions(), asy
     const { query } = data || {};
     if (!query || typeof query !== 'string') throw new functions.https.HttpsError('invalid-argument', 'query must be a string.');
 
-    const [userResult, outBlocksSnap, inBlocksSnap, adsSnapshot] = await Promise.all([
+    const [userResult, adsSnapshot, blockedAdvertisers] = await Promise.all([
       admin.firestore().collection('users').doc(uid).get().catch((err) => {
         functions.logger.warn('Ad targeting profile read failed; using defaults', { uid, error: err.message });
         return null;
       }),
-      admin.firestore().collection('blocks').where('blockerId', '==', uid).limit(500).get().catch(() => ({ docs: [] })),
-      admin.firestore().collection('blocks').where('blockedId', '==', uid).limit(500).get().catch(() => ({ docs: [] })),
       admin.firestore().collection('ads')
         .where('placements', 'array-contains', 'search')
         .where('active', '==', true)
         .orderBy('priority', 'desc')
         .limit(20)
         .get(),
+      // A single 500-row page stopped hiding after the 500th block. The helper
+      // pages both directions to exhaustion.
+      readMutualBlockIds(uid).catch(() => new Set()),
     ]);
     const userProfile = userResult?.exists ? userResult.data() : {};
-    const blockedAdvertisers = new Set();
-    outBlocksSnap.docs.forEach((d) => { const id = d.data()?.blockedId; if (id) blockedAdvertisers.add(id); });
-    inBlocksSnap.docs.forEach((d) => { const id = d.data()?.blockerId; if (id) blockedAdvertisers.add(id); });
 
     let bestAd = null;
     let bestScore = -1;
@@ -1239,6 +1259,26 @@ async function _applyStripeReversal({
     const custSnap = await db.collection('users_private').where('stripeCustomerId', '==', customerId).limit(1).get();
     if (!custSnap.empty) userId = custSnap.docs[0].id;
   }
+  // A Stripe Dispute has no `customer` or PaymentIntent metadata. Resolve the
+  // owner from the server-written order/allocations instead of assuming either
+  // object carries metadata it does not have.
+  if (!userId && paymentIntentId) {
+    try {
+      const orderSnap = await db.collection('payment_orders')
+        .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
+      if (!orderSnap.empty) {
+        const order = orderSnap.docs[0].data() || {};
+        userId = order.userId || order.uid || order.firebaseUid || null;
+      }
+      if (!userId) {
+        const allocSnap = await db.collection('coin_allocations')
+          .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
+        if (!allocSnap.empty) userId = allocSnap.docs[0].data()?.uid || null;
+      }
+    } catch (resolveUserErr) {
+      logger.warn('Could not resolve reversal owner', { eventType, objectId, error: resolveUserErr?.message });
+    }
+  }
 
   // Resolve the exact purchased-coin lot behind this charge. The legacy
   // `usdCentsToCoins` display rate (200 coins/$1) is not the purchase rate
@@ -1256,8 +1296,12 @@ async function _applyStripeReversal({
         .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
       if (!orderSnap.empty) {
         const order = orderSnap.docs[0].data();
-        const allocSnap = await db.collection('coin_allocations')
+        let allocSnap = await db.collection('coin_allocations')
           .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
+        if (allocSnap.empty) {
+          allocSnap = await db.collection('coin_allocations')
+            .where('paymentIntentId', '==', paymentIntentId).limit(1).get();
+        }
         if (!allocSnap.empty) {
           const alloc = allocSnap.docs[0].data();
           const originalCoins = Math.max(0, Math.round(Number(alloc.originalCoins) || 0));
@@ -1791,6 +1835,11 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
       // Async reconciliation fallback for 3DS / off-tab completions of coin purchases.
       const pi = event.data.object || {};
       const piMeta = pi.metadata || {};
+      // A PaymentIntent minted by the Supabase gateway is credited by that
+      // gateway's webhook from its own ledger. Crediting it here too would
+      // double-fund the purchase through two independent idempotency stores
+      // (N1009).
+      if (String(piMeta.gateway || '').startsWith('supabase_')) break;
       if (piMeta.userId && piMeta.packageId && piMeta.idempotencyKey && COIN_PACKAGES[piMeta.packageId]) {
         const pkg = COIN_PACKAGES[piMeta.packageId];
         const key = generateIdempotencyKey(piMeta.idempotencyKey);
@@ -3559,6 +3608,12 @@ exports.watchAd = functions.https.onCall(callableOptions(), async (data, context
     }
     await enforceDailyLimit(uid, 1, 'ad', MAX_ADS_PER_USER_PER_DAY);
 
+    const maxWatchSeconds = Math.max(
+      5,
+      Math.min(120, Number(ad.durationSeconds || ad.duration || 0) || 120)
+    );
+    const verifiedWatchSeconds = Math.min(seconds, maxWatchSeconds);
+
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
@@ -3569,58 +3624,21 @@ exports.watchAd = functions.https.onCall(callableOptions(), async (data, context
         return ledgerSnap.data().result;
       }
 
-      const adTxSnap = await t.get(admin.firestore().collection('ads').doc(adId));
-      const adTxData = adTxSnap.exists ? adTxSnap.data() : ad;
-      const campaignBudgetCents = Number(adTxData?.budgetCents || 0);
-      const campaignSpentCents = Number(adTxData?.spentCents || 0);
-      const configuredPerViewCents = Math.max(
-        0,
-        Math.round(
-          Number(adTxData?.revenuePerViewCents) ||
-          (adTxData?.ecpmCents ? Math.round(Number(adTxData.ecpmCents) / 1000) : 0)
-        )
-      );
-      const estimatedAdRevenueCents = campaignBudgetCents > 0
-        ? Math.max(MIN_AD_IMPRESSION_CENTS, configuredPerViewCents)
-        : configuredPerViewCents;
-      if (campaignBudgetCents > 0 && campaignSpentCents + estimatedAdRevenueCents > campaignBudgetCents) {
-        throw new functions.https.HttpsError('failed-precondition', 'Ad campaign budget exhausted.');
-      }
-      if (adTxSnap.exists && campaignBudgetCents > 0) {
-        t.update(adTxSnap.ref, { spentCents: admin.firestore.FieldValue.increment(estimatedAdRevenueCents) });
-      }
-
+      // A rewarded view is not a delivery charge. `recordAdDeliveryEvent` is
+      // the only writer that prices an event and debits the advertiser's
+      // prepaid account in one transaction; incrementing `spentCents` here
+      // billed a campaign without moving the balance it is supposed to use.
       const impRef = admin.firestore().collection('ad_impressions').doc();
       t.set(impRef, {
         userId: uid,
         adId,
         placement,
-        watchDurationSeconds: Math.min(seconds, 120),
+        watchDurationSeconds: verifiedWatchSeconds,
         // Ad impressions never mint coins or award XP.
         rewardCoins: 0,
         xpAwarded: 0,
         createdAt: serverTS(),
         expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
-      });
-      const adEcon = computeAdEventEconomics({
-        grossCents: estimatedAdRevenueCents,
-        hasCreatorShare: false,
-        currency: 'USD',
-      });
-      t.set(admin.firestore().collection('platform_revenue').doc(`watch_${key}`), {
-        type: 'ad_reward_non_cash',
-        accountingCategory: 'ad_delivery',
-        userId: uid,
-        adId,
-        placement,
-        grossCents: adEcon.grossCents,
-        amortizedProcessingCents: adEcon.amortizedProcessingCents,
-        servingReserveCents: adEcon.servingReserveCents,
-        netPlatformCents: adEcon.netPlatformCents,
-        netProfitCents: adEcon.netProfitCents,
-        coinsGranted: 0,
-        currency: 'usd',
-        createdAt: serverTS(),
       });
       const resultData = { success: true, coinsAdded: 0, rewardCoins: 0, xpAwarded: 0, rewardType: 'none' };
       t.set(ledgerRef, {
@@ -4004,12 +4022,24 @@ exports.sendLiveGift = functions.https.onCall(callableOptions(), async (data, co
     const isFreshLiveGift = Boolean(result?._freshCommit);
     if (isFreshLiveGift) {
       delete result._freshCommit;
-      enqueuePush(result.recipientId, {
-        title: 'New live gift!',
-        body: `You received a ${giftType} gift worth ${giftValue} coins`,
-        type: 'gift_received',
-        data: { from: senderUid, streamId, giftType },
-      }).catch((e) => logger.warn('Gift notification failed', { error: e.message }));
+      const destination = `/live?stream=${encodeURIComponent(streamId)}`;
+      await Promise.allSettled([
+        enqueuePush(result.recipientId, {
+          title: 'New live gift!',
+          body: `You received a ${giftType} gift worth ${giftValue} coins`,
+          type: 'gift_received',
+          clickAction: destination,
+          data: { from: senderUid, streamId, giftType },
+        }),
+        writeNotification(result.recipientId, {
+          type: 'gift_received',
+          title: 'Live gift received',
+          message: `You received a ${giftType} gift worth ${giftValue} coins`,
+          senderId: senderUid,
+          actionUrl: destination,
+          metadata: { streamId, giftType, coins: giftValue },
+        }),
+      ]);
     }
 
     logEvent('live_gift_sent', { sender: senderUid, streamId, giftType, value: giftValue });
@@ -4153,12 +4183,24 @@ exports.sendLiveTip = functions.https.onCall(callableOptions(), async (data, con
     const isFreshLiveTip = Boolean(result?._freshCommit);
     if (isFreshLiveTip) {
       delete result._freshCommit;
-      enqueuePush(result.recipientId, {
-        title: 'You received a tip!',
-        body: `You received a ${amount} coin tip`,
-        type: 'tip_received',
-        data: { from: senderUid, streamId, amount },
-      }).catch((e) => logger.warn('Tip notification failed', { error: e.message }));
+      const destination = `/live?stream=${encodeURIComponent(streamId)}`;
+      await Promise.allSettled([
+        enqueuePush(result.recipientId, {
+          title: 'You received a tip!',
+          body: `You received a ${amount} coin tip`,
+          type: 'tip_received',
+          clickAction: destination,
+          data: { from: senderUid, streamId, amount },
+        }),
+        writeNotification(result.recipientId, {
+          type: 'tip',
+          title: 'Live tip received',
+          message: `You received a ${amount} coin tip`,
+          senderId: senderUid,
+          actionUrl: destination,
+          metadata: { streamId, amount },
+        }),
+      ]);
     }
 
     logEvent('live_tip_sent', { sender: senderUid, streamId, amount });
@@ -4172,13 +4214,13 @@ exports.sendLiveTip = functions.https.onCall(callableOptions(), async (data, con
 async function isVibePairBlockedOrRestricted(uidA, uidB) {
   if (!uidA || !uidB || uidA === uidB) return false;
   const db = admin.firestore();
-  const [b1, b2, r1, r2] = await db.getAll(
-    db.doc(`blocks/${uidA}_${uidB}`),
-    db.doc(`blocks/${uidB}_${uidA}`),
-    db.doc(`restricts/${uidA}_${uidB}`),
-    db.doc(`restricts/${uidB}_${uidA}`),
-  );
-  return b1.exists || b2.exists || r1.exists || r2.exists;
+  const [b1, b2, r1, r2] = await Promise.all([
+    db.collection('blocks').where('blockerId', '==', uidA).where('blockedId', '==', uidB).limit(1).get(),
+    db.collection('blocks').where('blockerId', '==', uidB).where('blockedId', '==', uidA).limit(1).get(),
+    db.collection('restricts').where('restricterId', '==', uidA).where('restrictedId', '==', uidB).limit(1).get(),
+    db.collection('restricts').where('restricterId', '==', uidB).where('restrictedId', '==', uidA).limit(1).get(),
+  ]);
+  return !b1.empty || !b2.empty || !r1.empty || !r2.empty;
 }
 
 async function satisfiesVibePolicyScope(ownerId, viewerId, scope, storyData = {}) {
@@ -4186,21 +4228,40 @@ async function satisfiesVibePolicyScope(ownerId, viewerId, scope, storyData = {}
   if (ownerId === viewerId) return true;
   const s = String(scope || 'everyone').toLowerCase();
   if (s === 'nobody' || s === 'private') return false;
-  if (s === 'everyone' || s === 'public') return true;
+  if (s === 'everyone' || s === 'public') {
+    const db = admin.firestore();
+    const [ownerSnap, followSnap] = await Promise.all([
+      db.collection('users').doc(ownerId).get().catch(() => null),
+      db.collection('follows')
+        .where('followerId', '==', viewerId)
+        .where('followingId', '==', ownerId)
+        .limit(1)
+        .get()
+        .catch(() => ({ empty: true })),
+    ]);
+    // A private account's content is follower-only even when the stored
+    // audience says public. A missing/unreadable owner fails closed.
+    if (!ownerSnap?.exists) return false;
+    return ownerSnap.data()?.isPrivate !== true || !followSnap.empty;
+  }
   if (s === 'selected') {
     return Array.isArray(storyData.selectedUserIds) && storyData.selectedUserIds.includes(viewerId);
   }
   const db = admin.firestore();
+  const hasFollow = async (followerId, followingId) => {
+    const snap = await db.collection('follows')
+      .where('followerId', '==', followerId)
+      .where('followingId', '==', followingId)
+      .limit(1)
+      .get();
+    return !snap.empty;
+  };
   if (s === 'followers') {
-    const f = await db.doc(`follows/${viewerId}_${ownerId}`).get();
-    return f.exists;
+    return hasFollow(viewerId, ownerId);
   }
   if (s === 'connections') {
-    const [f1, f2] = await db.getAll(
-      db.doc(`follows/${viewerId}_${ownerId}`),
-      db.doc(`follows/${ownerId}_${viewerId}`),
-    );
-    return f1.exists && f2.exists;
+    const [f1, f2] = await Promise.all([hasFollow(viewerId, ownerId), hasFollow(ownerId, viewerId)]);
+    return f1 && f2;
   }
   if (s === 'close_circle') {
     const cc = await db.doc(`users/${ownerId}/close_circle/${viewerId}`).get();

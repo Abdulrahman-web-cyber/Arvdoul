@@ -1,4 +1,5 @@
 // src/screens/PostCard/PollCard.jsx
+import { logIgnored } from '../../utils/logIgnored.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertCircle, Check, Clock, Lock } from 'lucide-react';
@@ -208,7 +209,7 @@ function describeTime(closeMs, nowMs, closedByProp) {
 const safeTrack = (fn, name, payload) => {
   try {
     if (typeof fn === 'function') fn(name, payload);
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/PollCard.jsx:211')(error);
     // Analytics must never affect voting.
   }
 };

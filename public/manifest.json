@@ -61,7 +61,7 @@
       "name": "Creator Studio",
       "short_name": "Studio",
       "description": "Creator dashboard, analytics and wallet",
-      "url": "/creator-dashboard",
+      "url": "/creator/dashboard",
       "icons": [{ "src": "/icons/icon.png", "sizes": "192x192" }]
     }
   ]

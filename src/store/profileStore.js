@@ -12,6 +12,7 @@
  * @author ARVDOUL Engineering Team
  * @version 1.0.0
  */
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 
 import { create } from 'zustand';
@@ -32,6 +33,7 @@ import { toast } from 'sonner';
 import { useAppStore } from './appStore.js';
 import { pickDisplayName, pickHandle, deriveHandle, resolveActorName } from '../services/profileReadModel.js';
 import { countersManager } from '../utils/CountersManager.js';
+import { isPostExpired } from '../utils/postLifecycle.js';
 
 let _userServicePromise = null;
 async function loadUserService() {
@@ -876,7 +878,7 @@ export const useProfileStore = create(
             fields: ['followerCount', 'followingCount'],
             scope: 'top',
           });
-        } catch { /* ignore */ }
+        } catch (error) { logIgnored('src/store/profileStore.js:879')(error); /* ignore */ }
 
         const currentSnap = get();
         const sameTargetSnap =
@@ -1028,7 +1030,7 @@ export const useProfileStore = create(
         } else if (!isOwner && !options?.viewAs && resolvedUid && baseResolvedProfile && !baseResolvedProfile.isBlocked) {
           try {
             writeWarmPublicProfile(currentUserId, userId, baseResolvedProfile);
-          } catch { /* ignore */ }
+          } catch (error) { logIgnored('src/store/profileStore.js:1031')(error); /* ignore */ }
         }
         _lastCompletedProfileKey = dedupeKey;
         _lastCompletedProfileAt = Date.now();
@@ -1158,7 +1160,7 @@ export const useProfileStore = create(
           } else if (!isOwner && !options?.viewAs && resolvedUid && resolvedProfile && !resolvedProfile.isBlocked) {
             try {
               writeWarmPublicProfile(currentUserId, userId, resolvedProfile);
-            } catch { /* ignore */ }
+            } catch (error) { logIgnored('src/store/profileStore.js:1161')(error); /* ignore */ }
           }
         }).catch((bgErr) => {
           __log.warn('Background profile enrichment skipped:', bgErr?.message);
@@ -1332,7 +1334,9 @@ export const useProfileStore = create(
       const __seq = get()._startLoad('posts');
       const warmPostsHydrated = hasWarmPosts
         ? countersManager.hydrateFromCache({
-            items: warmPostsSnapshot.posts.map((p) => (p ? { ...p, stats: { ...(p.stats || {}) } } : p)),
+            items: warmPostsSnapshot.posts
+              .filter((p) => p && !isPostExpired(p))
+              .map((p) => ({ ...p, stats: { ...(p.stats || {}) } })),
             collection: 'posts',
             fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
             scope: 'stats',
@@ -1395,7 +1399,8 @@ export const useProfileStore = create(
               const localPosts = JSON.parse(localStorage.getItem(LOCAL_POSTS_KEY) || '[]');
               const localUserPosts = viewerId === userId && (!options.viewAs || options.viewAs === 'owner')
                 ? localPosts.filter((p) => p && p.authorId === userId &&
-                    p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled')
+                    p.isDeleted !== true && !isPostExpired(p) &&
+                    p.status !== 'deleted' && p.status !== 'scheduled')
                 : [];
               if (localUserPosts.length > 0) {
                 const existingIds = new Set(userPosts.map(p => p.id));

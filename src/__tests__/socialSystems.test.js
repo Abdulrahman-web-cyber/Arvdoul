@@ -262,23 +262,32 @@ describe('gifts - validation + notification + XP wiring', () => {
 });
 
 describe('friends - areFriends + cancel + notification', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     state.follows.clear();
     state.friendRequests.clear();
     mockNotifications.createFriendRequestNotification.mockClear();
+    const { getSocialGraphService } = await import('../services/socialGraphService.js');
+    getSocialGraphService().invalidate('a');
+    getSocialGraphService().invalidate('b');
   });
 
   test('areFriends is true only with mutual follow edges', async () => {
     const { getUserService } = await import('../services/userService.js');
+    const { getSocialGraphService } = await import('../services/socialGraphService.js');
     const svc = getUserService();
+    const graph = getSocialGraphService();
     svc.firestore = { fake: true };
 
     expect(await svc.areFriends('a', 'b')).toBe(false);
 
     state.follows.set('a_b', { followerId: 'a', followingId: 'b' });
+    graph.invalidate('a');
+    graph.invalidate('b');
     expect(await svc.areFriends('a', 'b')).toBe(false); // one-way only
 
     state.follows.set('b_a', { followerId: 'b', followingId: 'a' });
+    graph.invalidate('a');
+    graph.invalidate('b');
     expect(await svc.areFriends('a', 'b')).toBe(true);
 
     expect(await svc.areFriends('a', 'a')).toBe(false);
@@ -290,7 +299,10 @@ describe('friends - areFriends + cancel + notification', () => {
     state.follows.set('b_a', { followerId: 'b', followingId: 'a' });
 
     const { getUserService } = await import('../services/userService.js');
+    const { getSocialGraphService } = await import('../services/socialGraphService.js');
     const svc = getUserService();
+    getSocialGraphService().invalidate('a');
+    getSocialGraphService().invalidate('b');
     svc.firestore = { fake: true };
     svc._assertNotBlocked = async () => {};
 

@@ -43,10 +43,7 @@ export default function CampaignBuilderScreen() {
   const [mediaUrl, setMediaUrl] = useState('');
   const [destinationUrl, setDestinationUrl] = useState('');
   const [ctaLabel, setCtaLabel] = useState('Learn More');
-  const [locationsText, setLocationsText] = useState('Global');
-  const [interestsText, setInterestsText] = useState('');
   const [searchKeywordsText, setSearchKeywordsText] = useState('');
-  const [ageMin, setAgeMin] = useState('18');
   const [complianceNotes, setComplianceNotes] = useState('');
   const [submitNow, setSubmitNow] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -124,19 +121,10 @@ export default function CampaignBuilderScreen() {
         complianceNotes: complianceNotes.trim(),
         submitForReview: submitNow,
         targeting: {
-          locations: locationsText
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          interests: interestsText
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
           keywords: searchKeywordsText
             .split(',')
             .map((s) => s.trim().toLowerCase())
             .filter(Boolean),
-          ageMin: Math.max(13, Math.min(65, Number(ageMin || 18))),
         },
       });
       toast.success(
@@ -518,48 +506,6 @@ export default function CampaignBuilderScreen() {
                   value={dailyFrequencyCap}
                   onChange={(e) => setDailyFrequencyCap(e.target.value)}
                   className={`${INPUT_CLASS} tabular-nums`}
-                />
-              </div>
-              <div>
-                <label htmlFor="camp-age-min" className="block text-xs font-medium mb-1">
-                  Min Age
-                </label>
-                <input
-                  id="camp-age-min"
-                  type="number"
-                  min="13"
-                  max="65"
-                  value={ageMin}
-                  onChange={(e) => setAgeMin(e.target.value)}
-                  className={`${INPUT_CLASS} tabular-nums`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="camp-locations" className="block text-xs font-medium mb-1">
-                  Target Locations (comma-separated)
-                </label>
-                <input
-                  id="camp-locations"
-                  type="text"
-                  value={locationsText}
-                  onChange={(e) => setLocationsText(e.target.value)}
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div>
-                <label htmlFor="camp-interests" className="block text-xs font-medium mb-1">
-                  Target Interests (comma-separated)
-                </label>
-                <input
-                  id="camp-interests"
-                  type="text"
-                  value={interestsText}
-                  onChange={(e) => setInterestsText(e.target.value)}
-                  placeholder="Creators, Fashion, Software"
-                  className={INPUT_CLASS}
                 />
               </div>
             </div>

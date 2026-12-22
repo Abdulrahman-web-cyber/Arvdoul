@@ -28,6 +28,8 @@ const { settlePurchasedGift } = require('./creatorFinance');
 const { isFlagEnabled } = require('./featureFlags');
 const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { COINS_PER_DOLLAR } = require('./levelConfig.cjs');
+const { callableOptions } = require('./callableOptions');
+const { readMutualBlockIds, readAllEdgeIds } = require('./graphHelpers');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -63,6 +65,15 @@ function resolveEventTierPricing(event, requestedTier) {
   }
   const matchedTier = matchedTierIndex >= 0 ? tiers[matchedTierIndex] : null;
   const tierName = matchedTier?.name || (typeof requestedTier === 'string' && requestedTier.trim() ? requestedTier.trim() : 'General');
+  // A paid event with declared tiers must resolve to one of them. Treating an
+  // unknown/omitted tier as free let a caller register for a paid event at 0
+  // coins (the previous `!matchedTier` branch did exactly that).
+  if (event?.tickets?.isFree !== true && tiers.length > 0 && !matchedTier) {
+    throw httpError(
+      'invalid-argument',
+      normalizedReq ? `Unknown ticket tier "${requestedTier}".` : 'A ticket tier is required for this event.'
+    );
+  }
   if (event?.tickets?.isFree === true || !matchedTier) {
     return { tierName, priceCoins: 0, matchedTier: matchedTier || null, matchedTierIndex };
   }
@@ -80,6 +91,16 @@ function toMillisSafe(val) {
   if (typeof val?.seconds === 'number') return val.seconds * 1000;
   const parsed = new Date(val).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Count seats from the attendee map. `stats.attendeeCount` is a denormalised
+ * mirror; trusting it for capacity lets a drifted counter overfill an event.
+ */
+function countRegisteredSeats(event) {
+  return Object.values(event?.attendees || {}).filter(
+    (attendee) => attendee && (attendee.status === 'registered' || attendee.status === 'checked_in')
+  ).length;
 }
 
 /** True when the event accepts new registrations. */
@@ -101,14 +122,15 @@ function isOpenForRegistration(event) {
  */
 async function promoteNextWaitlisted(ref) {
   const paidEventsEnabled = await isFlagEnabled('monetization.paid_events');
-  return db.runTransaction(async (tx) => {
+  let promotionContext = null;
+  const promotedUid = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
     const event = snap.data() || {};
     if (!isOpenForRegistration(event)) return null;
 
     const capacity = Number(event.capacity) || 0;
-    const registered = Number(event.stats?.attendeeCount) || 0;
+    const registered = countRegisteredSeats(event);
     if (capacity > 0 && registered >= capacity) return null;
 
     const candidates = Object.entries(event.attendees || {})
@@ -120,7 +142,14 @@ async function promoteNextWaitlisted(ref) {
     // tier must not become a free/oversold seat for the next person in line.
     let selected = null;
     for (const [candidateUid, attendee] of candidates) {
-      const pricing = resolveEventTierPricing(event, attendee?.ticketTier);
+      let pricing;
+      try {
+        pricing = resolveEventTierPricing(event, attendee?.ticketTier);
+      } catch {
+        // A legacy waitlist entry with a removed tier must not block every
+        // later candidate from being promoted.
+        continue;
+      }
       const requiresPayment = pricing.priceCoins > 0 && candidateUid !== event.organizerId;
       if (requiresPayment && !paidEventsEnabled) continue;
       if (
@@ -128,6 +157,13 @@ async function promoteNextWaitlisted(ref) {
         Number(pricing.matchedTier.quantity) > 0 &&
         Number(pricing.matchedTier.soldCount || 0) >= Number(pricing.matchedTier.quantity)
       ) continue;
+      // A waitlisted paid seat is charged when it opens. If the candidate
+      // cannot pay, skip them instead of aborting the promotion (which left
+      // every later waitlisted user stuck behind them).
+      if (requiresPayment) {
+        const balance = await readCoinBalance(tx, candidateUid, { fallbackToPublic: true });
+        if (Number(balance?.coins || 0) < pricing.priceCoins) continue;
+      }
       selected = { uid: candidateUid, ...pricing };
       break;
     }
@@ -199,8 +235,37 @@ async function promoteNextWaitlisted(ref) {
       attendingEvents: FieldValue.arrayUnion(snap.id),
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
+    promotionContext = {
+      uid,
+      eventId: snap.id,
+      eventTitle: event.title || 'Event',
+      priceCoins,
+      organizerId: event.organizerId || null,
+    };
     return uid;
   });
+
+  if (promotedUid && promotionContext) {
+    const paidNote = promotionContext.priceCoins > 0
+      ? ` ${promotionContext.priceCoins} coins were debited for your ticket.`
+      : '';
+    await writeNotification(promotedUid, {
+      type: 'event_update',
+      title: 'You are off the waitlist',
+      message: `A spot opened for "${promotionContext.eventTitle}". You are now registered.${paidNote}`,
+      senderId: promotionContext.organizerId,
+      actionUrl: `/event/${promotionContext.eventId}`,
+      metadata: { eventId: promotionContext.eventId, promotedFromWaitlist: true },
+    }).catch((err) => {
+      log('WARN', 'waitlist promotion notification failed', {
+        eventId: promotionContext.eventId,
+        userId: promotedUid,
+        error: err.message,
+      });
+    });
+  }
+
+  return promotedUid;
 }
 
 /**
@@ -214,7 +279,7 @@ async function promoteNextWaitlisted(ref) {
  * while the caller's own registrations (including drafts they organized or
  * registered for) still resolve.
  */
-exports.getUserEventRegistrations = functions.https.onCall(async (data, context) => {
+exports.getUserEventRegistrations = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getUserEventRegistrations', 30, 60000);
 
@@ -222,10 +287,15 @@ exports.getUserEventRegistrations = functions.https.onCall(async (data, context)
   // (`attendees.<uid>.status`), whose composite index cannot be pre-declared,
   // and a filter+orderBy combination would need one. The bounded window is
   // sorted in memory instead.
-  const snap = await db.collection('events')
-    .where(`attendees.${uid}.status`, 'in', ['registered', 'waitlisted', 'checked_in'])
-    .limit(100)
-    .get();
+  const [snap, blockedIds, mutedIds] = await Promise.all([
+    db.collection('events')
+      .where(`attendees.${uid}.status`, 'in', ['registered', 'waitlisted', 'checked_in'])
+      .limit(100)
+      .get(),
+    readMutualBlockIds(uid),
+    readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
+  ]);
+  const hiddenIds = new Set([...blockedIds, ...mutedIds]);
 
   const toMillis = (v) => (v?.toMillis ? v.toMillis() : (v?.seconds ? v.seconds * 1000 : 0));
   const events = snap.docs
@@ -245,11 +315,12 @@ exports.getUserEventRegistrations = functions.https.onCall(async (data, context)
         attendeeStatus: data.attendees?.[uid]?.status || null,
       };
     })
+    .filter((event) => !event.organizerId || event.organizerId === uid || !hiddenIds.has(event.organizerId))
     .sort((a, b) => toMillis(a.startDate) - toMillis(b.startDate));
   return { events };
 });
 
-exports.registerForEvent = functions.https.onCall(async (data, context) => {
+exports.registerForEvent = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'registerForEvent', 30, 60000);
 
@@ -261,6 +332,20 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
   } = data || {};
   const isInterestedRequest = requestedRsvp === 'interested';
   const ref = loadEventRef(eventId);
+  // A blocked/blocked-by or muted organizer's event is not a surface the
+  // viewer may act on by direct id. Check before the money transaction.
+  const preSnap = await ref.get();
+  if (!preSnap.exists) throw httpError('not-found', 'Event not found.');
+  const organizerId = preSnap.data()?.organizerId;
+  if (organizerId && organizerId !== uid) {
+    const [blockedIds, mutedIds] = await Promise.all([
+      readMutualBlockIds(uid),
+      readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
+    ]);
+    if (blockedIds.has(organizerId) || mutedIds.has(organizerId)) {
+      throw httpError('not-found', 'Event not found.');
+    }
+  }
   const paidEventsEnabled = await isFlagEnabled('monetization.paid_events');
   const cleanIdemKey = typeof idempotencyKey === 'string' && idempotencyKey.trim()
     ? idempotencyKey.trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
@@ -305,11 +390,16 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
       status = 'interested';
     } else {
       const capacity = Number(event.capacity) || 0;
-      const registered = Number(event.stats?.attendeeCount) || 0;
+      const registered = countRegisteredSeats(event);
       status = capacity > 0 && registered >= capacity ? 'waitlisted' : 'registered';
     }
 
-    const { tierName, priceCoins, matchedTier, matchedTierIndex } = resolveEventTierPricing(event, ticketTier);
+    // An "interested" RSVP does not buy a seat, so it must not be forced to
+    // resolve a paid tier (a paid multi-tier event with no tier selected would
+    // otherwise reject the interest action).
+    const { tierName, priceCoins, matchedTier, matchedTierIndex } = isInterestedRequest
+      ? { tierName: 'General', priceCoins: 0, matchedTier: null, matchedTierIndex: -1 }
+      : resolveEventTierPricing(event, ticketTier);
     const tiers = Array.isArray(event?.tickets?.tiers) ? event.tickets.tiers : [];
     // A tiered paid event must resolve the requested tier; otherwise an unknown
     // label falls through as price 0 and registers for free.
@@ -443,7 +533,9 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
     };
   });
 
-  if (outcome.wasRegistered && outcome.status !== 'registered') {
+  // Only a real seat release should promote the waitlist. A duplicate retry
+  // reports the prior status and must not move someone else into a seat.
+  if (outcome.changed && outcome.wasRegistered && outcome.status !== 'registered') {
     await promoteNextWaitlisted(ref);
   }
   if (outcome.status === 'registered' && outcome.changed && !outcome.wasRegistered) {
@@ -578,6 +670,23 @@ async function executeTicketRefund({ ticketId, callerUid, callerIsAdmin = false,
         updatedAt: now,
       }, { merge: true });
     });
+    // The platform's share was recorded alongside the creator share. A full
+    // ticket refund must reverse both sides; leaving platform revenue posted
+    // reports a sale that no longer exists.
+    const platformShareMinor = Math.max(0, Math.round(Number(ticket.platformRevenueMinor) || 0));
+    if (platformShareMinor > 0) {
+      tx.set(
+        db.collection('platform_revenue').doc(`creator_share_event_ticket_${ticketRef.id}`),
+        {
+          status: 'reversed',
+          reversedAmountMinor: platformShareMinor,
+          reversedAt: now,
+          refundReason: String(reason || '').slice(0, 300),
+          updatedAt: now,
+        },
+        { merge: true },
+      );
+    }
     if (remainingToReclaim > 0 && ticket.organizerId) {
       writeCoinBalance(tx, ticket.organizerId, {
         payoutHold: true,
@@ -645,12 +754,18 @@ async function executeTicketRefund({ ticketId, callerUid, callerIsAdmin = false,
   });
 
   if (!outcome.alreadyRefunded && outcome.wasSeat && outcome.eventId) {
-    await promoteNextWaitlisted(db.doc(`events/${outcome.eventId}`));
+    // The refund already committed; a promotion failure must not turn it into
+    // a client-visible error or strand the waitlist.
+    try {
+      await promoteNextWaitlisted(db.doc(`events/${outcome.eventId}`));
+    } catch (err) {
+      log('warn', 'waitlist promotion after refund failed', { eventId: outcome.eventId, error: err.message });
+    }
   }
   return { success: true, ...outcome };
 }
 
-exports.refundEventTicket = functions.https.onCall(async (data, context) => {
+exports.refundEventTicket = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'refundEventTicket', 15, 60000);
 
@@ -684,7 +799,7 @@ exports.refundEventTicket = functions.https.onCall(async (data, context) => {
   return result;
 });
 
-exports.cancelEventRegistration = functions.https.onCall(async (data, context) => {
+exports.cancelEventRegistration = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'cancelEventRegistration', 30, 60000);
 
@@ -725,14 +840,19 @@ exports.cancelEventRegistration = functions.https.onCall(async (data, context) =
     return heldSeat;
   });
 
-  // A freed seat promotes the next person in line.
+  // A freed seat promotes the next person in line. The cancellation already
+  // committed; a promotion failure must not be reported as a failed cancel.
   if (wasRegistered) {
-    await promoteNextWaitlisted(ref);
+    try {
+      await promoteNextWaitlisted(ref);
+    } catch (err) {
+      log('warn', 'waitlist promotion after cancel failed', { eventId, error: err.message });
+    }
   }
   return { success: true };
 });
 
-exports.checkInEventAttendee = functions.https.onCall(async (data, context) => {
+exports.checkInEventAttendee = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'checkInEventAttendee', 120, 60000);
 
@@ -765,33 +885,42 @@ exports.checkInEventAttendee = functions.https.onCall(async (data, context) => {
     throw httpError('invalid-argument', 'attendeeId or ticketCode is required.');
   }
 
-  const attendee = event.attendees?.[targetAttendeeId];
-  if (!attendee) throw httpError('not-found', 'That user is not registered for this event.');
-  if (attendee.status === 'checked_in') return { success: true, alreadyCheckedIn: true, attendeeId: targetAttendeeId };
-  if (attendee.status !== 'registered') {
-    throw httpError('failed-precondition', 'Only a registered attendee can be checked in.');
-  }
-
   const ticketRef = matchedTicketRef || db.collection('event_tickets').doc(`${eventId}_${targetAttendeeId}`);
-  const batch = db.batch();
-  batch.update(ref, {
-    [`attendees.${targetAttendeeId}.checkedInAt`]: FieldValue.serverTimestamp(),
-    [`attendees.${targetAttendeeId}.status`]: 'checked_in',
-    updatedAt: FieldValue.serverTimestamp(),
-  });
-  const ticketDocCheck = await ticketRef.get();
-  if (ticketDocCheck.exists) {
-    batch.update(ticketRef, {
-      checkedInAt: FieldValue.serverTimestamp(),
-      checkedInBy: uid,
+  const outcome = await db.runTransaction(async (tx) => {
+    const [eventSnap, ticketSnap] = await Promise.all([tx.get(ref), tx.get(ticketRef)]);
+    if (!eventSnap.exists) throw httpError('not-found', 'Event not found.');
+    const freshEvent = eventSnap.data() || {};
+    if (freshEvent.organizerId !== uid) {
+      throw httpError('permission-denied', 'Only the organizer can check in attendees.');
+    }
+    const attendee = freshEvent.attendees?.[targetAttendeeId];
+    if (!attendee) throw httpError('not-found', 'That user is not registered for this event.');
+    if (attendee.status === 'checked_in') return { alreadyCheckedIn: true };
+    if (attendee.status !== 'registered') {
+      throw httpError('failed-precondition', 'Only a registered attendee can be checked in.');
+    }
+    if (ticketSnap.exists && ticketSnap.data()?.status !== 'active') {
+      throw httpError('failed-precondition', 'This ticket is no longer active.');
+    }
+
+    tx.update(ref, {
+      [`attendees.${targetAttendeeId}.checkedInAt`]: FieldValue.serverTimestamp(),
+      [`attendees.${targetAttendeeId}.status`]: 'checked_in',
       updatedAt: FieldValue.serverTimestamp(),
     });
-  }
-  await batch.commit();
-  return { success: true, attendeeId: targetAttendeeId };
+    if (ticketSnap.exists) {
+      tx.update(ticketRef, {
+        checkedInAt: FieldValue.serverTimestamp(),
+        checkedInBy: uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    return { alreadyCheckedIn: false };
+  });
+  return { success: true, alreadyCheckedIn: outcome.alreadyCheckedIn, attendeeId: targetAttendeeId };
 });
 
-exports.cancelEventAndRefundTickets = functions.https.onCall(async (data, context) => {
+exports.cancelEventAndRefundTickets = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'cancelEventAndRefundTickets', 10, 60000);
 
@@ -816,46 +945,54 @@ exports.cancelEventAndRefundTickets = functions.https.onCall(async (data, contex
     });
   }
 
-  const ticketsSnap = await db.collection('event_tickets')
-    .where('eventId', '==', eventId)
-    .limit(500)
-    .get();
-
   let refundedCount = 0;
   let failedCount = 0;
   let totalCoinsRefunded = 0;
-  for (const tDoc of ticketsSnap.docs) {
-    const tData = tDoc.data() || {};
-    if (tData.status !== 'active') continue;
-    try {
-      const res = await executeTicketRefund({
-        ticketId: tDoc.id,
-        callerUid: uid,
-        callerIsAdmin: true,
-        reason,
-      });
-      if (!res.alreadyRefunded) {
-        refundedCount += 1;
-        totalCoinsRefunded += Number(res.coinsRefunded || 0);
-        if (res.userId) {
-          await writeNotification(res.userId, {
-            type: 'event_update',
-            senderId: 'system',
-            title: 'Event cancelled — ticket refunded',
-            message: `"${event.title || 'Event'}" was cancelled. ${res.coinsRefunded || 0} coins have been returned to your wallet.`,
-            actionUrl: `/event/${eventId}`,
-            metadata: { eventId, ticketId: tDoc.id, coinsRefunded: res.coinsRefunded || 0 },
-          }).catch(() => {});
+  // A single 500-row page left every ticket past the first 500 unrefunded on a
+  // cancelled event. Page the collection to exhaustion.
+  let lastTicket = null;
+  for (;;) {
+    let ticketsQuery = db.collection('event_tickets')
+      .where('eventId', '==', eventId)
+      .limit(500);
+    if (lastTicket) ticketsQuery = ticketsQuery.startAfter(lastTicket);
+    const ticketsSnap = await ticketsQuery.get();
+    if (ticketsSnap.empty) break;
+    for (const tDoc of ticketsSnap.docs) {
+      const tData = tDoc.data() || {};
+      if (tData.status !== 'active') continue;
+      try {
+        const res = await executeTicketRefund({
+          ticketId: tDoc.id,
+          callerUid: uid,
+          callerIsAdmin: true,
+          reason,
+        });
+        if (!res.alreadyRefunded) {
+          refundedCount += 1;
+          totalCoinsRefunded += Number(res.coinsRefunded || 0);
+          if (res.userId) {
+            await writeNotification(res.userId, {
+              type: 'event_update',
+              senderId: 'system',
+              title: 'Event cancelled — ticket refunded',
+              message: `"${event.title || 'Event'}" was cancelled. ${res.coinsRefunded || 0} coins have been returned to your wallet.`,
+              actionUrl: `/event/${eventId}`,
+              metadata: { eventId, ticketId: tDoc.id, coinsRefunded: res.coinsRefunded || 0 },
+            }).catch(() => {});
+          }
         }
+      } catch (refundErr) {
+        failedCount += 1;
+        log('ERROR', 'event cancellation ticket refund failed', {
+          eventId,
+          ticketId: tDoc.id,
+          error: refundErr?.message,
+        });
       }
-    } catch (refundErr) {
-      failedCount += 1;
-      log('ERROR', 'event cancellation ticket refund failed', {
-        eventId,
-        ticketId: tDoc.id,
-        error: refundErr?.message,
-      });
     }
+    if (ticketsSnap.size < 500) break;
+    lastTicket = ticketsSnap.docs[ticketsSnap.docs.length - 1];
   }
 
   if (callerIsAdmin && event.organizerId !== uid) {
@@ -879,7 +1016,7 @@ exports.cancelEventAndRefundTickets = functions.https.onCall(async (data, contex
   };
 });
 
-exports.promoteEventWaitlist = functions.https.onCall(async (data, context) => {
+exports.promoteEventWaitlist = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'promoteEventWaitlist', 30, 60000);
 
@@ -918,7 +1055,7 @@ const isPlaceholder = (value) => {
 // 200 the roster read uses.
 const EVENT_NOTIFY_MAX = 200;
 
-exports.notifyEventAttendees = functions.https.onCall(async (data, context) => {
+exports.notifyEventAttendees = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'notifyEventAttendees', 3, 3600000);
 
@@ -937,6 +1074,15 @@ exports.notifyEventAttendees = functions.https.onCall(async (data, context) => {
     .map(([id]) => id)
     .slice(0, EVENT_NOTIFY_MAX);
 
+  let organizerName = typeof event.organizerName === 'string' && event.organizerName.trim()
+    ? event.organizerName.trim()
+    : null;
+  if (!organizerName) {
+    const organizerSnap = await db.collection('users').doc(uid).get().catch(() => null);
+    const organizer = organizerSnap?.exists ? organizerSnap.data() : {};
+    organizerName = organizer.displayName || organizer.username || null;
+  }
+
   let notified = 0;
   for (let i = 0; i < recipientIds.length; i += 20) {
     const chunk = recipientIds.slice(i, i + 20);
@@ -945,7 +1091,7 @@ exports.notifyEventAttendees = functions.https.onCall(async (data, context) => {
       title,
       message,
       senderId: uid,
-      senderName: event.organizerName || 'Event organizer',
+      senderName: organizerName,
       actionUrl: `/event/${eventId}`,
       metadata: { eventId },
     }).then(() => true).catch((err) => {
@@ -962,7 +1108,7 @@ exports.notifyEventAttendees = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.getEventAttendees = functions.https.onCall(async (data, context) => {
+exports.getEventAttendees = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getEventAttendees', 60, 60000);
 
@@ -976,9 +1122,23 @@ exports.getEventAttendees = functions.https.onCall(async (data, context) => {
     return { attendees: [] };
   }
 
-  const entries = Object.entries(attendees)
-    .filter(([, a]) => a && a.status !== 'interested' && (includeWaitlist || a.status !== 'waitlisted'))
-    .slice(0, 200);
+  // The roster is a content surface: do not show a blocked/muted attendee to
+  // the viewer, and do not show a roster for an organizer the viewer has
+  // blocked (or who blocked the viewer).
+  const [blockedIds, mutedIds] = await Promise.all([
+    readMutualBlockIds(uid),
+    readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
+  ]);
+  const hiddenIds = new Set([...blockedIds, ...mutedIds]);
+  if (event.organizerId && event.organizerId !== uid && hiddenIds.has(event.organizerId)) {
+    return { attendees: [], totalCount: 0, truncated: false, hidden: true };
+  }
+
+  const eligibleEntries = Object.entries(attendees)
+    .filter(([id, a]) => id !== uid && !hiddenIds.has(id)
+      && a && a.status !== 'interested' && (includeWaitlist || a.status !== 'waitlisted'));
+  const totalCount = eligibleEntries.length;
+  const entries = eligibleEntries.slice(0, 200);
   const uids = entries.map(([id]) => id);
 
   const profiles = new Map();
@@ -1004,10 +1164,10 @@ exports.getEventAttendees = functions.https.onCall(async (data, context) => {
     };
   });
 
-  return { attendees: roster };
+  return { attendees: roster, totalCount, truncated: totalCount > entries.length };
 });
 
-exports.submitEventFeedback = functions.https.onCall(async (data, context) => {
+exports.submitEventFeedback = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'submitEventFeedback', 10, 60000);
 

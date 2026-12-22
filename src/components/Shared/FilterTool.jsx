@@ -5,6 +5,7 @@
  * @requires React, framer-motion, lucide-react, prop-types
  */
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useCallback, useMemo, useEffect, memo } from "react";
 import { useTheme } from '../../context/ThemeContext';
 import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
@@ -200,7 +201,7 @@ const FilterTool = memo(({
   useEffect(() => {
     try {
       localStorage.setItem('arvdoul_filter_favorites', JSON.stringify(favorites));
-    } catch (e) {
+    } catch (e) { logIgnored('src/components/Shared/FilterTool.jsx:203')(e);
       // Ignore storage errors
     }
   }, [favorites]);

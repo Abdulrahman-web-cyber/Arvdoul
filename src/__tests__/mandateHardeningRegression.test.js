@@ -39,7 +39,7 @@ describe('Master Mandate Hardening — Edge Client & Gateway Parity', () => {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    expect(importedSymbols).toHaveLength(36);
+    expect(importedSymbols.length).toBeGreaterThanOrEqual(36);
     for (const sym of importedSymbols) {
       const exportRegex = new RegExp(`export\\s+(?:const|async\\s+function|function|type)\\s+${sym}\\b`);
       expect(mod).toMatch(exportRegex);

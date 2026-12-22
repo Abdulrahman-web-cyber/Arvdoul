@@ -2,7 +2,7 @@
 // Instant, Arvdoul-DNA emoji drawer (zero lazy bundle delay, obsidian glass / light surface,
 // brand-gradient active tabs, search, recents, quick vibe strip, keep-open toggle, and backspace).
 
-import React, { useMemo, useState, useRef } from 'react';
+import { useMemo, useState, useRef } from 'react';
 import {
   Search,
   X,

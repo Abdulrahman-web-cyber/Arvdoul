@@ -5,6 +5,7 @@
 // user download the returned data. No fake timers, no invented GB numbers.
 
 import { logger as __log } from '../utils/Logger.js';
+import { settingsService } from '../services/settingsService.js';
 import { useState, useEffect, useCallback } from "react";
 import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import { useNavigate } from 'react-router-dom';
@@ -90,7 +91,6 @@ export default function DataUsageScreen() {
     setClearing(true);
     const cleared = [];
     try {
-      const { settingsService } = await import('../services/settingsService.js');
       const res = await settingsService.clearApplicationCache();
       if (res?.cleared) cleared.push(...res.cleared);
     } catch (err) {
@@ -114,7 +114,7 @@ export default function DataUsageScreen() {
     }
   }, [clearing]);
 
-  // GDPR export: calls the exportUserData Supabase Edge route and offers a
+  // GDPR export: calls the canonical exportUserData callable and offers a
   // JSON download of the returned data. No fake "email will arrive".
   const handleExportData = useCallback(async () => {
     if (!user?.uid) {
@@ -140,7 +140,12 @@ export default function DataUsageScreen() {
         size: formatBytes(new Blob([json]).size) || `${json.length} chars`,
         at: new Date().toLocaleString(),
       });
-      toast.success('Your data has been exported and downloaded');
+      if (data.status === 'export_partial') {
+        const missing = Array.isArray(data.data?.warnings) ? data.data.warnings.length : 0;
+        toast.warning(`Export downloaded, but ${missing || 'some'} section(s) were unavailable or truncated.`);
+      } else {
+        toast.success('Your data has been exported and downloaded');
+      }
     } catch (err) {
       __log.error('Data export failed:', err);
       toast.error(err?.message || 'Export failed. Please try again in a moment.');

@@ -38,7 +38,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { downloadMediaFile } from '../utils/mediaDownload.js';
 import { formatDistanceToNow } from 'date-fns';
 import { resolveActorName } from '../services/profileReadModel.js';
-import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Gift, MapPin, Globe, CheckCircle, Zap, Crown, TrendingUp, BarChart3, Coins, Send, AlertTriangle, Download, RefreshCw, Quote, PlusCircle, Copy, X, Users, ShoppingBag, ExternalLink, Handshake, Tag, Eye, ShieldAlert, FileText, Clock, UserPlus, UserCheck, Loader2 } from "lucide-react";
+import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Gift, MapPin, Globe, CheckCircle, Zap, Crown, TrendingUp, BarChart3, Coins, Send, AlertTriangle, Download, RefreshCw, Quote, PlusCircle, Copy, X, Users, ShoppingBag, ExternalLink, Handshake, Tag, Eye, ShieldAlert, FileText, Clock, UserPlus, UserCheck } from "lucide-react";
 import { FaHeart, FaWhatsapp, FaTelegram, FaTwitter, FaFacebook, FaInstagram } from 'react-icons/fa6';
 
 // Core sub-cards loaded immediately; specialized formats lazy-loaded on demand
@@ -379,7 +379,7 @@ function safeLink(raw) {
   try {
     const url = new URL(value);
     if (url.protocol === 'https:' || url.protocol === 'http:') return { href: url.href, internal: false };
-  } catch { /* not a URL */ }
+  } catch (error) { logIgnored('src/screens/PostCard.jsx:382')(error); /* not a URL */ }
   return null;
 }
 
@@ -698,7 +698,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, onShareRol
         import('../services/monetizationService.js'),
         import('../services/postService.js'),
       ]);
-      const post = await postService.getPost(postId);
+      const post = await postService.getPost(postId, { viewerId: currentUser?.uid || null });
       const expiresAt = post?.boostData?.boostExpiresAt;
       const boostActive = post?.boostData?.isBoosted === true && (typeof expiresAt !== 'number' || expiresAt > Date.now());
       if (boostActive) { toast.info('This post is already promoted'); onClose(); return; }
@@ -1698,7 +1698,7 @@ function PostCardContent({
       try {
         const ev = await eventSvc.getEvent(linkedId);
         if (mountedRef.current && ev?.stats) setEventStatsOverride(ev.stats);
-      } catch { /* counts stay as last confirmed */ }
+      } catch (error) { logIgnored('src/screens/PostCard.jsx:1701')(error); /* counts stay as last confirmed */ }
     } catch (err) {
       throw new Error(userMessage(err, 'Could not update your RSVP'));
     } finally {
@@ -2075,7 +2075,7 @@ function PostCardContent({
     const persist = (value) => {
       try {
         if (value) localStorage.setItem(reactionKey, value); else localStorage.removeItem(reactionKey);
-      } catch { /* local reaction cache is best effort */ }
+      } catch (error) { logIgnored('src/screens/PostCard.jsx:2078')(error); /* local reaction cache is best effort */ }
     };
     persist(newReaction);
 

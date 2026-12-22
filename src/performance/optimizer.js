@@ -2,6 +2,7 @@
  * Provides idle-time task scheduling, memory pressure garbage collection,
  * and adaptive rendering profiles.
  */
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 
 import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities';
@@ -45,7 +46,7 @@ export function cleanMemoryCaches() {
       v.pause();
       v.removeAttribute('src');
       v.load();
-    } catch {
+    } catch (error) { logIgnored('src/performance/optimizer.js:48')(error);
       // Ignore cleanup error
     }
   });

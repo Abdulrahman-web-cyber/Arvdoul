@@ -610,9 +610,7 @@ export default function SettingsScreen() {
       await updateSetting(path, value);
       return;
     }
-    const channel = path === 'notifications.push' ? 'push'
-      : path === 'notifications.email' ? 'email'
-        : null;
+    const channel = path === 'notifications.push' ? 'push' : null;
     if (!channel) {
       await updateSetting(path, value);
       return;
@@ -650,7 +648,7 @@ export default function SettingsScreen() {
       await updateSetting('appearance.language', code);
       toast.success(t('settings.languageChanged'));
     } catch {
-      try { if (prevLang) await i18n.changeLanguage(prevLang); } catch { /* ignore */ }
+      try { if (prevLang) await i18n.changeLanguage(prevLang); } catch (error) { logIgnored('src/screens/SettingsScreen.jsx:653')(error); /* ignore */ }
       toast.error(t('settings.saveFailed'));
     }
   };
@@ -760,7 +758,7 @@ export default function SettingsScreen() {
   const toggleThemeSafe = useCallback(() => {
     try {
       toggleTheme?.();
-    } catch {
+    } catch (error) { logIgnored('src/screens/SettingsScreen.jsx:763')(error);
       /* noop */
     }
   }, [toggleTheme]);
@@ -1007,7 +1005,6 @@ export default function SettingsScreen() {
         {/* ============ NOTIFICATIONS ============ */}
         <Section icon={Bell} title={t('settings.notificationsSection')}>
           <ToggleRow icon={Bell} label={t('settings.pushNotifs')} checked={settings.notifications.push} onChange={(v) => handleNotificationChannel('notifications.push', v)} />
-          <ToggleRow icon={MailIcon} label={t('settings.emailNotifs')} checked={settings.notifications.email} onChange={(v) => handleNotificationChannel('notifications.email', v)} />
           <ToggleRow icon={Volume2} label={t('settings.soundFx')} checked={settings.notifications.soundFx} onChange={(v) => updateSetting('notifications.soundFx', v)} />
           <ToggleRow
             icon={BellOff}
@@ -2025,11 +2022,3 @@ function SettingsConsentRow() {
 }
 
 // Small local icon helper (avoids an extra import churn)
-function MailIcon(props) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true" {...props}>
-      <rect x="2" y="4" width="20" height="16" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  );
-}

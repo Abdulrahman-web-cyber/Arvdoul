@@ -5,6 +5,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import AppBootstrap from './app/AppBootstrap.jsx';
 import { initI18n } from './i18n/index.js';
+import { backgroundSyncService } from './services/BackgroundSyncService.js';
 import './styles/tailwind.css';
 
 // CRITICAL POLYFILL: window.matchMedia
@@ -52,6 +53,20 @@ function setupServiceWorker() {
               });
             }
           });
+
+          // Background Sync: the worker cannot open the app's IndexedDB queue,
+          // so it posts a wake-up message and the page drains through the one
+          // canonical sync engine. Without this listener `registration.sync`
+          // was registered but nothing ever ran.
+          navigator.serviceWorker.addEventListener('message', (event) => {
+            if (event.data?.type !== 'ARVDOUL_BACKGROUND_SYNC') return;
+            const port = event.ports?.[0];
+            Promise.resolve(backgroundSyncService.triggerQueueDrain())
+              .catch((e) => __log.warn('Background sync drain failed', e?.message))
+              .finally(() => port?.postMessage({ type: 'ARVDOUL_BACKGROUND_SYNC_DONE' }));
+          });
+          Promise.resolve(backgroundSyncService.registerBackgroundSync())
+            .catch((e) => __log.warn('Background sync registration failed', e?.message));
         },
         (err) => __log.warn('⚠️ ServiceWorker registration failed:', err)
       );

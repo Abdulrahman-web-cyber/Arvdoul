@@ -29,6 +29,7 @@ const FieldValue = admin.firestore.FieldValue;
 const logger = functions.logger;
 const { checkRateLimit } = require('./rateLimit');
 const { checkIsAdmin, getRuntimeConfig, getUserIdFromContext } = require('./auth');
+const { callableOptions } = require('./callableOptions');
 
 // ----------------------------------------------------------------------
 //  Shared helpers
@@ -216,8 +217,8 @@ async function handleReportContent(data, context) {
   if (!REPORT_TARGETS[type]) {
     throw new functions.https.HttpsError('invalid-argument', 'Unsupported report type.');
   }
-  if (!targetId) {
-    throw new functions.https.HttpsError('invalid-argument', 'targetId is required.');
+  if (!targetId || typeof targetId !== 'string' || targetId.includes('/') || targetId.length > 128) {
+    throw new functions.https.HttpsError('invalid-argument', 'A valid targetId is required.');
   }
   if (!cleanedReason) {
     throw new functions.https.HttpsError('invalid-argument', 'A reason is required.');
@@ -231,16 +232,33 @@ async function handleReportContent(data, context) {
   // submissions collide on the same document instead of needing a composite
   // index-backed query to detect them.
   const reportRef = db.collection(collection).doc(`${uid}_${targetId}`);
-  if ((await reportRef.get()).exists) {
-    throw new functions.https.HttpsError('already-exists', 'You have already reported this content.');
-  }
-
   const record = await buildReportRecord(uid, type, targetId, cleanedReason, details);
   // A message report also carries its conversation so a moderator can open the
-  // thread context (the message itself lives in a shard subcollection).
-  if (type === 'message' && conversationId) record.conversationId = conversationId;
+  // thread context. The message itself lives in `conversations/{id}/messages`,
+  // so resolve it here; the generic target lookup would read `conversations/{messageId}`
+  // and leave the report with no content or sender.
+  if (type === 'message' && conversationId) {
+    record.conversationId = conversationId;
+    if (!String(conversationId).includes('/') && !String(targetId).includes('/')) {
+      const messageSnap = await db.doc(`conversations/${conversationId}/messages/${targetId}`).get().catch(() => null);
+      if (messageSnap && messageSnap.exists) {
+        const message = messageSnap.data() || {};
+        record.reportedUserId = message.senderId || record.reportedUserId || null;
+        record.content = stripHtml(message.content || message.text || '').slice(0, 280);
+      }
+    }
+  }
 
-  await reportRef.set({ [contentField]: targetId, ...record });
+  // `create` is atomic: the old read-then-`set` let two concurrent submissions
+  // from the same reporter both pass and both increment the target's count.
+  try {
+    await reportRef.create({ [contentField]: targetId, ...record });
+  } catch (err) {
+    if (err?.code === 6 || err?.code === 'already-exists' || /already exists/i.test(err?.message || '')) {
+      throw new functions.https.HttpsError('already-exists', 'You have already reported this content.');
+    }
+    throw err;
+  }
 
   // Count the report against the target and hide it at the threshold. The
   // count is copied onto the report so the admin queue can rank by it without
@@ -269,7 +287,7 @@ async function handleReportContent(data, context) {
   return { success: true, type, targetId, autoHidden: counted.autoHidden };
 }
 
-exports.reportContent = functions.https.onCall(handleReportContent);
+exports.reportContent = functions.https.onCall(callableOptions(), handleReportContent);
 
 // Plain (non-trigger) exports: `merge()` in index.js only publishes functions
 // with a trigger, so these stay helpers for the admin dismissal path.
@@ -283,7 +301,7 @@ exports.releaseReport = releaseReport;
 // Each reads its own target field so callers can keep their current payloads.
 function reportAlias(type) {
   const { contentField } = REPORT_TARGETS[type];
-  return functions.https.onCall(async (data, context) => {
+  return functions.https.onCall(callableOptions(), async (data, context) => {
     const targetId = data?.targetId || data?.[contentField];
     return handleReportContent({ ...data, type, targetId }, context);
   });
@@ -305,7 +323,7 @@ exports.reportCall = reportAlias('call');
 // ----------------------------------------------------------------------
 //  2. getReports — moderation queue reader (admin only)
 // ----------------------------------------------------------------------
-exports.getReports = functions.https.onCall(async (data, context) => {
+exports.getReports = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   if (!(await checkIsAdmin(uid))) {
     throw new functions.https.HttpsError('permission-denied', 'Admin access required.');
@@ -333,7 +351,7 @@ exports.getReports = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  3. resolveReport — moderation action (admin only)
 // ----------------------------------------------------------------------
-exports.resolveReport = functions.https.onCall(async (data, context) => {
+exports.resolveReport = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   if (!(await checkIsAdmin(uid))) {
     throw new functions.https.HttpsError('permission-denied', 'Admin access required.');
@@ -391,7 +409,7 @@ function containsExplicitSexualText(rawText) {
   return EXPLICIT_SEXUAL_SERVER_PATTERNS.some((re) => re.test(clean));
 }
 
-exports.moderatePost = functions.https.onCall(async (data, context) => {
+exports.moderatePost = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const content = stripHtml(data?.content).slice(0, 5000);
   if (!content) {
@@ -503,7 +521,7 @@ const POST_TYPE_BASE = {
   event: { reach: 1000, engagement: 4.0 },
 };
 
-exports.predictPostPerformance = functions.https.onCall(async (data, context) => {
+exports.predictPostPerformance = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const {
     postType = 'text',

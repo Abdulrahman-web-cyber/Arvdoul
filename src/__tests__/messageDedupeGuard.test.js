@@ -47,7 +47,9 @@ describe('message_dedupe is bound to its sender (static)', () => {
   });
 
   test('create/update must stamp the caller as senderId', () => {
-    expect(block).toMatch(/allow create, update: if isSignedIn\(\) && request\.resource\.data\.senderId == uid\(\)/);
+    expect(block).toMatch(/allow create: if isSignedIn\(\) && request\.resource\.data\.senderId == uid\(\)/);
+    // An update must prove the EXISTING row belongs to the caller (N995).
+    expect(block).toMatch(/allow update: if isSignedIn\(\) &&[\s\S]*?resource\.data\.senderId == uid\(\) &&[\s\S]*?request\.resource\.data\.senderId == uid\(\)/);
   });
 
   test('read is owner-scoped (with a missing-doc allowance)', () => {

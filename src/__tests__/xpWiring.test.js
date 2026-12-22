@@ -89,7 +89,8 @@ describe('XP recipient resolution (like/follow/gift are received, not self)', ()
     // post id (`targetId`), not the raw source.
     expect(levelSystem).toContain('posts/${targetId}/likes/${actorUid}');
     // follow_received must check the follow edge exists before crediting.
-    expect(levelSystem).toContain('follows/${follower}_${following}');
+    expect(levelSystem).toContain("where('followerId', '==', follower)");
+    expect(levelSystem).toContain("where('followingId', '==', following)");
   });
 
   test('self-credit actions reject a foreign beneficiary', () => {

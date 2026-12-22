@@ -412,19 +412,22 @@ exports.onFollowWrite = functions.firestore
     const pairId = friendPairId(followerId, followingId);
     const participants = friendParticipants(followerId, followingId);
     const pairRef = db.collection('friend_pairs').doc(pairId);
-    const reverseFollowRef = db.collection('follows').doc(`${followingId}_${followerId}`);
+    const reverseEdgeQuery = db.collection('follows')
+      .where('followerId', '==', followingId)
+      .where('followingId', '==', followerId)
+      .limit(1);
     const u1Ref = db.collection('users').doc(participants[0]);
     const u2Ref = db.collection('users').doc(participants[1]);
 
     if (after && !before) {
       await db.runTransaction(async (tx) => {
         const [revSnap, pairSnap, u1Snap, u2Snap] = await Promise.all([
-          tx.get(reverseFollowRef),
+          tx.get(reverseEdgeQuery),
           tx.get(pairRef),
           tx.get(u1Ref),
           tx.get(u2Ref),
         ]);
-        if (!revSnap.exists || pairSnap.exists) return;
+        if (revSnap.empty || pairSnap.exists) return;
         tx.set(pairRef, {
           participants,
           createdAt: FieldValue.serverTimestamp(),
@@ -446,12 +449,16 @@ exports.onFollowWrite = functions.firestore
     }
 
     await db.runTransaction(async (tx) => {
-      const [pairSnap, u1Snap, u2Snap] = await Promise.all([
+      const [pairSnap, revSnap, u1Snap, u2Snap] = await Promise.all([
         tx.get(pairRef),
+        tx.get(reverseEdgeQuery),
         tx.get(u1Ref),
         tx.get(u2Ref),
       ]);
       if (!pairSnap.exists) return;
+      // The other direction may still exist (including a legacy edge with an
+      // arbitrary id); only a pair with no remaining edge stops being friends.
+      if (!revSnap.empty) return;
       tx.delete(pairRef);
       if (u1Snap.exists) {
         const prev1 = Number(u1Snap.data()?.friendCount);
@@ -515,14 +522,17 @@ exports.reconcileUserFriendCounts = functions.pubsub
               const targetIds = outgoingSnap.docs
                 .map((d) => d.data()?.followingId)
                 .filter((tid) => typeof tid === 'string' && tid && tid !== uid);
-              for (let i = 0; i < targetIds.length; i += 100) {
-                const chunk = targetIds.slice(i, i + 100);
-                const revSnaps = await db.getAll(...chunk.map((tid) => db.collection('follows').doc(`${tid}_${uid}`)));
+              for (let i = 0; i < targetIds.length; i += 30) {
+                const chunk = targetIds.slice(i, i + 30);
+                const revSnap = await db.collection('follows')
+                  .where('followingId', '==', uid)
+                  .where('followerId', 'in', chunk)
+                  .get();
+                const reverseIds = new Set(revSnap.docs.map((d) => d.data()?.followerId).filter(Boolean));
                 const wb = db.batch();
                 let batchWrites = 0;
-                revSnaps.forEach((rev, idx) => {
-                  if (!rev.exists) return;
-                  const otherId = chunk[idx];
+                chunk.forEach((otherId) => {
+                  if (!reverseIds.has(otherId)) return;
                   const participants = friendParticipants(uid, otherId);
                   wb.set(db.collection('friend_pairs').doc(friendPairId(uid, otherId)), {
                     participants,

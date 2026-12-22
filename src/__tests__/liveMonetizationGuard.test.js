@@ -93,15 +93,21 @@ describe('live gifts/tips are server-authoritative transfers, never a client deb
 
 describe('the global gift policy is enforced on every gift path (N676)', () => {
   test('the policy helper rejects "none" and requires mutual follows for "friends"', () => {
-    const start = giftPolicy.indexOf('async function assertGiftPolicyAllowed(');
+    const start = giftPolicy.indexOf('async function assertAllowed(');
     expect(start).toBeGreaterThan(-1);
     const body = giftPolicy.slice(start);
     expect(body).toMatch(/whoCanSendGifts \|\| 'everyone'/);
     expect(body).toMatch(/scope === 'none'/);
     expect(body).toMatch(/scope === 'friends'/);
-    expect(body).toMatch(/follows\/\$\{senderUid\}_\$\{recipientUid\}/);
-    expect(body).toMatch(/follows\/\$\{recipientUid\}_\$\{senderUid\}/);
-    expect(body).toMatch(/snaps\.every\(\(snap\) => snap\.exists\)/);
+    // Follow edges resolve by actor fields, so a legacy edge at an arbitrary
+    // document id still proves a mutual follow.
+    expect(body).toMatch(/collection\('follows'\)\.where\('followerId', '==', senderUid\)\.where\('followingId', '==', recipientUid\)/);
+    expect(body).toMatch(/collection\('follows'\)\.where\('followerId', '==', recipientUid\)\.where\('followingId', '==', senderUid\)/);
+    expect(body).toMatch(/forward\.empty \|\| reverse\.empty/);
+    // A block is mutual and absolute on every coin-gift path.
+    expect(body).toMatch(/collection\('blocks'\)\.where\('blockerId', '==', senderUid\)\.where\('blockedId', '==', recipientUid\)/);
+    expect(body).toMatch(/collection\('blocks'\)\.where\('blockerId', '==', recipientUid\)\.where\('blockedId', '==', senderUid\)/);
+    expect(body).toMatch(/!blockOut\.empty \|\| !blockIn\.empty/);
   });
 
   test('every gift/tip module uses the one shared policy helper', () => {

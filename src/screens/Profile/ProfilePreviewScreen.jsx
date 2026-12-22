@@ -6,6 +6,7 @@
  * @component
  */
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
@@ -80,7 +81,7 @@ export default function ProfilePreviewScreen({
     setViewMode(mode);
     try {
       localStorage.setItem('arvdoul_profile_view_mode', mode);
-    } catch {
+    } catch (error) { logIgnored('src/screens/Profile/ProfilePreviewScreen.jsx:83')(error);
       /* view-mode preference */
     }
   }, []);

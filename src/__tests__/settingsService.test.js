@@ -108,11 +108,11 @@ describe('updateSetting (mocked Firestore)', () => {
     // Break persistence via the flag (closure is read at call time)
     failWrites = true;
     await expect(
-      fresh.settingsService.updateSetting('uid1', 'notifications.email', false)
+      fresh.settingsService.updateSetting('uid1', 'notifications.mentions', false)
     ).rejects.toThrow('SETTINGS_SAVE_FAILED');
     // Cache must still hold the previous value (no lying UI)
     const after = await fresh.settingsService.getSettings('uid1');
-    expect(after.notifications.email).toBe(true);
+    expect(after.notifications.mentions).toBe(true);
     expect(after.notifications.push).toBe(false);
   });
 });

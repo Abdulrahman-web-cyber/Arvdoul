@@ -23,6 +23,7 @@ import {
   firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
+  isFirestoreConflictError,
 } from '../_shared/firebaseAdminRest.ts';
 import {
   CLIENT_ALLOWED_SOCIAL_TYPES,
@@ -38,6 +39,7 @@ import {
   enforceRateLimit,
   extractFunctionSubpath,
   handleGatewayError,
+  logStructured,
   normalizeSafeActionUrl,
 } from '../_shared/supabaseClient.ts';
 
@@ -219,7 +221,7 @@ Deno.serve(async (req: Request) => {
           throw new GatewayHttpError(403, 'functions/permission-denied', 'Underlying social event could not be verified.');
         }
       }
-      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
       const senderAvatar = typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null;
       const result = await dispatchAuthoritativeNotification(supabase, {
         recipientId,
@@ -249,11 +251,11 @@ Deno.serve(async (req: Request) => {
       const conversationId = String(body.conversationId || '').trim();
       const postId = String(body.postId || '').trim();
       if (recipientIds.length === 0) return jsonResponse({ success: true, sent: 0 }, 200, req);
-      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
       let sent = 0;
       for (const uid of recipientIds) {
         const res = await dispatchAuthoritativeNotification(supabase, {
-          recipientId: uid,
+          recipientId: String(uid),
           type: conversationId ? 'channel_mention' : 'mention',
           title: `${senderName} mentioned you`,
           message: String(body.preview || 'You were mentioned').slice(0, 180),
@@ -274,31 +276,43 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     const decrementPositiveUnreadShards = async (uid: string, countToRemove: number): Promise<void> => {
       if (!getFirebaseAdminAvailability().configured || countToRemove <= 0) return;
-      const reads = await Promise.allSettled(
-        Array.from({ length: NOTIFICATION_SHARDS }, (_, i) =>
-          firestoreGetDoc(`notification_counters/${uid}_shard_${i}`, { useAdmin: true }),
-        ),
-      );
-      let remaining = countToRemove;
-      const writes: Array<Record<string, unknown>> = [];
-      for (let i = 0; i < NOTIFICATION_SHARDS && remaining > 0; i += 1) {
-        const resItem = reads[i];
-        if (resItem.status !== 'fulfilled' || !resItem.value) continue;
-        const current = Math.max(0, Math.floor(Number(resItem.value.count || 0)));
-        if (current <= 0) continue;
-        const take = Math.min(current, remaining);
-        remaining -= take;
-        writes.push({
-          update: {
-            name: fullFirestoreDocResourceName(`notification_counters/${uid}_shard_${i}`),
-            fields: encodeFirestoreFields({ count: current - take, updatedAt: new Date() }),
-          },
-          updateMask: { fieldPaths: ['count', 'updatedAt'] },
-        });
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const reads = await Promise.allSettled(
+          Array.from({ length: NOTIFICATION_SHARDS }, (_, i) =>
+            firestoreGetDoc(`notification_counters/${uid}_shard_${i}`, { useAdmin: true }),
+          ),
+        );
+        let remaining = countToRemove;
+        const writes: Array<Record<string, unknown>> = [];
+        for (let i = 0; i < NOTIFICATION_SHARDS && remaining > 0; i += 1) {
+          const resItem = reads[i];
+          if (resItem.status !== 'fulfilled' || !resItem.value) continue;
+          const current = Math.max(0, Math.floor(Number(resItem.value.count || 0)));
+          if (current <= 0) continue;
+          const take = Math.min(current, remaining);
+          remaining -= take;
+          const updateTime = typeof resItem.value.__updateTime === 'string' ? resItem.value.__updateTime : null;
+          writes.push({
+            update: {
+              name: fullFirestoreDocResourceName(`notification_counters/${uid}_shard_${i}`),
+              fields: encodeFirestoreFields({ updatedAt: new Date() }),
+            },
+            updateMask: { fieldPaths: ['updatedAt'] },
+            updateTransforms: [
+              { fieldPath: 'count', increment: { integerValue: String(-take) } },
+            ],
+            ...(updateTime ? { currentDocument: { updateTime } } : {}),
+          });
+        }
+        if (writes.length === 0) return;
+        try {
+          await firestoreCommitWrites(writes);
+          return;
+        } catch (err) {
+          if (!isFirestoreConflictError(err)) throw err;
+        }
       }
-      if (writes.length > 0) {
-        await firestoreCommitWrites(writes).catch(() => null);
-      }
+      logStructured('WARN', 'notify-gateway', 'unread_decrement_conflict', { uid, countToRemove });
     };
 
     if (rpcAction === 'getUserNotifications' && req.method === 'POST') {
@@ -345,7 +359,7 @@ Deno.serve(async (req: Request) => {
             { field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' },
             { field: { fieldPath: '__name__' }, direction: 'DESCENDING' },
           ],
-          ...(startAtClause ? { startAt: startAtClause } : {}),
+          ...(startAtClause ? { startAfter: startAtClause } : {}),
           limit: limitNum,
         },
         { callerToken: caller.token, useAdmin: false },
@@ -401,46 +415,51 @@ Deno.serve(async (req: Request) => {
     }
 
     if (rpcAction === 'markAllNotificationsRead' && req.method === 'POST') {
-      const unreadDocs = await firestoreRunQuery(
-        `users/${caller.uid}`,
-        {
-          from: [{ collectionId: 'notifications' }],
-          where: {
-            fieldFilter: {
-              field: { fieldPath: 'read' },
-              op: 'EQUAL',
-              value: { booleanValue: false },
-            },
-          },
-          limit: 200,
-        },
-        { callerToken: caller.token, useAdmin: false },
-      );
       let updated = 0;
-      if (getFirebaseAdminAvailability().configured && unreadDocs.length > 0) {
-        const writes = unreadDocs.map((d) => ({
-          update: {
-            name: fullFirestoreDocResourceName(`users/${caller.uid}/notifications/${String(d.__id)}`),
-            fields: encodeFirestoreFields({ read: true, readAt: new Date() }),
+      let hasMore = false;
+      for (let page = 0; page < 20; page += 1) {
+        const unreadDocs = await firestoreRunQuery(
+          `users/${caller.uid}`,
+          {
+            from: [{ collectionId: 'notifications' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'read' },
+                op: 'EQUAL',
+                value: { booleanValue: false },
+              },
+            },
+            limit: 200,
           },
-          updateMask: { fieldPaths: ['read', 'readAt'] },
-        }));
-        await firestoreCommitWrites(writes);
-        updated = unreadDocs.length;
-      } else {
-        for (const d of unreadDocs) {
-          await firestorePatchDoc(
-            `users/${caller.uid}/notifications/${String(d.__id)}`,
-            { read: true, readAt: new Date() },
-            { callerToken: caller.token, useAdmin: false, fieldPaths: ['read', 'readAt'] },
-          ).catch(() => null);
-          updated += 1;
+          { callerToken: caller.token, useAdmin: false },
+        );
+        if (unreadDocs.length === 0) break;
+        if (getFirebaseAdminAvailability().configured) {
+          const writes = unreadDocs.map((d) => ({
+            update: {
+              name: fullFirestoreDocResourceName(`users/${caller.uid}/notifications/${String(d.__id)}`),
+              fields: encodeFirestoreFields({ read: true, readAt: new Date() }),
+            },
+            updateMask: { fieldPaths: ['read', 'readAt'] },
+          }));
+          await firestoreCommitWrites(writes);
+        } else {
+          for (const d of unreadDocs) {
+            await firestorePatchDoc(
+              `users/${caller.uid}/notifications/${String(d.__id)}`,
+              { read: true, readAt: new Date() },
+              { callerToken: caller.token, useAdmin: false, fieldPaths: ['read', 'readAt'] },
+            ).catch(() => null);
+          }
         }
+        updated += unreadDocs.length;
+        if (unreadDocs.length < 200) break;
+        if (page === 19) hasMore = true;
       }
       if (updated > 0) {
         await decrementPositiveUnreadShards(caller.uid, updated);
       }
-      return jsonResponse({ success: true, updated, hasMore: unreadDocs.length === 200 }, 200, req);
+      return jsonResponse({ success: true, updated, hasMore }, 200, req);
     }
 
     if (rpcAction === 'deleteNotification' && req.method === 'POST') {

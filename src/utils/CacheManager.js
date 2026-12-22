@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 /**
  * Single entry point for cache get/set/invalidate across the service layer.
  * In-memory LRU with per-entry TTL, namespaces, pattern invalidation and
@@ -21,7 +22,7 @@ function escapeRegExp(str) {
 function deepClone(value) {
   if (value === null || typeof value !== 'object') return value;
   if (typeof structuredClone === 'function') {
-    try { return structuredClone(value); } catch (_) { /* fall through */ }
+    try { return structuredClone(value); } catch (_) { logIgnored('src/utils/CacheManager.js:24')(_); /* fall through */ }
   }
   try { return JSON.parse(JSON.stringify(value)); } catch (_) { return value; }
 }

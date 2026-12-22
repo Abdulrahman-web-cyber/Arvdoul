@@ -92,6 +92,14 @@ function toUnixTimestamp(timestamp) {
   if (timestamp && typeof timestamp.toMillis === 'function') {
     return Math.floor(timestamp.toMillis() / 1000);
   }
+  if (timestamp instanceof Date) return Math.floor(timestamp.getTime() / 1000);
+  if (typeof timestamp === 'number' && Number.isFinite(timestamp)) {
+    return Math.floor(timestamp > 1e12 ? timestamp / 1000 : timestamp);
+  }
+  if (typeof timestamp === 'string') {
+    const ms = new Date(timestamp).getTime();
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+  }
   return 0;
 }
 
@@ -103,12 +111,14 @@ function isPostIndexable(data) {
   // A private account's post is readable only by approved followers, and every
   // feed query requires `authorIsPrivate === false`. Omitting the flag here left
   // those posts searchable by anyone.
+  const expiresAt = toUnixTimestamp(data?.expiresAt);
   return Boolean(
     data
     && data.status === 'published'
     && data.visibility === 'public'
     && data.isDeleted !== true
-    && data.authorIsPrivate !== true
+    && data.authorIsPrivate === false
+    && (!expiresAt || expiresAt * 1000 > Date.now())
   );
 }
 
@@ -145,6 +155,10 @@ function buildPostRecord(postId, data) {
     engagementScore: likeCount * 2 + commentCount * 3 + viewCount * 0.2,
     personalizationScore: data.personalizationScore || 0,
     rankingScore: data.rankingScore || 0,
+    // Search must be able to drop a record whose post expires between index
+    // writes. The sweeper deletes it eventually; a stale Algolia record without
+    // the timestamp was unfilterable and stayed searchable until then.
+    expiresAt: data.expiresAt ? toUnixTimestamp(data.expiresAt) : null,
     createdAt: toUnixTimestamp(data.createdAt),
     updatedAt: toUnixTimestamp(data.updatedAt || data.createdAt),
   };
@@ -158,7 +172,7 @@ function isVideoIndexable(data) {
     && data.status === 'ready'
     && data.visibility === 'public'
     && data.isDeleted !== true
-    && data.authorIsPrivate !== true
+    && data.authorIsPrivate === false
   );
 }
 
@@ -338,6 +352,8 @@ exports.batchReindex = functions.pubsub
 function projectPublicUserHit(userId, data = {}, viewerId = null, score = 0) {
   const infoScope = data?.privacy?.profileInfo || data?.profile?.privacy?.profileInfo || 'EVERYONE';
   const infoPublic = userId === viewerId || ['everyone', 'public'].includes(String(infoScope).toLowerCase());
+  const creatorScope = data?.privacy?.creatorInfo || data?.profile?.privacy?.creatorInfo || 'EVERYONE';
+  const creatorPublic = userId === viewerId || ['everyone', 'public'].includes(String(creatorScope).toLowerCase());
   const locPrivacy = String(data.locationPrivacy || 'public').toLowerCase();
   const hideLoc = locPrivacy === 'hidden' && userId !== viewerId;
   const countryOnlyLoc = locPrivacy === 'country_only' && userId !== viewerId;
@@ -354,7 +370,7 @@ function projectPublicUserHit(userId, data = {}, viewerId = null, score = 0) {
     isVerified: Boolean(data.isVerified),
     isCreator: Boolean(data.isCreator),
     isPrivate: data.isPrivate === true,
-    creatorCategory: data.creatorCategory || null,
+    creatorCategory: creatorPublic ? (data.creatorCategory || null) : null,
     bio: infoPublic ? (data.bio || '') : '',
     location: infoPublic && !hideLoc ? (countryOnlyLoc ? (data.country || '') : (data.location || '')) : '',
     country: infoPublic && !hideLoc ? (data.country || '') : '',
@@ -384,9 +400,11 @@ function formatPublicLocationFromData(data = {}) {
 function scoreUserMatch(data = {}, cleanQ = '', tokens = [], viewerId = null, userId = null) {
   const infoScope = data?.privacy?.profileInfo || data?.profile?.privacy?.profileInfo || 'EVERYONE';
   const infoPublic = userId === viewerId || infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+  const creatorScope = data?.privacy?.creatorInfo || data?.profile?.privacy?.creatorInfo || 'EVERYONE';
+  const creatorPublic = userId === viewerId || ['everyone', 'public'].includes(String(creatorScope).toLowerCase());
   const uName = String(data.username || '').toLowerCase();
   const dName = String(data.displayName || data.name || '').toLowerCase();
-  const category = String(data.creatorCategory || '').toLowerCase();
+  const category = creatorPublic ? String(data.creatorCategory || '').toLowerCase() : '';
   const extra = infoPublic
     ? `${data.bio || ''} ${data.profession || ''} ${data.location || ''} ${data.country || ''} ${data.state || ''} ${data.city || ''} ${data.firstName || ''} ${data.lastName || ''}`.toLowerCase()
     : '';

@@ -15,6 +15,7 @@ import { featureFlagService } from './featureFlagService.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { evaluateContentSafety, isSafeFeedItem } from '../utils/contentSafety.js';
+import { isPostExpired } from '../utils/postLifecycle.js';
 import { storageService } from './storageService.js';
 import {
   resolveMediaUrl,
@@ -36,6 +37,7 @@ const {
   validateSparkFileSize,
   validateSparkMimeOrExtension,
   resolveCanonicalPostId,
+  getDailyUploadLimit,
 } = videoConfig;
 
 const VIDEO_CONFIG = {
@@ -48,11 +50,6 @@ const VIDEO_CONFIG = {
     SUPPORTED_FORMATS: [...ALLOWED_VIDEO_EXTENSIONS, 'flv', 'm4v', 'mpg', 'mpeg'],
     MIN_DURATION: MIN_DURATION_SEC,
     MAX_DURATION: MAX_DURATION_SEC,
-    DAILY_LIMIT_PER_USER: {
-      free: 15,
-      premium: 50,
-      creator: 100,
-    },
     COUNTER_SHARDS: 10,
   },
   STORAGE_PATHS: {
@@ -340,6 +337,13 @@ class UltimateVideoService {
     this.cache.invalidateVideo = (videoId) => {
       this.cache.invalidatePattern(`video_${videoId}_*`);
       this.cache.invalidatePattern(`*${videoId}*`);
+    };
+    // A direct Spark read caches the viewer's access decision. A block/mute/
+    // restrict must drop that viewer's entries immediately, not after the TTL.
+    this.cache.invalidateViewerCache = (viewerId) => {
+      if (!viewerId) return;
+      this.cache.invalidatePattern(`video_*_${viewerId}_*`);
+      this.cache.invalidatePattern(`video_*_${viewerId}`);
     };
     this.offlineQueue = new OfflineVideoQueue(this);
     this.realtimeUnsubscribes = new Map();
@@ -807,7 +811,7 @@ class UltimateVideoService {
     try {
       const { getFeedService } = await import('./feedService.js');
       getFeedService().clearUserCache(currentUser.uid);
-    } catch {
+    } catch (error) { logIgnored('src/services/videoService.js:810')(error);
       // Cache clear is best-effort
     }
     auditLogger.log('content.video_delete', {
@@ -829,7 +833,7 @@ class UltimateVideoService {
           ...postSnap.data(),
         };
       }
-    } catch {
+    } catch (error) { logIgnored('src/services/videoService.js:832')(error);
       // Fall through to migration map / legacy video doc
     }
 
@@ -848,7 +852,7 @@ class UltimateVideoService {
           };
         }
       }
-    } catch {
+    } catch (error) { logIgnored('src/services/videoService.js:851')(error);
       // Fall through to legacy video doc
     }
 
@@ -933,6 +937,7 @@ class UltimateVideoService {
    */
   async _checkSparkViewerGate(video, ownerId, viewerId) {
     if (!video || video.isDeleted) return { allowed: false, reason: 'deleted' };
+    if (isPostExpired(video)) return { allowed: false, reason: 'expired' };
     const isOwner = Boolean(viewerId && ownerId === viewerId);
     const normalizedVis = normalizeSparkVisibility(video.visibility || 'public');
     if (normalizedVis === 'private' && !isOwner) return { allowed: false, reason: 'private' };
@@ -947,7 +952,7 @@ class UltimateVideoService {
       ]);
       if (!outFollow || !inFollow) return { allowed: false, reason: 'friends' };
     }
-    if (normalizedVis === 'public' && video.authorIsPrivate === true && !isOwner) {
+    if (normalizedVis === 'public' && video.authorIsPrivate !== false && !isOwner) {
       const isFollowing = await this._checkFollowStatus(viewerId, ownerId);
       if (!isFollowing) return { allowed: false, reason: 'followers' };
     }
@@ -963,7 +968,8 @@ class UltimateVideoService {
     const cacheKey = `video_${videoId}_${currentUser?.uid || 'anonymous'}_${options.quality || ''}`;
     if (options.cacheFirst !== false) {
       const cached = this.cache.get(cacheKey);
-      if (cached) return { success: true, video: cached, cached: true };
+      if (cached && !isPostExpired(cached)) return { success: true, video: cached, cached: true };
+      if (cached) this.cache.delete(cacheKey);
     }
 
     const rawVideo = await this._resolvePostOrVideoDoc(videoId);
@@ -972,11 +978,25 @@ class UltimateVideoService {
     const ownerId = video.authorId || video.userId;
     const isOwner = Boolean(currentUser?.uid && ownerId === currentUser.uid);
 
+    // A direct Spark link is still a content surface: a blocked/blocked-by or
+    // muted author must not be readable by id.
+    if (!isOwner && currentUser?.uid && ownerId) {
+      let hidden;
+      try {
+        hidden = await this._getHiddenAuthors(currentUser.uid);
+      } catch {
+        return { success: false, error: 'Video not found' };
+      }
+      if (hidden?.has?.(ownerId)) return { success: false, error: 'Video not found' };
+    }
+
     const visibilityGate = await this._checkSparkViewerGate(video, ownerId, currentUser?.uid);
     if (!visibilityGate.allowed) {
       return {
         success: false,
-        error: visibilityGate.reason === 'deleted' ? 'Video not found' : 'Access denied',
+        error: (visibilityGate.reason === 'deleted' || visibilityGate.reason === 'expired')
+          ? 'Video not found'
+          : 'Access denied',
       };
     }
 
@@ -991,7 +1011,7 @@ class UltimateVideoService {
       await countersManager.applyAll({
         items: [video],
         collection: 'posts',
-        fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
+        fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
         scope: 'stats',
       }).catch(logIgnored('src/services/videoService.js:753'));
       video.likes = video.stats?.likes ?? video.likes ?? null;
@@ -1180,7 +1200,7 @@ class UltimateVideoService {
       await countersManager.applyAll({
         items: canonicalItems,
         collection: 'posts',
-        fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
+        fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
         scope: 'stats',
       }).catch(logIgnored('src/services/videoService.js:922'));
       canonicalItems.forEach((item) => {
@@ -1197,7 +1217,7 @@ class UltimateVideoService {
 
     return {
       success: true,
-      videos: merged.slice(0, pageLimit),
+      videos: merged.filter((video) => !isPostExpired(video)).slice(0, pageLimit),
       nextCursor: postSnap.docs.length ? postSnap.docs[postSnap.docs.length - 1] : null,
     };
   }
@@ -1379,12 +1399,15 @@ class UltimateVideoService {
           return tb - ta;
         });
 
-        const pageItems = combined.slice(0, pageLimit).filter((v) => v && (v.videoUrl || v.muxPlaybackId));
+        const pageItems = combined
+          .filter((v) => v && !isPostExpired(v))
+          .slice(0, pageLimit)
+          .filter((v) => v.videoUrl || v.muxPlaybackId);
         if (pageItems.length > 0) {
           await countersManager.applyAll({
             items: pageItems,
             collection: 'posts',
-            fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
+            fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
             scope: 'stats',
           }).catch(logIgnored('src/services/videoService.js:1086'));
           pageItems.forEach((item) => {
@@ -1515,12 +1538,12 @@ class UltimateVideoService {
       }
 
       const visibleItems = hiddenAuthors.size > 0
-        ? rawItems.filter((v) => !hiddenAuthors.has(v.authorId || v.userId || v.creatorId) && isSafeFeedItem(v))
-        : rawItems.filter((v) => isSafeFeedItem(v));
+        ? rawItems.filter((v) => !hiddenAuthors.has(v.authorId || v.userId || v.creatorId) && isSafeFeedItem(v) && !isPostExpired(v))
+        : rawItems.filter((v) => isSafeFeedItem(v) && !isPostExpired(v));
 
       const formattedList = visibleItems
         .map((item) => this._formatVideoItem(item))
-        .filter((v) => v && (v.videoUrl || v.muxPlaybackId) && isSafeFeedItem(v));
+        .filter((v) => v && (v.videoUrl || v.muxPlaybackId) && isSafeFeedItem(v) && !isPostExpired(v));
 
       // Overlay canonical sharded engagement counters BEFORE personalized ranking
       // so engagement quality and viral velocity rank on real stats.
@@ -1529,7 +1552,7 @@ class UltimateVideoService {
         await countersManager.applyAll({
           items: canonicalItems,
           collection: 'posts',
-          fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
+          fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
           scope: 'stats',
         }).catch(logIgnored('src/services/videoService.js:1210'));
         canonicalItems.forEach((item) => {
@@ -1688,6 +1711,15 @@ class UltimateVideoService {
     const video = this._formatVideoItem(raw);
     const ownerId = video.authorId || video.userId || null;
     const isOwner = Boolean(currentUser?.uid && ownerId === currentUser.uid);
+    if (!isOwner && currentUser?.uid && ownerId) {
+      let hidden;
+      try {
+        hidden = await this._getHiddenAuthors(currentUser.uid);
+      } catch {
+        return null;
+      }
+      if (hidden?.has?.(ownerId)) return null;
+    }
     const gate = await this._checkSparkViewerGate(video, ownerId, currentUser?.uid);
     if (!gate.allowed) return null;
     const isPublished = video._sourceCollection === 'posts'
@@ -1717,6 +1749,12 @@ class UltimateVideoService {
       if (res?.postId && res.postId !== videoId) {
         this.cache.invalidateVideo(res.postId);
       }
+      // The unlock debits the viewer's coins; the wallet's 15s balance cache
+      // must not keep rendering the pre-purchase total.
+      try {
+        const { getMonetizationService } = await import('./monetizationService.js');
+        getMonetizationService()?.invalidateBalanceCache?.();
+      } catch (error) { logIgnored('src/services/videoService.js:purchase-balance-cache')(error); }
       return res;
     });
   }
@@ -1999,7 +2037,7 @@ class UltimateVideoService {
               : []),
           ]));
           if (snaps.some((snap) => snap?.exists?.())) lookupIds.forEach((id) => likedIds.add(id));
-        } catch {
+        } catch (error) { logIgnored('src/services/videoService.js:2002')(error);
           // Denied/absent resolves to not liked.
         }
       }));
@@ -2039,42 +2077,59 @@ class UltimateVideoService {
         };
       });
 
-      // Server-side `toggleVideoSave` writes the saved row without a snapshot.
-      // Hydrate those rows from the canonical post/video so the list never
-      // renders a blank "Saved video" card.
-      const missing = rows.filter((row) => !row.title && !row.videoUrl && !row.thumbnail);
-      if (missing.length > 0) {
-        const ids = Array.from(new Set(missing.map((row) => row.canonicalPostId || row.id).filter(Boolean)));
-        const byId = new Map();
-        for (let i = 0; i < ids.length; i += IN_CHUNK) {
-          const chunk = ids.slice(i, i + IN_CHUNK);
-          const [postSnap, videoSnap] = await Promise.all([
-            getDocs(query(collection(this.firestore, 'posts'), where(documentId(), 'in', chunk), limit(chunk.length))).catch(() => null),
-            getDocs(query(collection(this.firestore, 'videos'), where(documentId(), 'in', chunk), limit(chunk.length))).catch(() => null),
-          ]);
-          postSnap?.forEach((d) => byId.set(d.id, { ...d.data(), _source: 'posts' }));
-          videoSnap?.forEach((d) => { if (!byId.has(d.id)) byId.set(d.id, { ...d.data(), _source: 'videos' }); });
+      // A saved row is a snapshot, not a grant of access. Re-resolve the live
+      // post/video so a Spark made private, followers-only, deleted, unpublished
+      // or moderated after it was saved disappears from Watch Later. Point reads
+      // (not a `documentId in` list) keep one private row from denying the whole
+      // page under the rules.
+      const hidden = await this._getHiddenAuthors(userId);
+      const revalidateRow = async (row) => {
+        const canonical = row.canonicalPostId || row.id;
+        const postSnap = await getDoc(doc(this.firestore, 'posts', canonical)).catch(() => null);
+        let source = postSnap?.exists?.()
+          ? { ...(postSnap.data() || {}), _sourceCollection: 'posts' }
+          : null;
+        if (!source) {
+          const videoSnap = await getDoc(doc(this.firestore, 'videos', canonical)).catch(() => null);
+          if (videoSnap?.exists?.()) {
+            source = { ...(videoSnap.data() || {}), _sourceCollection: 'videos' };
+          }
         }
-        rows.forEach((row) => {
-          if (row.title || row.videoUrl || row.thumbnail) return;
-          const source = byId.get(row.canonicalPostId) || byId.get(row.id);
-          if (!source) return;
-          const media = Array.isArray(source.media) ? source.media : [];
-          const videoMedia = media.find((m) => m.type === 'video') || media[0] || {};
-          row.title = source.title || source.content?.slice(0, 60) || '';
-          row.videoUrl = source.videoUrl || source.url || videoMedia.url || '';
-          row.thumbnail = source.thumbnail || source.thumbnailUrl || videoMedia.thumbnailUrl || videoMedia.preview || '';
-          row.creator = {
-            name: pickDisplayName([source.authorName]),
-            username: deriveHandle(source.authorUsername) || '',
-            avatar: getSafeAvatarUrl(source.authorPhoto, pickDisplayName([source.authorName]), source.authorId || source.userId),
-            id: source.authorId || source.userId || null,
-          };
-          row.authorId = source.authorId || source.userId || null;
-        });
-      }
+        if (!source || source.isDeleted === true) return null;
+        const ownerId = source.authorId || source.userId || row.authorId || row.creator?.id || null;
+        if (!ownerId) return null;
+        if (userId && ownerId !== userId && hidden.has(ownerId)) return null;
+        const gate = await this._checkSparkViewerGate(source, ownerId, userId);
+        if (!gate.allowed) return null;
+        const published = source._sourceCollection === 'posts'
+          ? (source.status === 'published' || source.status === 'live')
+          : (source.status === VIDEO_CONFIG.STATUS.READY || source.status === 'live');
+        if (!published && ownerId !== userId) return null;
 
-      return { items: rows, hasMore, nextCursor };
+        const media = Array.isArray(source.media) ? source.media : [];
+        const videoMedia = media.find((m) => m.type === 'video') || media[0] || {};
+        const creatorName = pickDisplayName([source.authorName]);
+        return {
+          ...row,
+          ...source,
+          id: row.id,
+          videoId: row.videoId,
+          canonicalPostId: row.canonicalPostId,
+          savedAt: row.savedAt,
+          title: source.title || source.content?.slice(0, 60) || row.title || '',
+          videoUrl: source.videoUrl || source.url || videoMedia.url || row.videoUrl || '',
+          thumbnail: source.thumbnail || source.thumbnailUrl || videoMedia.thumbnailUrl || videoMedia.preview || row.thumbnail || '',
+          creator: {
+            name: creatorName,
+            username: deriveHandle(source.authorUsername) || '',
+            avatar: getSafeAvatarUrl(source.authorPhoto, creatorName, ownerId),
+            id: ownerId,
+          },
+          authorId: ownerId,
+        };
+      };
+      const visibleRows = (await Promise.all(rows.map(revalidateRow))).filter(Boolean);
+      return { items: visibleRows, hasMore, nextCursor };
     } catch (err) {
       throw new Error(`Failed to load saved videos: ${err.message}`);
     }
@@ -2083,7 +2138,15 @@ class UltimateVideoService {
   async getWatchNext(videoId) {
     await this.ensureInitialized();
     const res = await this.fns.getVideoRecommendations({ videoId });
-    return res.data.recommendations || [];
+    const recommendations = Array.isArray(res.data.recommendations) ? res.data.recommendations : [];
+    const viewerId = this.auth?.currentUser?.uid || null;
+    if (!viewerId) return recommendations.filter((video) => !isPostExpired(video));
+    const hidden = await this._getHiddenAuthors(viewerId).catch(() => new Set());
+    return recommendations.filter((video) => {
+      const authorId = video.authorId || video.userId || video.creatorId;
+      if (isPostExpired(video)) return false;
+      return !authorId || authorId === viewerId || !hidden.has(authorId);
+    });
   }
 
   async _validateVideoFile(file, metadata, userId, videoType) {
@@ -2110,8 +2173,11 @@ class UltimateVideoService {
 
     const userRef = doc(this.firestore, 'users', userId);
     const userSnap = await getDoc(userRef);
-    const tier = userSnap.exists() ? (userSnap.data().subscription?.tier || 'free') : 'free';
-    const dailyLimit = VIDEO_CONFIG.UPLOAD.DAILY_LIMIT_PER_USER[tier] || 5;
+    // Read the canonical tier decision (mirrored `subscriptionTier` plus an
+    // active/grace period check). The old raw `subscription?.tier` read saw
+    // `free` for a paid account whose entitlement lived only in the mirror and
+    // blocked the upgrade's upload allowance on the client before the server saw it.
+    const dailyLimit = getDailyUploadLimit(userSnap.exists() ? userSnap.data() : {});
 
     const shardRefs = Array.from({ length: shards }, (_, i) =>
       doc(this.firestore, 'daily_upload_counters', `upload_${userId}_${today}_shard_${i}`));
@@ -2140,10 +2206,19 @@ class UltimateVideoService {
   }
 
   async _checkFollowStatus(followerId, followingId) {
-    if (!followerId) return false;
-    const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
-    const snap = await getDoc(followRef);
-    return snap.exists();
+    if (!followerId || !followingId) return false;
+    // Resolve through the graph spine: a legacy edge at an arbitrary document id
+    // is still a real follow, and the deterministic point read cannot see it.
+    try {
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const edge = await getSocialGraphService().getRelationship(followerId, followingId);
+      return Boolean(edge?.isFollowing);
+    } catch (err) {
+      logger.warn('[Video] follow status lookup failed; denying gated Spark', {
+        followerId, followingId, error: err?.message,
+      });
+      return false;
+    }
   }
 
   async _checkPayPerViewAccess(videoId, userId, canonicalPostId = null) {

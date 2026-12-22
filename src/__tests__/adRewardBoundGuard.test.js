@@ -59,7 +59,8 @@ describe('watchAd daily budget + reward unit', () => {
 
   test('the stored impression records the clamped duration', () => {
     const body = watchAdBody();
-    expect(body).toContain('watchDurationSeconds: Math.min(seconds, 120)');
+    expect(body).toContain('const verifiedWatchSeconds = Math.min(seconds, maxWatchSeconds);');
+    expect(body).toContain('watchDurationSeconds: verifiedWatchSeconds');
     expect(body).not.toMatch(/t\.set\(impRef,[\s\S]*watchDurationSeconds,\s*reward/);
   });
 

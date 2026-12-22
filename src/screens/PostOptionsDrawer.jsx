@@ -603,7 +603,9 @@ export default function PostOptionsDrawer({
       await callWithRetry(() => userService.blockUser(currentUser.uid, ownerId));
       if (!mountedRef.current) return;
       onPostRemoved?.(safePost.id, { authorId: ownerId, reason: 'block' });
-      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { authorId: ownerId, viewerId: currentUser.uid } }));
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', {
+        detail: { actorId: currentUser.uid, targetId: ownerId, authorId: ownerId, action: 'block' },
+      }));
       toast.success(`Blocked @${safePost.authorUsername || 'user'}`);
       debouncedAnalytics('post_option_click', { action: 'block', postId: safePost.id, targetId: ownerId });
       onClose();
@@ -618,7 +620,9 @@ export default function PostOptionsDrawer({
       await callWithRetry(() => userService.muteUser(currentUser.uid, ownerId));
       if (!mountedRef.current) return;
       onPostRemoved?.(safePost.id, { authorId: ownerId, reason: 'mute' });
-      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { authorId: ownerId, viewerId: currentUser.uid } }));
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', {
+        detail: { actorId: currentUser.uid, targetId: ownerId, authorId: ownerId, action: 'mute' },
+      }));
       toast.success(`Muted @${safePost.authorUsername || 'user'}`);
       debouncedAnalytics('post_option_click', { action: 'mute', postId: safePost.id, targetId: ownerId });
       onClose();

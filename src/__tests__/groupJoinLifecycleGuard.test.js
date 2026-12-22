@@ -44,8 +44,12 @@ describe('N621 · requestGroupJoin is the only way to ask to join', () => {
   });
 
   test('a blocked owner cannot be joined', () => {
-    expect(fn).toMatch(/collection\('blocks'\)\.doc\(`\$\{uid\}_\$\{ownerUid\}`\)/);
-    expect(fn).toMatch(/collection\('blocks'\)\.doc\(`\$\{ownerUid\}_\$\{uid\}`\)/);
+    expect(fn).toMatch(/isPairBlocked\(uid, ownerUid, tx\)/);
+    // The helper checks both directions with actor fields, so a legacy block at
+    // an arbitrary document id still denies the join.
+    const src = read('functions/messaging.js');
+    expect(src).toMatch(/collection\('blocks'\)\.where\('blockerId', '==', a\)\.where\('blockedId', '==', b\)/);
+    expect(src).toMatch(/collection\('blocks'\)\.where\('blockerId', '==', b\)\.where\('blockedId', '==', a\)/);
   });
 });
 

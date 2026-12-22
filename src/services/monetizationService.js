@@ -1,5 +1,7 @@
 // src/services/monetizationService.js
 
+import { logIgnored } from '../utils/logIgnored.js';
+import { countersManager } from '../utils/CountersManager.js';
 import { getFirestoreInstance, auth } from '../firebase/firebase.js';
 import { collection, doc, getDoc, getDocs, query, where, orderBy, limit as firestoreLimit, addDoc, serverTimestamp } from "firebase/firestore";
 import { getRemoteConfig, getValue, fetchAndActivate, setLogLevel } from 'firebase/remote-config';
@@ -82,7 +84,7 @@ function sanitizeCallableMetadata(raw) {
     } else if (typeof v === 'object') {
       try {
         out[k] = JSON.parse(JSON.stringify(v));
-      } catch {
+      } catch (error) { logIgnored('src/services/monetizationService.js:85')(error);
         // skip non-serializable nested values
       }
     }
@@ -645,7 +647,12 @@ class MonetizationService {
       this.getUserLevel(userId),
       this.getTransactionHistory(userId, 100).catch(() => ({ items: null })),
     ]);
-    return { balance, level: levelInfo, totalTransactions: Array.isArray(history?.items) ? history.items.length : null };
+    // A 100-row page is not a total. Only report a number when the history
+    // read reached the end; otherwise the count is unknown.
+    const totalTransactions = Array.isArray(history?.items)
+      ? (history.nextCursor ? null : history.items.length)
+      : null;
+    return { balance, level: levelInfo, totalTransactions };
   }
 
   // GENDER‑AWARE ROYAL POSITIONS (safe config access)
@@ -689,7 +696,14 @@ class MonetizationService {
         const userSnap = await getDoc(userRef);
         if (userSnap.exists()) {
           const raw = userSnap.data().followerCount;
-          followers = raw == null ? null : Number(raw);
+          // `followerCount` is a mirrored aggregate; the live value is the
+          // sharded counter. Reading the raw field ranks a stale number.
+          const live = await countersManager.get({
+            docPath: `users/${userId}`,
+            field: 'followerCount',
+            fallback: raw,
+          }).catch(() => raw);
+          followers = live == null ? null : Number(live);
         }
       } catch (e) {
         log.error('Failed to get user popularity:', e);

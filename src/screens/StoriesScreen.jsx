@@ -8,6 +8,7 @@
 //     keyboard arrows/space/escape, hold-to-pause, swipe-down close, nearby-only preloading
 //   - Safe creator delete confirmation modal, Highlights saver, and Archive memories manager
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -242,6 +243,7 @@ export default function StoriesScreen() {
   );
 
   const progressRafRef = useRef(null);
+  const lastProgressCommitRef = useRef(0);
   const storyAudioRef = useRef(null);
   const stageVideoRef = useRef(null);
   const viewedIdsRef = useRef(new Set());
@@ -279,7 +281,7 @@ export default function StoriesScreen() {
       if (Number.isFinite(saved) && saved > 0) {
         window.scrollTo({ top: saved, behavior: 'auto' });
       }
-    } catch {
+    } catch (error) { logIgnored('src/screens/StoriesScreen.jsx:282')(error);
       // Ignore storage errors
     }
   }, [storiesLoading]);
@@ -290,7 +292,7 @@ export default function StoriesScreen() {
     const writeScroll = () => {
       try {
         sessionStorage.setItem(GRID_SCROLL_KEY, String(window.scrollY || 0));
-      } catch {
+      } catch (error) { logIgnored('src/screens/StoriesScreen.jsx:293')(error);
         // Ignore storage quota errors
       }
     };
@@ -782,7 +784,7 @@ export default function StoriesScreen() {
         setActiveItemIndex(0);
         setStoryProgress(0);
         setIsPaused(false);
-      } catch {
+      } catch (error) { logIgnored('src/screens/StoriesScreen.jsx:785')(error);
         /* ignore deep-link user fetch failures */
       }
     })();
@@ -959,7 +961,7 @@ export default function StoriesScreen() {
     if (isSponsoredItem) {
       try {
         localStorage.setItem(`lastAdImpression_${user.uid}`, String(Date.now()));
-      } catch {
+      } catch (error) { logIgnored('src/screens/StoriesScreen.jsx:962')(error);
         /* ignore storage quota */
       }
       if (campaignId) {
@@ -1511,8 +1513,14 @@ export default function StoriesScreen() {
       lastTs = now;
       elapsedMs += delta;
       const pct = Math.min(100, (elapsedMs / durationMs) * 100);
-      setStoryProgress(pct);
+      // The progress bar only needs to move ~10 times a second. Writing state
+      // every animation frame re-rendered this entire screen at 60 fps (N1001).
+      if (pct >= 100 || now - lastProgressCommitRef.current >= 100) {
+        lastProgressCommitRef.current = now;
+        setStoryProgress(pct);
+      }
       if (pct >= 100) {
+        setStoryProgress(100);
         if (currentItem?.id && !isReadOnlySnapshot && !currentItem?.isSponsored && !String(currentItem.id).startsWith('camp_')) {
           getStoryService().reportStoryCompletion(currentItem.id).catch((e) => {
             __log.warn('[Vibes] completion not reported:', e?.message);
@@ -2471,7 +2479,13 @@ export default function StoriesScreen() {
                     videoRef={stageVideoRef}
                     hideChrome={isHoldingChromeHidden}
                     onVideoBuffering={setIsVideoBuffering}
-                    onVideoProgress={({ progressPercent }) => setStoryProgress(progressPercent)}
+                    onVideoProgress={({ progressPercent }) => {
+                      const now = performance.now();
+                      if (progressPercent >= 100 || now - lastProgressCommitRef.current >= 100) {
+                        lastProgressCommitRef.current = now;
+                        setStoryProgress(progressPercent);
+                      }
+                    }}
                     onVideoEnded={() => {
                       if (currentItem?.id && !isReadOnlySnapshot && !currentItem?.isSponsored && !String(currentItem.id).startsWith('camp_')) {
                         getStoryService().reportStoryCompletion(currentItem.id).catch((e) => {
@@ -3000,7 +3014,11 @@ export default function StoriesScreen() {
                       <div className="flex items-center gap-2 text-white">
                         <Users className="w-4 h-4 text-white/80" />
                         <span className="font-bold text-sm">
-                          {viewers.loading ? 'Vibe Insights' : `${viewers.items.length} ${viewers.items.length === 1 ? 'viewer' : 'viewers'}`}
+                          {viewers.loading
+                            ? 'Vibe Insights'
+                            : viewers.insights?.uniqueViewers != null
+                              ? `${viewers.insights.uniqueViewers} ${viewers.insights.uniqueViewers === 1 ? 'viewer' : 'viewers'}`
+                              : 'Vibe Insights'}
                         </span>
                       </div>
                       <button
@@ -3018,15 +3036,15 @@ export default function StoriesScreen() {
                       <div className="grid grid-cols-5 gap-1.5 px-3 py-3 border-b border-white/10 bg-white/[0.03]">
                         <div className="text-center">
                           <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Eye className="w-3 h-3" /> Views</p>
-                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.views ?? viewers.items.length}</p>
+                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.views ?? '—'}</p>
                         </div>
                         <div className="text-center">
                           <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Heart className="w-3 h-3" /> Reacts</p>
-                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.totalReactions ?? viewers.reactors.length}</p>
+                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.totalReactions ?? '—'}</p>
                         </div>
                         <div className="text-center">
                           <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><MessageCircle className="w-3 h-3" /> Replies</p>
-                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.replies ?? viewers.replies.length}</p>
+                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.replies ?? '—'}</p>
                         </div>
                         <div className="text-center">
                           <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Share2 className="w-3 h-3" /> Shares</p>
@@ -3034,7 +3052,7 @@ export default function StoriesScreen() {
                         </div>
                         <div className="text-center">
                           <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Coins className="w-3 h-3 text-amber-400" /> Coins</p>
-                          <p className="text-sm font-black text-amber-300 tabular-nums">{viewers.insights.giftCoins ?? 0}</p>
+                          <p className="text-sm font-black text-amber-300 tabular-nums">{viewers.insights.giftCoins ?? '—'}</p>
                         </div>
                       </div>
                     )}
@@ -3042,9 +3060,9 @@ export default function StoriesScreen() {
                     {/* Tabs */}
                     <div className="flex gap-1.5 px-4 pt-2.5 overflow-x-auto no-scrollbar">
                       {[
-                        { id: 'viewers', label: `Viewers (${viewers.items.length})` },
-                        { id: 'reactions', label: `Reactions (${viewers.reactors.length})` },
-                        { id: 'replies', label: `Replies (${viewers.replies.length})` },
+                        { id: 'viewers', label: `Viewers${viewers.insights?.uniqueViewers != null ? ` (${viewers.insights.uniqueViewers})` : ''}` },
+                        { id: 'reactions', label: `Reactions${viewers.insights?.totalReactions != null ? ` (${viewers.insights.totalReactions})` : ''}` },
+                        { id: 'replies', label: `Replies${viewers.insights?.replies != null ? ` (${viewers.insights.replies})` : ''}` },
                         { id: 'gifts', label: `Gifts (${viewers.gifts.length})` },
                       ].map((tab) => (
                         <button

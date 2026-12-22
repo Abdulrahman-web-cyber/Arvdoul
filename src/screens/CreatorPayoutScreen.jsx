@@ -1,5 +1,6 @@
 // src/screens/CreatorPayoutScreen.jsx
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -289,7 +290,7 @@ export default function CreatorPayoutScreen() {
           setOnboardingUrl(null);
           toast.success('Payout account connected');
         }
-      } catch {
+      } catch (error) { logIgnored('src/screens/CreatorPayoutScreen.jsx:292')(error);
         // Status stays as previously loaded; the reload will reconcile.
       }
     } catch (err) {

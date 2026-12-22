@@ -14,7 +14,7 @@ monetization, built on Firebase (Firestore, Auth, Functions, Hosting).
 ```bash
 npm install
 npm run dev          # http://localhost:3000 (binds 0.0.0.0)
-npm test             # 3500 unit/integration/a11y tests across 347 suites
+npm test             # 3903 unit/integration/a11y tests across 407 suites
 npm run test:coverage # same + enforced coverage floor (see jest.config.cjs)
 npm run lint         # ESLint (0 errors is the CI gate)
 npm run build        # production bundle (dist/)

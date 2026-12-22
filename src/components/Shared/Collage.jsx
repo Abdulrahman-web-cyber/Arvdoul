@@ -1,5 +1,6 @@
 // src/components/Shared/Collage.jsx
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
@@ -76,7 +77,7 @@ export default function Collage({
   useEffect(() => {
     return () => {
       ownedUrlsRef.current.forEach((url) => {
-        try { URL.revokeObjectURL(url); } catch { /* noop */ }
+        try { URL.revokeObjectURL(url); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:79')(error); /* noop */ }
       });
       ownedUrlsRef.current = [];
     };
@@ -125,7 +126,7 @@ export default function Collage({
     setSelectedImages((prev) => {
       const target = prev.find((i) => i.id === id);
       if (target?.url && ownedUrlsRef.current.includes(target.url)) {
-        try { URL.revokeObjectURL(target.url); } catch { /* noop */ }
+        try { URL.revokeObjectURL(target.url); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:128')(error); /* noop */ }
         ownedUrlsRef.current = ownedUrlsRef.current.filter((u) => u !== target.url);
       }
       return prev.filter((i) => i.id !== id);
@@ -186,7 +187,7 @@ export default function Collage({
           const loaded = await decodeUrl(localUrl, false);
           if (loaded) return loaded;
         } finally {
-          try { URL.revokeObjectURL(localUrl); } catch { /* noop */ }
+          try { URL.revokeObjectURL(localUrl); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:189')(error); /* noop */ }
         }
       }
 
@@ -216,10 +217,10 @@ export default function Collage({
                 const decoded = await decodeUrl(fallbackUrl, false);
                 if (decoded) return decoded;
               } finally {
-                try { URL.revokeObjectURL(fallbackUrl); } catch { /* noop */ }
+                try { URL.revokeObjectURL(fallbackUrl); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:219')(error); /* noop */ }
               }
             }
-          } catch {
+          } catch (error) { logIgnored('src/components/Shared/Collage.jsx:222')(error);
             /* try next candidate */
           }
         }
@@ -350,7 +351,7 @@ export default function Collage({
       if (saveDirectlyToPost && onSave) {
         onSave({ file, blob, url: exportUrl });
         setTimeout(() => {
-          try { URL.revokeObjectURL(exportUrl); } catch { /* noop */ }
+          try { URL.revokeObjectURL(exportUrl); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:353')(error); /* noop */ }
         }, 1500);
       } else {
         // Download to device
@@ -361,7 +362,7 @@ export default function Collage({
         a.click();
         a.remove();
         setTimeout(() => {
-          try { URL.revokeObjectURL(exportUrl); } catch { /* noop */ }
+          try { URL.revokeObjectURL(exportUrl); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:364')(error); /* noop */ }
         }, 4000);
       }
     } catch (err) {

@@ -160,7 +160,7 @@ function writePersistedMenuGroups(uid, groupIds) {
   try {
     if (typeof window === "undefined" || !window.localStorage) return;
     window.localStorage.setItem(getMenuGroupsStorageKey(uid), JSON.stringify(groupIds));
-  } catch {
+  } catch (error) { logIgnored('src/screens/Menu/MenuScreen.jsx:163')(error);
     // Ignore storage quota or private-mode restrictions
   }
 }

@@ -14,6 +14,7 @@ const COMMENTS_CONFIG = {
   REACTION_ARRAY_CAP: 200,
 };
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import {
   LOCAL_COMMENTS_PREFIX,
@@ -322,6 +323,7 @@ class UltimateCommentService {
         this._processMentions(extracted.mentions, {
           commentId,
           postId,
+          targetType: options.targetType || 'post',
           userId,
           userName: options.userName,
           content: content.substring(0, 100)
@@ -370,7 +372,7 @@ class UltimateCommentService {
               targetType: options.targetType || 'post',
             },
           }));
-        } catch { /* ignore */ }
+        } catch (error) { logIgnored('src/services/commentService.js:373')(error); /* ignore */ }
       }
 
       auditLogger.log('content.comment', { userId, meta: { commentId, postId, parentId: options.parentId || null } });
@@ -623,18 +625,26 @@ class UltimateCommentService {
       // the 200-doc cap against a 30-doc page size and always said "no more",
       // leaving every root comment past the cap unreadable).
       let fallbackHasMore = false;
+      let fallbackCursorMissing = false;
+      let fallbackPageLastId = null;
       if (usedFallback) {
         comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         if (afterId) {
           const cursorIndex = comments.findIndex((c) => c.id === afterId);
           if (cursorIndex !== -1) {
             comments.splice(0, cursorIndex + 1);
+          } else {
+            // The cursor is older than the bounded fallback window. Replaying
+            // page 1 under an advanced cursor would duplicate it forever.
+            comments.length = 0;
+            fallbackCursorMissing = true;
           }
         }
         if (comments.length > pageSize) {
           comments.length = pageSize;
           fallbackHasMore = true;
         }
+        fallbackPageLastId = comments[comments.length - 1]?.id || null;
       }
 
       // A pinned comment is often older than page 1, and `rankComments` can
@@ -673,10 +683,12 @@ class UltimateCommentService {
         };
       }
 
-      await Promise.all([
-        this._overlayReactionCounts(comments),
-        this._hydrateViewerState(comments, viewerId),
-      ]);
+      // Overlay first: viewer hydration decides whether a like/dislike doc is
+      // worth reading from the counts, and the seeded `likes` field is 0 until
+      // the sharded overlay lands. Running them together let the hydration read
+      // a fabricated 0 and render an already-liked comment as unliked.
+      await this._overlayReactionCounts(comments);
+      await this._hydrateViewerState(comments, viewerId);
 
       let processedComments = comments;
       if (options.nested === true && (options.parentId === null || options.parentId === undefined || options.parentId === 'all')) {
@@ -687,10 +699,16 @@ class UltimateCommentService {
         processedComments = this._sortComments(processedComments, options.sortBy);
       }
 
-      const hasMore = usedFallback ? fallbackHasMore : snapshot.size === pageSize;
-      const nextCursor = hasMore
-        ? (snapshot.docs?.length ? snapshot.docs[snapshot.docs.length - 1].id : (comments[comments.length - 1]?.id || null))
-        : null;
+      const hasMore = usedFallback ? (fallbackCursorMissing ? false : fallbackHasMore) : snapshot.size === pageSize;
+      // In fallback mode `snapshot.docs` is the raw 200-doc window, not the
+      // sorted/sliced page. Anchoring on its last doc pointed at a row that may
+      // be filtered out of `comments`, so the next request could not find the
+      // cursor and re-served page 1. Anchor on the last row actually served.
+      const nextCursor = usedFallback
+        ? (hasMore ? fallbackPageLastId : null)
+        : (hasMore
+            ? (snapshot.docs?.length ? snapshot.docs[snapshot.docs.length - 1].id : (comments[comments.length - 1]?.id || null))
+            : null);
 
       if (!firestoreQueryError && processedComments.length > 0) {
         this.cache.set(cacheKey, {
@@ -735,7 +753,11 @@ class UltimateCommentService {
       if (options.cacheFirst !== false) {
         const cached = this.cache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < COMMENTS_CONFIG.CACHE_EXPIRY) {
-          return { success: true, comment: cached.comment, cached: true };
+          if (cached.comment?.isDeleted === true || cached.comment?.isHidden === true) {
+            this.cache.delete(cacheKey);
+          } else {
+            return { success: true, comment: cached.comment, cached: true };
+          }
         }
       }
 
@@ -747,12 +769,23 @@ class UltimateCommentService {
       }
 
       const commentData = commentSnap.data();
+      if (commentData.isDeleted === true || commentData.isHidden === true) {
+        return { success: false, error: 'Comment not found', commentId };
+      }
       const comment = {
         id: commentSnap.id,
         ...commentData,
         createdAt: commentData.createdAt?.toDate?.() || (commentData.createdAt ? new Date(commentData.createdAt) : new Date()),
         updatedAt: commentData.updatedAt?.toDate?.() || (commentData.updatedAt ? new Date(commentData.updatedAt) : new Date())
       };
+      // A direct comment read is a content surface: a blocked/muted author's
+      // comment must not be retrievable by id.
+      if (viewerId && comment.userId && comment.userId !== viewerId) {
+        const hidden = await this._getHiddenAuthors(viewerId);
+        if (hidden.has(comment.userId)) {
+          return { success: false, error: 'Comment not found', commentId };
+        }
+      }
       await this._overlayReactionCounts([comment]);
       await this._hydrateViewerState([comment], viewerId);
 
@@ -886,7 +919,7 @@ class UltimateCommentService {
             window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
               detail: { type: 'comment_deleted', postId, commentId },
             }));
-          } catch { /* ignore */ }
+          } catch (error) { logIgnored('src/services/commentService.js:889')(error); /* ignore */ }
         }
       }
 
@@ -1215,7 +1248,7 @@ class UltimateCommentService {
           window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
             detail: { type: 'pinned_comment', postId: targetId, pinnedCommentId: pinned ? commentId : null },
           }));
-        } catch { /* ignore */ }
+        } catch (error) { logIgnored('src/services/commentService.js:1218')(error); /* ignore */ }
       }
       return { success: true, targetId, commentId, pinned };
     } catch (error) {
@@ -1277,6 +1310,7 @@ class UltimateCommentService {
           replyAuthorId: userId,
           replyAuthorName: resolveActorName([options.userName], userId),
           postId: parentComment.comment.postId,
+          targetType: parentComment.comment.targetType || 'post',
           content: content.substring(0, 100)
         }).catch((e) => logger.warn('Reply notification failed', { parentCommentId, error: e?.message }));
       }
@@ -1436,7 +1470,7 @@ class UltimateCommentService {
     this.realtimeSubscriptions.set(subscriptionId, {
       unsubscribe: () => {
         isDisposed = true;
-        try { activeUnsub(); } catch { /* ignore */ }
+        try { activeUnsub(); } catch (error) { logIgnored('src/services/commentService.js:1439')(error); /* ignore */ }
       },
       postId,
       createdAt: Date.now(),
@@ -1573,7 +1607,7 @@ class UltimateCommentService {
         const activateSimpleSubscription = () => {
           if (fallbackActivated || isDisposed) return false;
           fallbackActivated = true;
-          try { activeUnsub(); } catch { /* ignore */ }
+          try { activeUnsub(); } catch (error) { logIgnored('src/services/commentService.js:1576')(error); /* ignore */ }
           const simpleQ = this.firestoreMethods.query(
             commentsRef,
             this.firestoreMethods.where('postId', '==', postId),
@@ -1591,7 +1625,7 @@ class UltimateCommentService {
           if (!fallbackActivated && !isDisposed) {
             try {
               if (activateSimpleSubscription()) return;
-            } catch { /* fall through to error callback */ }
+            } catch (error) { logIgnored('src/services/commentService.js:1594')(error); /* fall through to error callback */ }
           }
           emitSubscriptionError(error);
         });
@@ -1599,7 +1633,7 @@ class UltimateCommentService {
         this.realtimeSubscriptions.set(subscriptionId, {
           unsubscribe: () => {
             isDisposed = true;
-            try { activeUnsub(); } catch { /* ignore */ }
+            try { activeUnsub(); } catch (error) { logIgnored('src/services/commentService.js:1602')(error); /* ignore */ }
           },
           postId,
           createdAt: Date.now(),
@@ -2034,6 +2068,13 @@ class UltimateCommentService {
     return { allowed: true, count: hits.length, waitTime: 0 };
   }
 
+  _commentNotificationUrl(targetType, targetId) {
+    if (!targetId) return null;
+    if (targetType === 'story') return `/stories?vibeId=${encodeURIComponent(targetId)}`;
+    if (targetType === 'video' || targetType === 'legacy_video') return `/sparks/${encodeURIComponent(targetId)}`;
+    return `/post/${encodeURIComponent(targetId)}`;
+  }
+
   async _processMentions(mentions, context) {
     if (!Array.isArray(mentions) || !mentions.length) return;
 
@@ -2051,7 +2092,7 @@ class UltimateCommentService {
       const senderLabel = pickDisplayName([context.userName], {
         fallback: `user ${String(context.userId || '').slice(0, 6)}`,
       });
-      const actionUrl = context.postId ? `/post/${context.postId}` : null;
+      const actionUrl = this._commentNotificationUrl(context.targetType || 'post', context.postId);
       const snippet = String(context.content || '').slice(0, 120);
 
       for (const recipient of resolvedUsers) {
@@ -2113,7 +2154,7 @@ class UltimateCommentService {
     try {
       const { getNotificationsService } = await import('./notificationsService.js');
       const notifications = getNotificationsService();
-      const actionUrl = context.postId ? `/post/${context.postId}` : null;
+      const actionUrl = this._commentNotificationUrl(context.targetType || 'post', context.postId);
       await notifications.sendNotification({
         type: 'reply',
         recipientId: context.replyToId,
@@ -2347,6 +2388,19 @@ class UltimateCommentService {
   clearCache() {
     this.cache.clear();
     logger.info('Comment service cache cleared');
+  }
+
+  /** Drop one viewer's cached threads/single comments after a graph mutation. */
+  invalidateViewerCache(viewerId) {
+    if (!viewerId) {
+      this.clearCache();
+      return;
+    }
+    for (const key of [...this.cache.keys()]) {
+      if (key.includes(`_${viewerId}_`) || key.endsWith(`_${viewerId}`)) {
+        this.cache.delete(key);
+      }
+    }
   }
 
   destroy() {

@@ -25,6 +25,7 @@
 // a destination is trustworthy. It has no metadata backend and never invents
 // titles, summaries, images or counts.
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from 'framer-motion';
@@ -160,7 +161,7 @@ const safeLog = (level, ...args) => {
   try {
     const fn = __log && __log[level];
     if (typeof fn === 'function') fn.apply(__log, args);
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/LinkCard.jsx:163')(error);
     /* a failing logger must never prevent rendering or interaction */
   }
 };
@@ -466,7 +467,7 @@ const prefersDark = () => {
 const isSupportedCss = (property, value) => {
   try {
     if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') return CSS.supports(property, value);
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/LinkCard.jsx:469')(error);
     /* fall through to the structural check */
   }
   return !/[;{}<>]/.test(value);
@@ -560,7 +561,7 @@ const legacyCopy = (text) => {
   try {
     document.body.removeChild(area);
     if (previous && typeof previous.focus === 'function') previous.focus();
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/LinkCard.jsx:563')(error);
     /* cleanup only */
   }
   return ok;
@@ -573,7 +574,7 @@ const copyText = async (text) => {
       await navigator.clipboard.writeText(text);
       return 'copied';
     }
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/LinkCard.jsx:576')(error);
     /* permission denied or insecure context: try the legacy path below */
   }
   return legacyCopy(text) ? 'copied' : 'failed';

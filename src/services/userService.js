@@ -152,6 +152,11 @@ class ProfessionalUserService {
       import('./feedService.js')
         .then(({ getFeedService }) => getFeedService?.().invalidateViewerFeed?.(userId))
         .catch(logIgnored('src/services/userService.js:117'));
+      // A direct Spark read caches the viewer's access decision; a block/mute
+      // must drop it or the cached player bypasses the graph for the TTL.
+      import('./videoService.js')
+        .then(({ getVideoService }) => getVideoService?.().cache?.invalidateViewerCache?.(userId))
+        .catch(logIgnored('src/services/userService.js:videoViewerCache'));
       // Story/Vibe feeds cache the hidden-author-filtered group list under a
       // viewer-scoped key. A block/mute must drop it in the same turn, or the
       // muted author's Vibes stay on screen for the cache TTL.
@@ -162,6 +167,28 @@ class ProfessionalUserService {
       // so a graph mutation must drop them in the same turn.
       removeWarmCommunities(userId);
       removeWarmEvents(userId);
+      // Comment threads and single-comment reads cache the hidden-author
+      // decision under a viewer key; a block/mute must drop them too.
+      import('./commentService.js')
+        .then(({ getCommentService }) => getCommentService?.().invalidateViewerCache?.(userId))
+        .catch(logIgnored('src/services/userService.js:commentViewerCache'));
+      // The ad feed is viewer-scoped and block-filtered server-side, but the
+      // client caches the response for 60s. Drop it so a new block cannot keep
+      // serving that advertiser's creative from cache.
+      import('./advertisingService.js')
+        .then(({ advertisingService }) => advertisingService?.clearFeedAdsCache?.())
+        .catch(logIgnored('src/services/userService.js:adFeedCache'));
+      // The inbox caches its hidden-sender set for 60s; a new block/mute must
+      // hide already-delivered rows immediately, not after the TTL.
+      import('./notificationsService.js')
+        .then(({ getNotificationsService }) => getNotificationsService?.()._invalidateUserCache?.(userId))
+        .catch(logIgnored('src/services/userService.js:notificationsHiddenSenders'));
+      // The messaging inbox caches its conversation list separately; a block
+      // must drop it in the same turn or the direct thread stays visible until
+      // its TTL expires.
+      import('./messagesService.js')
+        .then(({ getMessagingService }) => getMessagingService?.()._invalidateUserConversationsCache?.(userId))
+        .catch(logIgnored('src/services/userService.js:messagingConversationCache'));
     }
     if (!skipFeedInvalidation || options?.invalidateSearch) {
       // Search caches fused result pages, profile_info details, and warm results.
@@ -247,7 +274,7 @@ class ProfessionalUserService {
         this._recordedActiveDays.add(key);
         return true;
       }
-    } catch { /* storage restricted */ }
+    } catch (error) { logIgnored('src/services/userService.js:250')(error); /* storage restricted */ }
     return false;
   }
 
@@ -260,7 +287,7 @@ class ProfessionalUserService {
         localStorage.setItem(`arvdoul_daily_login_${userId}`, todayStr);
         localStorage.setItem(`arvdoul_daily_login_verified_${userId}`, todayStr);
       }
-    } catch { /* storage restricted */ }
+    } catch (error) { logIgnored('src/services/userService.js:263')(error); /* storage restricted */ }
   }
 
   _clearRecordedActiveDay(userId, todayStr) {
@@ -278,7 +305,7 @@ class ProfessionalUserService {
           localStorage.removeItem(`arvdoul_daily_login_verified_${userId}`);
         }
       }
-    } catch { /* storage restricted */ }
+    } catch (error) { logIgnored('src/services/userService.js:281')(error); /* storage restricted */ }
   }
 
   _recordActiveDayOnce(userId, todayStr) {
@@ -333,7 +360,7 @@ class ProfessionalUserService {
           this._dailyFollowerSnapshotDone.add(memKey);
           return;
         }
-      } catch { /* storage restricted */ }
+      } catch (error) { logIgnored('src/services/userService.js:336')(error); /* storage restricted */ }
 
       const { doc, getDoc, setDoc, serverTimestamp } = await import('firebase/firestore');
       const snapRef = doc(this.firestore, 'user_daily_stats', memKey);
@@ -342,7 +369,7 @@ class ProfessionalUserService {
         this._dailyFollowerSnapshotDone.add(memKey);
         try {
           if (typeof localStorage !== 'undefined') localStorage.setItem(`arvdoul_follower_snap_${userId}`, today);
-        } catch { /* storage restricted */ }
+        } catch (error) { logIgnored('src/services/userService.js:345')(error); /* storage restricted */ }
         return; // already recorded today
       }
       const followerCount = await countersManager.get({ docPath: `users/${userId}`, field: 'followerCount', fallback: 0 });
@@ -356,7 +383,7 @@ class ProfessionalUserService {
       this._dailyFollowerSnapshotDone.add(memKey);
       try {
         if (typeof localStorage !== 'undefined') localStorage.setItem(`arvdoul_follower_snap_${userId}`, today);
-      } catch { /* storage restricted */ }
+      } catch (error) { logIgnored('src/services/userService.js:359')(error); /* storage restricted */ }
     } catch (e) {
       logger.debug('Follower snapshot skipped', { error: e.message, userId });
     }
@@ -695,6 +722,7 @@ class ProfessionalUserService {
       import('../firebase/firebase.js'),
     ]);
     let snap = null;
+    let readFailed = null;
     let resolvedUserId = userId;
 
     // Handle @username or username passed instead of uid
@@ -790,7 +818,18 @@ class ProfessionalUserService {
         }
       }
     } catch (fetchErr) {
-      logger.warn('getDoc for user profile timed out or failed, using local/synthesized profile', { userId, error: fetchErr?.message });
+      readFailed = fetchErr;
+      logger.warn('getDoc for user profile timed out or failed', { userId, error: fetchErr?.message });
+    }
+
+    // A failed read is not an absent profile. Callers that create a profile on
+    // a null result (sign-in recovery) must opt into the strict mode so a
+    // transient network failure cannot be mistaken for "new user".
+    if (!snap && readFailed && options.throwOnReadError) {
+      const error = new Error('Could not load this profile. Please retry.');
+      error.code = 'profile/read-failed';
+      error.cause = readFailed;
+      throw error;
     }
 
     if (!snap || !snap.exists()) {
@@ -886,7 +925,7 @@ class ProfessionalUserService {
         ? full.name
         : (isSelfUser && authUser?.displayName)
           ? authUser.displayName
-          : (full.email ? full.email.split('@')[0] : `user ${String(targetUid).slice(0, 6)}`);
+          : (isSelfUser && full.email ? full.email.split('@')[0] : `user ${String(targetUid).slice(0, 6)}`);
 
     // Never synthesize a `user_<uid>` handle: `profileReadModel.isPlaceholderHandle`
     // rejects it, so a caller that bypasses the projection would render a fake
@@ -895,7 +934,7 @@ class ProfessionalUserService {
       ? full.username
       : (isSelfUser && authUser?.email?.split('@')[0])
         ? authUser.email.split('@')[0]
-        : (full.email ? full.email.split('@')[0] : (full.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '') || ''));
+        : (isSelfUser && full.email ? full.email.split('@')[0] : (full.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '') || ''));
 
     full.photoURL = this.getAvatarUrl(targetUid, full.displayName || full.username, full.photoURL);
 
@@ -957,7 +996,9 @@ class ProfessionalUserService {
       viewAs: isOwner ? viewAs : null
     });
 
-    const projectedProfile = projectProfileForViewer(full, capabilities, { isOwner });
+    // Use the *simulated* owner flag, not the real viewer: an owner previewing
+    // "view as public" must see the same masked projection a stranger sees.
+    const projectedProfile = projectProfileForViewer(full, capabilities, { isOwner: capabilities.isOwner === true });
     // Cache only uid-addressed reads. The key includes requester + perspective,
     // so an owner projection can never be reused for a different viewer.
     if (String(userId) === String(resolvedUserId)) {
@@ -1045,12 +1086,11 @@ class ProfessionalUserService {
   async areFriends(userIdA, userIdB) {
     if (!userIdA || !userIdB || userIdA === userIdB) return false;
     await this._ensureInitialized();
-    const { doc, getDoc } = await import('firebase/firestore');
-    const [a, b] = await Promise.all([
-      getDoc(doc(this.firestore, 'follows', `${userIdA}_${userIdB}`)),
-      getDoc(doc(this.firestore, 'follows', `${userIdB}_${userIdA}`)),
-    ]);
-    return a.exists() && b.exists();
+    // Resolve both directions through the graph spine: a legacy follow row at
+    // an arbitrary document id is still a real edge, and a deterministic
+    // point read would report the pair as strangers.
+    const edge = await socialGraphService.getRelationship(userIdA, userIdB);
+    return Boolean(edge?.isMutualFriend || (edge?.isFollowing && edge?.isFollower));
   }
 
   async _areMutualFriends(userA, userB) {
@@ -1063,6 +1103,10 @@ class ProfessionalUserService {
 
     let username;
     let usernameProvided = false;
+    // Passing a `username` is normal on creation. Renaming an *existing*
+    // profile requires the explicit flag, so a retried pending-profile
+    // recovery cannot replace the handle the user already chose.
+    const allowExistingRename = profileData.allowUsernameChange === true;
     if (profileData.username && profileData.username.trim()) {
       username = profileData.username.toLowerCase().trim();
       usernameProvided = true;
@@ -1193,11 +1237,11 @@ class ProfessionalUserService {
     }
 
     const userDoc = doc(this.firestore, 'users', userId);
-    const usernameDoc = doc(this.firestore, 'usernames', username);
     const privateDoc = doc(this.firestore, PRIVATE_PROFILE_COLLECTION, userId);
     const presenceDoc = doc(this.firestore, 'user_presence', userId);
     const profileInfoDoc = doc(this.firestore, 'users', userId, 'profile_info', 'details');
     const creatorInfoDoc = doc(this.firestore, 'users', userId, 'profile_info', 'creator');
+    let resolvedUsername = username;
 
     const runCreateTransaction = async () => {
       // Split the payload after each claim sync: PII (email, phone, verification
@@ -1220,46 +1264,60 @@ class ProfessionalUserService {
 
       await runTransaction(this.firestore, async (transaction) => {
         // Execute ALL reads first before any writes
-        const existingUsername = await transaction.get(usernameDoc);
         const existingUser = await transaction.get(userDoc);
         const existingPrivate = await transaction.get(privateDoc);
         const existingPresence = await transaction.get(presenceDoc);
 
         const rawOldUsername = existingUser.exists() ? String(existingUser.data()?.username || '').toLowerCase().trim() : '';
-        const oldUsernameDoc = (rawOldUsername && rawOldUsername !== username && /^[a-z0-9._]+$/.test(rawOldUsername))
+        // A profile-creation retry must never rename an existing account. The
+        // generated `username` is only a fallback for a brand-new profile; an
+        // existing user keeps their handle unless the caller explicitly asked
+        // to change it (`usernameProvided`).
+        const effectiveUsername = (existingUser.exists() && !usernameProvided)
+          ? (rawOldUsername || username)
+          : username;
+        resolvedUsername = effectiveUsername;
+        const effectiveUsernameDoc = doc(this.firestore, 'usernames', effectiveUsername);
+        const existingUsername = await transaction.get(effectiveUsernameDoc);
+        const oldUsernameDoc = (rawOldUsername && rawOldUsername !== effectiveUsername && /^[a-z0-9._]+$/.test(rawOldUsername))
           ? doc(this.firestore, 'usernames', rawOldUsername)
           : null;
         const existingOldUsernameSnap = oldUsernameDoc ? await transaction.get(oldUsernameDoc) : null;
 
         if (existingUsername.exists() && existingUsername.data()?.userId !== userId) {
-          throw new Error(`Username "${username}" is already taken. Please choose another one.`);
+          throw new Error(`Username "${effectiveUsername}" is already taken. Please choose another one.`);
         }
 
         // Execute writes only after all reads have completed
         if (existingUser.exists()) {
-          const isComplete = profileData.isProfileComplete !== undefined ? !!profileData.isProfileComplete : true;
+          const existingData = existingUser.data() || {};
+          // Completion is monotonic through `createUserProfile`: a retry with a
+          // stale `isProfileComplete: false` must not send a finished user back
+          // to onboarding.
+          const isComplete = Boolean(existingData.isProfileComplete) || profileData.isProfileComplete === true;
           const userUpdate = {
             updatedAt: serverTimestamp(),
             isProfileComplete: isComplete,
           };
-          if (isComplete) {
+          if (isComplete && !existingData.profileCompletedAt) {
             userUpdate.profileCompletedAt = serverTimestamp();
           }
           if (publicFields.displayName !== undefined && publicFields.displayName) {
             userUpdate.displayName = publicFields.displayName;
             userUpdate.displayNameLower = String(publicFields.displayName).toLowerCase();
           }
-          if (publicFields.firstName !== undefined) userUpdate.firstName = publicFields.firstName;
-          if (publicFields.lastName !== undefined) userUpdate.lastName = publicFields.lastName;
-          if (publicFields.username !== undefined && publicFields.username) {
-            userUpdate.username = publicFields.username;
-            userUpdate.usernameLower = String(publicFields.username).toLowerCase();
+          // Keep an existing handle on a retry; fill it only when the account
+          // has none yet or the caller explicitly requested a change.
+          if (allowExistingRename || !existingData.username) {
+            userUpdate.username = effectiveUsername;
+            userUpdate.usernameLower = String(effectiveUsername).toLowerCase();
           }
           if (publicFields.photoURL !== undefined && publicFields.photoURL) userUpdate.photoURL = publicFields.photoURL;
           const mergedForTokens = {
-            ...(existingUser.data() || {}),
+            ...existingData,
             ...publicFields,
             ...identityFields,
+            username: effectiveUsername,
           };
           userUpdate.searchTokens = buildUserSearchTokens(mergedForTokens, {
             includeIdentity: ['everyone', 'public'].includes(String(mergedForTokens.privacy?.profileInfo || 'EVERYONE').toLowerCase()),
@@ -1270,7 +1328,11 @@ class ProfessionalUserService {
           }
           transaction.update(userDoc, userUpdate);
         } else {
-          transaction.set(userDoc, publicFields);
+          transaction.set(userDoc, {
+            ...publicFields,
+            username: effectiveUsername,
+            usernameLower: String(effectiveUsername).toLowerCase(),
+          });
         }
         if (Object.keys(identityFields).length > 0) {
           transaction.set(profileInfoDoc, { ...identityFields, updatedAt: serverTimestamp() }, { merge: true });
@@ -1303,15 +1365,15 @@ class ProfessionalUserService {
         }
 
         if (existingUsername.exists()) {
-          transaction.update(usernameDoc, {
+          transaction.update(effectiveUsernameDoc, {
             userId,
-            username,
+            username: effectiveUsername,
             updatedAt: serverTimestamp()
           });
         } else {
-          transaction.set(usernameDoc, {
+          transaction.set(effectiveUsernameDoc, {
             userId,
-            username,
+            username: effectiveUsername,
             createdAt: serverTimestamp()
           });
         }
@@ -1372,7 +1434,11 @@ class ProfessionalUserService {
       logger.warn('Profile store sync after create failed', { userId, error: e?.message });
     }
 
-    return { success: true, profile, username };
+      return {
+        success: true,
+        profile: { ...profile, username: resolvedUsername, usernameLower: String(resolvedUsername).toLowerCase() },
+        username: resolvedUsername,
+      };
   }
 
   async updateUserProfile(userId, updates) {
@@ -1921,7 +1987,7 @@ class ProfessionalUserService {
             targetIsPrivate = warm.isPrivate;
             usedCachedPrivacy = true;
           }
-        } catch {
+        } catch (error) { logIgnored('src/services/userService.js:1957')(error);
           // Warm cache unavailable; fall through to Firestore lookup
         }
       }
@@ -1947,10 +2013,12 @@ class ProfessionalUserService {
     }
 
     const submitPrivateFollowRequest = async () => {
-      const [followSnap, existing] = await Promise.all([
+      const [followSnap, existing, targetSnap] = await Promise.all([
         getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)).catch(() => null),
         getDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`)).catch(() => null),
+        getDoc(doc(this.firestore, 'users', followingId)).catch(() => null),
       ]);
+      if (!targetSnap?.exists()) throw new Error('User not found');
       if (followSnap?.exists() || await this._hasFollowEdge(followerId, followingId)) {
         return { success: true, alreadyFollowing: true };
       }
@@ -2031,7 +2099,7 @@ class ProfessionalUserService {
             senderId: followerId,
             title: 'New follow request',
             message: `${resolveActorName([requester?.displayName, requester?.username], followerId)} requested to follow you`,
-            actionUrl: '/notifications?tab=network',
+            actionUrl: '/notifications?tab=network&networkTab=follow_requests',
             metadata: { fromUserId: followerId, requestId: `${followerId}_${followingId}`, requestNonce: Date.now() },
             priority: 'normal',
           });
@@ -2112,7 +2180,11 @@ class ProfessionalUserService {
         // The block gate ran in `_assertNotBlocked` via the spine's actor-scoped
         // read; a point read of an absent block edge here would be denied by the
         // `resource.data` rule and abort the follow (N033).
-        const snap = await transaction.get(followRef);
+        const [snap, targetSnap] = await Promise.all([
+          transaction.get(followRef),
+          transaction.get(doc(this.firestore, 'users', followingId)),
+        ]);
+        if (!targetSnap.exists()) throw new Error('User not found');
         if (snap.exists()) return { success: true, alreadyFollowing: true };
         transaction.set(followRef, { followerId, followingId, createdAt: serverTimestamp() });
         // Sharded follower/following counters - no hot user-doc increments.
@@ -2295,12 +2367,7 @@ class ProfessionalUserService {
     if (!userId) return new Set();
     try {
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      const graph = getSocialGraphService();
-      const [blocked, blockedBy] = await Promise.all([
-        graph.listEdges(userId, 'blocked', { limit: 500 }),
-        graph.listEdges(userId, 'blocked_by', { limit: 500 }),
-      ]);
-      return new Set([...(blocked.ids || []), ...(blockedBy.ids || [])]);
+      return await getSocialGraphService().getBlockedPairIds(userId);
     } catch (err) {
       // If safety edges cannot be resolved, an actionable request inbox could
       // expose or approve a request across a block. Withhold the inbox instead.
@@ -2342,7 +2409,7 @@ class ProfessionalUserService {
       let hydrated = new Map();
       if (fromIds.length > 0) {
         try {
-          const hydratedList = await socialGraphService.hydrateProfiles(fromIds, { viewerId: userId, withPresence: false });
+          const hydratedList = await socialGraphService.hydrateProfiles(fromIds, { viewerId: userId, withPresence: false, withCounts: true });
           hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
         } catch (e) {
           logger.warn('Follow request profile hydration failed', { userId, error: e?.message });
@@ -2689,7 +2756,7 @@ class ProfessionalUserService {
               // object dropped isFollower.
               result.requestStatus = 'pending';
             }
-          } catch { /* no request edge for this pair */ }
+          } catch (error) { logIgnored('src/services/userService.js:2725')(error); /* no request edge for this pair */ }
         }
         this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
         return result;
@@ -3056,14 +3123,19 @@ class ProfessionalUserService {
       // Read both directions before the first transaction write. A creator
       // follow may already exist when the reciprocal friend request is
       // accepted; only create missing edges and increment only their counters.
+      // Legacy edges can live at arbitrary ids, so resolve them too: a
+      // deterministic-id-only check would create a second edge and increment
+      // the follower counter twice for one logical follow.
       const f1 = doc(this.firestore, 'follows', `${req.fromUserId}_${req.toUserId}`);
       const f2 = doc(this.firestore, 'follows', `${req.toUserId}_${req.fromUserId}`);
-      const [f1Snap, f2Snap] = await Promise.all([
+      const [f1Snap, f2Snap, legacyForward, legacyReverse] = await Promise.all([
         transaction.get(f1),
         transaction.get(f2),
+        this._findFollowEdge(req.fromUserId, req.toUserId),
+        this._findFollowEdge(req.toUserId, req.fromUserId),
       ]);
-      const createForward = !f1Snap.exists();
-      const createReverse = !f2Snap.exists();
+      const createForward = !f1Snap.exists() && !legacyForward;
+      const createReverse = !f2Snap.exists() && !legacyReverse;
 
       transaction.update(requestRef, { status: 'accepted', updatedAt: serverTimestamp() });
       if (createForward) {
@@ -3212,7 +3284,7 @@ class ProfessionalUserService {
       let hydrated = new Map();
       if (otherIds.length > 0) {
         try {
-          const hydratedList = await socialGraphService.hydrateProfiles(otherIds, { viewerId: userId, withPresence: false });
+          const hydratedList = await socialGraphService.hydrateProfiles(otherIds, { viewerId: userId, withPresence: false, withCounts: true });
           hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
         } catch (e) {
           logger.warn('Friend request profile hydration failed', { userId, error: e?.message });
@@ -3417,12 +3489,8 @@ class ProfessionalUserService {
    */
   async getBlockedUserIds(userId) {
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const graph = getSocialGraphService();
-    const [blocked, blockedBy] = await Promise.all([
-      graph.listEdges(userId, 'blocked', { limit: 500 }),
-      graph.listEdges(userId, 'blocked_by', { limit: 500 }),
-    ]);
-    return { success: true, ids: [...new Set([...(blocked.ids || []), ...(blockedBy.ids || [])])] };
+    const ids = await getSocialGraphService().getBlockedPairIds(userId);
+    return { success: true, ids: [...ids] };
   }
 
   async muteUser(muterId, mutedId) {
@@ -3589,7 +3657,7 @@ class ProfessionalUserService {
 
     const data = await callFunction(FUNCTIONS.DELETE_USER_DATA, { userId });
     const status = data?.status || 'success';
-    const completed = data?.success !== false && status !== 'partial_with_offload';
+    const completed = data?.success !== false && status === 'completely_deleted';
 
     // Only a completed cascade may sign the user out. A partial offload means
     // the account (and its auth record) still exists — signing out and
@@ -3649,7 +3717,10 @@ class ProfessionalUserService {
       const viewerId = options.userId ||
         (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) || null;
       if (viewerId) {
-        const hidden = await this._blockedPairIds(viewerId);
+        // The fallback must hide muted authors too, not only blocked pairs; the
+        // primary search path already applies the full hidden set.
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const hidden = await getSocialGraphService().getHiddenAuthorIds(viewerId);
         if (hidden.size) users = users.filter((u) => !hidden.has(u.id));
       }
       // Hydrate avatars

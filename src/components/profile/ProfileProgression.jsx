@@ -28,6 +28,7 @@
  * @component
  */
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { memo, useMemo, useId, useInsertionEffect } from "react";
 import { useNavigate } from 'react-router-dom';
 import { Crown, Flame, ChevronRight, Award, Sparkles } from "lucide-react";
@@ -349,7 +350,7 @@ const formatNumber = (n) => {
   if (numberFormatter) {
     try {
       return numberFormatter.format(n);
-    } catch {
+    } catch (error) { logIgnored('src/components/profile/ProfileProgression.jsx:352')(error);
       /* fall through */
     }
   }

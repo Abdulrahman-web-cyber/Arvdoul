@@ -154,7 +154,7 @@ Deno.serve(async (req: Request) => {
     const { supabase } = createServiceSupabaseClient();
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
     const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
-    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
 
     // ==================================================================
     // EVENTS
@@ -252,8 +252,12 @@ Deno.serve(async (req: Request) => {
 
         const stats = (event.stats && typeof event.stats === 'object') ? { ...(event.stats as Record<string, number>) } : {};
         const capacity = Number(event.capacity) || 0;
-        const currentRegistered = Math.max(0, Number(stats.attendeeCount) || 0);
-        const currentWaitlist = Math.max(0, Number(stats.waitlistCount) || 0);
+        // Count the real attendee map: a drifted stats.attendeeCount would
+        // oversell a full event.
+        const currentRegistered = Object.values(attendees)
+          .filter((a) => ['registered', 'checked_in'].includes(String(a?.status || ''))).length;
+        const currentWaitlist = Object.values(attendees)
+          .filter((a) => String(a?.status || '') === 'waitlisted').length;
         const nextStatus = capacity > 0 && currentRegistered >= capacity ? 'waitlisted' : 'registered';
 
         attendees[caller.uid] = {
@@ -662,8 +666,8 @@ Deno.serve(async (req: Request) => {
           ? { ...(community.members as Record<string, Record<string, unknown>>) }
           : {};
         if (!members[targetUserId]) return;
-        if (members[targetUserId]?.role === 'owner' && targetUserId === caller.uid) {
-          throw new GatewayHttpError(409, 'functions/failed-precondition', 'Transfer ownership or delete the community before leaving.');
+        if (members[targetUserId]?.role === 'owner') {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'The owner cannot be removed. Transfer ownership or delete the community.');
         }
         delete members[targetUserId];
         const stats = (community.stats && typeof community.stats === 'object') ? { ...(community.stats as Record<string, number>) } : {};
@@ -693,6 +697,9 @@ Deno.serve(async (req: Request) => {
         const pending = (community.pendingRequests && typeof community.pendingRequests === 'object')
           ? { ...(community.pendingRequests as Record<string, Record<string, unknown>>) }
           : {};
+        if (rpc === 'approveJoinRequest' && !pending[requesterId]) {
+          throw new GatewayHttpError(404, 'functions/not-found', 'No pending request from that user.');
+        }
         delete pending[requesterId];
         const members = (community.members && typeof community.members === 'object')
           ? { ...(community.members as Record<string, Record<string, unknown>>) }

@@ -74,6 +74,12 @@ class CommunityService {
       avatar: data?.avatar,
       cover: data?.cover,
       privacy: data?.privacy,
+      tags: Array.isArray(data?.tags) ? data.tags : [],
+      // The wizard's moderation choices and settings must reach the callable;
+      // dropping them here made every community start with approval/slow mode
+      // off and no tags regardless of what the creator selected.
+      settings: data?.settings && typeof data.settings === 'object' ? data.settings : undefined,
+      moderation: data?.moderation && typeof data.moderation === 'object' ? data.moderation : undefined,
       joinApproval: data?.settings?.joinApproval ?? data?.joinApproval,
       inviteOnly: data?.settings?.inviteOnly ?? data?.inviteOnly,
       discoveryEnabled: data?.settings?.discoveryEnabled ?? data?.discoveryEnabled,
@@ -240,6 +246,7 @@ class CommunityService {
     // same search instead of restarting it.
     const lowerQuery = searchQuery ? String(searchQuery).toLowerCase() : '';
     const maxPages = lowerQuery ? COMMUNITIES_SEARCH_MAX_PAGES : 1;
+    const hiddenAuthors = viewerId ? await this._getHiddenAuthors(viewerId) : new Set();
     const communities = [];
     let lastScanned = null;
     let exhausted = false;
@@ -252,6 +259,8 @@ class CommunityService {
       if (!docs.length) { exhausted = true; break; }
       for (const docSnap of docs) {
         const data = docSnap.data();
+        const ownerId = data.createdBy || data.ownerId;
+        if (ownerId && ownerId !== viewerId && hiddenAuthors.has(ownerId)) continue;
         if (lowerQuery) {
           const name = String(data.name || '').toLowerCase();
           const description = String(data.description || '').toLowerCase();
@@ -487,6 +496,23 @@ class CommunityService {
     return result?.post;
   }
 
+  async getPendingCommunityPosts(communityId) {
+    await this.initialize();
+    const result = await callFunction(FUNCTIONS.GET_PENDING_COMMUNITY_POSTS, { communityId });
+    return Array.isArray(result?.posts) ? result.posts : [];
+  }
+
+  async moderateCommunityPost(communityId, postId, action, userId = null) {
+    await this.initialize();
+    const result = await callFunction(FUNCTIONS.MODERATE_COMMUNITY_POST, {
+      communityId,
+      postId,
+      action,
+    });
+    this._invalidateCommunity(communityId, userId);
+    return result;
+  }
+
   /**
    * Authors whose community posts must not surface for the viewer: blocked,
    * blocked-by and muted. Delegates to the graph spine (bounded, fails open).
@@ -569,18 +595,34 @@ class CommunityService {
   async getCommunityStats(communityId) {
     await this.initialize();
     
-    const community = await this.getCommunity(communityId);
+    // The warm snapshot intentionally omits the member map (it is compacted
+    // before write), so counting `members` off a cached copy reports 0 active
+    // members. Stats need the authoritative document.
+    const community = await this.getCommunity(communityId, { forceRefresh: true });
     if (!community) throw new Error('Community not found');
 
     const postsQuery = query(
       collection(this.db, 'posts'),
       where('communityId', '==', communityId),
+      // The list rule proves a community feed only with this visibility; a
+      // query that omits it can return a public post and is denied wholesale.
+      where('visibility', '==', 'community'),
       where('isDeleted', '==', false),
       where('status', '==', 'published'),
       orderBy('createdAt', 'desc'),
       limit(7)
     );
     const postsSnapshot = await getDocs(postsQuery);
+    // `stats.*` on a post are seeded and mirrored later; the live values are
+    // the sharded counters. Summing the raw fields reported 0 engagement for
+    // posts that had real likes/comments until the mirror job ran.
+    const recentPosts = postsSnapshot.docs.map((postDoc) => ({ id: postDoc.id, ...postDoc.data() }));
+    await countersManager.applyAll({
+      items: recentPosts,
+      collection: 'posts',
+      fields: ['likes', 'comments', 'shares'],
+      scope: 'stats',
+    });
 
     // Weighted engagement over the recent posts. A post whose `stats` block was
     // never written contributes an UNKNOWN count, so the whole weighted total
@@ -593,8 +635,8 @@ class CommunityService {
       return n * weight;
     };
     let totalEngagement = 0;
-    postsSnapshot.docs.forEach(doc => {
-      const stats = doc.data().stats || {};
+    recentPosts.forEach((post) => {
+      const stats = post.stats || {};
       totalEngagement += addWeighted(stats.likes, 1)
         + addWeighted(stats.comments, 2)
         + addWeighted(stats.shares, 3);
@@ -628,9 +670,10 @@ class CommunityService {
     );
 
     const snapshot = await getDocs(q);
+    const hidden = await this._getHiddenAuthors(userId);
     return snapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
-      .filter(c => !c.members?.[userId])
+      .filter(c => !c.members?.[userId] && !hidden.has(c.createdBy || c.ownerId))
       .slice(0, limitNum);
   }
 
@@ -692,16 +735,39 @@ class CommunityService {
     if (!communityId || !channelId) return () => {};
     const messagesRef = collection(this.db, 'communities', communityId, 'channels', channelId, 'messages');
     const liveQuery = query(messagesRef, orderBy('createdAt', 'desc'), limit(pageSize));
+    let generation = 0;
     return onSnapshot(
       liveQuery,
-      (snap) => {
+      async (snap) => {
+        const gen = ++generation;
         // Deleted documents are forwarded as markers so the consumer can drop
         // a bubble that was already rendered (a filter here would hide the
-        // removal signal and leave the moderated message on screen).
-        const messages = snap.docs
+        // removal signal and leave the moderated message on screen). Hidden
+        // authors are filtered here too: the history callable applies the same
+        // set, and a realtime update must not re-introduce a blocked/muted
+        // author's message.
+        const rawMessages = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .reverse();
-        onChange?.(messages);
+        let hidden = new Set();
+        try {
+          const viewerId = typeof window !== 'undefined'
+            ? window._arvdoul_auth?.currentUser?.uid || null
+            : null;
+          if (viewerId) {
+            const { getSocialGraphService } = await import('./socialGraphService.js');
+            hidden = await getSocialGraphService().getHiddenAuthorIds(viewerId);
+          }
+        } catch (error) {
+          logger.warn('Channel subscription hidden-author lookup failed; withholding update', {
+            communityId,
+            channelId,
+            error: error?.message,
+          });
+          return;
+        }
+        if (gen !== generation) return;
+        onChange?.(rawMessages.filter((m) => !m.senderId || !hidden.has(m.senderId)));
       },
       (error) => {
         logger.warn('Channel message subscription failed', { communityId, channelId, error: error?.message });
@@ -736,9 +802,20 @@ class CommunityService {
         communityMuted: Boolean(entry.muted),
         mutedChannels: Array.isArray(entry.mutedChannels) ? entry.mutedChannels : [],
       };
-    } catch {
-      return { communityMuted: false, mutedChannels: [] };
+    } catch (err) {
+      // A failed read must not look like "no mutes": toggling from that default
+      // would overwrite the channel-level mute list with an empty array.
+      logger.warn('[Community] mute state read failed', { userId, communityId, error: err?.message });
+      throw err;
     }
+  }
+
+  async getPendingJoinRequests(communityId, { limit: pageSize = 100 } = {}) {
+    await this.initialize();
+    if (!communityId) return [];
+    const ref = collection(this.db, 'communities', communityId, 'join_requests');
+    const snap = await getDocs(query(ref, orderBy('requestedAt', 'desc'), limit(pageSize)));
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
 
   async toggleMuteCommunity(userId, communityId, muted) {
@@ -790,13 +867,12 @@ class CommunityService {
   }
 
   subscribeToPendingRequests(communityId, callback) {
-    const unsubscribe = onSnapshot(doc(this.db, 'communities', communityId), (docSnap) => {
-      if (docSnap.exists()) {
-        const requests = docSnap.data().pendingRequests || {};
-        callback(Object.entries(requests).map(([id, data]) => ({ id, ...data })));
-      }
-    }, (err) => logger.warn('[communityService] subscription error', err));
-    return unsubscribe;
+    const ref = collection(this.db, 'communities', communityId, 'join_requests');
+    return onSnapshot(
+      query(ref, orderBy('requestedAt', 'desc'), limit(100)),
+      (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (err) => logger.warn('[communityService] join request subscription error', err)
+    );
   }
 }
 

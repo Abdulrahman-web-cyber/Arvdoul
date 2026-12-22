@@ -21,7 +21,10 @@ describe('startup payload discipline', () => {
     expect(hls).not.toMatch(/^import Hls from 'hls\.js'/m);
     expect(hls).toContain("import('hls.js')");
 
+    // The chat emoji UI is the in-house drawer (no `emoji-picker-react`
+    // bundle); the heavy dependency must not come back to the startup path.
     const input = read('src/components/messaging/MessageInput.jsx');
-    expect(input).toContain("lazy(() => import('emoji-picker-react'))");
+    expect(input).toContain("import EmojiDrawer from './EmojiDrawer'");
+    expect(input).not.toContain('emoji-picker-react');
   });
 });

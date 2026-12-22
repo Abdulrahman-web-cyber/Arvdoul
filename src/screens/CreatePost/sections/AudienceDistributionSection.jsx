@@ -10,19 +10,6 @@ import { LocationPanel } from '../ComposerPanels.jsx';
 import { LazyImage } from '../../../components/Shared/LazyImage.jsx';
 import { normalizeHandle } from '../../../utils/entityParser.js';
 
-const CATEGORIES = [
-  'general',
-  'tech',
-  'creator_economy',
-  'music',
-  'film_video',
-  'business',
-  'education',
-  'lifestyle',
-  'sports',
-  'news',
-];
-
 export default function AudienceDistributionSection() {
   const { user } = useAuth();
   const { state, dispatch } = useCreatePostState();
@@ -152,7 +139,6 @@ export default function AudienceDistributionSection() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {[
-          { key: 'allowDiscovery', label: 'Eligible for Explore & For You feeds' },
           { key: 'allowReposts', label: 'Allow reposts & quote posts' },
           { key: 'allowRemixes', label: 'Allow audio/video remixes & stitches' },
           { key: 'allowDownloads', label: 'Allow media downloads' },
@@ -178,29 +164,6 @@ export default function AudienceDistributionSection() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label
-            htmlFor="dist-category"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
-          >
-            Topic / Category
-          </label>
-          <select
-            id="dist-category"
-            value={dist.category || 'general'}
-            onChange={(e) =>
-              dispatch({ type: 'SET_DISTRIBUTION_SETTINGS', payload: { category: e.target.value } })
-            }
-            className={INPUT_CLASS}
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())}
-              </option>
-            ))}
-          </select>
-        </div>
-
         <div className="relative">
           <label
             htmlFor="dist-mention-input"

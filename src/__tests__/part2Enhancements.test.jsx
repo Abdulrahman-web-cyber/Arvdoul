@@ -1,5 +1,4 @@
 // src/__tests__/part2Enhancements.test.jsx
-import React from 'react';
 import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react';
 import EmojiDrawer from '../components/messaging/EmojiDrawer.jsx';

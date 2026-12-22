@@ -151,6 +151,13 @@ describe('Saved posts are hydrated in bounded batches', () => {
     expect(firestore).toMatch(/documentId\(\)/);
     expect(firestore).toMatch(/where\(documentId\(\)/);
   });
+
+  test('saved and liked rows are revalidated against the live post, not trusted as a snapshot', () => {
+    expect(firestore).toMatch(/async _revalidateViewerListPosts\(/);
+    expect(firestore).toMatch(/_canViewerReadPost\(merged, viewerId(?:, edges\.get\([^)]*\))?\)/);
+    expect(firestore).toMatch(/getSavedPosts[\s\S]*?_revalidateViewerListPosts\(result\.posts/);
+    expect(firestore).toMatch(/getLikedPosts[\s\S]*?_revalidateViewerListPosts\(result\.posts/);
+  });
 });
 
 describe('Notification taps carry a destination', () => {

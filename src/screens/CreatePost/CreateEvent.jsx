@@ -1,5 +1,5 @@
 // src/screens/CreatePost/CreateEvent.jsx
-import React, { useEffect, useCallback, useState, useRef, useMemo, lazy, Suspense } from 'react';
+import React, { useEffect, useCallback, useState, useRef, useMemo, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { Calendar, CheckCircle2, Eye, EyeOff, Globe, MapPin, Save, Upload, Video, X } from 'lucide-react';
@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getAuthService } from '../../services/authService';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
+import { lazyWithRetry } from '../../utils/lazyWithRetry.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from './createPostConstants.js';
 import { useLocationSearch } from './useLocationSearch.js';
 import {
@@ -23,7 +24,7 @@ import {
   replaceFileExtension,
 } from '../../utils/imageUploadUtils.js';
 
-const DateTimePicker = lazy(() => import('react-datepicker'));
+const DateTimePicker = lazyWithRetry(() => import('react-datepicker'), 'EventDateTimePicker');
 
 const MAX_NAME_LENGTH = 200;
 const MAX_LOCATION_LENGTH = 200;

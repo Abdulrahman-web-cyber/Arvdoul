@@ -1014,3 +1014,167 @@ Blocked, Unresolved.
 
 - **Stories/Vibes**: expiry cleanup, per-viewer `viewers/{uid}` claim, view shard transaction, fan-out hidden-author filter and pull-model merge were already correct. The dead client `cleanupExpiredStories` copy is superseded by the scheduled `functions/stories.js` job.
 - **Editors**: ImageEditor exports real blobs (`canvas.toBlob`) and VideoEditor persists project state; local `blob:` media remains session-scoped by design and is documented as such, not presented as durable.
+
+---
+
+## Batch 11 — comprehensive platform audit phase 1 (N960–N1015)
+
+Full evidence, scope and deployment unknowns: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`.
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N960 | Payments / ledger | Critical | Fixed | PPV, marketplace and boost returned 500 | invalid ledger `entry_type` values | use allowed `coin_spend` / `marketplace_purchase` | `platformAuditPhase1` |
+| N961 | Payments / idempotency | High | Fixed | coin-purchase replay cache never worked | `provider = stripe_rpc` rejected by schema | use `stripe` | `platformAuditPhase1` |
+| N962 | Ads / analytics | Critical | Fixed | internal ad impressions were never recorded | selected non-existent `moderation_status` | select real columns | `platformAuditPhase1` |
+| N963 | Payments / webhook | Critical | Fixed | arbitrary `metadata.coins` could be credited | no package/amount validation | known package + USD + exact price | `platformAuditPhase1` |
+| N964 | Ads / refunds | High | Fixed | repeat disputes could mint ad balance | refunded spend stayed spendable | decrement `total_spent_minor` | `platformAuditPhase1` |
+| N965 | Monetization / boost | High | Fixed | replayed idempotency key gave a free boost | value gated on `ledgerId` | gate on `applied` | `platformAuditPhase1` |
+| N966 | Creator tax | High | Fixed | creator could self-certify tax status | client value trusted | accept declaration only | `platformAuditPhase1` |
+| N967 | Ads / accounts | High | Fixed | funded ad accounts were auto-verified; suspended accounts could fund | function inserted `verified` and ignored status | insert `unverified`, reject non-active | `platformAuditPhase1` |
+| N968 | Ads / review | High | Fixed | unreviewed creative could be activated after edit | status fallback bypassed review | require `reviewStatus === approved` | `platformAuditPhase1` |
+| N969 | Creator economy | Critical | Fixed | creator cash can exceed purchase funding | coin face value used | credit allocation-backed `ledger.valueMinor` | `financialAndScaleHardening` |
+| N970 | Creator economy | Critical | Partly fixed | same purchased lot can be spent twice | gateway spend did not consume allocations | gateway decrements mirrored Firestore allocations; legacy→SQL direction still open | `financialAndScaleHardening` |
+| N971 | Payments / disputes | Critical | Fixed | gateway chargebacks could not claw back coins/cash | no payment order or provider id | gateway writes `payment_orders` and reverses by payment id | `financialIntegrityHardening` |
+| N972 | Payments / disputes | High | Fixed | gateway refunds/disputes had no clawback | webhook lacked reversal handling | `charge.refunded` / disputes call reversal RPC | `financialIntegrityHardening` |
+| N973 | Payments / disputes | High | Fixed | Firestore reversal skipped every uid-scoped action | dispute has no customer/metadata | resolve uid from payment order/allocation by PI | `financialIntegrityHardening` |
+| N974 | Payments / idempotency | High | Fixed | second deposit could abort on PI unique index | two unique keys, one conflict target | pre-check + `unique_violation` returns applied=false | `financialAndScaleHardening` |
+| N975 | Payments / rate limit | High | Fixed | money throttle disappeared on RPC error | helper failed open | fail closed by default | `financialAndScaleHardening` |
+| N976 | Ads / billing | High | Fixed | concurrent delivery could under-bill or desync ledger/revenue | absolute read-modify-write | atomic `arvdoul_charge_ad_delivery` (balance, event, ledger, revenue) | `financialAndScaleHardening` |
+| N977 | Revenue accounting | Medium | Fixed | coin sales absent from revenue totals | no revenue entry | `coin_sale` row written with real economics | `financialIntegrityHardening` |
+| N978 | Subscriptions | Medium | Fixed | credit-covered renewal could stay inactive | status patch inside amount branch | patch status outside grant branch | `financialIntegrityHardening` |
+| N979 | Revenue accounting | Medium | Fixed | proration cash was not booked | revenue write inside grantable block | book every paid invoice outside grant branch | `financialIntegrityHardening` |
+| N980 | Subscriptions | Medium | Fixed | first month could repeat on retry | client-derived key | server-derived `sub_first_` key | `financialIntegrityHardening` |
+| N981 | Payouts | Medium | Fixed | gateway creator earnings could stay pending forever | no Supabase release job | `creatorEarningsRelease` promoted in outbox worker | `financialAndScaleHardening` |
+| N982 | Payouts | Medium | Fixed | two payout rails | payouts vs transfers | both use `stripe.transfers.create` | `functionsContract` |
+| N983 | Payouts | Medium | Fixed | same coins had different cash value | two redemption rates | one allocation-backed economics helper | `financialIntegrityHardening` |
+| N984 | Reconciliation | Medium | Fixed | reconciliation saw one backend only | gateway skipped legacy totals | project every applied ledger move to Firestore totals | `financialIntegrityHardening` |
+| N985 | Privacy / rules | Critical | Fixed | profile bio/creator limits could be bypassed | user subcollection catch-all OR'd over specific rule | exclude `profile_info` | `firestoreRulesCompile` emulator |
+| N986 | Comments / rules | High | Fixed | any user could mint comment reaction totals | unbounded `reactionCounts` update | delta-bound + array caps | `firestoreRulesCompile` emulator |
+| N987 | Account deletion | Critical | Fixed | deleted user could sign in and recreate profile | auth deletion was opt-in | delete auth by default; honest pending status | `accountDeletionTruthGuard` |
+| N988 | Account deletion | High | Fixed | deleted account media remained | no purge/queue call | storage page + Supabase media queue | `accountDeletionTruthGuard` |
+| N989 | Stories / rules | High | Fixed | story list exposed non-public Vibes | list rule weaker than get | list applies active/privacy/block checks | `runtimeFixesEndToEnd` |
+| N990 | Notifications | High | Fixed | forged mention notifications delivered | source not verified | verify stored message and mentions | `runtimeFixesEndToEnd` |
+| N991 | App Check | High | Unresolved | bot/abuse control is inert | no site key; partial callable coverage | ship key + gate every callable | none yet |
+| N992 | Link preview | High | Fixed | DNS rebinding could reach internal IPs | validate-then-refetch | pin validated DNS address across redirects | `callableAuthGate` |
+| N993 | Storage | Medium | Fixed | temp uploads persisted | no sweeper | `purgeTempStorage` every six hours | `retentionSweep` |
+| N994 | RTDB / typing | Medium | Unresolved | removed member can read/inject typing | auth-only rule | participant check | none yet |
+| N995 | Messaging / dedupe | Medium | Fixed | dedupe row could be overwritten | update checked new sender only | stored sender + owner-scoped read | `messageDedupeGuard` |
+| N996 | Functions / secrets | Medium | Fixed | secret compare was not constant-time | `!==` | constant-time helpers; no service-role fallback | `securityServices` |
+| N997 | Performance / feed | Critical | Partly fixed | author badges cost 20 shard reads each | counts hydrated though not rendered | `withCounts:false` for author standing; extend to inbox/chat | `platformAuditPhase1` |
+| N998 | Performance / feed | Critical | Partly fixed | cold feed issues many point reads | 10 shards × 7 fields per post | overlay only the served page; shard batching remains | `financialAndScaleHardening` |
+| N999 | Performance / inbox | High | Unresolved | every snapshot runs one unread query per conversation | per-conversation shard reads | cache by activity / server row count | none yet |
+| N1000 | Performance / Vibes | High | Fixed | multiple cold Vibes audience scans | cache key included page size | viewer-scoped warm public page + viewer-only peer cache | `financialAndScaleHardening` |
+| N1001 | Performance / Vibes UI | High | Fixed | playback re-renders whole screen at ~60 fps | progress committed on every animation frame | 10 Hz progress throttle + completion commit | `platformAuditPhase1` |
+| N1002 | Performance / PostCard | High | Fixed | lists outside Home did per-card reads | only Home/Detail render PostCard | Home passes batched viewer/follow state | `financialAndScaleHardening` |
+| N1003 | Performance / feed | Medium | Fixed | counters overlaid on discarded candidates | overlay ran before ranking/diversity | overlay the final served page | `financialAndScaleHardening` |
+| N1004 | Performance / chat | Medium | Fixed | constant reaction polling multiplied reads | per-message fallback | indexed collection-group query only | `performanceAndCachingFixes` |
+| N1005 | Performance / profile | Medium | Fixed | cache hit re-resolved relationship per post | legacy author privacy missing | one edge per distinct author | `performanceAndCachingFixes` |
+| N1006 | Reliability / retention | Medium | Fixed | retention sweeps never matched | writers omitted `expireAt` | stamp field | `retentionSweep` |
+| N1007 | Reliability / cleanup | Medium | Fixed | rate-limit shards orphaned forever | parent-only delete | delete shards with parent | `retentionSweep` |
+| N1008 | Build / performance | High | Partly fixed | ineffective dynamic imports and large vendors | mixed static/dynamic imports | all ineffective imports made static; vendor split remains P3 | `financialAndScaleHardening` |
+| N1009 | Payments / architecture | High | Fixed | possible double credit across webhooks | two receivers/stores | gateway marker + legacy skip | `financialIntegrityHardening` |
+| N1010 | Payments / provider | High | Verify-on-provider | renewals may stop silently | payload shape depends on endpoint API version | check Stripe dashboard | none yet |
+| N1011 | Ads / billing | High | Fixed | ad spend and prepaid balance diverge | rewarded `watchAd` incremented campaign spend from client watch duration without debiting the prepaid account | `recordAdDeliveryEvent` is the only billing writer; `watchAd` logs the view only | `financialAndScaleHardening` |
+| N1012 | Server / rate limit | Medium | Fixed | in-memory rate windows grow | per-process maps | prune + evict to 5,000 cap | `platformAuditPhase1` |
+| N1013 | Supabase / rate limit | Medium | Fixed | throttling disappeared on DB fault | fail-open helper | fail closed by default | `financialAndScaleHardening` |
+| N1014 | Reliability / push | Medium | Unresolved | queue retention needs live observation | new expire field not yet deployed | observe after deploy | `retentionSweep` |
+| N1015 | Coverage | Low | Partly fixed | money/messaging code thinly covered | low test depth | added finance/scale guards; deeper tests remain | `financialAndScaleHardening` |
+| N1016 | Creator economy / ledger | High | Fixed | gateway webhook replay reset `remainingCoins` | allocation seeded on every replay | seed only when ledger reports `applied` | `financialIntegrityHardening` |
+| N1017 | Payouts | High | Fixed | Supabase pending earnings had no release path | depended on Firebase scheduler | `creatorEarningsRelease` runs in outbox worker | `financialAndScaleHardening` |
+| N1018 | Account deletion | High | Fixed | sent messages survived account deletion | sender messages not swept | page `collectionGroup('messages')` by sender + media queue | `accountDeletionTruthGuard` |
+| N1019 | Account deletion | Medium | Fixed | participant-scoped chat media was never queued | collector ignored message path | deletion collector extracts message media paths | `accountDeletionTruthGuard` |
+| N1020 | Performance / profiles | Medium | Fixed | profile hydration paid follower shard reads | counts defaulted on | counts opt-in for people lists | `platformAuditPhase1` |
+| N1021 | Performance / Vibes UI | Medium | Fixed | story screen re-rendered at frame rate | progress in React state | 10 Hz throttled progress | `platformAuditPhase1` |
+| N1022 | Performance / chat | Medium | Fixed | reaction fallback multiplied polling reads | per-message fallback | indexed collection-group query only | `performanceAndCachingFixes` |
+| N1023 | Performance / profiles | Medium | Fixed | cached post visibility resolved a relationship per post | no per-author memo | one edge per distinct author | `performanceAndCachingFixes` |
+| N1024 | Ads / billing | Medium | Fixed | billing still mixes watch duration and prepaid balance | prepay/postpay undefined | rewarded views no longer bill; delivery bills atomically from prepaid balance | `financialAndScaleHardening` |
+| N1025 | Server / rate limit | Medium | Fixed | AI rate windows grew unbounded | per-process map | current-key prune + eviction to cap | `platformAuditPhase1` |
+| N1026 | Storage | Medium | Fixed | temp uploads had no sweeper | retention claim without code | `purgeTempStorage` every six hours | `retentionSweep` |
+| N1027 | Payments / architecture | High | Fixed | legacy receiver could credit gateway purchases | no gateway marker check | skip `supabase_*` intents | `financialIntegrityHardening` |
+| N1028 | QR scanner / lifecycle | High | Fixed | closing the scanner could leave the camera on or resurrect the scan loop | late `getUserMedia`/`detect` awaits were not invalidated | request/scan generations + timer cleanup | `qrAndRuntimeReliability` |
+| N1029 | Ads / disputes | High | Fixed | a concurrent delivery charge could be lost when an admin approved a refund | refund read the balance and wrote an absolute total | atomic `arvdoul_resolve_ad_dispute` RPC (claim, refund ledger, balance, total spend) | `financialAndScaleHardening` |
+| N1030 | Monetization / boost | High | Fixed | a debit followed by a failed Firestore write left a paid boost missing, and every retry skipped the write | projection gated on `ledger.applied` | project whenever the ledger id exists, guarded by `boost_effects/{key}` marker | `financialAndScaleHardening` |
+| N1031 | Ads / campaign budget | Medium | Fixed | a valid daily budget was rejected once lifetime spend exceeded one day | daily figure compared to lifetime spend | compare the projected lifetime total | `financialAndScaleHardening` |
+| N1032 | Payments / subscriptions | Critical | Fixed | subscription coins survived a refund or chargeback | grant order keyed by invoice, reversal looked up by PaymentIntent/event id | resolve the charge invoice id and reverse the invoice-keyed order | `financialAndScaleHardening` |
+| N1033 | Ads / payments | Critical | Fixed | an advertiser could charge back an ad deposit and keep the remaining balance | deposits live only in `ad_billing_ledger`, so coin reversal found no order and ignored it | `arvdoul_reverse_ad_deposit` claws remaining balance, restricts on shortfall, records every reversal in `ad_deposit_reversals` | `financialAndScaleHardening` |
+| N1034 | Ads / disputes | High | Fixed | a won ad-deposit chargeback left the balance deducted and the account restricted | only the coin reversal was restored | `arvdoul_restore_ad_deposit_reversal` restores clawed balance and reactivates when no dispute remains | `financialAndScaleHardening` |
+| N1035 | Payments / webhooks | High | Fixed | subscription/ad disputes could skip restoration because the event has no resolvable uid | uid lookup only knew PaymentIntent-keyed coin orders | resolve invoice-keyed orders and ad-deposit owners before the handler | `financialAndScaleHardening` |
+| N1036 | Finance / reporting | Medium | Fixed | subscription invoices were counted twice in gross revenue | the coin-grant entry repeated the invoice gross | subscription grants carry no cash on the liability entry | `financialAndScaleHardening` |
+| N1037 | Ads / billing | High | Fixed | one viewer could bill an impression every minute and a click every minute, ignoring the advertised daily cap | minute-bucketed key and no `dailyFrequencyCap` enforcement | enforce cap server-side, one billable click per viewer/campaign/day | `financialAndScaleHardening` |
+| N1038 | Ads / billing | High | Fixed | a daily-budget campaign could spend its whole lifetime budget in one day | `budget_daily_minor` was stored but never read | charge transaction caps spend at the UTC-day total | `financialAndScaleHardening` |
+| N1039 | Ads / targeting | Medium | Fixed | the campaign builder collected locations, age range, interests and languages that the delivery path never reads | `handleGetEligibleFeedAds` applies only placement and search keywords | removed the unused location/interest/age controls; search keywords remain | `financialAndScaleHardening` |
+| N1040 | Ads / billing UI | Medium | Fixed | deposited/refunded totals were summed over a 50-100 row page and presented as lifetime totals | bounded invoice page summed in JS | account aggregates maintained by the reversal RPC | `financialAndScaleHardening` |
+| N1041 | Payments / subscriptions | High | Fixed | a retried subscription creation that found the Stripe subscription already active returned success without granting the first month | retry reconciliation skipped the credit | grant idempotently under the invoice key before returning | `financialAndScaleHardening` |
+| N1042 | Privacy / gifts | High | Fixed | Spark tips bypassed `privacy.whoCanSendGifts` | `handleSendSparkTip` checked blocks but not the recipient policy, and the helper was local to another module | shared `giftPolicyServer.ts`, called by every gift/tip path | `financialAndScaleHardening`, `financialIntegrityHardening` |
+| N1043 | Payments / refunds | High | Fixed | subscription refunds with a refunds array still looked up the PaymentIntent, so the invoice-keyed order was missed | refund rows preferred `refund.payment_intent` over the charge invoice | prefer the invoice whenever the charge has one | `financialAndScaleHardening` |
+| N1044 | Finance / reporting | Medium | Fixed | refunds and chargebacks reduced wallets but not reported revenue | `platform_revenue_entries` had no reversal entry and totals summed gross blindly | webhook writes `revenue_refund_*`/`revenue_restore_*`; totals subtract refunds | `financialAndScaleHardening` |
+| N1045 | Ads / controls | Medium | Fixed | the campaign edit modal saved bid cap and daily frequency cap, but the server ignored both | `handleUpdateAdCampaign` never mapped `bidCapCents`/`dailyFrequencyCap` | validate and persist both fields | `financialAndScaleHardening` |
+| N1046 | Ads / analytics | Medium | Fixed | campaign "reach" was computed from the newest 5000 delivery events and shown as a total | analytics summed a bounded page | SQL `COUNT(DISTINCT viewer_uid)` via `arvdoul_ad_campaign_reach` | `financialAndScaleHardening` |
+| N1047 | Ads / billing | Medium | Fixed | a paused campaign or suspended/restricted ad account could still be charged if the status changed after the handler read | the charge RPC did not re-check status under its row locks | re-check campaign and account status in `arvdoul_charge_ad_delivery`; skip restricted accounts in serving/activation | `financialAndScaleHardening` |
+| N1048 | Ads / disputes | High | Fixed | repeated approved disputes could refund the same campaign spend more than once | the refund cap used lifetime spend, which refunds do not reduce per campaign | subtract prior campaign refunds from the cap | `financialAndScaleHardening` |
+| N1049 | Ads / privacy | Medium | Fixed | a newly blocked advertiser's creative stayed in the viewer's cached ad feed for the TTL | graph mutations did not drop the ad feed cache | `userService._invalidateUserCache` clears `advertisingService` feed cache | `financialAndScaleHardening` |
+| N1050 | Creator economy | Medium | Fixed | commerce-gateway gift/tip/boost debits moved the SQL allocation but left the Firestore `coin_allocations` mirror untouched | duplicate debit helpers; only `stripeAndMonetization` mirrored the spend | `commerceHandlers.applyCoinDebitToLedger` reuses the shared allocation write builder | `financialAndScaleHardening` |
+| N1051 | Creator economy | Medium | Fixed | post gifts wrote `posts.stats.gifts` directly, a field the post readers replace with the sharded-counter overlay | the commerce gateway path duplicated the Firebase gift writer with the wrong counter shape | writes `counter_shards` using the `CountersManager` hash layout | `financialAndScaleHardening`, `postCounterSourceGuard` |
+
+---
+
+## Batch 12 — product/engineering/security/deployment assessment (N1052–N1073)
+
+Full evidence, architecture map, coverage register and remediation plan: `docs/audits/PRODUCT_ENGINEERING_SECURITY_ASSESSMENT_2026-12-21.md`. These findings are **Open** as of 2026-12-22 unless a later batch marks them fixed. No production change was made in this pass.
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1052 | Financial / callable routing | Critical | Open | duplicate debit/credit, wrong balance after an ambiguous Edge failure | fallback catches only 500/502/503/504; 501/network/HTML/timeout retries Firebase | no fallback after Edge attempt; shared idempotency key across both backends; fault-injection tests | `financialFallbackGuard` (new) |
+| N1053 | Build / deployment | Critical | Open | Supabase/media/Stripe/push/App Check/Algolia/ads unavailable in the CI-built artifact | workflows pass only Firebase vars; no `.env.production`; build artifact varies by machine | required env validation + one build artifact + all prod secrets | `buildEnvContract` (new) |
+| N1054 | Release governance | High | Open | a failing commit can ship via the ungated workflow | `firebase-hosting-merge.yml` runs on push main without tests/guards/approval | single gated release train; delete/gate the merge workflow | `deploymentWorkflow` (new) |
+| N1055 | Rules / deployment | High | Open | production can run stale/absent rules while CI is green | permission error is a warning; `storage:rules` not deployed | fail-closed rules deploy; grant Rules Admin; deploy Storage rules | `deployRulesGate` (new) |
+| N1056 | Firestore / billing | High | Open | index deploy fails on Spark; high cost with billing | 223 composites vs 200 no-billing limit; no budget guard | prune or enable billing; add index budget guard | `indexBudgetGuard` (new) |
+| N1057 | Supabase / storage | High | Open | missing buckets/policies or wrong visibility on a fresh environment | `storage_rls.sql` outside migrations; `db push` ignores it | move to migration/explicit apply; storage smoke | `supabaseStorageProvisioning` (new) |
+| N1058 | Comments / rules | High | Open | comments can be written on a post whose creator disabled them | `enableComments`/`commentMode` only checked in `commentService` | parent-post get in comment create rule or callable | emulator direct-write test |
+| N1059 | Gifts / post state | High | Open | paying to gift a deleted/scheduled/private/gifts-disabled post; backend differs | Firebase gift path lacks state/policy checks; Edge lacks `enableGifts` | shared `assertPostGiftable` in both paths | both-backend gift test |
+| N1060 | Reposts / shares / rules | High | Open | creator cannot prevent reposts/shares; direct client bypass | client-only `allowReposts`/`enableShares`; no parent-post check in rules | enforce in rules or move to callable | direct-write emulator test |
+| N1061 | Supabase Edge / testing | High | Open | Edge auth/SQL/RPC regressions ship silently | 7 functions deploy with `--no-verify-jwt`; no runtime tests/smoke | Deno tests + local integration + post-deploy smoke | `deno test` + smoke |
+| N1062 | Server runtime / packaging | High | Open | `npm start` fails with `--omit=dev` or Node 22.0–22.5 | `node server.ts`; `firebase-admin` devDependency; loose engine | remove production server or support TS/deps; pin Node | `serverRuntime` (new) |
+| N1063 | App Check | Medium | Open | bot/abuse control advertised but inert | no site key in build; enforcement opt-in | ship site key; enforce money/admin; monitor | `appCheckWiring` (new) |
+| N1064 | Reliability / lazy chunks | Medium | Open | stale tab can crash opening comments/editor after deploy | bare `React.lazy` instead of `lazyWithRetry` | replace and wrap optional overlays | guard bare lazy |
+| N1065 | Ads / IDOR | Medium | Open | leaks coin/balance metadata for another payment intent | ad ledger entry lookup by PaymentIntent lacks owner predicate | add owner predicate; two-account test | IDOR test |
+| N1066 | Calls / TURN | Medium | Open | anyone can use the relay; no rotation | static public `VITE_TURN_*` credentials | ephemeral TURN credentials per call | TURN mint test |
+| N1067 | Test infrastructure | Medium | Open | flaky CI/slow local runs | Firestore listeners/timers leak; runInBand does not exit | hermetic tests/close handles | detect-open-handles job |
+| N1068 | Documentation / honesty | Medium | Open | readiness claims cannot be trusted | stale README/readiness/status counts and claims | generate counts/index count in CI; fail drift | docs drift guard |
+| N1069 | PWA / navigation | Low | Open | PWA Creator Studio shortcut opens 404 | manifest `/creator-dashboard` has no route | use `/creator/dashboard` | manifest route guard |
+| N1070 | CSP / privacy | Low | Open | weaker XSS exfiltration boundary | broad `https:` sources and `unsafe-inline` | header CSP with nonces/hashes; restrict connect/img | CSP guard extension |
+| N1071 | Bundle / performance | Low | Open | slow first load on low-end mobile | 731 KB chunk, 59 deps, no preload budget | split editors; selective modulePreload; budget | build budget guard |
+| N1072 | Functions / latency | Low | Open | cold-start latency on first action | ~245 trigger sites; no minInstances | group hot callables; minInstances; p95 SLO | latency test |
+| N1073 | SEO / routing | Low | Open | crawlers hit protected `/explore`; origin split | static sitemap/robots | generate sitemap from public routes + canonical domain | sitemap guard |
+
+---
+
+## Batch 13 — verification and hardening pass (2026-12-21)
+
+This pass closed the deploy/build/rules items that could be fixed in-repo. It did **not**
+deploy, migrate data, change provider configuration, or run a load test. Statuses below
+supersede Batch 12 where they differ.
+
+| ID | Status | What changed | Residual / next action | Evidence |
+| --- | --- | --- | --- | --- |
+| N1053 | Fixed | `.env.example` now lists every `VITE_*` the code reads, including `VITE_SUPABASE_PUBLISHABLE_KEY`; `validate-build-env.mjs` requires Supabase URL/key, VAPID and (in production) App Check; `validate-build-artifact.mjs` refuses an artifact missing the Supabase chunk/marker; `scan-secrets.mjs` is a real offline scan wired into `security.yml`. | CI still needs the actual production secrets. | `buildEnvContract`, `buildArtifactContract`, `secretScanScript` |
+| N1054 | Fixed | `firebase-hosting-merge.yml` deleted; production/staging deploy only through `ci.yml` after `build`, `test` and hard-failing `guards`; no `deploy-functions` job and no `firebase deploy --only functions`. | Provider-side environment approval is still required for production. | `ciDeployGate` |
+| N1055 | Fixed | The rules deploy step is no longer `continue-on-error`; it deploys `firestore:rules,firestore:indexes,storage,database`. | The deploy token still needs Rules Admin. | `deployRulesGate`, `storageRulesDeploy` |
+| N1056 | Mitigated | `indexBudgetGuard` freezes the 223-index count so it cannot grow silently. | Spark's 200-index cap still requires pruning 23 indexes or enabling billing; no production deploy was attempted. | `indexBudgetGuard` |
+| N1057 | Fixed | Supabase Storage buckets and RLS live in `20261222000001_storage_buckets_and_rls.sql`, applied by `supabase db push`. | Fresh environments still need the migration run. | `supabaseStorageProvisioning` |
+| N1058 | Fixed | `firestore.rules` resolves the parent post in `postAllowsComments` and enforces `enableComments`/`commentsEnabled`/`allowComments`/`engagementControls.commentMode` plus published/not-deleted state on direct comment creates. | Live emulator assertions skip when no emulator is available. | `postEngagementRules`, `firestoreRulesCompile` |
+| N1059 | Fixed | `isPostGiftable` plus `postAccess.assertVisible` gate Firebase `sendGift`; Edge `handleSendPostGift` uses `assertPostVisibleForGift` for community/followers/friends/private-author visibility before any debit. | Gifts on a community post still require a community read; that is one extra read per gift. | `giftPostStateGuard` |
+| N1060 | Fixed | `postAllowsSharing` gates `shares` creates; `postAllowsRepost` gates `type: 'repost'` creates on published, public, non-private originals with `enableShares`/`allowSharing`/`distributionSettings.allowReposts` respected. | Legacy posts missing `status` fail closed on repost. | `postEngagementRules` |
+| N1061 | Partial | Added a module-graph guard (every relative Edge import resolves; no `src/` imports) and an ad-deposit ownership guard. | No Deno runtime tests, no local Edge integration, no post-deploy smoke; `--no-verify-jwt` remains for functions that verify tokens in code. | `supabaseEdgeModuleGraph`, `edgeFinancialOwnershipGuard` |
+| N1062 | Fixed | `engines.node >=22.6.0`, `start` uses `node --experimental-strip-types server.ts`, `firebase-admin` is a runtime dependency, and `firebaseCostGuard` records the promotion. | Node 22.6+ is now a hard runtime requirement. | `serverRuntime`, `firebaseCostGuard` |
+| N1063 | Partial | Production build now defaults `ARVDOUL_REQUIRE_APP_CHECK=true`, so a missing site key fails the build; `ENFORCE_APP_CHECK` remains the server switch. | The site key must be created in the Firebase console; `ENFORCE_APP_CHECK=true` must be set on the functions deployment. | `appCheckWiring`, `buildEnvContract` |
+| N1064 | Fixed | Every production `React.lazy(() => import(...))` was replaced with `lazyWithRetry`; a guard rejects bare lazy imports. | — | `lazyChunkGuard`, `lazyChunkAndNotificationPagingGuard` |
+| N1065 | Fixed | The cached ad-deposit ledger entry is ownership-checked before returning balance metadata. | — | `edgeFinancialOwnershipGuard` |
+| N1066 | Fixed | TURN credentials are minted per call from `TURN_STATIC_AUTH_SECRET` with a 10-minute expiry; `VITE_TURN_*` was removed from the client, `.env.example`, build validation and workflows. Direct-call fallback uses STUN only. | A coturn deployment must be configured for `TURN_STATIC_AUTH_SECRET` and `TURN_URLS`; without it calls have no relay. | `turnCredentials` |
+| N1067 | Open | The suite still prints "A worker process has failed to exit gracefully" after a full run. | Needs `--detectOpenHandles` triage and `unref()`/teardown fixes; no code change claimed. | full Jest output |
+| N1068 | Partial | README/status counts refreshed to the measured run; this ledger records exact statuses. | Counts are still hand-maintained; a generated-count CI check is not implemented. | `README.md`, `ARVDOUL_STATUS.md` |
+| N1069 | Fixed | `manifest.json` Creator Studio shortcut points at a real route. | — | `manifestRouteGuard` |
+| N1070 | Partial | `firebase.json` serves an enforced CSP header derived from the meta policy. | `connect-src`/`frame-src` still allow broad `https:`; nonces/hashes are not implemented. | `securityHeadersGuard` |
+| N1071 | Partial | Large editors/datepickers/collage/profile modals are retryable lazy chunks, so they leave the entry graph. | No bundle budget or selective `modulePreload`; the editor chunk is still large. | `lazyChunkGuard` |
+| N1072 | Open | No `minInstances`/hot-callable grouping was added; that is a deployment decision. | Needs a Functions deployment with cost approval. | — |
+| N1073 | Partial | `/explore` removed from `robots.txt` and `sitemap.xml`; a guard rejects protected routes in crawler files. | Sitemap is still hand-written and uses the Firebase app origin rather than a canonical product domain. | `sitemapPublicRoutesGuard` |

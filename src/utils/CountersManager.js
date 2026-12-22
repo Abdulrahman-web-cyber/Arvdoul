@@ -16,6 +16,7 @@
  * Zero new npm dependencies.
  */
 
+import { logIgnored } from './logIgnored.js';
 import cacheManager from './CacheManager.js';
 import { Logger, logger as fallbackLogger } from './Logger.js';
 
@@ -93,7 +94,7 @@ class CountersManager {
         this._l2MemMap = map;
       }
       window.localStorage.setItem(L2_STORAGE_KEY, JSON.stringify(map));
-    } catch {
+    } catch (error) { logIgnored('src/utils/CountersManager.js:96')(error);
       /* localStorage quota / private browsing best-effort */
     }
   }
@@ -729,7 +730,7 @@ class CountersManager {
     if (this._persist && typeof window !== 'undefined' && window.localStorage) {
       try {
         window.localStorage.removeItem(L2_STORAGE_KEY);
-      } catch {
+      } catch (error) { logIgnored('src/utils/CountersManager.js:732')(error);
         /* ignore */
       }
     }

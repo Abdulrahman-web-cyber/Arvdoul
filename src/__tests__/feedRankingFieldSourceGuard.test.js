@@ -40,14 +40,13 @@ describe('home feed ranks on real engagement counters (N444)', () => {
     expect(block).not.toMatch(/const likes = post\.likeCount \|\| post\.likes/);
   });
 
-  test('the fetched sources are overlaid with the shard sums before scoring', () => {
-    // `_fetchOptimizedSources` must await the overlay before it returns, so the
-    // scorer (which runs on the returned object) sees the real counts.
+  test('only the served page is overlaid with shard sums', () => {
     const fetchBlock = src.slice(
       src.indexOf('async _fetchOptimizedSources('),
       src.indexOf('async _overlayFeedCounters('),
     );
-    expect(fetchBlock).toMatch(/await this\._overlayFeedCounters\(sources\)/);
+    expect(fetchBlock).not.toMatch(/await this\._overlayFeedCounters\(sources\)/);
+    expect(src).toMatch(/await this\._overlayFeedCounters\(\{ final: finalFeed \}\)/);
     // ...and the overlay itself reads the sharded counters, not the raw field.
     const overlay = src.slice(
       src.indexOf('async _overlayFeedCounters('),

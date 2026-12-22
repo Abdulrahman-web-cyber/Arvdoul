@@ -136,7 +136,7 @@ export default function ProfilePublicScreen() {
     setViewMode(mode);
     try {
       localStorage.setItem('arvdoul_profile_view_mode', mode);
-    } catch {
+    } catch (error) { logIgnored('src/screens/Profile/ProfilePublicScreen.jsx:139')(error);
       /* view-mode persistence is a preference, not state */
     }
   }, []);

@@ -302,7 +302,7 @@ function readSplashSeen() {
 function writeSplashSeen() {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, "1");
-  } catch {
+  } catch (error) { logIgnored('src/screens/SplashScreen.jsx:305')(error);
     /* storage unavailable — harmless */
   }
 }
@@ -353,7 +353,7 @@ function useDefaultStartup(getDestination) {
 function perfMark(name) {
   try {
     if (typeof performance !== "undefined" && performance.mark) performance.mark(`arvdoul:splash:${name}`);
-  } catch {
+  } catch (error) { logIgnored('src/screens/SplashScreen.jsx:356')(error);
     /* ignore */
   }
 }
@@ -984,7 +984,7 @@ class SplashBoundary extends React.Component {
     if (typeof this.props.onError === "function") {
       try {
         this.props.onError(error, info);
-      } catch {
+      } catch (error) { logIgnored('src/screens/SplashScreen.jsx:987')(error);
         /* reporting must never throw */
       }
     }
@@ -1204,7 +1204,7 @@ export default function SplashScreen({
           msToReady: readyAtRef.current === null ? null : readyAtRef.current - mountedAtRef.current,
           msToHandoff: now - mountedAtRef.current,
         });
-      } catch {
+      } catch (error) { logIgnored('src/screens/SplashScreen.jsx:1207')(error);
         /* reporting must never block navigation */
       }
     }
@@ -1246,7 +1246,7 @@ export default function SplashScreen({
     setRetrying(true);
     try {
       await retry();
-    } catch {
+    } catch (error) { logIgnored('src/screens/SplashScreen.jsx:1249')(error);
       /* the startup source reports failure through its own state */
     } finally {
       retryingRef.current = false;

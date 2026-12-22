@@ -229,7 +229,7 @@ export default function PassportScreen() {
   const handleShare = async () => {
     if (!passport?.passportUrl) return;
     try {
-      const subject = passport.displayName || passport.username || 'Citizen';
+      const subject = passport.displayName || passport.username || 'A member';
       const res = await shareUrl(passport.passportUrl, {
         title: `${subject} · Arvdoul Sovereign Passport`,
         text: `Verify ${subject}'s Arvdoul Citizen Passport`,

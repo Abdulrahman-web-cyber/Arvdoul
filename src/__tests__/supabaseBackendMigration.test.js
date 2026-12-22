@@ -71,11 +71,12 @@ describe('Supabase backend migration: Edge Functions & shared security modules',
 
   test('commerce-gateway enforces Stripe HMAC verification, fail-closed payments, atomic ledger RPC, and AdSense separation', () => {
     const src = read('supabase/functions/commerce-gateway/index.ts');
+    const monetization = read('supabase/functions/_shared/stripeAndMonetization.ts');
     expect(src).toContain('verifyStripeSignature');
     expect(src).toContain('STRIPE_WEBHOOK_SECRET');
     expect(src).toContain('arvdoul_apply_ledger_entry');
     expect(src).toContain('strictly_separate_client_only');
-    expect(src).toContain('INSUFFICIENT_BALANCE');
+    expect(monetization).toContain('INSUFFICIENT_BALANCE');
     expect(src).toContain('adsenseBoundary');
     // Must never chain two PostgREST .or() calls on ad_campaigns
     expect(src).not.toMatch(/\.or\([^)]*starts_at[^)]*\)\s*\.or\(/);

@@ -1,5 +1,6 @@
 // src/services/spacesService.js
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { svcLogger } from './ServiceKit.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
@@ -160,8 +161,10 @@ class SpacesService {
 
       return items;
     } catch (err) {
+      // A failed read is not "no live spaces": rethrow so SpacesScreen renders
+      // its error state instead of an empty discovery rail.
       log.error('Error getting active spaces from Firestore', err);
-      return [];
+      throw err;
     }
   }
 
@@ -330,8 +333,14 @@ class SpacesService {
     }
     try {
       const firestore = await getFirestoreInstance();
-      const { doc, runTransaction, arrayUnion } = await import('firebase/firestore');
+      const { doc, getDoc, runTransaction, arrayUnion } = await import('firebase/firestore');
       const spaceRef = doc(firestore, 'spaces', spaceId);
+      const initialSnap = await getDoc(spaceRef).catch(() => null);
+      const hostId = initialSnap?.exists?.() ? (initialSnap.data().hostId || initialSnap.data().host?.id) : null;
+      if (hostId && hostId !== user.uid) {
+        const hidden = await this._getHiddenAuthors(user.uid);
+        if (hidden.has(hostId)) return { success: false, error: 'Space not available' };
+      }
       const listener = {
         id: user.uid,
         name: user.displayName || user.username || '',
@@ -341,6 +350,7 @@ class SpacesService {
         const snap = await tx.get(spaceRef);
         if (!snap.exists()) throw new Error('Space not found');
         const data = snap.data();
+        if (data.isLive === false) throw new Error('This space has ended');
         const already = (data.participants || []).includes(user.uid);
         if (already) return;
         const listeners = [...(data.listeners || []), listener];
@@ -424,7 +434,7 @@ class SpacesService {
     }
     if (Array.isArray(this.candidateUnsubs) && this.candidateUnsubs.length > 0) {
       this.candidateUnsubs.forEach((unsub) => {
-        try { unsub(); } catch { /* noop */ }
+        try { unsub(); } catch (error) { logIgnored('src/services/spacesService.js:427')(error); /* noop */ }
       });
       this.candidateUnsubs = [];
     }

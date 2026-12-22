@@ -74,7 +74,15 @@ jest.unstable_mockModule('../services/featureFlagService.js', () => ({
 // Block edges: `blocked` = viewer -> other, `blocked_by` = other -> viewer.
 const listEdges = jest.fn(async (_uid, kind) => ({ ids: globalThis.__edges?.[kind] || [] }));
 jest.unstable_mockModule('../services/socialGraphService.js', () => ({
-  getSocialGraphService: () => ({ listEdges, invalidate: () => {}, getRelationship: async () => ({ isBlocking: false }) }),
+  getSocialGraphService: () => ({
+    listEdges,
+    invalidate: () => {},
+    getRelationship: async () => ({ isBlocking: false }),
+    getBlockedPairIds: async (uid) => new Set([
+      ...((await listEdges(uid, 'blocked')).ids || []),
+      ...((await listEdges(uid, 'blocked_by')).ids || []),
+    ]),
+  }),
   socialGraphService: { listEdges },
 }));
 

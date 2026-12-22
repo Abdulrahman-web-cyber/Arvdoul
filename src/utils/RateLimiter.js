@@ -7,12 +7,13 @@
  * Storage: in-memory Map + optional localStorage persistence (guarded).
  * Zero dependencies.
  */
+import { logIgnored } from './logIgnored.js';
 import { logger as __log } from './Logger.js';
 
 function safeGetStorage() {
   try {
     if (typeof localStorage !== 'undefined') return localStorage;
-  } catch (err) { /* private mode / unavailable */ }
+  } catch (err) { logIgnored('src/utils/RateLimiter.js:15')(err); /* private mode / unavailable */ }
   return null;
 }
 
@@ -40,9 +41,9 @@ class RateLimiter {
         try {
           const data = JSON.parse(this._storage.getItem(this.prefix + k));
           if (data) this._persisted.set(k, data);
-        } catch (err) { /* skip corrupted entry */ }
+        } catch (err) { logIgnored('src/utils/RateLimiter.js:43')(err); /* skip corrupted entry */ }
       });
-    } catch (err) { /* storage unavailable */ }
+    } catch (err) { logIgnored('src/utils/RateLimiter.js:45')(err); /* storage unavailable */ }
   }
 
   _persistKey(key) {
@@ -58,7 +59,7 @@ class RateLimiter {
         if (index.length > 500) index = index.slice(-500);
         this._storage.setItem(`${this.prefix}_index`, JSON.stringify(index));
       }
-    } catch (err) { /* quota exceeded - memory-only continues */ }
+    } catch (err) { logIgnored('src/utils/RateLimiter.js:61')(err); /* quota exceeded - memory-only continues */ }
   }
 
   _window(key, windowMs) {
@@ -104,7 +105,7 @@ class RateLimiter {
     this._memory.delete(key);
     this._persisted.delete(key);
     if (this._storage && this.persist) {
-      try { this._storage.removeItem(this.prefix + key); } catch (err) { /* ignore */ }
+      try { this._storage.removeItem(this.prefix + key); } catch (err) { logIgnored('src/utils/RateLimiter.js:107')(err); /* ignore */ }
     }
   }
 }

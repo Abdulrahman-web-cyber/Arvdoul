@@ -13,9 +13,13 @@
     "src/services/messagesService.js": 4,
     "src/services/notificationsService.js": 1,
     "src/services/realtimeRoomClient.js": 3,
+    "src/services/socialGraphService.js": 1,
     "src/services/spacesService.js": 4,
     "src/services/storyService.js": 2,
     "src/services/videoService.js": 1
   },
-  "runtimeDependencies": 59
+  "runtimeDependencies": 59,
+  "runtimeDependencyPromotions": [
+    "firebase-admin"
+  ]
 }

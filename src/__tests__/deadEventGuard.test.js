@@ -54,3 +54,21 @@ describe('dead-event guard - every dispatched app event has a listener', () => {
     expect(dead).toEqual([]);
   });
 });
+
+describe('author_hidden event payload contract', () => {
+  test('every dispatch carries the canonical targetId + action fields', () => {
+    const dispatches = [];
+    for (const file of sources) {
+      const src = fs.readFileSync(file, 'utf8');
+      const re = /new CustomEvent\(\s*['"]arvdoul:author_hidden['"]\s*,\s*\{\s*detail:\s*\{([^}]*)\}/g;
+      for (const match of src.matchAll(re)) {
+        dispatches.push({ file, detail: match[1] });
+      }
+    }
+    expect(dispatches.length).toBeGreaterThan(0);
+    for (const { file, detail } of dispatches) {
+      expect({ file, hasTarget: /targetId\s*:/.test(detail) }).toEqual({ file, hasTarget: true });
+      expect({ file, hasAction: /action\s*:/.test(detail) }).toEqual({ file, hasAction: true });
+    }
+  });
+});

@@ -1,5 +1,5 @@
 // src/screens/CreatePost/ComposerPanels.jsx
-import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
+import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, AlertTriangle, BarChart2, Calendar, CheckCircle2, ChevronDown, Clock, Eye, LayoutTemplate, Link2, MapPin, Megaphone, Music, Play, Save, Shield, ShieldAlert, TrendingUp, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -10,8 +10,9 @@ import { pickDisplayName, deriveHandle } from '../../services/profileReadModel.j
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
+import { lazyWithRetry } from '../../utils/lazyWithRetry.js';
 
-const DateTimePicker = lazy(() => import('react-datepicker'));
+const DateTimePicker = lazyWithRetry(() => import('react-datepicker'), 'ComposerDateTimePicker');
 
 export function Modal({ children, onClose, labelledBy }) {
   const ref = useRef(null);

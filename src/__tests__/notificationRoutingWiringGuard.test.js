@@ -58,6 +58,45 @@ describe('notification in-app routing', () => {
     expect(src).toMatch(/actionUrl: template\.actionUrl \|\| template\.metadata\?\.actionUrl \|\| '\/notifications'/);
   });
 
+  test('Supabase notification links point at real app routes', () => {
+    const shared = fs.readdirSync(path.join(root, 'supabase/functions/_shared'))
+      .filter((f) => f.endsWith('.ts'))
+      .map((f) => read(`supabase/functions/_shared/${f}`))
+      .join('\n');
+    expect(shared).toContain('actionUrl: `/stories?vibeId=${vibeId}`');
+    const serverSources = [
+      ...fs.readdirSync(path.join(root, 'functions')).filter((f) => f.endsWith('.js')).map((f) => read(`functions/${f}`)),
+      ...fs.readdirSync(path.join(root, 'supabase/functions')).filter((d) => {
+        try { return fs.statSync(path.join(root, 'supabase/functions', d)).isDirectory(); } catch { return false; }
+      }).flatMap((d) => {
+        const dir = path.join(root, 'supabase/functions', d);
+        return fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => read(`supabase/functions/${d}/${f}`));
+      }),
+    ].join('\n');
+    expect(serverSources).not.toMatch(/actionUrl: `\/vibes\//);
+    expect(serverSources).toMatch(/actionUrl: `\/stories\?vibeId=\$\{storyId\}`/);
+    const routes = read('src/routes/AppRoutes.jsx');
+    for (const pathname of ['/polls', '/settings', '/subscription', '/achievements', '/titles', '/progress', '/stories', '/sparks/:videoId', '/messages/:conversationId', '/post/:postId']) {
+      expect(routes).toContain(`path="${pathname}"`);
+    }
+  });
+
+  test('the Supabase inbox pages every unread row and decrements by delta', () => {
+    const gateway = read('supabase/functions/notify-gateway/index.ts');
+    expect(gateway).toMatch(/for \(let page = 0; page < 20; page \+= 1\)/);
+    expect(gateway).toMatch(/startAfter: startAtClause/);
+    expect(gateway).not.toMatch(/startAt: startAtClause/);
+    expect(gateway).toMatch(/increment: \{ integerValue: String\(-take\) \}/);
+    expect(gateway).toMatch(/unread_decrement_conflict/);
+  });
+
+  test('the Supabase notification aggregator uses a compare-and-swap update', () => {
+    const pipeline = read('supabase/functions/_shared/notificationPipeline.ts');
+    expect(pipeline).toMatch(/currentDocument: \{ updateTime: existing\.__updateTime \}/);
+    expect(pipeline).toMatch(/isFirestoreConflictError/);
+    expect(pipeline).toMatch(/notification_write_conflict/);
+  });
+
   test('the inbox screen reads the persisted actionUrl', () => {
     const screen = read('src/screens/NotificationsScreen.jsx');
     expect(screen).toContain('actionUrl: fn.actionUrl || fn.metadata?.actionUrl');

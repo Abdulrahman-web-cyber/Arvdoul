@@ -49,6 +49,10 @@ class SupportTicketService {
       subject: trimmedSubject,
       category: triage.category,
       status: 'open',
+      // Persist the triage outcome: the admin queue renders `autoResolved`, and
+      // a value only returned to the caller is invisible after reload.
+      autoResolved: Boolean(triage.autoResolved),
+      autoResponse: triage.response || null,
       messages: [{ sender: 'user', text: trimmedMessage, timestamp: createdAt }],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

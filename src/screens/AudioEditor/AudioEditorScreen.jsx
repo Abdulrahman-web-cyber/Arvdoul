@@ -28,7 +28,7 @@ const createUid = (prefix) => {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
       return `${prefix}_${crypto.randomUUID()}`;
     }
-  } catch { /* fall through */ }
+  } catch (error) { logIgnored('src/screens/AudioEditor/AudioEditorScreen.jsx:31')(error); /* fall through */ }
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 };
 
@@ -193,7 +193,7 @@ export default function AudioEditorScreen() {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
           mediaRecorderRef.current.stop();
         }
-      } catch {
+      } catch (error) { logIgnored('src/screens/AudioEditor/AudioEditorScreen.jsx:196')(error);
         // ignore unmount cleanup
       }
       if (micStreamRef.current) {

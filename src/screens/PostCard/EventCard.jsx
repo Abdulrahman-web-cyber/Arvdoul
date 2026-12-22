@@ -16,6 +16,7 @@
 //   event. Counts are never adjusted locally.
 // - Public props, callback signatures and the default export are unchanged.
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import React, { useState, useEffect, useCallback, useRef, useId } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -258,7 +259,7 @@ let compactFormatter = null;
 try { compactFormatter = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }); } catch { compactFormatter = null; }
 const formatCompact = (n) => {
   if (n < 1000) return String(n);
-  try { if (compactFormatter) return compactFormatter.format(n); } catch { /* fall through */ }
+  try { if (compactFormatter) return compactFormatter.format(n); } catch (error) { logIgnored('src/screens/PostCard/EventCard.jsx:261')(error); /* fall through */ }
   return n.toLocaleString('en-US');
 };
 

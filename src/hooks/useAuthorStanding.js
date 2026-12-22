@@ -16,6 +16,7 @@
 // or denied profile yields no entry, so the card renders no badge — never a
 // fabricated one. Ids that already resolved are not re-read as the feed grows.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { useEffect, useRef, useState } from 'react';
 import { resolveCreatorFlag, resolveVerifiedFlag } from '../services/profileReadModel.js';
 
@@ -60,7 +61,7 @@ export function useAuthorStanding(posts) {
     (async () => {
       try {
         const { getSocialGraphService } = await import('../services/socialGraphService.js');
-        const profiles = await getSocialGraphService().hydrateProfiles(ids);
+        const profiles = await getSocialGraphService().hydrateProfiles(ids, { withCounts: false });
         if (cancelled || seq !== requestSeq.current) return;
         for (const id of ids) {
           resolvedRef.current.delete(id);
@@ -92,7 +93,7 @@ export function useAuthorStanding(posts) {
           }
           return next;
         });
-      } catch {
+      } catch (error) { logIgnored('src/hooks/useAuthorStanding.js:95')(error);
         // A failed hydrate leaves the standing unknown. The card then renders no
         // badge rather than inventing one, and the ids stay unresolved so the
         // next page re-attempts them.

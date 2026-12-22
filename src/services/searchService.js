@@ -2,10 +2,13 @@
 //
 // Fully optimized search routing, real Algolia index querying, and structured lexical token-overlap indexing fallback.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { getMonetizationService } from './monetizationService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
+import { isPostExpired } from '../utils/postLifecycle.js';
 import { countersManager } from '../utils/CountersManager.js';
+import { IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS } from './profileReadModel.js';
 import { removeWarmSearch } from '../utils/localContentCache.js';
 import { collection, doc, getDoc, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter, documentId } from "firebase/firestore";
 
@@ -410,11 +413,10 @@ class UltimateSearchService {
   }
 
   /**
-   * The set of user ids the viewer cannot see in results: everyone they block
-   * or who blocks them (both directions, matching the feed). Read once through
-   * the graph spine and cached for `BLOCK_FILTER.TTL`. Fails open (an empty
-   * set) only when the graph read errors — a block read is a bounded
-   * actor-scoped query, not a scan.
+   * The set of user ids the viewer cannot see in results: everyone they block,
+   * who blocks them, or they muted. Read once through the graph spine and
+   * cached for `BLOCK_FILTER.TTL`. A graph failure propagates so search is
+   * withheld rather than showing a hidden author.
    */
   async _getBlockedUserIds(viewerId) {
     if (!viewerId) return new Set();
@@ -454,8 +456,10 @@ class UltimateSearchService {
         continue;
       }
       out[type] = hits.filter((hit) => (
-        hit && (
-          hit.authorIsPrivate !== true
+        hit
+        && !isPostExpired(hit)
+        && (
+          hit.authorIsPrivate === false
           || (viewerId && UltimateSearchService._hitAuthorId(hit, type) === viewerId)
         )
       ));
@@ -478,6 +482,22 @@ class UltimateSearchService {
       });
     }
     return out;
+  }
+
+  /**
+   * Apply the cached-page gates: blocked authors plus the post-only
+   * private-author check. A user result has no `authorIsPrivate`; applying the
+   * post gate to it dropped every cached user.
+   */
+  _filterCachedItems(items, blocked, viewerId) {
+    const postBackedTypes = new Set(['post', 'video', 'image', 'poll', 'question', 'audio', 'place']);
+    return this._filterBlockedItems(items, blocked)
+      .filter((item) => {
+        if (!postBackedTypes.has(item?.type)) return true;
+        if (isPostExpired(item?.raw)) return false;
+        return item?.raw?.authorIsPrivate === false
+          || (viewerId && UltimateSearchService._hitAuthorId(item.raw || {}, item.type) === viewerId);
+      });
   }
 
   /**
@@ -657,11 +677,7 @@ class UltimateSearchService {
         if (isStale()) return { success: false, aborted: true, items: [] };
         const viewerId = this._resolveViewerId(options);
         const blocked = await this._getBlockedUserIds(viewerId);
-        const filteredItems = this._filterBlockedItems(cached.items, blocked)
-          .filter((item) => (
-            item?.raw?.authorIsPrivate !== true
-            || (viewerId && UltimateSearchService._hitAuthorId(item.raw || {}, item.type) === viewerId)
-          ));
+        const filteredItems = this._filterCachedItems(cached.items, blocked, viewerId);
         return { ...cached, items: filteredItems, cached: true };
       }
     }
@@ -1063,7 +1079,17 @@ class UltimateSearchService {
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const verifiedOnly = Array.isArray(facetFilters) && facetFilters.includes('isVerified:true');
     const isStringScanCursor = typeof cursorSnapshot === 'string' && cursorSnapshot.length > 0;
-    const firestoreDocCursor = isStringScanCursor ? null : cursorSnapshot;
+    // The indexed user queries sort on different fields (`followerCount`,
+    // `usernameLower`, `displayNameLower`, `username`, `displayName`), so one
+    // shared DocumentSnapshot is not a valid cursor for all of them. Keep one
+    // cursor per query label; a legacy single snapshot is still accepted.
+    const queryCursorMap = cursorSnapshot && typeof cursorSnapshot === 'object'
+      && cursorSnapshot.__userQueryCursors && typeof cursorSnapshot.__userQueryCursors === 'object'
+      ? cursorSnapshot.__userQueryCursors
+      : null;
+    const firestoreDocCursor = isStringScanCursor || queryCursorMap ? null : cursorSnapshot;
+    const queryCursors = {};
+    const cursorForQuery = (label) => queryCursorMap ? (queryCursorMap[label] || null) : firestoreDocCursor;
     const viewerId = explicitViewerId || this._resolveViewerId();
 
     const docMap = new Map();
@@ -1193,7 +1219,8 @@ class UltimateSearchService {
           label: 'global directory by followers',
           run: () => {
             const constraints = [orderBy('followerCount', 'desc')];
-            if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+            const cursor = cursorForQuery('global directory by followers');
+            if (cursor) constraints.push(startAfter(cursor));
             constraints.push(firestoreLimit(limitCount));
             return getDocs(firestoreQuery(usersRef, ...constraints));
           },
@@ -1208,7 +1235,8 @@ class UltimateSearchService {
             label: 'token',
             run: () => {
               const constraints = [where('searchTokens', 'array-contains', searchToken)];
-              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              const cursor = cursorForQuery('token');
+              if (cursor) constraints.push(startAfter(cursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
@@ -1219,7 +1247,8 @@ class UltimateSearchService {
             label: 'secondary token',
             run: () => {
               const constraints = [where('searchTokens', 'array-contains', secondToken)];
-              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              const cursor = cursorForQuery('secondary token');
+              if (cursor) constraints.push(startAfter(cursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
@@ -1230,7 +1259,8 @@ class UltimateSearchService {
             label: 'usernameLower prefix',
             run: () => {
               const constraints = [where('usernameLower', '>=', tokens[0]), where('usernameLower', '<=', tokens[0] + '\uf8ff'), orderBy('usernameLower')];
-              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              const cursor = cursorForQuery('usernameLower prefix');
+              if (cursor) constraints.push(startAfter(cursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
@@ -1239,7 +1269,8 @@ class UltimateSearchService {
             label: 'displayNameLower prefix',
             run: () => {
               const constraints = [where('displayNameLower', '>=', tokens[0]), where('displayNameLower', '<=', tokens[0] + '\uf8ff'), orderBy('displayNameLower')];
-              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              const cursor = cursorForQuery('displayNameLower prefix');
+              if (cursor) constraints.push(startAfter(cursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
@@ -1248,7 +1279,8 @@ class UltimateSearchService {
             label: 'username prefix',
             run: () => {
               const constraints = [where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username')];
-              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              const cursor = cursorForQuery('username prefix');
+              if (cursor) constraints.push(startAfter(cursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
@@ -1257,7 +1289,8 @@ class UltimateSearchService {
             label: 'displayName prefix',
             run: () => {
               const constraints = [where('displayName', '>=', tokens[0]), where('displayName', '<=', tokens[0] + '\uf8ff'), orderBy('displayName')];
-              if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+              const cursor = cursorForQuery('displayName prefix');
+              if (cursor) constraints.push(startAfter(cursor));
               constraints.push(firestoreLimit(limitCount));
               return getDocs(firestoreQuery(usersRef, ...constraints));
             },
@@ -1269,7 +1302,8 @@ class UltimateSearchService {
               label: 'capitalized username prefix',
               run: () => {
                 const constraints = [where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username')];
-                if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+                const cursor = cursorForQuery('capitalized username prefix');
+                if (cursor) constraints.push(startAfter(cursor));
                 constraints.push(firestoreLimit(limitCount));
                 return getDocs(firestoreQuery(usersRef, ...constraints));
               },
@@ -1278,7 +1312,8 @@ class UltimateSearchService {
               label: 'capitalized displayName prefix',
               run: () => {
                 const constraints = [where('displayName', '>=', capPrefix), where('displayName', '<=', capPrefix + '\uf8ff'), orderBy('displayName')];
-                if (firestoreDocCursor) constraints.push(startAfter(firestoreDocCursor));
+                const cursor = cursorForQuery('capitalized displayName prefix');
+                if (cursor) constraints.push(startAfter(cursor));
                 constraints.push(firestoreLimit(limitCount));
                 return getDocs(firestoreQuery(usersRef, ...constraints));
               },
@@ -1307,6 +1342,7 @@ class UltimateSearchService {
         const snap = outcome.value;
         if (snap.empty) return;
         addDocs(snap.docs);
+        queryCursors[userQueries[index].label] = snap.docs[snap.docs.length - 1];
         if (!lastSnapshot) lastSnapshot = snap.docs[snap.docs.length - 1];
       });
 
@@ -1314,11 +1350,13 @@ class UltimateSearchService {
       if (tokens.length === 0 && docMap.size + callableHitMap.size < limitCount) {
         try {
           const recentConstraints = [orderBy('createdAt', 'desc')];
-          if (firestoreDocCursor) recentConstraints.push(startAfter(firestoreDocCursor));
+          const recentCursor = cursorForQuery('recent fallback');
+          if (recentCursor) recentConstraints.push(startAfter(recentCursor));
           recentConstraints.push(firestoreLimit(limitCount));
           const recentSnap = await getDocs(firestoreQuery(usersRef, ...recentConstraints));
           if (!recentSnap.empty) {
             addDocs(recentSnap.docs);
+            queryCursors['recent fallback'] = recentSnap.docs[recentSnap.docs.length - 1];
             if (!lastSnapshot) lastSnapshot = recentSnap.docs[recentSnap.docs.length - 1];
           }
         } catch (recentErr) {
@@ -1373,7 +1411,7 @@ class UltimateSearchService {
               if (infoPayload) {
                 hydratedInfoById.set(d.id, infoPayload);
               }
-            } catch {
+            } catch (error) { logIgnored('src/services/searchService.js:1376')(error);
               // Safe no-op in mocked environments
             }
           }));
@@ -1389,11 +1427,14 @@ class UltimateSearchService {
         const d = { ...infoData, ...base };
         const infoScope = d?.privacy?.profileInfo || 'EVERYONE';
         const infoPublic = docItem.id === viewerId || ['everyone', 'public'].includes(String(infoScope).toLowerCase());
+        const creatorScope = d?.privacy?.creatorInfo || 'EVERYONE';
+        const creatorPublic = docItem.id === viewerId || ['everyone', 'public'].includes(String(creatorScope).toLowerCase());
         const locPrivacy = String(d.locationPrivacy || 'public').toLowerCase();
         const hideLoc = locPrivacy === 'hidden' && docItem.id !== viewerId;
         const countryOnlyLoc = locPrivacy === 'country_only' && docItem.id !== viewerId;
         const text = [
-          d.username, d.displayName, d.name, d.creatorCategory,
+          d.username, d.displayName, d.name,
+          ...(creatorPublic ? [d.creatorCategory] : []),
           ...(infoPublic ? [
             d.firstName,
             d.lastName,
@@ -1463,6 +1504,9 @@ class UltimateSearchService {
 
       const docs = Array.from(docMap.values());
       const mergedHitMap = new Map(callableHitMap);
+      if (Object.keys(queryCursors).length > 0) {
+        lastSnapshot = { __userQueryCursors: queryCursors };
+      }
       return this._finalizeUserHits({
         docs,
         mergedHitMap,
@@ -1513,7 +1557,7 @@ class UltimateSearchService {
             if (infoPayload) {
               hydratedInfoById.set(d.id, infoPayload);
             }
-          } catch {
+          } catch (error) { logIgnored('src/services/searchService.js:1516')(error);
             // Safe no-op in mocked environments
           }
         }));
@@ -1559,6 +1603,8 @@ class UltimateSearchService {
       // participate in matching or output (N640).
       const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
       const infoPublic = docItem.id === viewerId || ['everyone', 'public'].includes(String(infoScope).toLowerCase());
+      const creatorScope = data?.privacy?.creatorInfo || 'EVERYONE';
+      const creatorPublic = docItem.id === viewerId || ['everyone', 'public'].includes(String(creatorScope).toLowerCase());
       const locPrivacy = String(data.locationPrivacy || 'public').toLowerCase();
       const hideLoc = locPrivacy === 'hidden' && docItem.id !== viewerId;
       const countryOnlyLoc = locPrivacy === 'country_only' && docItem.id !== viewerId;
@@ -1566,7 +1612,7 @@ class UltimateSearchService {
       let score = 0;
       const uName = String(data.username || '').toLowerCase();
       const dName = String(data.displayName || data.name || '').toLowerCase();
-      const category = String(data.creatorCategory || '').toLowerCase();
+      const category = creatorPublic ? String(data.creatorCategory || '').toLowerCase() : '';
       const first = infoPublic ? String(data.firstName || '').toLowerCase() : '';
       const last = infoPublic ? String(data.lastName || '').toLowerCase() : '';
       const bio = infoPublic ? String(data.bio || '').toLowerCase() : '';
@@ -1629,6 +1675,20 @@ class UltimateSearchService {
         links: infoPublic ? (data.links || []) : [],
         _score: score,
       };
+      // `...data` can carry legacy identity/creator fields. Blank every gated
+      // field, not just the ones rendered above, so a narrowed scope cannot
+      // leak first/last name, birth date, business email, etc. through a hit.
+      if (!infoPublic) {
+        for (const field of IDENTITY_INFO_FIELDS) {
+          if (field in localHit) localHit[field] = '';
+        }
+        if ('links' in localHit) localHit.links = [];
+      }
+      if (!creatorPublic) {
+        for (const field of CREATOR_INFO_FIELDS) {
+          if (field in localHit) localHit[field] = '';
+        }
+      }
       const existing = mergedHitMap.get(docItem.id);
       if (!existing || localHit._score > (existing._score || 0)) {
         mergedHitMap.set(docItem.id, existing ? { ...existing, ...localHit, _score: Math.max(localHit._score, existing._score || 0) } : localHit);
@@ -1647,9 +1707,12 @@ class UltimateSearchService {
     }
     const limited = matched.slice(0, limitCount);
     let nextSnap = lastSnapshot;
+    const hasQueryCursorMap = Boolean(
+      lastSnapshot && typeof lastSnapshot === 'object' && lastSnapshot.__userQueryCursors
+    );
     if (globalNextCursor) {
       nextSnap = globalNextCursor;
-    } else if (limited.length > 0) {
+    } else if (!hasQueryCursorMap && limited.length > 0) {
       const lastReturned = limited[limited.length - 1];
       nextSnap = snapshotById.get(lastReturned.id) || nextSnap;
     }
@@ -1756,6 +1819,8 @@ class UltimateSearchService {
           const orderedOwn = await getDocs(firestoreQuery(
             postsRef,
             where('authorId', '==', viewerId),
+            where('isDeleted', '==', false),
+            where('status', '==', 'published'),
             orderBy('createdAt', 'desc'),
             firestoreLimit(ownLimit)
           ));
@@ -1764,6 +1829,8 @@ class UltimateSearchService {
           const plainOwn = await getDocs(firestoreQuery(
             postsRef,
             where('authorId', '==', viewerId),
+            where('isDeleted', '==', false),
+            where('status', '==', 'published'),
             firestoreLimit(ownLimit)
           ));
           return plainOwn.docs;
@@ -2642,7 +2709,7 @@ class UltimateSearchService {
             metadata: { advertiser, isSponsored: true },
           };
         }
-      } catch {
+      } catch (error) { logIgnored('src/services/searchService.js:2645')(error);
         // Fall through to legacy monetization inventory
       }
 

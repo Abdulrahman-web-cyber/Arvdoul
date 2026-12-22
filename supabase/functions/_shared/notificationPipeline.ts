@@ -13,6 +13,7 @@ import {
   firestoreGetDoc,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
+  isFirestoreConflictError,
   sendFcmV1Message,
 } from './firebaseAdminRest.ts';
 import {
@@ -236,69 +237,85 @@ export async function dispatchAuthoritativeNotification(
       lastActorAvatar: actor?.avatar || null,
     });
 
-    const existing = await firestoreGetDoc(`users/${recipientId}/notifications/${notificationId}`, { useAdmin: true }).catch(() => null);
-    if (!existing) {
-      await firestoreCommitWrites([
-        {
-          update: {
-            name: notifResource,
-            fields: docFields,
-          },
-          currentDocument: { exists: false },
-        },
-        {
-          transform: {
-            document: counterResource,
-            fieldTransforms: [
-              { fieldPath: 'count', increment: { integerValue: '1' } },
-            ],
-          },
-        },
-      ]);
-      inAppPersisted = true;
-    } else if (AGGREGATABLE_TYPES.has(type) && actor) {
-      const prevActors = Array.isArray(existing.actors) ? (existing.actors as Array<{ id?: string }>) : [];
-      const alreadyCounted = prevActors.some((a) => a?.id === actor.id);
-      const nextActors = alreadyCounted ? prevActors : [...prevActors, actor].slice(-3);
-      const prevCount = Number(existing.actorCount || 1);
-      const wasRead = existing.read === true;
-      const writes: Array<Record<string, unknown>> = [
-        {
-          update: {
-            name: notifResource,
-            fields: encodeFirestoreFields({
-              actors: nextActors,
-              actorCount: alreadyCounted ? prevCount : Math.min(999, prevCount + 1),
-              lastActorId: actor.id,
-              lastActorName: actor.name,
-              lastActorAvatar: actor.avatar,
-              title: String(input.title || existing.title || 'Notification').slice(0, 140),
-              message: String(input.message || existing.message || '').slice(0, 500),
-              updatedAt: nowIso,
-              ...(wasRead ? { read: false, clicked: false } : {}),
-            }),
-          },
-          updateMask: {
-            fieldPaths: [
-              'actors', 'actorCount', 'lastActorId', 'lastActorName', 'lastActorAvatar',
-              'title', 'message', 'updatedAt', ...(wasRead ? ['read', 'clicked'] : []),
-            ],
-          },
-        },
-      ];
-      if (wasRead) {
-        writes.push({
-          transform: {
-            document: counterResource,
-            fieldTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }],
-          },
-        });
+    for (let attempt = 0; attempt < 4 && !inAppPersisted; attempt += 1) {
+      const existing = await firestoreGetDoc(`users/${recipientId}/notifications/${notificationId}`, { useAdmin: true }).catch(() => null);
+      try {
+        if (!existing) {
+          await firestoreCommitWrites([
+            {
+              update: {
+                name: notifResource,
+                fields: docFields,
+              },
+              currentDocument: { exists: false },
+            },
+            {
+              transform: {
+                document: counterResource,
+                fieldTransforms: [
+                  { fieldPath: 'count', increment: { integerValue: '1' } },
+                ],
+              },
+            },
+          ]);
+          inAppPersisted = true;
+        } else if (AGGREGATABLE_TYPES.has(type) && actor) {
+          const prevActors = Array.isArray(existing.actors) ? (existing.actors as Array<{ id?: string }>) : [];
+          const alreadyCounted = prevActors.some((a) => a?.id === actor.id);
+          const nextActors = alreadyCounted ? prevActors : [...prevActors, actor].slice(-3);
+          const prevCount = Number(existing.actorCount || 1);
+          const wasRead = existing.read === true;
+          const writes: Array<Record<string, unknown>> = [
+            {
+              update: {
+                name: notifResource,
+                fields: encodeFirestoreFields({
+                  actors: nextActors,
+                  actorCount: alreadyCounted ? prevCount : Math.min(999, prevCount + 1),
+                  lastActorId: actor.id,
+                  lastActorName: actor.name,
+                  lastActorAvatar: actor.avatar,
+                  title: String(input.title || existing.title || 'Notification').slice(0, 140),
+                  message: String(input.message || existing.message || '').slice(0, 500),
+                  updatedAt: nowIso,
+                  ...(wasRead ? { read: false, clicked: false } : {}),
+                }),
+              },
+              updateMask: {
+                fieldPaths: [
+                  'actors', 'actorCount', 'lastActorId', 'lastActorName', 'lastActorAvatar',
+                  'title', 'message', 'updatedAt', ...(wasRead ? ['read', 'clicked'] : []),
+                ],
+              },
+              ...(typeof existing.__updateTime === 'string'
+                ? { currentDocument: { updateTime: existing.__updateTime } }
+                : {}),
+            },
+          ];
+          if (wasRead) {
+            writes.push({
+              transform: {
+                document: counterResource,
+                fieldTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }],
+              },
+            });
+          }
+          await firestoreCommitWrites(writes);
+          inAppPersisted = true;
+        } else {
+          // Idempotent duplicate — already stored.
+          inAppPersisted = true;
+        }
+      } catch (err) {
+        if (!isFirestoreConflictError(err)) throw err;
       }
-      await firestoreCommitWrites(writes);
-      inAppPersisted = true;
-    } else {
-      // Idempotent duplicate — already stored.
-      inAppPersisted = true;
+    }
+    if (!inAppPersisted) {
+      logStructured('WARN', 'notification-pipeline', 'notification_write_conflict', {
+        recipientId,
+        type,
+        notificationId,
+      });
     }
   }
 

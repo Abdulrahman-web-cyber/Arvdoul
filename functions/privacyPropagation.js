@@ -31,6 +31,37 @@ const MAX_PROPAGATION_CALLS_PER_MINUTE = 10;
 const MAX_BACKFILL_USERS_PER_RUN = 5000;
 
 /**
+ * A legacy public Vibe from an account that later goes private must stop being
+ * public. The story list rule can only prove visibility, so rewrite the stored
+ * visibility to `followers`; going public again never re-publishes it.
+ */
+async function propagateStoriesForAuthor(authorId, isPrivate, maxStories = MAX_POSTS_PER_CALL) {
+  if (!isPrivate) return 0;
+  let updated = 0;
+  let lastId = null;
+  while (updated < maxStories) {
+    let q = db.collection('stories')
+      .where('userId', '==', authorId)
+      .orderBy('__name__')
+      .limit(BATCH_LIMIT);
+    if (lastId) q = q.startAfter(lastId);
+    const snap = await q.get();
+    if (snap.empty) break;
+    const stale = snap.docs.filter((d) => d.data().visibility === 'public');
+    if (stale.length > 0) {
+      const batch = db.batch();
+      for (const d of stale) batch.update(d.ref, { visibility: 'followers', authorIsPrivate: true });
+      await batch.commit();
+      updated += stale.length;
+    }
+    lastId = snap.docs[snap.docs.length - 1].id;
+    if (snap.size < BATCH_LIMIT) break;
+  }
+  const storiesUpdated = await propagateStoriesForAuthor(authorId, isPrivate);
+  return updated + storiesUpdated;
+}
+
+/**
  * Rewrite `authorIsPrivate` on a page of an author's posts when it differs from
  * `isPrivate`. Returns the number of documents actually changed.
  */
@@ -95,4 +126,4 @@ exports.backfillPostPrivacy = functions
     return { success: true, usersScanned, postsUpdated };
   });
 
-exports.__test__ = { propagateForAuthor };
+exports.__test__ = { propagateForAuthor, propagateStoriesForAuthor };

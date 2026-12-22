@@ -14,7 +14,7 @@ import { logger } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 import { pickDisplayName } from './profileReadModel.js';
 import { callFunction, FUNCTIONS, isCallableUnavailableError } from './callableService.js';
-import { CALL_STATES, CALL_TERMINAL_STATES } from '../config/messagingContracts.js';
+import { CALL_STATES, CALL_TERMINAL_STATES, getDefaultRingTimeoutMs } from '../config/messagingContracts.js';
 
 
 const CALL_STATUS = {
@@ -184,8 +184,17 @@ class CallService {
           };
         }
         const live = new Set();
+        // A call created before a block must not keep ringing the blocked party.
+        let hiddenCallers = null;
+        try {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          hiddenCallers = await getSocialGraphService().getHiddenAuthorIds(selfUid);
+        } catch (hiddenErr) {
+          logger.debug('[callService] incoming-call hidden-author check skipped', { error: hiddenErr?.message });
+        }
         snap.docs.forEach((d) => {
           const data = d.data();
+          if (hiddenCallers?.has?.(data.callerId)) return;
           const callees = Array.isArray(data.calleeIds)
             ? data.calleeIds
             : (data.calleeId ? [data.calleeId] : []);
@@ -278,33 +287,24 @@ class CallService {
    * Never fabricates TURN or SFU credentials when env vars are unset.
    */
   getIceConfiguration(serverIceConfig = null) {
-    const envTurnUrls = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_TURN_URLS : '';
-    const envTurnUser = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_TURN_USERNAME : '';
-    const envTurnPass = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_TURN_CREDENTIAL : '';
     const envSfu = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SFU_ENDPOINT : '';
 
     if (serverIceConfig && Array.isArray(serverIceConfig.iceServers) && serverIceConfig.iceServers.length > 0) {
       return {
         iceServers: serverIceConfig.iceServers,
         turnConfigured: Boolean(serverIceConfig.turnConfigured),
+        turnExpiresAt: serverIceConfig.turnExpiresAt || null,
         sfuConfigured: Boolean(serverIceConfig.sfuConfigured),
         sfuEndpoint: serverIceConfig.sfuEndpoint || null,
       };
     }
 
-    const iceServers = [...DEFAULT_STUN_ICE_SERVERS];
-    let turnConfigured = false;
-    if (envTurnUrls && envTurnUser && envTurnPass) {
-      const urls = String(envTurnUrls).split(',').map((u) => u.trim()).filter(Boolean);
-      if (urls.length > 0) {
-        iceServers.push({ urls, username: envTurnUser, credential: envTurnPass });
-        turnConfigured = true;
-      }
-    }
-
+    // TURN credentials are minted server-side per call; never read a static
+    // credential from the public bundle.
     return {
-      iceServers,
-      turnConfigured,
+      iceServers: [...DEFAULT_STUN_ICE_SERVERS],
+      turnConfigured: false,
+      turnExpiresAt: null,
       sfuConfigured: Boolean(envSfu),
       sfuEndpoint: envSfu || null,
     };
@@ -394,11 +394,12 @@ class CallService {
       throw new Error('Recipient has disabled incoming calls.');
     }
     if (whoCanCall === 'friends') {
-      if (!rel?.isFollowing || !rel?.isFollowedBy) {
+      if (!rel?.isFollowing || !rel?.isFollower) {
         throw new Error('Recipient only accepts calls from friends.');
       }
     } else if (whoCanCall === 'followers') {
-      if (!rel?.isFollowedBy) {
+      // `isFollower` means the recipient follows the caller.
+      if (!rel?.isFollower) {
         throw new Error('Recipient only accepts calls from accounts they follow.');
       }
     }
@@ -407,7 +408,6 @@ class CallService {
     const callerName = pickDisplayName([callerData.displayName, callerData.username], {
       fallback: `user ${selfUid.slice(0, 6)}`,
     });
-    const { getDefaultRingTimeoutMs } = await import('../config/messagingContracts.js');
     const timeoutMs = Number(getDefaultRingTimeoutMs()) || 45000;
     const ice = this.getIceConfiguration();
     const targetList = [peerId];
@@ -803,6 +803,21 @@ class CallService {
           }).slice(0, safeLimit);
         }
 
+        let hiddenCallPeers = new Set();
+        try {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          hiddenCallPeers = await getSocialGraphService().getHiddenAuthorIds(selfUid);
+        } catch (hiddenErr) {
+          logger.debug('[callService] call-history hidden-author check skipped', { error: hiddenErr?.message });
+        }
+        if (hiddenCallPeers.size > 0) {
+          docs = docs.filter((d) => {
+            const data = d.data() || {};
+            const peers = [data.callerId, ...(Array.isArray(data.calleeIds) ? data.calleeIds : [])]
+              .filter((id) => id && id !== selfUid);
+            return !peers.some((id) => hiddenCallPeers.has(id));
+          });
+        }
         const calls = docs.map((d) => {
           const data = d.data() || {};
           return {

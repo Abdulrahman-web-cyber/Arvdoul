@@ -17,7 +17,7 @@
 const { CloudTasksClient } = require('@google-cloud/tasks');
 const admin = require('firebase-admin');
 const { logger } = require('./logger');
-const { shouldDeliver, isBlockedPair } = require('./notificationWriter');
+const { shouldDeliver, isBlockedPair, isMutedPair, DND_EXEMPT_TYPES } = require('./notificationWriter');
 
 const PUSH_QUEUE_COLLECTION = 'push_queue';
 
@@ -47,6 +47,7 @@ async function persistPushTask(userId, payload) {
     // this a row whose onCreate trigger never fired (deploy, cold start,
     // crash) stayed pending forever and the push was silently lost.
     nextRetryAt: new Date(),
+    expireAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
 }
@@ -68,15 +69,20 @@ async function enqueuePush(userId, payload) {
     || payload?.data?.senderId
     || payload?.data?.from
     || payload?.data?.fromUserId;
+  const pushType = payload?.type || payload?.data?.type || 'system';
   if (senderId) {
     const blocked = await isBlockedPair(admin.firestore(), senderId, userId);
     if (blocked) return { queued: 'skipped', reason: 'blocked' };
+    if (!DND_EXEMPT_TYPES.has(pushType)
+      && await isMutedPair(admin.firestore(), userId, senderId)) {
+      return { queued: 'skipped', reason: 'muted' };
+    }
   }
 
   // The recipient's category / DND settings gate push too, not just the in-app
   // record: a gift push that ignored `giftNotifications` reached the phone of a
   // user who had switched it off.
-  const gate = await shouldDeliver(userId, payload?.type || payload?.data?.type || 'system', 'push');
+  const gate = await shouldDeliver(userId, pushType, 'push');
   if (!gate.deliver) return { queued: 'skipped', reason: gate.reason };
 
   const { projectId, location, queueName, workerUrl } = getPushQueueConfig();

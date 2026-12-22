@@ -125,7 +125,10 @@ describe('ChatScreen - real messaging wiring', () => {
   test('renders an empty state when the conversation has no messages', async () => {
     mockGetMessages.mockResolvedValueOnce({ success: true, messages: [] });
     renderChat();
-    expect(await screen.findByText(/No messages yet/i)).toBeInTheDocument();
+    // A direct conversation gets the tailored "starts here" prompt; the generic
+    // "No messages yet" card is for groups.
+    expect(await screen.findByText(/starts here/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No messages yet/i)).toBeNull();
   });
 
   test('renders dual-theme ChatSkeleton on cold load (without react-loading-skeleton)', async () => {
@@ -134,7 +137,10 @@ describe('ChatScreen - real messaging wiring', () => {
     mockGetMessages.mockImplementationOnce(() => new Promise((r) => { resolveMessages = r; }));
     renderChat();
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByLabelText('Loading conversation')).toHaveAttribute('aria-busy', 'true');
+    // Cold load with a resolved conversation shows the inline "Opening
+    // conversation" skeleton; the full ChatSkeleton covers the pre-conversation
+    // branch. Either is a labelled busy region.
+    expect(screen.getByLabelText(/Loading conversation|Opening conversation/)).toHaveAttribute('aria-busy', 'true');
     expect(document.querySelectorAll('.react-loading-skeleton').length).toBe(0);
     expect(screen.queryByText(/No messages yet/i)).toBeNull();
     resolveMessages?.({ success: true, messages: [] });

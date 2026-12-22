@@ -103,7 +103,11 @@ class CollectionsService {
     await this.ensureInitialized();
     const { collection, doc, runTransaction, increment, serverTimestamp } = await import('firebase/firestore');
     const ref = doc(this.firestore, 'collections', collectionId);
-    const itemRef = doc(collection(this.firestore, 'collections', collectionId, 'items'));
+    // Deterministic item id makes a duplicate submit idempotent instead of
+    // adding the same post twice and double-counting `itemCount`.
+    const itemRef = post?.id
+      ? doc(collection(this.firestore, 'collections', collectionId, 'items'), String(post.id))
+      : doc(collection(this.firestore, 'collections', collectionId, 'items'));
 
     // `itemCount` is the size of the `items` subcollection, so the item write
     // and the counter bump must be one atomic unit. A read-modify-write
@@ -111,20 +115,22 @@ class CollectionsService {
     // two concurrent adds, and a duplicate submit double-counted — the
     // transaction re-reads the counter and `increment` is atomic, so N
     // concurrent adds land on exactly N.
-    await runTransaction(this.firestore, async (tx) => {
-      const snap = await tx.get(ref);
+    const result = await runTransaction(this.firestore, async (tx) => {
+      const [snap, existingItem] = await Promise.all([tx.get(ref), tx.get(itemRef)]);
       if (!snap.exists()) throw new Error('Collection not found.');
       const data = snap.data();
       if (data.userId !== userId) throw new Error('Not authorized.');
+      if (existingItem.exists()) return { success: true, alreadyAdded: true, itemId: itemRef.id };
       tx.set(itemRef, {
         postId: post.id,
         snapshot: post,
         addedAt: serverTimestamp(),
       });
       tx.update(ref, { itemCount: increment(1), updatedAt: serverTimestamp() });
+      return { success: true, alreadyAdded: false, itemId: itemRef.id };
     });
     this._invalidate(userId);
-    return { success: true, itemId: itemRef.id };
+    return result;
   }
 
   async removeFromCollection(userId, collectionId, itemId) {
@@ -166,7 +172,31 @@ class CollectionsService {
       if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
     }
     const snap = await getDocs(q);
-    const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    let items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (userId && items.length > 0) {
+      // A collection row is a saved snapshot, not a grant of access. Re-resolve
+      // each live post so a post made private/deleted after it was collected
+      // disappears, and hidden authors are dropped by the same helper.
+      const { getFirestoreService } = await import('./firestoreService.js');
+      const candidates = items
+        .map((item) => {
+          const snapshot = item.snapshot && typeof item.snapshot === 'object' ? item.snapshot : {};
+          const postId = snapshot.id || item.postId || item.id;
+          return postId ? { ...snapshot, id: postId } : null;
+        })
+        .filter(Boolean);
+      const livePosts = await getFirestoreService()._revalidateViewerListPosts(candidates, userId);
+      const liveById = new Map(livePosts.map((post) => [post.id, post]));
+      items = items
+        .map((item) => {
+          const snapshot = item.snapshot && typeof item.snapshot === 'object' ? item.snapshot : {};
+          const postId = snapshot.id || item.postId || item.id;
+          const live = postId ? liveById.get(postId) : null;
+          if (!live) return null;
+          return { ...item, snapshot: { ...snapshot, ...live } };
+        })
+        .filter(Boolean);
+    }
     const hasMore = snap.docs.length === pageSize;
     const nextCursor = hasMore && snap.docs.length ? snap.docs[snap.docs.length - 1].id : null;
     return { success: true, items, hasMore, nextCursor };
@@ -179,11 +209,6 @@ class CollectionsService {
    * owner's own collections. The method is removed rather than left as a
    * control that cannot work.
    */
-}
-
-export async function getDocsLike(firestore, collectionId) {
-  const { collection, getDocs, query, limit } = await import('firebase/firestore');
-  return getDocs(query(collection(firestore, 'collections', collectionId, 'items'), limit(200)));
 }
 
 export function getCollectionsService() {

@@ -59,12 +59,12 @@ function isConstrainedEnvironment() {
     if (conn?.saveData) return true;
     const effectiveType = String(conn?.effectiveType || '').toLowerCase();
     if (effectiveType === 'slow-2g' || effectiveType === '2g') return true;
-  } catch {
+  } catch (error) { logIgnored('src/utils/routePrefetcher.js:62')(error);
     /* ignore */
   }
   try {
     if (getAdaptiveTuning().isLiteMode) return true;
-  } catch {
+  } catch (error) { logIgnored('src/utils/routePrefetcher.js:67')(error);
     /* ignore */
   }
   return false;

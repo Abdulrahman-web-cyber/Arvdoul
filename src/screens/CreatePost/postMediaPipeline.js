@@ -1,4 +1,5 @@
 // src/screens/CreatePost/postMediaPipeline.js
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import { getStorageService } from '../../services/storageService.js';
 import { extractSupabaseStoragePath } from '../../services/supabaseMediaClient.js';
@@ -28,7 +29,7 @@ export function releaseMediaPreviewUrls(urls) {
       if (url.startsWith('blob:') && typeof URL?.revokeObjectURL === 'function') {
         try {
           URL.revokeObjectURL(url);
-        } catch {
+        } catch (error) { logIgnored('src/screens/CreatePost/postMediaPipeline.js:31')(error);
           /* ignore non-revocable test or expired blob URLs */
         }
       }
@@ -121,7 +122,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
       if (url.startsWith('blob:') && typeof URL?.revokeObjectURL === 'function') {
         try {
           URL.revokeObjectURL(url);
-        } catch {
+        } catch (error) { logIgnored('src/screens/CreatePost/postMediaPipeline.js:124')(error);
           /* ignore */
         }
       }
@@ -201,7 +202,7 @@ export async function generateImageThumbnailBlob(file) {
       } else {
         bitmap?.close?.();
       }
-    } catch {
+    } catch (error) { logIgnored('src/screens/CreatePost/postMediaPipeline.js:204')(error);
       /* fallback to Image element */
     }
   }
@@ -447,7 +448,7 @@ export async function uploadComposerMedia(
               existingUrl = settledUpload.url;
               existingStoragePath = settledUpload.storagePath || existingStoragePath;
             }
-          } catch {
+          } catch (error) { logIgnored('src/screens/CreatePost/postMediaPipeline.js:450')(error);
             // Fall through so publish retries upload cleanly if the background upload failed
           }
         }

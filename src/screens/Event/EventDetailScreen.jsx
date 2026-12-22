@@ -826,12 +826,21 @@ const EventDetailScreen = () => {
                           </div>
                         ))}
                       </div>
-                    ) : attendeeRoster && attendeeRoster.length === 0 && Object.keys(event.attendees || {}).length > 0 ? (
-                      <p className="text-gray-500 italic">
-                        The attendee list is only visible to the organizer and to attendees.
+                    ) : null}
+                    {!rosterLoading && attendeeRoster && attendeeRoster.length > 0 && (
+                      <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                        Showing {Math.min(16, attendeeRoster.length)} of {attendeeRoster.totalCount || attendeeRoster.length}
+                        {attendeeRoster.truncated ? ' (roster limited to 200)' : ''}
                       </p>
-                    ) : (
-                      <p className="text-gray-500 italic">No attendees yet</p>
+                    )}
+                    {!rosterLoading && attendeeRoster && attendeeRoster.length === 0 && (
+                      Object.keys(event.attendees || {}).length > 0 ? (
+                        <p className="text-gray-500 italic">
+                          The attendee list is only visible to the organizer and to attendees.
+                        </p>
+                      ) : (
+                        <p className="text-gray-500 italic">No attendees yet</p>
+                      )
                     )}
 
                     {(event.stats?.waitlistCount || 0) > 0 && (

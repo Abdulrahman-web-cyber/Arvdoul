@@ -185,7 +185,9 @@ describe('client and server honour the split', () => {
 
   test('createUserProfile writes only the public half to users/{uid}', () => {
     // The public doc must receive the split public half, never the raw payload.
-    expect(userService).toContain('transaction.set(userDoc, publicFields');
+    // The create branch spreads `publicFields` and pins the resolved handle;
+    // the identity/creator/private halves are written elsewhere.
+    expect(userService).toMatch(/transaction\.set\(userDoc,\s*\{\s*\.\.\.publicFields/);
     expect(userService).not.toContain('transaction.set(userDoc, profile');
     expect(userService).toContain('privateFields');
   });

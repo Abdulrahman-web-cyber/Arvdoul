@@ -3,6 +3,7 @@
 // Safe client-visible runtime configuration report (never exposes secrets).
 // Used by storageService health diagnostics and Admin System Health views.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import appletConfig from '../../firebase-applet-config.json' with { type: 'json' };
 
 function readClientEnv(key) {
@@ -10,7 +11,7 @@ function readClientEnv(key) {
     if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env[key] !== undefined) {
       return String(import.meta.env[key] || '').trim();
     }
-  } catch {
+  } catch (error) { logIgnored('src/config/runtimeConfig.js:13')(error);
     // ignore import.meta access errors in non-Vite runtimes
   }
   if (typeof process !== 'undefined' && process.env && process.env[key] !== undefined) {

@@ -10,6 +10,7 @@
 //  - "Tone" is a conservative English keyword estimate and is hidden when evidence is weak.
 //  - Translation is performed by the external MyMemory service, only when the user asks.
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import React, {
   useState,
@@ -237,7 +238,7 @@ function ensureStyles() {
     el.id = STYLE_ID;
     el.textContent = STYLES;
     document.head.appendChild(el);
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:240')(error);
     /* styling is best-effort; never crash the feed */
   }
 }
@@ -955,7 +956,7 @@ let sessionSeq = 0;
 function notify(session, state) {
   try {
     session.onState(state);
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:958')(error);
     /* a failing listener must not break speech */
   }
 }
@@ -968,7 +969,7 @@ function endSession(session, state) {
   if (wasActive && state !== 'ended') {
     try {
       window.speechSynthesis.cancel();
-    } catch {
+    } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:971')(error);
       /* ignore */
     }
   }
@@ -989,7 +990,7 @@ function startSpeech({ owner, text, rate, voice, onState }) {
   try {
     synth.cancel();
     if (synth.paused) synth.resume();
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:992')(error);
     /* ignore */
   }
 
@@ -1249,7 +1250,7 @@ function legacyCopy(value) {
         saved.forEach((r) => sel.addRange(r));
       }
       if (active && typeof active.focus === 'function') active.focus({ preventScroll: true });
-    } catch {
+    } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:1252')(error);
       /* focus restoration is best-effort */
     }
   }
@@ -1268,7 +1269,7 @@ async function copyText(value) {
       await navigator.clipboard.writeText(value);
       return true;
     }
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:1271')(error);
     /* permission denied / not focused → fall back */
   }
   return legacyCopy(value);
@@ -1279,7 +1280,7 @@ function emitAnalytics(callback, name, payload) {
   try {
     const r = callback(name, payload);
     if (r && typeof r.then === 'function') r.then(undefined, () => {});
-  } catch {
+  } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:1282')(error);
     /* analytics must never break the user action */
   }
 }
@@ -1448,7 +1449,7 @@ function TextCardBody({ text, contentKey, tokens, isDark: isDarkProp, postId, on
           const t = String(tag.textContent || '').replace(/^#/, '').trim();
           if (t) onNavigate(`/search?q=${encodeURIComponent(`#${t}`)}`);
         }
-      } catch {
+      } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:1451')(error);
         /* navigation errors belong to the host app */
       }
       return true;
@@ -1585,7 +1586,7 @@ function TextCardBody({ text, contentKey, tokens, isDark: isDarkProp, postId, on
     if (!ok) return;
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(20);
-    } catch {
+    } catch (error) { logIgnored('src/screens/PostCard/TextCard.jsx:1588')(error);
       /* vibration is optional */
     }
     const now = Date.now();

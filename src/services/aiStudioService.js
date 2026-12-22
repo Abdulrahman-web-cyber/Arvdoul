@@ -2,6 +2,7 @@
 //
 // Advanced creative assistant supporting prompt caching, request queuing, budget caps, and multi-model fallback.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { svcLogger } from './ServiceKit.js';
 import localforage from 'localforage';
 
@@ -35,9 +36,26 @@ class AIStudioService {
     this.requestQueue = [];
     this.maxConcurrentRequests = 2;
     this.activeRequests = 0;
+    this._logsOwner = null;
+  }
 
-    // Load persisted logs on startup
-    this._initLogs();
+  _currentUid() {
+    return (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null) || null;
+  }
+
+  _logsKey(uid) {
+    return `arvdoul_ai_usage_logs_${uid}`;
+  }
+
+  /** Usage logs and the prompt cache are account data, never device-global. */
+  _ensureOwnerScope() {
+    const uid = this._currentUid();
+    if (uid === this._logsOwner) return uid;
+    this._logsOwner = uid;
+    this.usageLogs = [];
+    this.promptCache.clear();
+    if (uid) this._initLogs(uid);
+    return uid;
   }
 
   /**
@@ -54,14 +72,17 @@ class AIStudioService {
    * Initializes persistent localForage storage for usage logs.
    * @private
    */
-  async _initLogs() {
+  async _initLogs(uid = this._logsOwner) {
+    if (!uid) return;
     try {
-      const saved = await localforage.getItem('arvdoul_ai_usage_logs');
-      if (Array.isArray(saved)) {
-        this.usageLogs = saved;
+      const saved = await localforage.getItem(this._logsKey(uid));
+      if (Array.isArray(saved) && this._logsOwner === uid) {
+        // A request can record a new entry before this async load resolves;
+        // merge instead of overwriting the in-flight entry.
+        this.usageLogs = [...saved, ...this.usageLogs].slice(-this.MAX_LOGS_LIMIT);
       }
     } catch (_) {
-      this.usageLogs = [];
+      if (this._logsOwner === uid) this.usageLogs = [];
     }
   }
 
@@ -70,8 +91,10 @@ class AIStudioService {
    * @private
    */
   async _persistLogs() {
+    const uid = this._logsOwner;
+    if (!uid) return;
     try {
-      await localforage.setItem('arvdoul_ai_usage_logs', this.usageLogs);
+      await localforage.setItem(this._logsKey(uid), this.usageLogs);
     } catch (e) {
       log.warn('AI usage-log persist failed', { error: e?.message });
     }
@@ -81,6 +104,7 @@ class AIStudioService {
    * Evaluates current daily spent budget against limit.
    */
   getDailySpendUSD() {
+    this._ensureOwnerScope();
     const todayStart = new Date().setHours(0, 0, 0, 0);
     return this.usageLogs
       .filter(log => log.timestamp >= todayStart)
@@ -129,7 +153,7 @@ class AIStudioService {
       const auth = await fb.getAuthInstance?.();
       const token = await auth?.currentUser?.getIdToken?.();
       if (token) headers.Authorization = `Bearer ${token}`;
-    } catch {
+    } catch (error) { logIgnored('src/services/aiStudioService.js:132')(error);
       // Unauthenticated requests are rejected cleanly by the gateway
     }
     return headers;
@@ -140,6 +164,7 @@ class AIStudioService {
    * @private
    */
   async _recordUsage({ usage, gateway }) {
+    this._ensureOwnerScope();
     const promptTokens = usage?.prompt_tokens || 0;
     const completionTokens = usage?.completion_tokens || 0;
     const totalTokens = usage?.total_tokens || promptTokens + completionTokens;

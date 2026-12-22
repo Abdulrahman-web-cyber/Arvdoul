@@ -55,10 +55,15 @@ class BackgroundSyncService {
     logger.info('[BackgroundSync] Triggering offline queue drain.');
     const uid =
       typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null;
-    await syncQueue({ ownerUid: uid });
+    const stats = await syncQueue({ ownerUid: uid });
     const count = await offlineQueue.getPendingCount({ ownerUid: uid });
     this._notifyQueueChanged(count);
-    return { processed: count === 0 ? 0 : count };
+    return {
+      processed: Number(stats?.processed) || 0,
+      failed: Number(stats?.failed) || 0,
+      skipped: Number(stats?.skipped) || 0,
+      pending: count,
+    };
   }
 
   /**
@@ -88,7 +93,7 @@ class BackgroundSyncService {
   async triggerSync() {
     try {
       const result = await this.triggerQueueDrain();
-      return { syncedCount: result?.processed || 0, failedCount: result?.failed || 0 };
+      return { syncedCount: result?.processed || 0, failedCount: result?.failed || 0, pendingCount: result?.pending || 0 };
     } catch (err) {
       logger.error('[BackgroundSync] Manual sync failed:', { error: err.message });
       return { syncedCount: 0, failedCount: 0 };

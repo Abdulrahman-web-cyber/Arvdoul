@@ -82,8 +82,6 @@ export default function CreatorProgramsSection() {
         {[
           { key: 'enableGiftsForPost', label: 'Virtual gifts & creator tips', alwaysAllowed: true },
           { key: 'enableAdRevenueShare', label: 'Creator ad-revenue share pool', alwaysAllowed: false },
-          { key: 'enableAffiliateTracking', label: 'Affiliate link conversion tracking', alwaysAllowed: true },
-          { key: 'enableSponsorshipAttribution', label: 'Brand sponsorship ledger attribution', alwaysAllowed: true },
         ].map((item) => {
           const disabled = !item.alwaysAllowed && !isCreator;
           const checked = item.key === 'enableGiftsForPost' ? programs[item.key] !== false : Boolean(programs[item.key]);

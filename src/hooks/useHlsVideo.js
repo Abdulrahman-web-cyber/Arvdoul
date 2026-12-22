@@ -6,6 +6,7 @@
 // & manual quality switching, falls back cleanly for Safari native HLS or
 // direct MP4/WebM sources, and recovers from transient network/media errors.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import videoService from '../services/videoService.js';
 import { useVideoStore } from '../store/videoStore.js';
@@ -255,7 +256,7 @@ export function useHlsVideo({
     if (hlsRef.current) {
       try {
         hlsRef.current.destroy();
-      } catch {
+      } catch (error) { logIgnored('src/hooks/useHlsVideo.js:258')(error);
         // Ignore cleanup failure
       }
       hlsRef.current = null;
@@ -369,7 +370,7 @@ export function useHlsVideo({
       if (hls) {
         try {
           hls.destroy();
-        } catch {
+        } catch (error) { logIgnored('src/hooks/useHlsVideo.js:372')(error);
           // Ignore cleanup error
         }
       }
@@ -379,7 +380,7 @@ export function useHlsVideo({
           videoEl.pause?.();
           videoEl.removeAttribute('src');
           videoEl.load?.();
-        } catch {
+        } catch (error) { logIgnored('src/hooks/useHlsVideo.js:382')(error);
           // Ignore media release error
         }
       }

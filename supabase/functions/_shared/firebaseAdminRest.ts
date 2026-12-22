@@ -312,8 +312,10 @@ export async function firestoreGetDoc(
   if (!res.ok) {
     throw new Error(`Firestore GET ${clean} failed (${res.status})`);
   }
-  const json = (await res.json()) as { name?: string; fields?: Record<string, FirestoreValue> };
-  return decodeFirestoreDoc(json);
+  const json = (await res.json()) as { name?: string; fields?: Record<string, FirestoreValue>; updateTime?: string };
+  const decoded = decodeFirestoreDoc(json);
+  if (decoded && json.updateTime) decoded.__updateTime = json.updateTime;
+  return decoded;
 }
 
 export async function firestoreDocExists(
@@ -483,12 +485,17 @@ export async function firestoreRunQuery(
     const errText = await res.text().catch(() => '');
     throw new Error(`Firestore runQuery failed (${res.status}): ${errText.slice(0, 200)}`);
   }
-  const rows = (await res.json()) as Array<{ document?: { name?: string; fields?: Record<string, FirestoreValue> } }>;
+  const rows = (await res.json()) as Array<{ document?: { name?: string; fields?: Record<string, FirestoreValue>; updateTime?: string } }>;
   const docs: Array<Record<string, unknown>> = [];
   for (const row of Array.isArray(rows) ? rows : []) {
     if (row?.document) {
       const decoded = decodeFirestoreDoc(row.document);
-      if (decoded) docs.push(decoded);
+      if (decoded) {
+        const name = String(row.document.name || '');
+        if (name) decoded.__id = name.split('/').pop();
+        if (row.document.updateTime) decoded.__updateTime = row.document.updateTime;
+        docs.push(decoded);
+      }
     }
   }
   return docs;

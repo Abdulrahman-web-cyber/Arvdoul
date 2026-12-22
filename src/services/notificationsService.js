@@ -678,7 +678,7 @@ class UltimateNotificationsService {
         if (snap.exists() && snap.data()?.read === true) {
           wasUnread = false;
         }
-      } catch {
+      } catch (error) { logIgnored('src/services/notificationsService.js:681')(error);
         // Proceed with update when pre-read fails.
       }
       await this.fs.updateDoc(notifRef, { read: true, readAt: this.fs.serverTimestamp() });
@@ -738,23 +738,12 @@ class UltimateNotificationsService {
           updated += unreadSnap.size;
           if (unreadSnap.size < 400) break;
         }
-        // Capture current shard sum as baseline so subsequent new unread arrivals
-        // immediately increment above 0 instead of being suppressed for 10 minutes.
-        const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
-        const reads = [];
-        for (let i = 0; i < shardCount; i++) {
-          reads.push(this.fs.getDoc(this.fs.doc(this.firestore, 'notification_counters', `${userId}_shard_${i}`)));
-        }
-        const snaps = await Promise.allSettled(reads);
-        let baselineTotal = 0;
-        for (const res of snaps) {
-          if (res.status === 'fulfilled' && res.value.exists()) {
-            baselineTotal += Number(res.value.data()?.count || 0);
-          }
-        }
+        // The shards still count exactly the rows this fallback marked read.
+        // Subtract that many (not the whole shard total, which would hide a
+        // backlog beyond the batch ceiling and any arrival during the sweep).
         this._writeUnreadAdjustment(userId, {
           zeroedAt: Date.now(),
-          baselineTotal,
+          baselineTotal: updated,
           delta: 0,
         });
         this._invalidateUserCache(userId);
@@ -1214,7 +1203,6 @@ class UltimateNotificationsService {
     }
     if (!prefs) {
       prefs = {
-        email: true,
         push: true,
         inApp: true,
         types: Object.values(NOTIFICATIONS_CONFIG.TYPES).reduce((acc, t) => ({ ...acc, [t]: true }), {}),
@@ -1414,7 +1402,7 @@ class UltimateNotificationsService {
             const msg = String(err?.message || '').toLowerCase();
             if (!fallbackUsed && !cancelled && (code.includes('failed-precondition') || msg.includes('index'))) {
               fallbackUsed = true;
-              try { unsubscribe?.(); } catch { /* noop */ }
+              try { unsubscribe?.(); } catch (error) { logIgnored('src/services/notificationsService.js:1417')(error); /* noop */ }
               const simpleQ = this.fs.query(notifsRef, this.fs.limit(pageLimit));
               unsubscribe = attachQueryListener(simpleQ);
               this.realtimeSubscriptions.set(subscriptionId, unsubscribe);
@@ -1532,22 +1520,22 @@ class UltimateNotificationsService {
         }
         const adj = this._readUnreadAdjustment(userId);
         let resolved = Math.max(0, total);
-        if (adj?.zeroedAt) {
-          const withinWindow = Date.now() - adj.zeroedAt < 10 * 60 * 1000;
-          if (withinWindow && typeof adj.baselineTotal === 'number') {
-            if (total < adj.baselineTotal) {
-              // Server-side reconciliation caught up; clear fallback offset.
-              this._writeUnreadAdjustment(userId, null);
-              resolved = Math.max(0, total);
-            } else {
-              resolved = Math.max(0, total - adj.baselineTotal - (adj.delta || 0));
-            }
-          } else {
-            // Expired or legacy shape without baselineTotal: discard adjustment.
+        if (typeof adj?.baselineTotal === 'number') {
+          if (total < adj.baselineTotal) {
+            // Server-side reconciliation caught up; clear fallback offset.
             this._writeUnreadAdjustment(userId, null);
+            resolved = Math.max(0, total);
+          } else {
+            // A client-only mark-all-read fallback never decrements the shard,
+            // so the baseline must stay until the shard total drops below it.
+            // Expiring it after ten minutes made the cleared badge reappear.
+            resolved = Math.max(0, total - adj.baselineTotal - (adj.delta || 0));
           }
         } else if (adj?.delta > 0) {
           resolved = Math.max(0, total - adj.delta);
+        } else if (adj?.zeroedAt) {
+          // Legacy adjustment shape without a baseline cannot be reconciled.
+          this._writeUnreadAdjustment(userId, null);
         }
         this._unreadTotalCache.set(userId, { value: resolved, ts: Date.now() });
         return resolved;
@@ -1621,7 +1609,7 @@ class UltimateNotificationsService {
       senderId: fromUserId,
       title: 'New friend request',
       message: `${fromDisplayName || `user ${String(fromUserId).slice(0, 6)}`} sent you a friend request`,
-      actionUrl: '/notifications?tab=network',
+      actionUrl: '/notifications?tab=network&networkTab=requests',
       // requestId is the friend_requests doc id, so the recipient's Accept /
       // Decline buttons act on the real request document. requestNonce lets
       // a re-sent request notify after a prior decline/cancel.
@@ -1658,10 +1646,38 @@ class UltimateNotificationsService {
   }
 
   /** Drop notifications authored by a hidden sender (system notifications have
-   *  no `senderId` and always survive). */
+   *  no `senderId` and always survive). An aggregated row may carry several
+   *  actors under one id: filter the actors too instead of hiding the whole row
+   *  (which would also hide valid actors) or leaving a blocked actor's name in
+   *  the summary. */
   _filterHiddenSenders(notifications, hidden) {
     if (!hidden || hidden.size === 0) return notifications;
-    return notifications.filter((n) => !n.senderId || !hidden.has(n.senderId));
+    return (notifications || []).flatMap((n) => {
+      if (!n) return [];
+      const originalActors = Array.isArray(n.actors) ? n.actors : null;
+      const actors = originalActors
+        ? originalActors.filter((actor) => !actor?.id || !hidden.has(actor.id))
+        : null;
+      const senderHidden = Boolean(n.senderId && hidden.has(n.senderId));
+      if (senderHidden && (!actors || actors.length === 0)) return [];
+      if (!actors && !senderHidden) return [n];
+      const removedActors = originalActors ? originalActors.length - actors.length : (senderHidden ? 1 : 0);
+      const actorCount = Math.max(
+        actors?.length || 0,
+        (Number(n.actorCount) || originalActors?.length || 1) - removedActors
+      );
+      const last = actors?.[actors.length - 1] || null;
+      return [{
+        ...n,
+        ...(actors ? { actors, actorCount } : {}),
+        senderId: senderHidden ? (last?.id || null) : n.senderId,
+        senderName: senderHidden ? (last?.name || null) : n.senderName,
+        senderAvatar: senderHidden ? (last?.avatar || null) : n.senderAvatar,
+        lastActorId: last?.id || (senderHidden ? null : n.lastActorId),
+        lastActorName: last?.name || (senderHidden ? null : n.lastActorName),
+        lastActorAvatar: last?.avatar || (senderHidden ? null : n.lastActorAvatar),
+      }];
+    });
   }
 
   _invalidateUserCache(userId) {

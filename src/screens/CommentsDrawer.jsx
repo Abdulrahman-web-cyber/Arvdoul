@@ -1,5 +1,6 @@
 // src/screens/CommentsDrawer.jsx
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback, useRef, useMemo, memo } from "react";
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
@@ -139,7 +140,7 @@ const safeCommentsStorage = {
     } catch {
       try {
         window.localStorage.removeItem(name);
-      } catch {
+      } catch (error) { logIgnored('src/screens/CommentsDrawer.jsx:142')(error);
         /* ignore quota cleanup failure */
       }
     }
@@ -148,7 +149,7 @@ const safeCommentsStorage = {
     if (typeof window === 'undefined' || !window.localStorage) return;
     try {
       window.localStorage.removeItem(name);
-    } catch {
+    } catch (error) { logIgnored('src/screens/CommentsDrawer.jsx:151')(error);
       /* ignore */
     }
   },
@@ -460,7 +461,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('arvdoul:session-clear', () => {
     try {
       useCommentsStore.getState().clearSession();
-    } catch {
+    } catch (error) { logIgnored('src/screens/CommentsDrawer.jsx:463')(error);
       /* ignore */
     }
   });

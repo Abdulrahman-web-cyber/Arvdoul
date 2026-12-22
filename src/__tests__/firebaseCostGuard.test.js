@@ -91,7 +91,10 @@ describe('Firebase cost guard (§83)', () => {
   // baseline may only be lowered; raising it is a deliberate decision.
   test('no unplanned runtime dependency additions', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    const runtime = Object.keys(pkg.dependencies || {});
+    // A package promoted from devDependencies to dependencies is not a new
+    // runtime package; it was already installed for the self-hosted server.
+    const promoted = new Set(baseline.runtimeDependencyPromotions || []);
+    const runtime = Object.keys(pkg.dependencies || {}).filter((name) => !promoted.has(name));
     expect(runtime.length).toBeLessThanOrEqual(baseline.runtimeDependencies);
   });
 });

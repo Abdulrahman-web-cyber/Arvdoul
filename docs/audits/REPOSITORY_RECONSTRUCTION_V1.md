@@ -1184,3 +1184,141 @@ in the current code.
 Not verified here, and not claimed: Stripe/Algolia/OpenAI/FCM live traffic, real
 WebRTC media between two browsers, and anything that needs the production project's
 secrets. Those require the deployed environment.
+
+### Findings closed in the platform-integrity pass of 2026-12-21 (N874-N891)
+
+| ID | Area | Finding | Fix / evidence |
+| --- | --- | --- | --- |
+| N874 | Q&A notifications | An answer was invisible to the question author: `addAnswer` changed the post and awarded XP but wrote no inbox row, no push and no badge. Accepting an answer likewise notified nobody. | `functions/questions.js` writes an `answer` notification to the question author and an `answer_accepted` notification to the answer author through the canonical `writeNotification`/`enqueuePush` (preferences, DND, blocks, unread shard, collapse key), with real `title`/`message`/`actionUrl`. `qaNotificationGuard.test.js`. |
+| N875 | Q&A idempotency | The client generated a per-submit idempotency key, but the server ignored it, so a retry after a dropped response appended a second answer (and a duplicate affordance in the UI). | `addAnswer` runs in a transaction and writes `answer_idempotency/{uid}_{postId}_{key}`; a replay returns the stored answer id and does not re-award XP or re-notify. `qaNotificationGuard.test.js`. |
+| N876 | Live / Spaces privacy | `live_rooms/{roomId}` and its `participants`, `signals` and `room_events` subcollections were readable by **any** signed-in account, leaking SDP/ICE (and the peers' IP addresses) for private, followers-only and friends-only streams. | Every read/create rule now calls `liveRoomJoinable()` (the stream must be visible to the caller), with a null-stream guard. `phaseARulesHardening.test.js`; `firestoreRulesCompile.test.js`. |
+| N877 | Poll integrity | A poll creator could `update` a poll's `options`/`totalVotes` after votes had landed, so the displayed result was a client-controlled number. | The `polls` update rule only permits copy/metadata changes; `options` may change only while `totalVotes == 0` on both sides, and `creatorId`/`authorId` can never be rewritten. `phaseARulesHardening.test.js`. |
+| N878 | Shared-device privacy | Sign-out purged warm-cache namespaces and persisted Zustand keys but left uid-scoped helper keys on disk (recent chat emoji, per-post composer prefs, coin/ad caches, daily-login marks, reaction and shared-post marks). | `purgeDeviceLocalContent` now also clears the uid-scoped prefixes, while device/session keys (`arvdoul_uid`, `rememberMe`) survive. `platformWarmCache.test.js`. |
+| N879 | Profile creation | A profile-creation retry could replace an existing account's handle with the freshly generated one, and the update branch contained dead writes of `firstName`/`lastName` to the public `users/{uid}` document (they had already been split into `profile_info`). | The handle is preserved unless the caller explicitly requested a change or the legacy profile has none; the dead public name writes are removed. `profileCreationAndReadIntegrity.test.js`; `profilePiiBoundary.test.js`. |
+| N880 | Account recovery | After email verification / email sign-in, a **failed** profile read was indistinguishable from "no profile", so the pending-profile branch could create a second profile document. | `getUserProfile` accepts `throwOnReadError`; `authService` records `profileReadFailed`, returns it to the caller and does not run pending-profile creation on a read failure. `accountSecurityHardening.test.js`; `profileCreationAndReadIntegrity.test.js`. |
+| N881 | Guard integrity | Six guard suites were red on `main` for reasons unrelated to this pass: an un-awaited overlay counted by a literal regex, a JSX regex that stopped at the `>` in an arrow prop, route state read through a `routeIntent` helper, the centralized `_isInIframe()` check, the removed `emoji-picker-react` bundle, a raw `<img>` in `MessageBubble`, and two unused imports. | Fixed at the right layer: the overlay guard understands `Promise.all`, the JSX guard matches the prop list, the route guard understands `routeIntent`, the OAuth guard accepts the helper, the payload guard pins the in-house `EmojiDrawer`, `MessageBubble` uses `LazyImage`, and the unused imports are gone. All 198 guard suites pass. |
+| N882 | Deploy gate | `deploy-staging`, `deploy-production` and `deploy-functions` could run without the hard-failing `guards` job. | Each deploy `needs` `build`, `test` and `guards`; `ciDeployGate.test.js`. |
+| N883 | Env documentation | `.env.example` did not list the optional Supabase client variables (functions base URL, publishable/anon key) that the code reads. | Documented; `envTemplateCoverage.test.js`. |
+| N884 | Offline sync | The service worker registered `arvdoul-sync` / `message-queue` but no `sync` handler existed, so a background sync event was a no-op. | `public/sw.js` wakes controlled windows over a `MessageChannel` and waits for the page's acknowledgement before resolving the sync event; the page drains the canonical IndexedDB queue through `BackgroundSyncService.triggerQueueDrain()`. `main.jsx` registers the sync and listens for the wake-up. The cache version was bumped to `arvdoul-v5`, and its guard now accepts any `arvdoul-vN` instead of failing on the required bump. `backgroundSyncWiring.test.js`; `swUpdateFlow.test.js`; `notificationDeliveryReliability.test.js`. |
+| N885 | Transport security | `firebase.json` set `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy` but no HSTS, so a first visit over an intercepted plain-HTTP link could stay downgraded. | `Strict-Transport-Security: max-age=31536000; includeSubDomains` on the global header block. `securityServices.test.js` keeps the client-side theatre ban. |
+| N886 | Observability integrity | `noSwallowedErrors.test.js` only recognised `catch (e) {}` and `catch(() => {})`. 369 empty catch clauses (368 `catch {}` / `catch (e) {}` across 111 files, many holding only a comment, plus `Logger.js`'s sink catch) survived, including `useScreenView`, `localContentCache`, `routePrefetcher`, `lazyWithRetry` and `firebase.js`; a survived failure was indistinguishable from success. | The 368 file-level empty catches now call `logIgnored('<file:line>')(error)`; `Logger.js`'s sink transport failure reports through `console.warn` because logging through itself would recurse. The guard is now AST-based: it parses every `src/**/*.{js,jsx}` and fails on any empty `CatchClause`, and it fails if a file uses `logIgnored` without importing it. `noSwallowedErrors.test.js`. |
+| N887 | Poll / Q&A access | `votePostPoll`, `addAnswer`, `editAnswer`, `castAnswerVote` and `acceptAnswer` are callables, so they bypassed `firestore.rules` and never re-checked the parent post. A signed-in user who knew a post id could vote on a poll, answer a question or read answer results on a deleted, unpublished, followers-only, friends-only, private-author or blocked post. | `functions/postAccess.js#createPostAccess.assertVisible` mirrors `postDataReadable()` (isDeleted, status, expiresAt, both block directions, author privacy, visibility, community membership) inside the transaction; the poll and Q&A callables call it before reading or writing. `deleteAnswer` opts out (no content returned, ownership/author/admin authorized). `postAccess.test.js` covers the decision matrix and the wiring. |
+| N888 | Profile creation retry | The N879 handle-preservation guard keyed on `usernameProvided`, which was true whenever the payload carried a `username` — every retry path does. A pending-profile recovery could therefore rename an existing account, and a stale `isProfileComplete: false` payload could flip a finished profile back to incomplete (onboarding loop). The N879 test only rejected a narrower expression, so it proved nothing. | `createUserProfile` keeps an existing handle unless the caller passes `allowUsernameChange: true` (only `SetupProfile`, where the user chose it) and computes completion as `existing || payload === true` (monotonic). `profileCreationAndReadIntegrity.test.js` now asserts the exact expressions, the absence of the old ones, and both SetupProfile call sites. |
+| N889 | Gift blocking | Only `sendMessageGift` checked for a block. A blocked user could still send a post gift, a live gift, a live tip or a creator tip: coins moved, `stats.gifts`/`giftValue` rose and a gift ledger row was written (the inbox row was suppressed, which hid the defect). | The block check moved into `functions/giftPolicy.js#assertGiftPolicyAllowed`, so every coin-gift path inherits it; the helper is now a testable `createGiftPolicy` factory. `giftPolicyBlock.test.js` covers both block directions, the privacy scopes, the transaction read path and each callable's wiring. |
+| N890 | Log privacy | `authService` logged the account email on signup (`logger.warn('// Creating user with email:', email)`) and on password reset. The structured logger redacts object **keys**; a raw argument bypasses it, so the address went to the console and the remote sink. | Both calls now log a correlation id only; `piiLoggingGuard.test.js` scans `src` for a raw email/phone logger argument and keeps a positive control so the detector can fail. |
+| N891 | Q&A self-votes | `castAnswerVote` accepted a vote on the caller's own answer, so an author could manufacture ranking and reputation from a sock-puppet-free path. | A new vote on your own answer is rejected (`invalid-argument`); withdrawing an existing vote is still allowed. `qaNotificationGuard.test.js` pins both the self-vote gate and the visibility wiring of every answer path. |
+
+
+| N892 | CI integrity | The hard-failing `guards` job named **14 test files that did not exist** (`secretScanGuard`, `deviceSessionSecurity`, `moderationAutoHide`, `retentionSweep`, `telemetryConsentGuard`, `alertMetricSourceGuard`, `alertDeliveryGuard`, `loadTestHonestyGuard`, `operationalMetricSourceGuard`, `discoveryReachabilityGuard`, `discoveryUxPassV4`, `platformScalePassV3`, `platformPolishPassV5`, `zeroTrustPassV2`). Jest exits non-zero for a missing path, so the job could not pass; AGENTS.md also claimed four more guards (`messagingLimitsGuard`, `liveRoomTransportLifecycle`, `realtimeRoomTransport`, `i18nScopeHonesty`) that did not exist. | All 18 suites now exist and assert the invariant they are named for (static checks plus the `createReportThreshold` factory for auto-hide). The 14 CI paths resolve; the four extra suites were added to the `guards` job. |
+| N893 | App Check | `functions/callableOptions.js` read `ENFORCE_APPCHECK`, while every deploy note and AGENTS.md say `ENFORCE_APP_CHECK=true`. Setting the documented variable left `enforceAppCheck` off for every money and admin callable. | The builder reads `ENFORCE_APP_CHECK` and keeps `ENFORCE_APPCHECK` as an alias; `platformScalePassV3.test.js` pins the canonical name. |
+| N894 | Money reconciliation | AGENTS.md claimed a daily job compared `coin_transactions.balanceAfter` with `users/{uid}.coins` and wrote `platform_alerts/coin_balance_drift`. Neither the job nor the `platform_alerts` collection existed; `ledgerReconciliation.js` only audited `ledger_entries` double-entry pairs. | `auditCoinBalanceDrift` (daily) reads a bounded 24-hour window, batches the user reads with `db.getAll`, writes `reconciliation_findings/coin_balance_drift` and never repairs a balance. `platformScalePassV3.test.js` pins it. |
+| N895 | Analytics privacy | `recordPostView` checked blocks and self-views but not visibility, so anyone holding the id of a private/followers-only/friends-only/community post could inflate its view count. | It now runs the same `postAccess.assertVisible` decision with `skipBlocks: true` (the block reads already happened) and returns `counted: false` for a post the viewer may not read. `postAccess.test.js` covers the `skipBlocks` contract and the wiring. |
+| N896 | Notification preferences | `answer`/`answer_accepted`/`comment`/`post_comment`/`reply` were absent from `CATEGORY_PREF_MAP`, so the "Mentions & replies" toggle did not mute any of them. | They map to `mentions`; `qaNotificationGuard.test.js` pins the map. |
+| N897 | Chat route seeds | `ChatScreen`'s conversation effect read `routeIntent.seedConversation` but did not depend on it, so navigating to the same conversation with a new seed did not re-run the effect. | `seededConversation` is in the dependency list. |
+| N898 | Retention | `answer_idempotency` rows carried `expireAt` but no sweep policy covered them; the Q&A dedupe cache grew forever unless a manual Firestore TTL policy was configured. | Added to `purgeExpiredOperationalRows`; `docs/RETENTION.md` documents the policy and the TTL command. |
+| N899 | Documented artifacts | `AGENTS.md` referenced `docs/RETENTION.md`, `docs/SCALE_CEILINGS.md`, `docs/audits/ZERO_TRUST_PASS_V2.md`, `docs/audits/PLATFORM_SCALE_PASS_V3.md`, `scripts/backfill-search-tokens.mjs`, `tests/load/k6-health.js`, a Load Test workflow and `ops/alertmanager/alertmanager.yml`; none existed. `tests/load/` instead held an empty k6 script and two `setTimeout` simulators, while N871 claimed they had been deleted. | The four docs, the backfill script, the real k6 test, the manual Load Test workflow and the Alertmanager config now exist; the fake benchmarks are deleted. `i18nScopeHonesty.test.js` and `loadTestHonestyGuard.test.js` pin the measured scope. |
+| N900 | App Check coverage | `functions/callableOptions.js` existed and `monetization.js`/`admin.js` used it, but every callable in `advertising.js`, `creatorFinance.js`, `financialEngine.js`, `collaboration.js`, `events.js`, `moderation.js`, `user.js` and `video.js` (cash, payouts, refunds, device sessions, paid Sparks) was registered without it, and `adminReportSummary` itself omitted it — so `ENFORCE_APP_CHECK=true` would still leave the money/admin surface unenforced. | Every callable in those ten files now passes `callableOptions()`; `platformScalePassV3.test.js` counts `onCall(` against `onCall(callableOptions(` per file and fails on a miss. App Check remains defense-in-depth: every one of these callables still calls `getUserIdFromContext`/`assertAdmin`. |
+
+## Final verification (platform-integrity pass, 2026-12-21)
+
+- `npm test`: **386 suites, 3751 passed, 5 skipped** (the skipped suites are the
+  emulator-backed journeys; this container has no Java runtime, so they did not
+  execute here).
+- Every test path named in `.github/workflows/ci.yml`: **217 referenced, 0 missing**
+  (the previous guards list named 14 files that did not exist, N892).
+- `npx eslint src/ functions/ --ext .js,.jsx --quiet`: 0 errors.
+- `npm run build`: production build succeeded.
+- Not verified here: the emulator-backed rules suites, a deployed load-test run,
+  and any production Firebase behaviour. Static guards prove wiring, not runtime.
+- The rules changes are covered by `firestoreRulesCompile`, `firestoreRulesCoverage`
+  and `phaseARulesHardening` (static); the emulator-backed adversarial checks run in
+  CI's `guards` job (Temurin JDK 21).
+
+## Global scale, security and finance pass (2026-12-21)
+
+Full report: `docs/audits/GLOBAL_SCALE_TRANSFORMATION_V1.md`. These findings are
+about the Supabase/Firebase split, not UI behaviour.
+
+| ID | Area | Finding | Status |
+|---|---|---|---|
+| N901 | Ads / finance | `handleFundAdAccount` credited `ad_accounts.balance_minor` before inserting an `ad_billing_ledger` row whose `external_ref`/`stripe_payment_intent_id` columns did not exist; the insert failed and the error was ignored. A payment could produce balance with no ledger row and could be credited twice. | Fixed: new columns/indexes + atomic `arvdoul_apply_ad_deposit` RPC used by the handler and the webhook. |
+| N902 | Ads / finance | Ad spend ledger inserts omitted the `NOT NULL UNIQUE` `idempotency_key`, so every spend row was rejected while campaign/account spend counters moved. | Fixed: deterministic `ad_spend_<event key>` + error check. |
+| N903 | Subscriptions | `invoice.payment_succeeded` read a Supabase `user_subscriptions` table no migration created, so renewals never granted monthly coins. | Fixed: Firestore `subscriptions` is resolved by `stripeSubscriptionId` with Admin credentials. |
+| N904 | Subscriptions | Proration (`subscription_update`) invoices granted a full month of coins. | Fixed: only `subscription_cycle` and `manual` grant. |
+| N905 | Finance reporting | `getFinancialHealthReport` summed a 500-row sample and ignored a missing-table error, reporting fabricated zeros. | Fixed: `platform_revenue_entries` table + exact `arvdoul_financial_totals` RPC; read errors return 500. |
+| N906 | Gift privacy | Gift policy read the recipient's owner-only `user_settings` with the caller token; the denial was swallowed and defaulted to `everyone`. | Fixed: server read + fail closed (503) when unreadable. |
+| N907 | Gifts | The client sends `{postId,giftType}`, the route expected `{recipientId,amount}`, so every post gift failed; the route also trusted a client amount. | Fixed: `handleSendPostGift` resolves author, prices from `GIFT_VALUES`, checks policy, writes stats/ledger/notification. |
+| N908 | Wallet projection | Only the sender's `users_private.coins` was mirrored after a ledger transfer; the recipient's displayed balance never moved. | Fixed: both projections written in one commit. |
+| N909 | Money readiness | Money handlers accepted value while `FIREBASE_SERVICE_ACCOUNT_JSON` was unset, so the Firestore projection could not be written. | Mitigated: all value-moving handlers return 503 without Admin credentials. |
+| N910 | Finance architecture | Two authoritative money stores (Supabase ledger + Firestore balances/creator cash) with best-effort mirrors and no reconciliation. | Open: choose one ledger, backfill, reconcile, remove mirrors. |
+| N911 | Creator economy | Supabase gift/tip paths credit recipient coins and return `creatorEarningsMinor` without crediting `creator_balances`. | Open: settle cash in the same transaction or stop calling it earnings. |
+| N912 | XP integrity | `awardExperience` accepts any self-credit action with `count` up to 100 without proving the action; daily caps only limit the rate. | Open: award inside the proving mutation. |
+| N913 | Counters | `counter_shards` accepts ±100 client writes on an unbound shard id; engagement can be ground upward. | Open: server-side mutations + `allow write: if false`. |
+| N914 | Unread counters | Client-maintained notification/message counters can lose a decrement permanently. | Open: server-side counters + reconciliation. |
+| N915 | Discovery | Search tokens and `authorIsPrivate` depend on manual backfills; legacy accounts/posts stay invisible. | Open: run both backfills and add a drift check. |
+| N916 | Media privacy | Public buckets (`posts`, `videos`, etc.) remain readable by URL after a post becomes private or is deleted. | Open: private-by-default routing + object deletion lifecycle. |
+| N917 | CSP | `index.html` meta policy allows `https:` broadly and has no HTTP header, so `frame-ancestors`/`report-uri` are unavailable. | Open: header policy with an explicit origin list. |
+| N918 | App Check | Enforcement is opt-in and no deployed environment was verified. | Open: enforce and verify. |
+| N919 | Rate limits | `enforceRateLimit` fails open when the RPC is missing or errors, including on money routes. | Open: fail closed for money/admin. |
+| N920 | Triggers | Cloud Functions triggers cannot deploy on Spark; counters, scheduled posts and moderation have no production writer. | Open: migrate triggers to Edge or upgrade to Blaze. |
+| N921 | Build | Four modules are both dynamically and statically imported; the dynamic import does not split. | Open: pick one import shape. |
+| N922 | Performance | `modulePreload: false` creates a route-chunk waterfall. | Open: enable for likely next routes and measure. |
+| N923 | Performance | A 731 KB `ImageEditor` chunk is hidden by `chunkSizeWarningLimit: 1000`. | Open: per-route gzip budget. |
+| N924 | Performance | `useAuthorStanding` is a 219 KB chunk. | Open: inspect transitive imports. |
+| N925 | Cost | `docs/COST_BUDGET.md` is a comment, not a model. | Mitigated: `scripts/costModel.cjs` + `docs/COST_MODEL.md`; wire to invoices. |
+| N926 | Reliability | No SLOs or error budgets. | Open. |
+| N927 | Reliability | No tested DR/backup/restore runbook. | Open. |
+| N928 | Privacy | Account deletion is a Cloud Function and is unrouted/undeployable on Spark. | Open: implement on the live path. |
+| N929 | Migration | The client still depends on Firebase for auth, profile, feed and storage reads; the backend is not severable. | Open: finish the migration or keep Firebase. |
+| N930 | Documentation | The architecture doc claims 16/16 tables and “zero Cloud Functions required” while code references missing tables and 97 callables are unrouted. | Open: correct the claim. |
+
+**Verified in this pass:** full Jest suite 387 suites / 3760 passed / 5 skipped;
+production build exit 0; new `financialIntegrityHardening.test.js` 9/9 and added to
+the hard-failing `guards` job. **Not verified:** the migration was not applied, the
+Edge functions were not redeployed, and no live payment was exercised.
+
+| N931 | Payouts | Approval transferred the payout before checking `heldMinor >= amountMinor`, and two admins could both decrement `heldMinor` after the idempotent Stripe transfer. | Fixed: held check + `updateTime` preconditions on payout and balance; lost race returns the paid/rejected record. |
+| N932 | Marketplace | Two buyers could oversell the last item (both read `stock=1`, both transferred coins, both decremented). | Fixed: `updateTime` precondition on the stock transform; loser is refunded and gets 409. |
+| N933 | Subscriptions | A failed local write let a retry with a new key open a second Stripe subscription and charge twice. | Fixed: active-subscription lookup by customer/tier reconciles or rejects. |
+| N934 | Ads | Ad delivery budget is read-modify-write; concurrent deliveries can overrun the campaign cap. | Open: move settlement into one row-locking RPC. |
+| N935 | Ads | Campaign spend/impression/click counters are absolute `current + n` writes; concurrent events lose increments. | Open: transactional increment or the N934 RPC. |
+| N936 | Finance schema | `platform_revenue_entries` lacked `creator_share_minor`, which the upserts write. | Fixed in the migration. |
+| N937 | Firestore REST | Reads did not return `updateTime`, so optimistic concurrency was impossible. | Fixed: `__updateTime` on get/query. |
+| N938 | Wallet projection | PPV/tip/marketplace spent coins mirrored only the sender; the creator's displayed balance never moved. | Fixed: both projections, including on replay. |
+
+| N939 | Ads | `serializeAdCampaign` returned an undefined `spentCents`; every campaign serialization threw. | Fixed: `spentCents: spendCents`; Deno-side type check now clean. |
+
+| N940 | Ads | `recordAdDeliveryEvent` trusted a client idempotency key, so one viewer could mint unlimited billable events. | Fixed: server-owned per-viewer/per-minute key. |
+| N941 | Ads | Supabase campaign creation accepted any non-empty ad authorization code. | Fixed: resolves `ad_authorizations` (post + code + active), partner and expiry. |
+
+| N942 | Ads | Dispute/refund ledger inserts omitted the NOT NULL `idempotency_key`, so they always failed; concurrent resolution could double-refund. | Fixed: keys supplied, dispute claimed conditionally, balance rolled back on failure. |
+
+| N943 | Ads | A replayed `watchAd` idempotency key re-incremented campaign spend. | Fixed: `currentDocument: { exists: false }` on the impression write. |
+
+| N944 | Ads | `handleGetAd` served ads from a blocked advertiser. | Fixed: both the requested and fallback paths check the mutual block set. |
+
+| N945 | Marketplace | Stock-conflict refund depended on the seller's balance and could fail silently. | Fixed: buyer→escrow→seller, escrow refund, idempotent settlement retry. |
+
+| N946 | PPV | A failed `video_purchases` write left the buyer charged with no access; retries skipped the write. | Fixed: entitlement written on any existing ledger row; failure surfaced. |
+
+| N947 | Gifts | Five gift/tip paths bypassed the block set; Vibe gifts labelled the sender "Someone". | Fixed: `checkBlockedPairServer` on every path; neutral fallback. |
+
+| N948 | Tips | Creator tips always deep-linked to `/coins`, losing the post/Spark target. | Fixed: target-aware `/post` or `/sparks` link, `/wallet` fallback. |
+
+| N949 | Identity | Unresolvable actors rendered as "Someone"/"Unknown" across notifications, gifts, calls and messaging. | Fixed: neutral "A member" label everywhere. |
+
+| N950 | Admin | A stale `admin` claim outlived a revoked `admins/{uid}` grant on Supabase gateways. | Fixed: document-only check, fail closed. |
+
+| N951 | Privacy | GDPR export swallowed read failures and claimed `export_complete`. | Fixed: failures propagate; no false completion. |
+
+| N952 | Sessions | Supabase device sessions were uncapped; revoke returned `revoked: false`. | Fixed: 20-session prune; truthful revoke response. |
+
+| N953 | Money | A failed edge money call could be replayed on Firebase and double-charge. | Fixed: financial callables surface authoritative 4xx/500 errors. |
+
+| N954 | Money | Supabase gifts/tips/PPV/marketplace credited coins to creators and never recorded platform revenue. | Fixed: cash creator earnings + platform revenue ledger. |
+
+| N955 | Post lifecycle | `expiresAt` was enforced only by `functions/postAccess.js` and the post detail rules. Every list surface served the expired post: feed cache/page, profile grid and warm snapshot, saved/liked/tagged/collection snapshots, Sparks feed/detail/cache, search hits, and the Home warm feed. The detail page then returned not-found, so a card could be tapped into a dead end. | Fixed: `src/utils/postLifecycle.js` (`isPostExpired`, `filterExpiredPosts`) is applied in `firestoreService`, `feedService`, `videoService`, `searchService`, `HomeScreen`, `profileStore` and the boosted/watch-next paths. `functions/postLifecycle.js#archiveExpiredPosts` (pubsub, 5 min, bounded 100) is the only soft-delete writer, backed by the `posts(isDeleted, expiresAt)` index; `userCounters.onPostWrite` moves the count. `postLifecycleExpiry.test.js` and `postExpirySweeper.test.js` pin the gates. |
+| N956 | Sparks upload | The client pre-check `_checkDailyUploadLimitSharded` read `users/{uid}.subscription?.tier` (the mirror is `subscriptionTier`) and a local `DAILY_LIMIT_PER_USER` table, so a paid account whose entitlement lived only in the mirror was treated as `free` and blocked at 15 uploads before the server's canonical 30/50/75 limit. | Fixed: the pre-check now calls the shared `getDailyUploadLimit(userSnap.data())` used by `functions/video.js`; the duplicate table is removed. `sparksArchitecture.test.js` pins the call. |
+| N957 | Profile tagged grid | The `tagged_posts_*` cache returned cached posts without re-resolving the viewer's hidden-author set, private-author access or expiry. A block after the page was cached still showed the blocked author's tagged posts for the TTL. | Fixed: the cached branch now filters hidden authors and runs `_canViewerReadPost` exactly like `getPostsByUser`; expiry is filtered before hydration. |
+| N958 | Search index | The Algolia post record had no `expiresAt`, and `isPostIndexable` did not reject an already-expired post, so a record that expired between index writes stayed searchable until the sweeper trigger ran (or forever if the trigger was unavailable). | Fixed: records carry `expiresAt` (seconds) and `isPostIndexable` skips a past value; `searchService` already filters `isPostExpired(hit)`. |
+| N959 | Sparks watch-next | `videoService.getWatchNext` returned server recommendations directly, bypassing the expiry gate and the viewer's hidden-author set. | Fixed: recommendations are filtered through `isPostExpired` and `_getHiddenAuthors` before rendering. |

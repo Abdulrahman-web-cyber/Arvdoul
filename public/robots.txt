@@ -10,7 +10,6 @@ Allow: /terms
 Allow: /cookies
 Allow: /contact
 Allow: /help
-Allow: /explore
 Disallow: /admin
 Disallow: /messages
 Disallow: /chat

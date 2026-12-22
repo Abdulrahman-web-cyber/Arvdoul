@@ -31,6 +31,8 @@ import { useSearchStore } from "../store/searchStore";
 import { useVideoStore } from "../store/videoStore";
 import { purgeQueueForOwner } from "../offline/syncEngine.js";
 import { countersManager } from "../utils/CountersManager.js";
+import { settingsService } from "../services/settingsService.js";
+import { purgeMessageDraftsForOwner } from "../config/messagingContracts.js";
 
 const _attemptedDailyLogin = new Set();
 const _attemptedDeviceReg = new Set();
@@ -291,7 +293,7 @@ async function purgeDepartingAccountQueues(departingUid) {
         msgSvc?.clearCache?.();
       }
     }),
-    import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingUid)),
+    Promise.resolve().then(() => purgeMessageDraftsForOwner(departingUid)),
     import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner, purgeVideoProjectsForOwner }) =>
       Promise.allSettled([
         purgeCreatePostStorageForOwner(departingUid),
@@ -546,13 +548,11 @@ export function AuthProvider({ children }) {
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       try {
         window.dispatchEvent(new CustomEvent('arvdoul:session-clear'));
-      } catch {
+      } catch (error) { logIgnored('src/context/AuthContext.jsx:549')(error);
         /* ignore custom event failure */
       }
     }
-    import('../utils/CountersManager.js')
-      .then(({ countersManager }) => countersManager?.clearCache?.())
-      .catch((err) => __log.warn('[Auth] counters cache clear failed', err?.message));
+    try { countersManager?.clearCache?.(); } catch (err) { __log.warn('[Auth] counters cache clear failed', err?.message); }
     import('../services/searchService.js')
       .then(({ getSearchService }) => getSearchService?.()?.clearCache?.())
       .catch((err) => __log.warn('[Auth] search cache clear failed', err?.message));
@@ -913,7 +913,7 @@ export function AuthProvider({ children }) {
                   if (localStorage.getItem(`arvdoul_daily_login_verified_${uid}`) === today && hasAnyXp) {
                     shouldCreditDailyLogin = false;
                   }
-                } catch { /* storage restricted */ }
+                } catch (error) { logIgnored('src/context/AuthContext.jsx:916')(error); /* storage restricted */ }
               }
               if (shouldCreditDailyLogin) {
                 _attemptedDailyLogin.add(dailyKey);
@@ -978,7 +978,7 @@ export function AuthProvider({ children }) {
                   if (sessionStorage.getItem(`arvdoul_device_reg_${deviceKey}`) === '1') {
                     shouldRegisterDevice = false;
                   }
-                } catch { /* storage restricted */ }
+                } catch (error) { logIgnored('src/context/AuthContext.jsx:981')(error); /* storage restricted */ }
               }
               if (shouldRegisterDevice) {
                 _attemptedDeviceReg.add(deviceKey);
@@ -991,7 +991,7 @@ export function AuthProvider({ children }) {
                     })
                   )
                   .then(() => {
-                    try { sessionStorage.setItem(`arvdoul_device_reg_${deviceKey}`, '1'); } catch { /* ignore */ }
+                    try { sessionStorage.setItem(`arvdoul_device_reg_${deviceKey}`, '1'); } catch (error) { logIgnored('src/context/AuthContext.jsx:994')(error); /* ignore */ }
                   })
                   .catch((err) => __log.warn('[Auth] device session registration skipped', err?.message));
               }
@@ -1341,9 +1341,7 @@ export function AuthProvider({ children }) {
               const departingSwitchUid = lastProfileUidRef.current;
               purgeDepartingAccountQueues(departingSwitchUid).catch(logIgnored('src/context/AuthContext.jsx:accountSwitchPurge'));
               useMessagingStore.getState().reset();
-              import('../services/settingsService.js')
-                .then(({ settingsService }) => settingsService?.invalidate?.(lastProfileUidRef.current))
-                .catch((err) => __log.warn('[Auth] settings cache invalidation on switch failed', err?.message));
+              try { settingsService?.invalidate?.(lastProfileUidRef.current); } catch (err) { __log.warn('[Auth] settings cache invalidation on switch failed', err?.message); }
               import('../services/communityService.js')
                 .then(({ getCommunityService }) => getCommunityService?.()?.clearCache?.())
                 .catch((err) => __log.warn('[Auth] community cache clear on switch failed', err?.message));
@@ -2152,7 +2150,7 @@ export function AuthProvider({ children }) {
         try {
           alreadyShown = sessionStorage.getItem(levelToastKey) === '1';
           if (!alreadyShown) sessionStorage.setItem(levelToastKey, '1');
-        } catch { /* ignore */ }
+        } catch (error) { logIgnored('src/context/AuthContext.jsx:2155')(error); /* ignore */ }
         if (!alreadyShown) {
           const rankLabel = getLevelInfo(xpVal ?? 0)?.title;
           const coinSuffix = coinDelta > 0 ? ` (+${coinDelta} coins)` : '';
@@ -2169,7 +2167,7 @@ export function AuthProvider({ children }) {
         try {
           alreadyShown = sessionStorage.getItem(dailyToastKey) === '1';
           if (!alreadyShown) sessionStorage.setItem(dailyToastKey, '1');
-        } catch { /* ignore */ }
+        } catch (error) { logIgnored('src/context/AuthContext.jsx:2172')(error); /* ignore */ }
         if (!alreadyShown) {
           toast.success(`+${detail.xpAwarded} XP daily login bonus!`, {
             id: `daily-xp-${uid}`,
@@ -2187,7 +2185,7 @@ export function AuthProvider({ children }) {
       if (curProfile.lastActiveDay === today || _attemptedDailyLogin.has(dailyKey)) return;
       try {
         if (localStorage.getItem(`arvdoul_daily_login_verified_${uid}`) === today) return;
-      } catch { /* ignore */ }
+      } catch (error) { logIgnored('src/context/AuthContext.jsx:2190')(error); /* ignore */ }
       _attemptedDailyLogin.add(dailyKey);
       import('../services/levelSystemService.js')
         .then(({ levelSystemService }) => levelSystemService.recordActiveDay({ userId: uid }))
@@ -2245,7 +2243,7 @@ export function AuthProvider({ children }) {
       const now = Date.now();
       if (!force && now - lastPresenceBeatRef.current < 60 * 1000) return;
       lastPresenceBeatRef.current = now;
-      userService.updateLastActive(activeUid, { skipActiveDay: true }).catch(() => {});
+      userService.updateLastActive(activeUid, { skipActiveDay: true }).catch(logIgnored('AuthContext:presence'));
     };
 
     beat(true);
@@ -2292,7 +2290,7 @@ export function AuthProvider({ children }) {
         await Promise.race([
           userService?.setOfflinePresence?.(uidForToken),
           new Promise((resolve) => setTimeout(resolve, 450)),
-        ]).catch(() => {});
+        ]).catch(logIgnored('AuthContext:presence'));
         import('../services/notificationsService.js')
           .then(({ getNotificationsService }) => getNotificationsService().removePushToken(uidForToken))
           .catch((err) => __log.warn('[Auth] push-token cleanup on logout failed', err?.message));
@@ -2335,7 +2333,7 @@ export function AuthProvider({ children }) {
       navigationLock.current = false;
       isLoggingOutRef.current = false;
     }
-  }, [authService, clearSessionStores, navigate, user?.uid]);
+  }, [authService, clearSessionStores, navigate, user?.uid, userService]);
 
   const getCurrentUser = useCallback(() => user, [user]);
   const clearError = useCallback(() => setError(null), []);

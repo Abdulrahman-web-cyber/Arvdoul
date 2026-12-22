@@ -3,6 +3,7 @@
 // Strictly config-driven via VITE_* env vars: no hardcoded demo publisher IDs,
 // no synthetic creatives, and no client-side coin/XP minting.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
 import { readAdSenseGovernanceConfig } from '../config/adsenseConfig.js';
 import { resolveAdSenseState } from './adsenseEligibilityStateMachine.js';
@@ -20,7 +21,7 @@ function _notifyConfigChange() {
   for (const fn of Array.from(_configChangeListeners)) {
     try {
       fn();
-    } catch {
+    } catch (error) { logIgnored('src/services/adMobService.js:23')(error);
       // ignore subscriber errors
     }
   }
@@ -219,7 +220,7 @@ class AdMobService {
         ...params,
         ad_platform: this._getNativePlugin() ? 'admob' : 'adsense',
       });
-    } catch {
+    } catch (error) { logIgnored('src/services/adMobService.js:222')(error);
       // Non-blocking telemetry
     }
   }
@@ -488,7 +489,7 @@ class AdMobService {
       handles.map(async (h) => {
         try {
           if (h && typeof h.remove === 'function') await h.remove();
-        } catch {
+        } catch (error) { logIgnored('src/services/adMobService.js:491')(error);
           // ignore teardown errors
         }
       })

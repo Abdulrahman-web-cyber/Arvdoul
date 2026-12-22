@@ -16,6 +16,7 @@ import {
   firestoreBatchGetDocs,
   firestoreCommitWrites,
   firestoreGetDoc,
+  firestorePatchDoc,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
   isFirestoreConflictError,
@@ -34,6 +35,15 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1
 const MAX_ANSWER_LENGTH = 5000;
 const MAX_ANSWERS = 200;
 const MAX_CAS_RETRIES = 3;
+const AUTO_HIDE_REPORT_THRESHOLD = 3;
+
+// Only targets with a reversible read gate are auto-hidden. A story/message
+// report is queued for a human instead of being half-hidden.
+const AUTO_HIDE_TARGETS: Record<string, { collection: string; fields: Record<string, unknown> }> = {
+  post: { collection: 'posts', fields: { status: 'under_review', moderationStatus: 'under_review' } },
+  video: { collection: 'videos', fields: { status: 'under_review', moderationStatus: 'under_review' } },
+  comment: { collection: 'comments', fields: { isHidden: true, moderationStatus: 'under_review' } },
+};
 
 function requireFirebaseAdmin(): void {
   if (!getFirebaseAdminAvailability().configured) {
@@ -300,7 +310,7 @@ export async function handleVotePoll(
   });
 
   if (outcome.creatorId && outcome.creatorId !== caller.uid) {
-    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: outcome.creatorId,
       type: 'poll_vote',
@@ -466,7 +476,7 @@ export async function handleVotePostPoll(
   });
 
   if (outcome.authorId && outcome.authorId !== caller.uid) {
-    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: outcome.authorId,
       type: 'poll_vote',
@@ -550,7 +560,7 @@ export async function handleAddAnswer(
     const answerObj: Record<string, unknown> = {
       id: generatedAnswerId,
       userId: caller.uid,
-      userName: String(callerDoc?.displayName || callerDoc?.name || callerDoc?.username || 'Arvdoul user').slice(0, 80),
+      userName: String(callerDoc?.displayName || callerDoc?.name || callerDoc?.username || 'A member').slice(0, 80),
       userPhoto: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : '',
       userReputation: typeof callerDoc?.reputation === 'number' ? callerDoc.reputation : null,
       answer: text,
@@ -593,7 +603,7 @@ export async function handleAddAnswer(
   });
 
   if (!outcome.replayed && outcome.authorId && outcome.authorId !== caller.uid) {
-    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: outcome.authorId,
       type: 'question_answer',
@@ -838,7 +848,7 @@ export async function handleAcceptAnswer(
   });
 
   if (outcome.acceptedUserId && outcome.acceptedUserId !== caller.uid) {
-    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: outcome.acceptedUserId,
       type: 'answer_accepted',
@@ -917,11 +927,15 @@ export async function handleReportContent(
   const targetId = String(body.targetId || body.postId || body.commentId || body.userId || body.storyId || '').trim();
   const reason = stripHtml(body.reason || 'Reported content').slice(0, 160);
   const details = stripHtml(body.details || '').slice(0, 1500);
-  if (!targetId) {
-    throw new GatewayHttpError(400, 'functions/invalid-argument', 'targetId is required.');
+  if (!targetId || targetId.includes('/') || targetId.includes('..')) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid targetId is required.');
+  }
+  if (!/^[a-z_]{2,24}$/.test(targetType)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid targetType is required.');
   }
   const reportId = `${sanitizeKeyPart(caller.uid, 48)}_${sanitizeKeyPart(targetType, 24)}_${sanitizeKeyPart(targetId, 80)}`;
   const reportPath = `reports/${reportId}`;
+  const countPath = `report_counts/${sanitizeKeyPart(targetType, 24)}_${sanitizeKeyPart(targetId, 80)}`;
   try {
     await firestoreCommitWrites([
       {
@@ -941,12 +955,41 @@ export async function handleReportContent(
         },
         currentDocument: { exists: false },
       },
+      {
+        update: {
+          name: fullFirestoreDocResourceName(countPath),
+          fields: encodeFirestoreFields({ targetType, targetId, updatedAt: new Date() }),
+        },
+        updateMask: { fieldPaths: ['targetType', 'targetId', 'updatedAt'] },
+        updateTransforms: [{ fieldPath: 'reportCount', increment: { integerValue: '1' } }],
+      },
     ]);
-    return { success: true, reportId, duplicate: false };
   } catch (err) {
     if (isFirestoreConflictError(err)) {
       return { success: true, reportId, duplicate: true };
     }
     throw err;
   }
+
+  const rule = AUTO_HIDE_TARGETS[targetType];
+  if (rule) {
+    const counts = await firestoreGetDoc(countPath, { useAdmin: true }).catch(() => null);
+    const reportCount = Number(counts?.reportCount || 0);
+    if (reportCount >= AUTO_HIDE_REPORT_THRESHOLD) {
+      const targetPath = `${rule.collection}/${targetId}`;
+      const target = await firestoreGetDoc(targetPath, { useAdmin: true }).catch(() => null);
+      const alreadyRemoved = !target
+        || target.isDeleted === true
+        || target.status === 'removed'
+        || target.moderationStatus === 'rejected';
+      if (!alreadyRemoved) {
+        await firestorePatchDoc(targetPath, {
+          ...rule.fields,
+          updatedAt: new Date(),
+        }, { useAdmin: true, fieldPaths: [...Object.keys(rule.fields), 'updatedAt'] });
+      }
+    }
+  }
+
+  return { success: true, reportId, duplicate: false };
 }

@@ -64,7 +64,7 @@ export const clearGoogleRedirectPending = () => {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
     }
-  } catch {
+  } catch (error) { logIgnored('src/services/authService.js:67')(error);
     // Session marker cleanup is best-effort; it contains no credential data.
   }
 };
@@ -137,7 +137,7 @@ export const clearAppleRedirectPending = () => {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem(APPLE_REDIRECT_PENDING_KEY);
     }
-  } catch {
+  } catch (error) { logIgnored('src/services/authService.js:140')(error);
     // Session marker cleanup is best-effort; it contains no credential data.
   }
 };
@@ -533,7 +533,7 @@ class ProductionAuthService {
         browserLocalPersistence
       } = await import('firebase/auth');
 
-      logger.warn('// Creating user with email:', email);
+      logger.warn('Creating user account', { correlationId: this._correlationId || null });
       await setPersistence(this.auth, browserLocalPersistence);
 
       const userCredential = await createUserWithEmailAndPassword(this.auth, email, password);
@@ -560,7 +560,7 @@ class ProductionAuthService {
       };
       try {
         await sendEmailVerification(user, actionCodeSettings);
-        logger.warn('// Verification email sent');
+        logger.warn('Verification email sent');
       } catch (emailError) {
         logger.error('❌ Failed to send verification email', emailError);
       }
@@ -686,13 +686,15 @@ class ProductionAuthService {
 
       const { getUserProfile, createUserProfile } = await import('./userService.js');
       let profile = null;
+      let profileReadFailed = false;
       try {
-        profile = await getUserProfile(user.uid, user.uid, { forSelf: true });
+        profile = await getUserProfile(user.uid, user.uid, { forSelf: true, throwOnReadError: true });
       } catch (err) {
+        profileReadFailed = true;
         logger.warn('Profile lookup after email verification failed', { uid: user.uid, error: err?.message });
       }
 
-      if (!profile) {
+      if (!profile && !profileReadFailed) {
         const pending = this._getPendingProfile(user.uid);
         if (pending) {
           try {
@@ -720,7 +722,7 @@ class ProductionAuthService {
         })
       };
 
-      return { success: true, user: userData };
+      return { success: true, user: userData, profileReadFailed };
 
     } catch (error) {
       logger.error('❌ Email sign in failed:', error);
@@ -756,10 +758,14 @@ class ProductionAuthService {
         await user.getIdToken(true).catch(logIgnored('src/services/authService.js:572'));
         const { getUserProfile, createUserProfile } = await import('./userService.js');
         let profile = null;
-        try { profile = await getUserProfile(user.uid, user.uid, { forSelf: true }); } catch (e) {
+        let profileReadFailed = false;
+        try {
+          profile = await getUserProfile(user.uid, user.uid, { forSelf: true, throwOnReadError: true });
+        } catch (e) {
+          profileReadFailed = true;
           logger.warn('Profile lookup after email verification failed', { uid: user.uid, error: e?.message });
         }
-        if (!profile) {
+        if (!profile && !profileReadFailed) {
           const pending = this._getPendingProfile(user.uid);
           if (pending) {
             try {
@@ -777,6 +783,7 @@ class ProductionAuthService {
         return {
           verified: true,
           profile,
+          profileReadFailed,
           user: {
             uid: user.uid,
             userId: user.uid,
@@ -812,7 +819,7 @@ class ProductionAuthService {
         handleCodeInApp: true
       };
       await sendPasswordResetEmail(this.auth, email, actionCodeSettings);
-      logger.warn('// Password reset email sent to:', email);
+      logger.warn('Password reset email sent', { correlationId: this._correlationId || null });
       this._clearRateLimit(`reset_${email}`);
       return { success: true, message: 'Password reset email sent. Check your inbox.' };
     } catch (error) {

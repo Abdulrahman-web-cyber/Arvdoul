@@ -76,6 +76,6 @@ describe('paid post boost actually reaches viewers', () => {
     // A create may not seed boostData…
     expect(rules).toMatch(/request\.resource\.data\.get\('boostData', null\) == null/);
     // …and the author-update carve-out forbids moving it.
-    expect(rules).toMatch(/'poll', 'gifts', 'boostData'/);
+    expect(rules).toMatch(/'gifts', 'boostData'/);
   });
 });

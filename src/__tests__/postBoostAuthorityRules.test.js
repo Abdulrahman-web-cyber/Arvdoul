@@ -53,7 +53,7 @@ describe('paid post boost is server-authoritative', () => {
   test('the posts author-update carve-out forbids boostData (static)', () => {
     const start = rules.indexOf('match /posts/{postId}');
     const block = rules.slice(start, rules.indexOf('match /comments', start));
-    expect(block).toContain("'poll', 'gifts', 'boostData'");
+    expect(block).toContain("'gifts', 'boostData'");
   });
 
   test('boosted_posts is signed-in read, server-only write (static)', () => {

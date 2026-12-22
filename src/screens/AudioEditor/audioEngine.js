@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/AudioEditor/audioEngine.js
 //
 // Web Audio graph for the Arvdoul Audio Studio.
@@ -124,7 +125,7 @@ class AudioStudioEngine {
     if (!this.ctx) return;
 
     this.eqNodes.forEach((node) => {
-      try { node.disconnect(); } catch { /* already detached */ }
+      try { node.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:127')(error); /* already detached */ }
     });
     this.eqNodes = [];
 
@@ -151,7 +152,7 @@ class AudioStudioEngine {
       this.eqNodes.push(node);
     });
 
-    try { this.masterGain.disconnect(this.analyser); } catch { /* not connected */ }
+    try { this.masterGain.disconnect(this.analyser); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:154')(error); /* not connected */ }
 
     if (chain.length === 0) {
       this.masterGain.connect(this.analyser);
@@ -352,7 +353,7 @@ class AudioStudioEngine {
       osc.start(time);
       osc.stop(time + 0.06);
       this.activeSources.push(osc);
-    } catch {
+    } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:355')(error);
       /* click is best-effort */
     }
   }
@@ -375,19 +376,19 @@ class AudioStudioEngine {
 
   stopSources() {
     this.activeSources.forEach((node) => {
-      try { node.stop(); } catch { /* already stopped */ }
-      try { node.disconnect(); } catch { /* already detached */ }
+      try { node.stop(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:378')(error); /* already stopped */ }
+      try { node.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:379')(error); /* already detached */ }
     });
     this.activeSources = [];
     this.trackNodes.forEach(({ gain, panner }) => {
-      try { gain.disconnect(); } catch { /* already detached */ }
-      try { panner.disconnect(); } catch { /* already detached */ }
+      try { gain.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:383')(error); /* already detached */ }
+      try { panner.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:384')(error); /* already detached */ }
     });
     this.trackNodes.clear();
     this.clipNodes.forEach(({ gain, panner, envGain }) => {
-      try { gain.disconnect(); } catch { /* already detached */ }
-      try { panner.disconnect(); } catch { /* already detached */ }
-      try { envGain.disconnect(); } catch { /* already detached */ }
+      try { gain.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:388')(error); /* already detached */ }
+      try { panner.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:389')(error); /* already detached */ }
+      try { envGain.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:390')(error); /* already detached */ }
     });
     this.clipNodes.clear();
   }
@@ -418,7 +419,7 @@ class AudioStudioEngine {
       this.masterGain.connect(shelf);
       shelf.connect(highpass);
       highpass.connect(this.meterAnalyser);
-    } catch {
+    } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:421')(error);
       /* metering is best-effort */
     }
     this._kWeight = { shelf, highpass };
@@ -448,13 +449,13 @@ class AudioStudioEngine {
       this.meterTimer = null;
     }
     if (this._kWeight) {
-      try { this.masterGain.disconnect(this._kWeight.shelf); } catch { /* noop */ }
-      try { this._kWeight.shelf.disconnect(); } catch { /* noop */ }
-      try { this._kWeight.highpass.disconnect(); } catch { /* noop */ }
+      try { this.masterGain.disconnect(this._kWeight.shelf); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:451')(error); /* noop */ }
+      try { this._kWeight.shelf.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:452')(error); /* noop */ }
+      try { this._kWeight.highpass.disconnect(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:453')(error); /* noop */ }
       this._kWeight = null;
     }
     if (this.masterGain) {
-      try { this.masterGain.connect(this.meterAnalyser); } catch { /* noop */ }
+      try { this.masterGain.connect(this.meterAnalyser); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:457')(error); /* noop */ }
     }
     this.meter = { peakDb: -Infinity, momentaryLufs: null };
   }

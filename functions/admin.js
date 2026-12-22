@@ -233,9 +233,20 @@ exports.listUsers = functions.https.onCall(callableOptions(), async (data, conte
   let usersQuery = db.collection('users')
     .orderBy('createdAt', 'desc')
     .limit(limitCount + 1);
-  const cursorMs = Number(cursor);
-  if (Number.isFinite(cursorMs) && cursorMs > 0) {
-    usersQuery = usersQuery.startAfter(admin.firestore.Timestamp.fromMillis(cursorMs));
+  // A timestamp-only cursor skips every user that shares the boundary
+  // millisecond. Prefer the document id (startAfter(snapshot) carries both the
+  // createdAt value and the id tie-breaker); keep the legacy ms cursor working.
+  if (typeof cursor === 'string' && cursor && !Number.isFinite(Number(cursor))) {
+    const cursorSnap = await db.collection('users').doc(cursor).get();
+    if (!cursorSnap.exists) {
+      return { success: true, users: [], hasMore: false, nextCursor: null, cursorExpired: true };
+    }
+    usersQuery = usersQuery.startAfter(cursorSnap);
+  } else {
+    const cursorMs = Number(cursor);
+    if (Number.isFinite(cursorMs) && cursorMs > 0) {
+      usersQuery = usersQuery.startAfter(admin.firestore.Timestamp.fromMillis(cursorMs));
+    }
   }
   const snap = await usersQuery.get();
   const hasMore = snap.docs.length > limitCount;
@@ -264,7 +275,7 @@ exports.listUsers = functions.https.onCall(callableOptions(), async (data, conte
       email: privateById.get(d.id)?.email || d.data().email || '',
     })),
     hasMore,
-    nextCursor: hasMore ? (last?.data()?.createdAt?.toMillis?.() || null) : null,
+    nextCursor: hasMore ? (last?.id || null) : null,
   };
 });
 
@@ -275,7 +286,7 @@ exports.listUsers = functions.https.onCall(callableOptions(), async (data, conte
 //  were invisible in the KPI. Counting server-side keeps the number aligned
 //  with `adminListModerationReports` without a 12-query client fan-out.
 // ----------------------------------------------------------------------
-exports.adminReportSummary = functions.https.onCall(async (_data, context) => {
+exports.adminReportSummary = functions.https.onCall(callableOptions(), async (_data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'adminReportSummary', 30, 60000);
 
@@ -469,8 +480,12 @@ exports.adminListModerationReports = functions.https.onCall(callableOptions(), a
   )));
 
   const reports = [];
+  const failedTypes = [];
   snapshots.forEach((snap, i) => {
-    if (!snap) return;
+    if (!snap) {
+      failedTypes.push(entries[i][0]);
+      return;
+    }
     const [type] = entries[i];
     snap.docs.forEach((d) => {
       const doc = d.data();
@@ -498,7 +513,13 @@ exports.adminListModerationReports = functions.https.onCall(callableOptions(), a
     if (count !== 0) return count;
     return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
   });
-  return { success: true, reports };
+  // A failed collection read must not look like "no reports of that type".
+  return {
+    success: true,
+    reports,
+    partial: failedTypes.length > 0,
+    failedTypes,
+  };
 });
 
 // ----------------------------------------------------------------------

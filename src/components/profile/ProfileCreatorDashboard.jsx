@@ -26,6 +26,7 @@
  * @component
  */
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { memo, useCallback, useId, useMemo, useState } from "react";
 import { useNavigate } from 'react-router-dom';
 import {
@@ -239,12 +240,12 @@ const COMPACT_UNITS = ['', 'K', 'M', 'B', 'T'];
 const formatCompact = (n) => {
   if (n < 1000) {
     if (smallFormatter) {
-      try { return smallFormatter.format(n); } catch { /* fall through */ }
+      try { return smallFormatter.format(n); } catch (error) { logIgnored('src/components/profile/ProfileCreatorDashboard.jsx:242')(error); /* fall through */ }
     }
     return String(Math.round(n * 100) / 100);
   }
   if (compactFormatter) {
-    try { return compactFormatter.format(n); } catch { /* fall through */ }
+    try { return compactFormatter.format(n); } catch (error) { logIgnored('src/components/profile/ProfileCreatorDashboard.jsx:247')(error); /* fall through */ }
   }
   let unit = 0;
   let scaled = n;
@@ -263,7 +264,7 @@ const formatCompact = (n) => {
 /** Exact value for assistive technology. */
 const formatFull = (n) => {
   if (fullFormatter) {
-    try { return fullFormatter.format(n); } catch { /* fall through */ }
+    try { return fullFormatter.format(n); } catch (error) { logIgnored('src/components/profile/ProfileCreatorDashboard.jsx:266')(error); /* fall through */ }
   }
   return String(n);
 };

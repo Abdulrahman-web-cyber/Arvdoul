@@ -16,6 +16,7 @@
 //     profile fetch per follower).
 // Nothing in this module performs an unbounded `getDocs`.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -414,6 +415,25 @@ class SocialGraphService {
       }
     }
 
+    // Keep the complete relationship snapshots in step; a stale `edge_*`
+    // entry otherwise keeps reporting "not blocked" after the mutation.
+    const patchEdge = (viewer, target, field) => {
+      const key = `edge_${viewer}_${target}`;
+      const cached = this._readCache(this.edgeCache, key, EDGE_CACHE_TTL_MS);
+      if (!cached) return;
+      const next = { ...cached, [field]: isActive };
+      next.isBlocked = Boolean(next.isBlocking) || Boolean(next.isBlockedBy);
+      this._writeCache(this.edgeCache, key, next);
+    };
+    if (kind === 'block') {
+      patchEdge(actorId, targetId, 'isBlocking');
+      patchEdge(targetId, actorId, 'isBlockedBy');
+    } else if (kind === 'mute') {
+      patchEdge(actorId, targetId, 'isMuted');
+    } else if (kind === 'restrict') {
+      patchEdge(actorId, targetId, 'isRestricted');
+    }
+
     const hiddenKey = `hidden_${actorId}`;
     const hiddenEntry = this.listCache.get(hiddenKey);
     if (hiddenEntry && Array.isArray(hiddenEntry.data) && (kind === 'block' || kind === 'mute')) {
@@ -421,6 +441,29 @@ class SocialGraphService {
       if (isActive) set.add(targetId);
       else set.delete(targetId);
       this._writeCache(this.listCache, hiddenKey, [...set]);
+    }
+    // A block hides content in both directions. The blocked party's cached
+    // hidden set must learn about the actor immediately, or their feed keeps
+    // serving the blocker's posts for the rest of the TTL.
+    if (kind === 'block') {
+      const targetHiddenKey = `hidden_${targetId}`;
+      const targetHidden = this.listCache.get(targetHiddenKey);
+      if (targetHidden && Array.isArray(targetHidden.data)) {
+        const set = new Set(targetHidden.data);
+        if (isActive) set.add(actorId);
+        else set.delete(actorId);
+        this._writeCache(this.listCache, targetHiddenKey, [...set]);
+      }
+      const patchBlockedPairs = (key, id) => {
+        const entry = this.listCache.get(key);
+        if (!entry || !Array.isArray(entry.data)) return;
+        const set = new Set(entry.data);
+        if (isActive) set.add(id);
+        else set.delete(id);
+        this._writeCache(this.listCache, key, [...set]);
+      };
+      patchBlockedPairs(`blocked_pairs_${actorId}`, targetId);
+      patchBlockedPairs(`blocked_pairs_${targetId}`, actorId);
     }
 
     if (actorId === this._viewerScope()) {
@@ -1299,7 +1342,7 @@ class SocialGraphService {
    * Batched profile hydration. One `documentId() in` read per 30 ids — never one
    * profile fetch per follower.
    */
-  async hydrateProfiles(userIds, { viewerId = null, edges = null, withPresence = false } = {}) {
+  async hydrateProfiles(userIds, { viewerId = null, edges = null, withPresence = false, withCounts = false } = {}) {
     const ids = [...new Set((userIds || []).filter(Boolean))].slice(0, MAX_HYDRATE_IDS);
     if (ids.length === 0) return [];
     await this._ensureInitialized();
@@ -1339,19 +1382,21 @@ class SocialGraphService {
         })
       );
       if (fetchedDocs.length > 0) {
-        await countersManager.applyAll({
-          items: fetchedDocs,
-          collection: 'users',
-          fields: ['followerCount', 'followingCount'],
-          scope: 'top',
-        }).catch(() => fetchedDocs);
+        if (withCounts) {
+          await countersManager.applyAll({
+            items: fetchedDocs,
+            collection: 'users',
+            fields: ['followerCount', 'followingCount'],
+            scope: 'top',
+          }).catch(() => fetchedDocs);
+        }
         for (const raw of fetchedDocs) {
           this._writeCache(this.rawProfileCache, raw.id, { ...raw }, MAX_RAW_PROFILE_CACHE);
         }
       }
     };
 
-    if (cachedDocs.length > 0) {
+    if (withCounts && cachedDocs.length > 0) {
       countersManager.hydrateFromCache({
         items: cachedDocs,
         collection: 'users',
@@ -1590,7 +1635,7 @@ class SocialGraphService {
       disposed = true;
       if (decayTimer) clearInterval(decayTimer);
       if (typeof unsubSnapshot === 'function') {
-        try { unsubSnapshot(); } catch { /* noop */ }
+        try { unsubSnapshot(); } catch (error) { logIgnored('src/services/socialGraphService.js:1593')(error); /* noop */ }
       }
     };
   }
@@ -1622,7 +1667,7 @@ class SocialGraphService {
         if (hiddenRes && !hiddenRes.ok) throw hiddenRes.err;
         const hidden = hiddenRes ? hiddenRes.set : null;
         const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;
-        const connections = await this.hydrateProfiles(visibleIds, { viewerId, withPresence: Boolean(withPresence) });
+        const connections = await this.hydrateProfiles(visibleIds, { viewerId, withPresence: Boolean(withPresence), withCounts: true });
         return { success: true, connections, hasMore, nextCursor, count: connections.length };
       } catch (err) {
         if (String(err?.code || '').includes('permission-denied')) {
@@ -1752,6 +1797,7 @@ class SocialGraphService {
       const connections = await this.hydrateProfiles(visibleIds, {
         viewerId: effectiveViewerId,
         edges: sameViewerAsOwner ? mergedViewerEdges : null,
+        withCounts: true,
       });
       return { success: true, connections, hasMore, nextCursor: pageCursor, count: connections.length };
     })();
@@ -1817,7 +1863,7 @@ class SocialGraphService {
       const bSet = new Set(b.ids);
       const mutualIds = a.ids.filter((id) => bSet.has(id) && id !== viewerId && !hidden.has(id));
       const page = mutualIds.slice(0, limit);
-      const mutualFriends = await this.hydrateProfiles(page, { viewerId });
+      const mutualFriends = await this.hydrateProfiles(page, { viewerId, withCounts: true });
       const out = {
         mutualFriends,
         totalCount: mutualIds.length,
@@ -1898,6 +1944,27 @@ class SocialGraphService {
   }
 
   /**
+   * Ids blocked in either direction, paged to exhaustion. The inbox and the
+   * request queues must not stop hiding at the first 100/500 edges.
+   */
+  async getBlockedPairIds(userId, { maxEdges = 5000 } = {}) {
+    if (!userId) return new Set();
+    const cacheKey = `blocked_pairs_${userId}`;
+    const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
+    if (cached) return new Set(cached);
+    const [blocked, blockedBy] = await Promise.all([
+      this._collectEdgesBounded(userId, 'blocked', maxEdges),
+      this._collectEdgesBounded(userId, 'blocked_by', maxEdges),
+    ]);
+    if (!blocked.complete || !blockedBy.complete) {
+      throw new Error('Blocked relationship list exceeded the bounded scan limit; results withheld');
+    }
+    const ids = [...new Set([...blocked.ids, ...blockedBy.ids])];
+    this._writeCache(this.listCache, cacheKey, ids);
+    return new Set(ids);
+  }
+
+  /**
    * Collect a cursor-paged relationship list up to a hard cap. A full final
    * page is followed by a one-row probe so exact-cap and truncated lists differ.
    */
@@ -1956,7 +2023,7 @@ class SocialGraphService {
       const recs = data?.recommendations || [];
       if (recs.length > 0) {
         const ids = recs.map((r) => r.userId || r.id || r.uid).filter((id) => !isExcluded(id)).slice(0, limit);
-        return ids.length ? await this.hydrateProfiles(ids, { viewerId: userId }) : [];
+        return ids.length ? await this.hydrateProfiles(ids, { viewerId: userId, withCounts: true }) : [];
       }
     } catch (err) {
       logger.debug('[SocialGraph] suggestions fallback', { error: err?.message });
@@ -2004,7 +2071,7 @@ class SocialGraphService {
       top = [...candidateCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map((e) => e[0]);
     }
     if (top.length > 0) {
-      return this.hydrateProfiles(top, { viewerId: userId });
+      return this.hydrateProfiles(top, { viewerId: userId, withCounts: true });
     }
 
     // Sparse-graph discovery fallback so Discover never renders empty for new
@@ -2057,7 +2124,7 @@ class SocialGraphService {
       pushEligible(scanSnap.docs);
     }
 
-    return collectDocs.length ? this.hydrateProfiles(collectDocs, { viewerId: userId }) : [];
+    return collectDocs.length ? this.hydrateProfiles(collectDocs, { viewerId: userId, withCounts: true }) : [];
   }
 
   /**
@@ -2127,7 +2194,7 @@ class SocialGraphService {
               this._writeCache(this.listCache, cacheKey, pairCount);
               return pairCount;
             }
-          } catch { /* fall through to bounded mutual edge scan */ }
+          } catch (error) { logIgnored('src/services/socialGraphService.js:2130')(error); /* fall through to bounded mutual edge scan */ }
         }
 
         const [following, followers] = await Promise.all([

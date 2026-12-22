@@ -300,7 +300,7 @@ export const validateVideoFile = async (file, options = {}) => {
           errors.push(`Video too short. Minimum duration: ${Math.round(minDuration)}s`);
         }
       }
-    } catch {
+    } catch (error) { logIgnored('src/utils/videoUtils.js:303')(error);
       // Duration read failed - size/type checks still apply
     }
   }

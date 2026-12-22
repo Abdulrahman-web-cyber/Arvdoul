@@ -74,8 +74,13 @@ async function resolveRecipientXp(action, actorUid, source, hintUserId) {
     const follower = source;
     const following = hintUserId;
     if (!follower || !following || follower === following) return null;
-    const edge = await db.doc(`follows/${follower}_${following}`).get();
-    if (!edge.exists) return null;
+    // Actor-field query: a legacy follow edge can carry an arbitrary id (N842).
+    const edge = await db.collection('follows')
+      .where('followerId', '==', follower)
+      .where('followingId', '==', following)
+      .limit(1)
+      .get();
+    if (edge.empty) return null;
     return { uid: following, source: `${follower}_${following}` };
   }
   // gift_received is credited by `sendGift`, which holds the gift transaction

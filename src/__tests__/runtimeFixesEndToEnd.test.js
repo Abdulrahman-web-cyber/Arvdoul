@@ -32,17 +32,19 @@ describe('Notifications completeness & routing', () => {
       'repost',
       'quote',
       'message_request',
-      'event_invite',
-      'event_rsvp',
-      'poll_ending',
       'vibe_reaction',
       'vibe_reply',
       'vibe_share',
-      'vibe_milestone',
       'story_reply',
     ]) {
       expect(fnNotifications).toContain(`'${type}'`);
     }
+    // These are server-produced: a client must not be able to mint an event,
+    // poll-ending or milestone notice into another inbox (allowlist guard).
+    expect(fnNotifications).not.toContain("'event_invite'");
+    expect(fnNotifications).not.toContain("'event_rsvp'");
+    expect(fnNotifications).not.toContain("'poll_ending'");
+    expect(fnNotifications).not.toContain("'vibe_milestone'");
     // Call notifications are server-produced from the call document. Allowing a
     // client to mint `voice_call`/`video_call` let any account forge a call
     // record into another inbox.
@@ -106,9 +108,11 @@ describe('Posts Q&A answer_votes & Stories rules/queries', () => {
 
   test('firestore.rules lets story owner and admins get expired/deleted stories, and lists only own or public-active', () => {
     expect(rules).toMatch(/allow get: if isSignedIn\(\) && \(\s*resource\.data\.userId == uid\(\) \|\|\s*isAdmin\(\)/);
-    // N644: the discovery strip must be able to list public vibes; friends-only
-    // stays point-read, so a list can never enumerate it.
-    expect(rules).toMatch(/allow list: if isSignedIn\(\) && \([\s\S]*?resource\.data\.userId == uid\(\) \|\|[\s\S]*?resource\.data\.visibility == 'public' && resource\.data\.isDeleted == false/);
+    // N644/N989: the discovery strip must be able to list public vibes, but a
+    // list must prove the same active / visibility / author-privacy / block
+    // conditions as a point read so an expired or rejected story is not
+    // enumerable.
+    expect(rules).toMatch(/allow list: if isSignedIn\(\) && \([\s\S]*?resource\.data\.userId == uid\(\) \|\|[\s\S]*?vibeIsActive\(resource\.data\) &&[\s\S]*?vibeVisibleToViewer\(resource\.data, uid\(\)\) &&[\s\S]*?vibeNotBlocked\(resource\.data, uid\(\)\)/);
   });
 
   test('storyService resolves cross-user getUserStories via viewer feed and supports isInCloseCircle', () => {

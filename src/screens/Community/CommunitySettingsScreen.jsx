@@ -108,15 +108,14 @@ export default function CommunitySettingsScreen() {
       }));
       setMembers(memberEntries);
 
-      // Extract pending requests
-      const requestEntries = Object.entries(data.pendingRequests || {}).map(([id, info]) => ({
-        id,
-        requestedAt: info?.requestedAt,
-        status: info?.status || 'pending',
-        displayName: resolveActorName([info?.displayName], id),
-        avatar: getSafeAvatarUrl(info?.avatar || info?.photoURL, info?.displayName || id, id),
-      }));
-      setPendingRequests(requestEntries);
+      // Pending requests live in the staff-scoped `join_requests`
+      // subcollection, not on the world-readable community document.
+      const pending = await communityService.getPendingJoinRequests(communityId).catch(() => []);
+      setPendingRequests(pending.map((request) => ({
+        ...request,
+        displayName: resolveActorName([request.displayName, request.userName], request.id),
+        avatar: getSafeAvatarUrl(request.avatar || request.photoURL, request.displayName, request.id),
+      })));
     } catch (err) {
       toast.error(err?.message || 'Failed to load community settings');
     } finally {
@@ -146,7 +145,11 @@ export default function CommunitySettingsScreen() {
     });
 
     const unsubRequests = communityService.subscribeToPendingRequests(communityId, (reqs) => {
-      setPendingRequests(reqs);
+      setPendingRequests(reqs.map((request) => ({
+        ...request,
+        displayName: resolveActorName([request.displayName, request.userName], request.id),
+        avatar: getSafeAvatarUrl(request.avatar || request.photoURL, request.displayName, request.id),
+      })));
     });
 
     return () => {

@@ -36,15 +36,14 @@ describe('CreatePost Control Center reducer slices', () => {
     expect(undone.identityMeta).toEqual(initialState.identityMeta);
   });
 
-  test('SET_DISTRIBUTION_SETTINGS updates discovery/remix/category without dropping siblings', () => {
+  test('SET_DISTRIBUTION_SETTINGS updates remix/download without dropping siblings', () => {
     const next = reducer(initialState, {
       type: 'SET_DISTRIBUTION_SETTINGS',
-      payload: { allowRemixes: false, category: 'technology' },
+      payload: { allowRemixes: false, allowDownloads: false },
     });
 
     expect(next.distributionSettings.allowRemixes).toBe(false);
-    expect(next.distributionSettings.category).toBe('technology');
-    expect(next.distributionSettings.allowDiscovery).toBe(true);
+    expect(next.distributionSettings.allowDownloads).toBe(false);
     expect(next.distributionSettings.allowReposts).toBe(true);
     expect(next.isDirty).toBe(true);
   });
@@ -166,7 +165,7 @@ describe('CreatePost Control Center reducer slices', () => {
         content: 'Sponsored announcement',
         draftId: 'draft_cc_1',
         identityMeta: { publishAs: 'page' },
-        distributionSettings: { category: 'music' },
+        distributionSettings: { allowDownloads: false },
         engagementControls: { commentMode: 'friends' },
         commercialSettings: { disclosureType: 'sponsored', brandPartnerName: 'Acme' },
         creatorPrograms: { enableAdRevenueShare: true },
@@ -181,8 +180,8 @@ describe('CreatePost Control Center reducer slices', () => {
       collaborators: [],
       communityDestinationId: null,
     });
-    expect(loaded.distributionSettings.category).toBe('music');
-    expect(loaded.distributionSettings.allowDiscovery).toBe(true);
+    expect(loaded.distributionSettings.allowDownloads).toBe(false);
+    expect(loaded.distributionSettings.allowReposts).toBe(true);
     expect(loaded.engagementControls.commentMode).toBe('friends');
     expect(loaded.engagementControls.enableReactions).toBe(true);
     expect(loaded.commercialSettings.disclosureType).toBe('sponsored');

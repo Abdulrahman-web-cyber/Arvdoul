@@ -38,7 +38,10 @@ class DocRef {
 }
 const doc = (firestoreOrRef, ...segments) => {
   if (firestoreOrRef && firestoreOrRef.__collection) {
-    return new DocRef(`${firestoreOrRef.__collection}/auto_${Math.random().toString(36).slice(2)}`);
+    const suffix = segments.length > 0
+      ? segments.join('/')
+      : `auto_${Math.random().toString(36).slice(2)}`;
+    return new DocRef(`${firestoreOrRef.__collection}/${suffix}`);
   }
   if (segments.length === 0 && typeof firestoreOrRef === 'string') return new DocRef(firestoreOrRef);
   return new DocRef(['db', ...segments].join('/'));
@@ -143,6 +146,17 @@ describe('N479 — collections.itemCount is atomic', () => {
     expect(deepGet('db/collections/c1').itemCount).toBe(3);
     // The counter bump is inside a transaction, not a bare update.
     expect(transactionCalls).toBe(3);
+  });
+
+  test('a duplicate add is idempotent (one row, one count)', async () => {
+    seedCollection('c_dup', 'alice');
+    const svc = newService();
+    const first = await svc.addToCollection('alice', 'c_dup', { id: 'p1' });
+    const second = await svc.addToCollection('alice', 'c_dup', { id: 'p1' });
+    expect(first.alreadyAdded).toBe(false);
+    expect(second.alreadyAdded).toBe(true);
+    expect(first.itemId).toBe(second.itemId);
+    expect(deepGet('db/collections/c_dup').itemCount).toBe(1);
   });
 
   test('a remove is idempotent — a repeated remove does not drive the count negative', async () => {

@@ -2,6 +2,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 // src/services/storyService.js
 
 import { cacheManager } from '../utils/CacheManager.js';
+import { settingsService } from './settingsService.js';
 import { logger } from '../utils/Logger.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { auditLogger } from '../utils/AuditLogger.js';
@@ -575,7 +576,6 @@ class UltimateStoryService {
     let shouldAutoArchive = STORY_CONFIG.ARCHIVE.ENABLED;
     let userVibeSettings = { ...VIBE_DEFAULT_SETTINGS };
     try {
-      const { settingsService } = await import('./settingsService.js');
       // Settings are loaded once per sign-in and mirrored to a warm cache.
       // Publishing must not wait on a settings round trip (it previously
       // stalled for up to 400ms after the media upload had already finished).
@@ -1368,13 +1368,13 @@ class UltimateStoryService {
    * fan-out lags or a friendship formed after publish. Every query shape is
    * constrained to match `stories` list rules and composite indexes.
    */
-  async _fetchPeerAudienceVibesFallback(viewerId, { pageSize = 24, targetUserIds = null, hiddenAuthors = null } = {}) {
+  async _fetchPeerAudienceVibesFallback(viewerId, { pageSize: _pageSize = 24, targetUserIds = null, hiddenAuthors = null } = {}) {
     const sessionUid = this._getSessionUid();
     if (!viewerId || (sessionUid && sessionUid !== viewerId)) {
       return [];
     }
     const isTargeted = Array.isArray(targetUserIds) && targetUserIds.length > 0;
-    const cacheKey = isTargeted ? null : `peer_${viewerId}_${pageSize}`;
+    const cacheKey = isTargeted ? null : `peer_${viewerId}`;
     if (cacheKey) {
       const cached = this.feedCache.get(cacheKey);
       if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
@@ -1574,17 +1574,46 @@ class UltimateStoryService {
     const empty = { stories: [], nextCursor: null, hasMore: false };
     try {
       if (!userId) return empty;
-      const cacheKey = cursor ? null : `public_${userId}_${pageSize}`;
+      const cacheKey = cursor ? null : `public_${userId}_discovery`;
       if (cacheKey) {
         const cached = this.feedCache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
-          return cached.data;
+          const cachedStories = cached.data?.stories || [];
+          if (cachedStories.length >= pageSize) {
+            const stories = cachedStories.slice(0, pageSize);
+            const moreWithin = cachedStories.length > pageSize;
+            return {
+              stories,
+              nextCursor: moreWithin
+                ? { id: stories[stories.length - 1].id }
+                : cached.data.nextCursor,
+              hasMore: moreWithin || Boolean(cached.data.hasMore),
+              cached: true,
+            };
+          }
         }
       }
       const hiddenPromise = import('./socialGraphService.js')
         .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(userId));
-      const maxRows = Math.min(60, Math.max(pageSize, 20));
+      // Every discovery surface shares one warm page. Page size only slices the
+      // cached page and derives its own cursor, so the Home strip, Vibe ring and
+      // chat header do not each start a cold public scan.
+      const maxRows = cursor ? Math.min(60, Math.max(pageSize, 20)) : Math.min(60, Math.max(pageSize, 30));
       const storiesCol = this.fs.collection(this.firestore, 'stories');
+      // A plain `{ id, ...story }` cursor is not a DocumentSnapshot;
+      // `startAfter(object)` treats the object as the first orderBy value and
+      // breaks (or silently empties) every public "Load more". Resolve the
+      // cursor document by id, then page from the real snapshot.
+      const cursorId = typeof cursor === 'string' ? cursor : cursor?.id;
+      let cursorSnap = null;
+      if (cursorId) {
+        cursorSnap = await this.fs
+          .getDoc(this.fs.doc(storiesCol, cursorId))
+          .catch(() => null);
+        if (!cursorSnap?.exists?.()) {
+          return { ...empty, cursorExpired: true };
+        }
+      }
       // Keep the public read to the two fields the list rule proves and one
       // order. A range on `expiresAt` needs its own index and makes the first
       // orderBy mandatory, so a missing index or a legacy Vibe without
@@ -1594,7 +1623,7 @@ class UltimateStoryService {
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
         this.fs.orderBy('createdAt', 'desc'),
-        ...(cursor ? [this.fs.startAfter(cursor)] : []),
+        ...(cursorSnap ? [this.fs.startAfter(cursorSnap)] : []),
         this.fs.limit(maxRows + 1)
       );
       const publicUnorderedFallbackQ = this.fs.query(
@@ -1624,15 +1653,48 @@ class UltimateStoryService {
           if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') return false;
           return !this._isStoryExpired(story);
         });
-      const page = {
-        stories: results,
+
+      // A legacy public Vibe from a now-private account is not public. The
+      // direct-read gate enforces this, but discovery must too or a stranger
+      // sees the Vibe in the public rail.
+      const authorIds = [...new Set(results.map((s) => s.userId).filter(Boolean))];
+      let visibleResults = results;
+      if (authorIds.length > 0) {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const graph = getSocialGraphService();
+        const [profiles, edges] = await Promise.all([
+          graph.hydrateProfiles(authorIds).catch(() => []),
+          graph.getEdgeSet(userId, authorIds).catch(() => new Map()),
+        ]);
+        const profileById = new Map(
+          (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
+        );
+        visibleResults = results.filter((story) => {
+          const profile = profileById.get(story.userId);
+          // Fail closed when the author profile could not be resolved: a
+          // missing profile is not proof that the author is public.
+          if (!profile) return false;
+          if (profile.isPrivate !== true) return true;
+          const edge = edges?.get?.(story.userId);
+          return Boolean(edge?.isFollowing);
+        });
+      }
+
+      const fullPage = {
+        stories: visibleResults,
         nextCursor: (snap?.docs?.length || 0) > maxRows ? docs[docs.length - 1] : null,
         hasMore: (snap?.docs?.length || 0) > maxRows,
       };
-      if (cacheKey && page.stories.length > 0) {
-        this.feedCache.set(cacheKey, { data: page, timestamp: Date.now() });
+      if (cacheKey && fullPage.stories.length > 0) {
+        this.feedCache.set(cacheKey, { data: fullPage, timestamp: Date.now() });
       }
-      return page;
+      const stories = visibleResults.slice(0, pageSize);
+      const moreWithin = visibleResults.length > pageSize;
+      return {
+        stories,
+        nextCursor: moreWithin ? { id: stories[stories.length - 1].id } : fullPage.nextCursor,
+        hasMore: moreWithin || fullPage.hasMore,
+      };
     } catch (err) {
       logger.warn('[Story] public Vibe fallback unavailable', { error: err?.message });
       return empty;
@@ -1710,10 +1772,19 @@ class UltimateStoryService {
     )];
 
     let edgeMap = null;
+    let authorProfiles = new Map();
     if (otherOwnerIds.length > 0 && userId) {
       try {
         const { getSocialGraphService } = await import('./socialGraphService.js');
-        edgeMap = await getSocialGraphService().getEdgeSet(userId, otherOwnerIds);
+        const graph = getSocialGraphService();
+        const [edges, profiles] = await Promise.all([
+          graph.getEdgeSet(userId, otherOwnerIds),
+          graph.hydrateProfiles(otherOwnerIds),
+        ]);
+        edgeMap = edges;
+        authorProfiles = new Map(
+          (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
+        );
       } catch (edgeErr) {
         // Fail closed per story: without the edge map `_canViewStory` performs
         // its own authoritative check, so a batch failure is slower but not a
@@ -1722,6 +1793,7 @@ class UltimateStoryService {
           error: edgeErr?.message,
         });
         edgeMap = null;
+        authorProfiles = new Map();
       }
     }
 
@@ -1729,6 +1801,13 @@ class UltimateStoryService {
     for (const story of candidates) {
       if (story.isDeleted || story.moderationStatus === 'rejected') continue;
       const prefetchedEdge = edgeMap ? edgeMap.get(story.userId) : undefined;
+      const ownerProfile = authorProfiles.get(story.userId);
+      // Legacy public Vibe from a now-private author: only a follower may see it.
+      if (
+        story.visibility === STORY_CONFIG.VISIBILITY.PUBLIC
+        && ownerProfile?.isPrivate === true
+        && !prefetchedEdge?.isFollowing
+      ) continue;
       if (await this._canViewStory(story, userId, prefetchedEdge)) {
         visibleStories.push(story);
       }
@@ -1804,10 +1883,14 @@ class UltimateStoryService {
 
     const cached = this.storyCache.get(storyId);
     if (cached && Date.now() - cached.timestamp < 30000) {
-      if (await this._canViewStory(cached.data, currentUserId)) {
+      if (
+        await this._canViewStory(cached.data, currentUserId)
+        && !(await this._isPrivateAuthorPublicStory(cached.data, currentUserId))
+      ) {
         this.metrics.cacheHits++;
         return { success: true, story: cached.data, cached: true };
       }
+      this.storyCache.delete(storyId);
     }
 
     const storyDoc = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId));
@@ -1815,6 +1898,9 @@ class UltimateStoryService {
     const story = { id: storyDoc.id, ...storyDoc.data() };
 
     if (!(await this._canViewStory(story, currentUserId))) {
+      return { success: false, error: 'Access denied' };
+    }
+    if (await this._isPrivateAuthorPublicStory(story, currentUserId)) {
       return { success: false, error: 'Access denied' };
     }
     await this._hydrateStoriesMediaUrls([story]).catch(logIgnored('storyService:hydrate-single-media'));
@@ -2090,7 +2176,7 @@ class UltimateStoryService {
     const { getMessagesService } = await import('./messagesService.js');
     const msgSvc = getMessagesService();
     const convOutcome = await msgSvc.startDirectConversation(creatorId, currentUser.uid);
-    if (convOutcome?.status === 'blocked') {
+    if (convOutcome?.status === 'blocked' || convOutcome?.status === 'disabled') {
       throw new Error('Replies are unavailable for this account.');
     }
     if (convOutcome?.status === 'request' || !convOutcome?.conversationId) {
@@ -2998,8 +3084,7 @@ class UltimateStoryService {
       const limitCount = Math.min(50, Math.max(1, Number(options.limit) || 30));
       if (viewerUid && viewerUid !== userId) {
         const hiddenPromise = import('./socialGraphService.js')
-          .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(viewerUid))
-          .catch(() => new Set());
+          .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(viewerUid));
         const feedQ = this.fs.query(
           this.fs.collection(this.firestore, 'users', viewerUid, 'feeds'),
           this.fs.where('ownerId', '==', userId),
@@ -3026,9 +3111,10 @@ class UltimateStoryService {
           this.fs.getDocs(publicQ).catch(() => this.fs.getDocs(publicFallbackQ)),
           hiddenPromise,
         ]);
-        const hidden = hiddenSet.status === 'fulfilled' && hiddenSet.value instanceof Set
-          ? hiddenSet.value
-          : new Set();
+        // Fail closed: a safety-graph read failure withholds the profile's
+        // Vibes rather than rendering a blocked/muted author's stories.
+        if (hiddenSet.status !== 'fulfilled' || !(hiddenSet.value instanceof Set)) return [];
+        const hidden = hiddenSet.value;
         if (hidden.has(userId)) return [];
 
         const byId = new Map();
@@ -3053,15 +3139,21 @@ class UltimateStoryService {
         // or the connection happened after publish.
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const pairDocId = viewerUid < userId ? `${viewerUid}_${userId}` : `${userId}_${viewerUid}`;
-        const [relEdge, pairSnap, closeCircleSnap] = await Promise.all([
+        const [relEdge, pairSnap, closeCircleSnap, ownerSnap] = await Promise.all([
           getSocialGraphService().getRelationship(viewerUid, userId).catch(() => null),
           this.fs.getDoc(this.fs.doc(this.firestore, 'friend_pairs', pairDocId)).catch(() => null),
           this.fs.getDoc(this.fs.doc(this.firestore, 'users', userId, 'close_circle', viewerUid)).catch(() => null),
+          this.fs.getDoc(this.fs.doc(this.firestore, 'users', userId)).catch(() => null),
         ]);
         const hasFriendPair = Boolean(pairSnap?.exists?.());
         const isMutual = hasFriendPair || Boolean(relEdge?.isMutualFriend || (relEdge?.isFollowing && relEdge?.isFollower));
         const isFollowing = Boolean(relEdge?.isFollowing);
         const isInCircle = Boolean(closeCircleSnap?.exists?.());
+        // A private account's public Vibe is follower-only, including legacy
+        // rows created before the privacy flip.
+        if (ownerSnap?.exists?.() && ownerSnap.data()?.isPrivate === true && !isFollowing) {
+          return [];
+        }
 
         const directTargetQueries = [
           this.fs.getDocs(
@@ -3359,6 +3451,27 @@ class UltimateStoryService {
           this._fetchPeerAudienceVibesFallback(uid, { targetUserIds: remaining }).catch(() => []),
           this._getHiddenAuthors(uid).catch(() => null),
         ]);
+        // The public ring probe must not advertise a private author's legacy
+        // public Vibe to a non-follower.
+        let visiblePublicFallbackStories = publicFallbackStories;
+        const publicAuthorIds = [...new Set(publicFallbackStories.map((s) => s.userId).filter(Boolean))];
+        if (publicAuthorIds.length > 0) {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          const graph = getSocialGraphService();
+          const [profiles, edges] = await Promise.all([
+            graph.hydrateProfiles(publicAuthorIds).catch(() => []),
+            graph.getEdgeSet(uid, publicAuthorIds).catch(() => new Map()),
+          ]);
+          const profileById = new Map(
+            (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
+          );
+          visiblePublicFallbackStories = publicFallbackStories.filter((story) => {
+            const profile = profileById.get(story.userId);
+            if (!profile) return false;
+            if (profile.isPrivate !== true) return true;
+            return Boolean(edges?.get?.(story.userId)?.isFollowing);
+          });
+        }
         const combinedById = new Map();
         batchVisible.forEach((s) => {
           if (s?.id && uncachedSet.has(s.userId) && !this._isStoryExpired(s)) {
@@ -3372,7 +3485,7 @@ class UltimateStoryService {
             combinedById.set(s.id, s);
           }
         });
-        publicFallbackStories.forEach((s) => {
+        visiblePublicFallbackStories.forEach((s) => {
           if (s?.id && hiddenSet && !combinedById.has(s.id) && uncachedSet.has(s.userId) && !hiddenSet.has(s.userId)) {
             combinedById.set(s.id, s);
           }
@@ -3613,7 +3726,7 @@ class UltimateStoryService {
         return { success: false, story: null, unavailableReason: 'expired' };
       }
       const allowed = await this._canViewStory(story, currentUserId);
-      if (!allowed) {
+      if (!allowed || await this._isPrivateAuthorPublicStory(story, currentUserId)) {
         return { success: false, story: null, unavailableReason: 'restricted' };
       }
       return { success: true, story, unavailableReason: null };
@@ -3676,7 +3789,7 @@ class UltimateStoryService {
       docs = snap.docs;
     }
 
-    const stories = docs
+    let stories = docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((s) => (
         !hiddenAuthors.has(s.userId || s.ownerId) &&
@@ -3684,6 +3797,27 @@ class UltimateStoryService {
         s.moderationStatus !== 'removed' &&
         !this._isStoryExpired(s)
       ));
+    // A legacy public Vibe from a now-private account is follower-only.
+    const authorIds = [...new Set(stories.map((s) => s.userId || s.ownerId).filter(Boolean))];
+    const viewerId = this.auth?.currentUser?.uid || null;
+    if (viewerId && authorIds.length > 0) {
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const graph = getSocialGraphService();
+      const [profiles, edges] = await Promise.all([
+        graph.hydrateProfiles(authorIds).catch(() => []),
+        graph.getEdgeSet(viewerId, authorIds).catch(() => new Map()),
+      ]);
+      const profileById = new Map(
+        (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
+      );
+      stories = stories.filter((story) => {
+        const authorId = story.userId || story.ownerId;
+        if (!authorId || authorId === viewerId) return true;
+        const profile = profileById.get(authorId);
+        if (!profile || profile.isPrivate !== true) return true;
+        return Boolean(edges?.get?.(authorId)?.isFollowing);
+      });
+    }
     return { success: true, stories };
   }
 
@@ -4303,7 +4437,7 @@ class UltimateStoryService {
       const objectUrl = URL.createObjectURL(file);
       let settled = false;
       const cleanupUrl = () => {
-        try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
+        try { URL.revokeObjectURL(objectUrl); } catch (error) { logIgnored('src/services/storyService.js:4306')(error); /* noop */ }
       };
       const timer = setTimeout(() => {
         if (!settled) {
@@ -4567,6 +4701,21 @@ class UltimateStoryService {
     return String(err?.code || '').toLowerCase().includes('not-found');
   }
 
+  /** A legacy public Vibe from a now-private author is visible only to a follower. */
+  async _isPrivateAuthorPublicStory(story, viewerId) {
+    if (!story || !viewerId || story.userId === viewerId) return false;
+    if (story.visibility !== STORY_CONFIG.VISIBILITY.PUBLIC) return false;
+    try {
+      const ownerSnap = await this.fs.getDoc(this.fs.doc(this.firestore, 'users', story.userId));
+      if (!ownerSnap?.exists?.() || ownerSnap.data()?.isPrivate !== true) return false;
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const edge = await getSocialGraphService().getRelationship(viewerId, story.userId);
+      return !edge?.isFollowing;
+    } catch {
+      return true;
+    }
+  }
+
   async _canViewStory(story, viewerId, prefetchedEdge = undefined) {
     if (!story || story.isDeleted) return false;
     if (story.status === 'expired' || story.status === 'removed') return false;
@@ -4586,6 +4735,9 @@ class UltimateStoryService {
       }
     }
     if (edge.isBlocking || edge.isBlockedBy) return false;
+    // A mute is a viewer preference that must hide the author's Vibes on every
+    // read path, including a direct `getStory` by id.
+    if (edge.isMuted) return false;
     if (story.visibility === STORY_CONFIG.VISIBILITY.PUBLIC) return true;
     if (story.visibility === STORY_CONFIG.VISIBILITY.FOLLOWERS) {
       return Boolean(edge?.isFollowing);

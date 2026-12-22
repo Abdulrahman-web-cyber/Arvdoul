@@ -34,6 +34,8 @@ function cleanDeviceLabel(raw: unknown): string {
   return cleaned || 'Web Browser';
 }
 
+const MAX_DEVICE_SESSIONS = 20;
+
 export async function handleRegisterDeviceSession(
   supabase: SupabaseClient,
   caller: VerifiedCaller,
@@ -74,6 +76,28 @@ export async function handleRegisterDeviceSession(
   );
 
   if (isNew) {
+    // Match the Firebase path: keep the newest 20 sessions and drop the rest.
+    const sessions = await firestoreRunQuery(
+      `user_devices/${caller.uid}`,
+      { from: [{ collectionId: 'sessions' }], limit: 100 },
+      { useAdmin: true },
+    ).catch(() => []);
+    if (sessions.length > MAX_DEVICE_SESSIONS) {
+      const sorted = sessions
+        .filter((row) => row.__id && row.__id !== deviceId)
+        .sort((a, b) => {
+          const aTime = Date.parse(String(a.lastSeenAt || a.createdAt || '')) || 0;
+          const bTime = Date.parse(String(b.lastSeenAt || b.createdAt || '')) || 0;
+          return bTime - aTime;
+        });
+      const excess = sorted.slice(MAX_DEVICE_SESSIONS - 1);
+      if (excess.length > 0) {
+        await firestoreCommitWrites(
+          excess.map((row) => ({ delete: fullFirestoreDocResourceName(`user_devices/${caller.uid}/sessions/${String(row.__id)}`) })),
+        ).catch(() => null);
+      }
+    }
+
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: caller.uid,
       type: 'security_alert',
@@ -113,7 +137,7 @@ export async function handleListDeviceSessions(
       `user_devices/${caller.uid}`,
       queryBase,
       { callerToken: caller.token, useAdmin },
-    ).catch(() => []);
+    );
   }
 
   const sessions = (docs || []).map((d) => ({
@@ -159,7 +183,7 @@ export async function handleRevokeDeviceSession(
   return {
     success: true,
     deviceId,
-    revoked: false,
+    revoked: true,
     note: 'Removed from the list; use revokeAllSessions to invalidate tokens.',
   };
 }
@@ -238,7 +262,7 @@ async function collectWhere(
       limit: MAX_EXPORT_DOCS_PER_COLLECTION,
     },
     { callerToken, useAdmin },
-  ).catch(() => []);
+  );
   return docs.map((d) => ({ id: d.__id, ...d }));
 }
 
@@ -255,8 +279,46 @@ async function collectSubcollection(
       limit: MAX_EXPORT_DOCS_PER_COLLECTION,
     },
     { callerToken, useAdmin },
-  ).catch(() => []);
+  );
   return docs.map((d) => ({ id: d.__id, ...d }));
+}
+
+async function collectArrayContains(
+  collectionId: string,
+  fieldPath: string,
+  value: string,
+  callerToken: string,
+  useAdmin: boolean,
+): Promise<Array<Record<string, unknown>>> {
+  const docs = await firestoreRunQuery(
+    '',
+    {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath },
+          op: 'ARRAY_CONTAINS',
+          value: { stringValue: value },
+        },
+      },
+      limit: MAX_EXPORT_DOCS_PER_COLLECTION,
+    },
+    { callerToken, useAdmin },
+  );
+  return docs.map((d) => ({ id: d.__id, ...d }));
+}
+
+async function safeCollect(
+  label: string,
+  fn: () => Promise<Array<Record<string, unknown>>>,
+  warnings: string[],
+): Promise<Array<Record<string, unknown>>> {
+  try {
+    return await fn();
+  } catch (err) {
+    warnings.push(`${label}: ${err instanceof Error ? err.message : 'read failed'}`);
+    return [];
+  }
 }
 
 export async function handleExportUserData(
@@ -267,6 +329,7 @@ export async function handleExportUserData(
   const useAdmin = getFirebaseAdminAvailability().configured;
   const uid = caller.uid;
 
+  const warnings: string[] = [];
   const [
     profile,
     privateProfile,
@@ -284,9 +347,9 @@ export async function handleExportUserData(
     savedPosts,
     likedPosts,
   ] = await Promise.all([
-    firestoreGetDoc(`users/${uid}`, { callerToken: caller.token, useAdmin }).catch(() => null),
-    firestoreGetDoc(`users_private/${uid}`, { callerToken: caller.token, useAdmin }).catch(() => null),
-    firestoreGetDoc(`user_settings/${uid}`, { callerToken: caller.token, useAdmin }).catch(() => null),
+    firestoreGetDoc(`users/${uid}`, { callerToken: caller.token, useAdmin }),
+    firestoreGetDoc(`users_private/${uid}`, { callerToken: caller.token, useAdmin }),
+    firestoreGetDoc(`user_settings/${uid}`, { callerToken: caller.token, useAdmin }),
     collectWhere('posts', 'authorId', uid, caller.token, useAdmin),
     collectWhere('videos', 'userId', uid, caller.token, useAdmin),
     collectWhere('comments', 'userId', uid, caller.token, useAdmin),
@@ -301,6 +364,88 @@ export async function handleExportUserData(
     collectSubcollection(`users/${uid}`, 'liked_posts', caller.token, useAdmin),
   ]);
 
+  const [
+    savedVideos,
+    notifications,
+    profileDetails,
+    profileCreator,
+    deviceDoc,
+    deviceSessions,
+    followRequestsOut,
+    followRequestsIn,
+    mutes,
+    restricts,
+    supportTickets,
+    coinTransactions,
+    giftTransactionsSent,
+    giftTransactionsReceived,
+    videoPurchases,
+    eventTickets,
+    orders,
+    creatorEarnings,
+    reportDocs,
+  ] = await Promise.all([
+    safeCollect('saved_videos', () => collectSubcollection(`users/${uid}`, 'saved_videos', caller.token, useAdmin), warnings),
+    safeCollect('notifications', () => collectSubcollection(`users/${uid}`, 'notifications', caller.token, useAdmin), warnings),
+    safeCollect('profile_info/details', () => firestoreGetDoc(`users/${uid}/profile_info/details`, { callerToken: caller.token, useAdmin }).then((d) => (d ? [d] : [])), warnings),
+    safeCollect('profile_info/creator', () => firestoreGetDoc(`users/${uid}/profile_info/creator`, { callerToken: caller.token, useAdmin }).then((d) => (d ? [d] : [])), warnings),
+    safeCollect('user_devices', () => firestoreGetDoc(`user_devices/${uid}`, { callerToken: caller.token, useAdmin }).then((d) => (d ? [d] : [])), warnings),
+    safeCollect('user_devices/sessions', () => collectSubcollection(`user_devices/${uid}`, 'sessions', caller.token, useAdmin), warnings),
+    safeCollect('follow_requests/out', () => collectWhere('follow_requests', 'fromUserId', uid, caller.token, useAdmin), warnings),
+    safeCollect('follow_requests/in', () => collectWhere('follow_requests', 'toUserId', uid, caller.token, useAdmin), warnings),
+    safeCollect('mutes', () => collectWhere('mutes', 'muterId', uid, caller.token, useAdmin), warnings),
+    safeCollect('restricts', () => collectWhere('restricts', 'restricterId', uid, caller.token, useAdmin), warnings),
+    safeCollect('support_tickets', () => collectWhere('support_tickets', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('coin_transactions', () => collectWhere('coin_transactions', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('gift_transactions/sent', () => collectWhere('gift_transactions', 'senderId', uid, caller.token, useAdmin), warnings),
+    safeCollect('gift_transactions/received', () => collectWhere('gift_transactions', 'receiverId', uid, caller.token, useAdmin), warnings),
+    safeCollect('video_purchases', () => collectWhere('video_purchases', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('event_tickets', () => collectWhere('event_tickets', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('orders', () => collectWhere('orders', 'buyerId', uid, caller.token, useAdmin), warnings),
+    safeCollect('creator_earnings', () => collectWhere('creator_earnings_ledger', 'creatorUid', uid, caller.token, useAdmin), warnings),
+    safeCollect('reports', async () => {
+      const reportCollections = [
+        'post_reports', 'comment_reports', 'user_reports', 'video_reports', 'story_reports',
+        'vibe_reply_reports', 'message_reports', 'group_reports', 'community_reports',
+        'channel_reports', 'call_reports',
+      ];
+      const pages = await Promise.all(reportCollections.map((name) => safeCollect(name, () => collectWhere(name, 'reporterId', uid, caller.token, useAdmin), warnings)));
+      return pages.flat();
+    }, warnings),
+  ]);
+
+  const conversations = await safeCollect(
+    'conversations',
+    () => collectArrayContains('conversations', 'participants', uid, caller.token, useAdmin),
+    warnings,
+  );
+  const conversationMessages: Array<Record<string, unknown>> = [];
+  // Every conversation, not the first 20: a user in more than 20 threads
+  // received an export that silently omitted the rest of their messages.
+  for (const conversation of conversations) {
+    const conversationId = String(conversation.id || '');
+    if (!conversationId) continue;
+    const page = await safeCollect(
+      `conversations/${conversationId}/messages`,
+      () => collectSubcollection(`conversations/${conversationId}`, 'messages', caller.token, useAdmin),
+      warnings,
+    );
+    conversationMessages.push(...page);
+  }
+
+  const { data: adAccounts } = await supabase
+    .from('ad_accounts')
+    .select('*')
+    .eq('owner_uid', uid)
+    .limit(20);
+  const adAccountIds = (adAccounts || []).map((row) => String(row.id));
+  const adCampaigns = adAccountIds.length
+    ? (await supabase.from('ad_campaigns').select('*').in('ad_account_id', adAccountIds).limit(MAX_EXPORT_DOCS_PER_COLLECTION)).data || []
+    : [];
+  const adLedger = adAccountIds.length
+    ? (await supabase.from('ad_billing_ledger').select('*').in('ad_account_id', adAccountIds).limit(MAX_EXPORT_DOCS_PER_COLLECTION)).data || []
+    : [];
+
   const commentsMap = new Map<string, Record<string, unknown>>();
   for (const c of [...commentsByUser, ...commentsByAuthor]) {
     const id = String(c.id || c.__id || '');
@@ -308,8 +453,22 @@ export async function handleExportUserData(
   }
   const comments = Array.from(commentsMap.values()).slice(0, MAX_EXPORT_DOCS_PER_COLLECTION);
 
+  // A collection that reached the page cap may be truncated; say so instead of
+  // returning `export_complete` over a partial record.
+  const cappedCollections: Record<string, Array<Record<string, unknown>>> = {
+    posts, videos, comments, stories, highlights, reels, following, followers,
+    savedPosts, likedPosts, savedVideos, notifications, coinTransactions,
+    giftTransactionsSent, giftTransactionsReceived, videoPurchases, eventTickets,
+    orders, creatorEarnings, reportDocs, conversations,
+  };
+  for (const [name, rows] of Object.entries(cappedCollections)) {
+    if (Array.isArray(rows) && rows.length >= MAX_EXPORT_DOCS_PER_COLLECTION) {
+      warnings.push(`${name}: truncated at ${MAX_EXPORT_DOCS_PER_COLLECTION} documents`);
+    }
+  }
+
   return {
-    status: 'export_complete',
+    status: warnings.length > 0 ? 'export_partial' : 'export_complete',
     userId: uid,
     exportedAt: new Date().toISOString(),
     data: {
@@ -327,6 +486,26 @@ export async function handleExportUserData(
       blockedUsers: blocks.map((b) => b.blockedId).filter(Boolean),
       savedPosts,
       likedPosts,
+      savedVideos,
+      notifications,
+      profileDetails: profileDetails[0] || null,
+      profileCreator: profileCreator[0] || null,
+      devices: { summary: deviceDoc[0] || null, sessions: deviceSessions },
+      followRequests: { outgoing: followRequestsOut, incoming: followRequestsIn },
+      mutes,
+      restricts,
+      supportTickets,
+      coinTransactions,
+      giftTransactions: { sent: giftTransactionsSent, received: giftTransactionsReceived },
+      videoPurchases,
+      eventTickets,
+      orders,
+      creatorEarnings,
+      reports: reportDocs,
+      conversations,
+      conversationMessages,
+      advertising: { accounts: adAccounts || [], campaigns: adCampaigns, ledger: adLedger },
+      warnings,
     },
   };
 }

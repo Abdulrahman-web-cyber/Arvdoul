@@ -30,7 +30,7 @@ describe('account deletion', () => {
   });
 
   test('a partial cascade is not reported as a successful deletion', () => {
-    expect(svc).toMatch(/status !== 'partial_with_offload'/);
+    expect(svc).toMatch(/status === 'completely_deleted'/);
     expect(svc).toMatch(/if \(!completed\) \{/);
     // The partial branch must come before the success return.
     expect(svc.indexOf('if (!completed) {')).toBeLessThan(svc.indexOf("message: 'Account deleted.'"));
@@ -39,6 +39,30 @@ describe('account deletion', () => {
   test('the settings screen does not toast success on a partial result', () => {
     expect(screen).toMatch(/if \(result\?\.success === false\) \{/);
     expect(screen).toMatch(/toast\.error\(result\.message \|\| t\('settings\.accountDeleteFailed'\)\);/);
+  });
+
+  test('deleting users/{uid} also removes its own subcollections', () => {
+    expect(fn).toContain('USER_SUBCOLLECTIONS');
+    for (const name of ['notifications', 'liked_posts', 'saved_posts', 'saved_videos', 'profile_info', 'feeds']) {
+      expect(fn).toContain(`'${name}'`);
+    }
+    expect(fn).toMatch(/deleteSubcollectionsSequentially\(userDocRef, USER_SUBCOLLECTIONS\)/);
+  });
+
+  test('a failed subcollection cleanup is retried instead of reported complete', () => {
+    expect(fn).toContain("recordCleanupFailure('users_subcollections')");
+    expect(fn).toContain("recordCleanupFailure('users_private')");
+    expect(fn).toContain("recordCleanupFailure('user_settings')");
+    expect(fn).toContain('if (remaining.length > 0) await enqueueDeletionTask(userId, remaining, cursors);');
+    expect(fn).not.toMatch(/cleanup hit safety limit/);
+    expect(fn).toContain('pageQuery.startAfter(last)');
+  });
+
+  test('the auth credential is deleted by default, not left behind', () => {
+    expect(fn).toContain("process.env.PRESERVE_AUTH_USER === 'true'");
+    expect(fn).toMatch(/await admin\.auth\(\)\.deleteUser\(userId\)/);
+    expect(fn).toContain("'data_deleted_auth_pending'");
+    expect(fn).toContain('return { success: status === \'completely_deleted\', status, totalDeleted };');
   });
 
   test('a durable deletion task is drained by a scheduled consumer (T01)', () => {

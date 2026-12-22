@@ -209,7 +209,7 @@ export function deriveProfileIdentity(profile = {}, opts = {}) {
     withCoins = true,
   } = opts;
 
-  const resolvedId = profile.id || profile.uid || viewer.uid || userId || null;
+  const resolvedId = profile.id || profile.uid || userId || viewer.uid || null;
   let handle = pickHandle(handleCandidates);
   if (!handle) {
     for (const value of handleFallbacks) {
@@ -222,19 +222,23 @@ export function deriveProfileIdentity(profile = {}, opts = {}) {
   const resolvedDisplayName = pickDisplayName(displayCandidates, { fallback: displayFallback });
   const displayName = resolvedDisplayName || (resolvedId ? `user ${String(resolvedId).slice(0, 6)}` : '—');
   const level = resolveLevelValue(...levelCandidates);
+  // Viewer-side fallbacks only describe the owner. Using the signed-in viewer's
+  // avatar/verification for someone else's profile fabricates standing.
+  const viewerIsTarget = Boolean(viewer.uid && resolvedId && viewer.uid === resolvedId);
+  const ownerViewer = viewerIsTarget ? viewer : {};
 
   const identity = {
     id: resolvedId,
-    uid: profile.uid || profile.id || viewer.uid || userId || null,
+    uid: profile.uid || profile.id || (viewerIsTarget ? viewer.uid : null) || userId || null,
     username: handle,
     displayName,
     level,
-    photoURL: resolveAvatarUrl(profile.photoURL || viewer.photoURL, displayName, resolvedId),
+    photoURL: resolveAvatarUrl(profile.photoURL || ownerViewer.photoURL, displayName, resolvedId),
     followerCount: resolveCount(...followerCandidates),
     followingCount: resolveCount(...followingCandidates),
     postCount: resolveCount(...postCandidates),
-    isVerified: resolveVerifiedFlag(profile) || Boolean(viewer.isVerified),
-    isCreator: resolveCreatorFlag(profile, viewer, level),
+    isVerified: resolveVerifiedFlag(profile) || Boolean(ownerViewer.isVerified),
+    isCreator: resolveCreatorFlag(profile, ownerViewer, level),
   };
   if (withCoins) identity.coins = resolveCount(...coinCandidates);
   return identity;
@@ -465,6 +469,25 @@ export function projectProfileForViewer(profile, capabilities = {}, { isOwner = 
   if (hideIdentity) {
     for (const field of IDENTITY_INFO_FIELDS) {
       if (field in projected) projected[field] = '';
+    }
+  } else if (!isOwner) {
+    // Location has its own precision scope independent of `profileInfo`.
+    // Mask a legacy precise city even when the identity card is visible.
+    const locationPrivacy = String(profile.locationPrivacy || 'public').toLowerCase();
+    if (locationPrivacy === 'hidden') {
+      projected.location = '';
+      projected.city = '';
+      projected.state = '';
+      projected.country = '';
+      projected.locationCoordinates = null;
+    } else if (locationPrivacy === 'country_only') {
+      projected.location = projected.country
+        || (typeof projected.location === 'string' && projected.location.includes(',')
+          ? projected.location.split(',').pop().trim()
+          : '');
+      projected.city = '';
+      projected.state = '';
+      projected.locationCoordinates = null;
     }
   }
   // `creatorInfo` gates the creator suite; mask at the same single point so a

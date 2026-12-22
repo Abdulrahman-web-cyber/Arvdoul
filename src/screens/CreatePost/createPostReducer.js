@@ -59,11 +59,9 @@ export const initialState = {
     communityDestinationId: null,
   },
   distributionSettings: {
-    allowDiscovery: true,
     allowReposts: true,
     allowRemixes: true,
     allowDownloads: true,
-    category: 'general',
     mentions: [],
   },
   engagementControls: {
@@ -95,8 +93,6 @@ export const initialState = {
     eligible: false,
     enableGiftsForPost: true,
     enableAdRevenueShare: false,
-    enableAffiliateTracking: false,
-    enableSponsorshipAttribution: false,
   },
   promotionIntent: {
     enabled: false,
@@ -121,14 +117,9 @@ export const initialState = {
     copyrightConfirmed: true,
     captionsText: '',
     transcriptText: '',
-    language: 'en',
-    allowAutoTranslation: true,
   },
   lifecycleSettings: {
-    timezone: typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC',
     expiresAt: null,
-    notifyFollowers: true,
-    priorityAlert: false,
   },
   _past: [],
   _future: [],

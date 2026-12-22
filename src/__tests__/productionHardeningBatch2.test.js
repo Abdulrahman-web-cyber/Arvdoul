@@ -111,7 +111,10 @@ describe('Production hardening batch 2', () => {
     const join = section(src, 'exports.joinCommunity', 'exports.requestToJoin');
     expect(join).toContain("community.privacy === 'private'");
     expect(join).toContain('community.settings?.inviteOnly === true');
-    expect(join).toMatch(/if \(requiresApproval\) \{\s*patch\[`pendingRequests\.\$\{uid\}`\] =[\s\S]*?\} else \{\s*patch\[`members\.\$\{uid\}`\]/);
+    // Approval is an early return that writes only `join_requests/*`; the
+    // member patch is unreachable until an owner/admin approves.
+    expect(join).toMatch(/if \(requiresApproval\) \{[\s\S]{0,900}join_requests[\s\S]{0,900}return \{ success: true, requiresApproval: true \}/);
+    expect(join).toMatch(/const patch = \{\s*\[`members\.\$\{uid\}`\]/);
   });
 
   test('private community content is members-only while the directory stays discoverable', () => {

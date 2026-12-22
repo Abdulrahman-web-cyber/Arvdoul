@@ -64,8 +64,9 @@ class AchievementService {
       this._cache.set(userId, { items, timestamp: Date.now() });
       return items;
     } catch (err) {
+      // A failed read is not "no achievements": callers render an error state.
       logger.warn('[AchievementService] Failed to load user achievements:', { userId, error: err.message });
-      return [];
+      throw err;
     }
   }
 

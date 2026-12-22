@@ -2,6 +2,7 @@
 //
 // High-performance offscreen canvas image processing
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import { PERFORMANCE } from './editorConstants';
 
@@ -90,7 +91,7 @@ export function loadImage(source, options = {}) {
         crossOrigin: true,
         stepTimeoutMs: remaining(6500),
       });
-    } catch {
+    } catch (error) { logIgnored('src/screens/CreatePost/imageEffects.js:93')(error);
       /* fall through to CORS fetch / fallback */
     }
 
@@ -115,7 +116,7 @@ export function loadImage(source, options = {}) {
           const blob = await res.blob();
           if (!blob || blob.size === 0) throw new Error('Empty image blob');
           return await loadImage(blob, { ...options, timeoutMs: remaining(6000) });
-        } catch {
+        } catch (error) { logIgnored('src/screens/CreatePost/imageEffects.js:118')(error);
           /* try next strategy */
         } finally {
           if (timer) clearTimeout(timer);
@@ -164,7 +165,7 @@ export function loadImage(source, options = {}) {
       img._arvdoulOwnedBlobUrl = objectUrl;
       return img;
     }).catch(async (err) => {
-      try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
+      try { URL.revokeObjectURL(objectUrl); } catch (error) { logIgnored('src/screens/CreatePost/imageEffects.js:167')(error); /* noop */ }
       if (typeof createImageBitmap === 'function') {
         try {
           const bitmap = await createImageBitmap(source);
@@ -176,7 +177,7 @@ export function loadImage(source, options = {}) {
           } finally {
             bitmap.close?.();
           }
-        } catch {
+        } catch (error) { logIgnored('src/screens/CreatePost/imageEffects.js:179')(error);
           /* fall through */
         }
       }

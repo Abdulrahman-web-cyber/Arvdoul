@@ -32,6 +32,7 @@ import {
   handleSendLiveGift,
   handleSendLiveTip,
   handleSendMessageGift,
+  handleSendPostGift,
   handleSendVibeGift,
   handleSetAdCampaignStatus,
   handleSubmitAdCampaignForReview,
@@ -45,6 +46,7 @@ import {
   computeAllocationEligibleNetMinor,
   computeCashEconomics,
   creditPurchasedCoinPackage,
+  findSubscriptionByStripeId,
   handleAdminListCreatorPayouts,
   handleApproveCreatorPayout,
   handleCancelSubscription,
@@ -75,13 +77,16 @@ import {
   handleTrackAffiliateConversion,
   handleUpdateCreatorTaxProfile,
   handleWatchAd,
+  patchPayoutSettingsByStripeAccount,
+  patchSubscriptionByStripeId,
+  resolveStripeChargeInvoiceId,
 } from '../_shared/stripeAndMonetization.ts';
+import { firestorePatchDoc } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
 import {
   GatewayHttpError,
   assertActiveFirestoreAccount,
   authenticateFirebaseRequest,
-  checkBlockedPairServer,
   checkIsAdminCaller,
   createServiceSupabaseClient,
   enforceRateLimit,
@@ -91,6 +96,68 @@ import {
 
 const SERVICE_NAME = 'commerce-gateway';
 const STRIPE_TOLERANCE_SEC = 300;
+
+type GatewaySupabase = ReturnType<typeof createServiceSupabaseClient>['supabase'];
+
+// Refunds and chargebacks reduce the cash the platform kept, but the original
+// `platform_revenue_entries` row is intentionally immutable. Record a separate
+// negative reversal so the financial report does not keep counting refunded
+// revenue. A won dispute writes the offsetting restore entry.
+async function recordRevenueReversal(
+  supabase: GatewaySupabase,
+  params: { lookupId: string; reversalKey: string; amountMinor: number; restore?: boolean },
+) {
+  const { lookupId, reversalKey, amountMinor, restore = false } = params;
+  if (!lookupId) return;
+  const refundKey = `revenue_refund_${reversalKey}`;
+  if (restore) {
+    const { data: refundRow } = await supabase
+      .from('platform_revenue_entries')
+      .select('gross_minor, net_profit_minor, reference_type, reference_id')
+      .eq('idempotency_key', refundKey)
+      .maybeSingle();
+    if (!refundRow || Number(refundRow.gross_minor || 0) <= 0) return;
+    await supabase.from('platform_revenue_entries').upsert({
+      idempotency_key: `revenue_restore_${reversalKey}`,
+      entry_type: 'refund_restore',
+      accounting_category: 'reversal_restore',
+      reference_type: refundRow.reference_type || 'stripe',
+      reference_id: refundRow.reference_id || lookupId,
+      currency: 'USD',
+      gross_minor: Number(refundRow.gross_minor || 0),
+      net_profit_minor: -Number(refundRow.net_profit_minor || 0),
+      metadata: { reversalKey, restored: true, source: 'stripe_webhook' },
+    }, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+    return;
+  }
+  if (!Number.isFinite(amountMinor) || amountMinor <= 0) return;
+  const { data: original } = await supabase
+    .from('platform_revenue_entries')
+    .select('gross_minor, net_profit_minor, reference_type, reference_id, firebase_uid')
+    .in('entry_type', ['coin_sale', 'subscription_invoice'])
+    .eq('reference_id', lookupId)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const originalGross = Number(original?.gross_minor || 0);
+  if (!original || originalGross <= 0) return;
+  const grossMinor = Math.min(Math.round(amountMinor), originalGross);
+  const profitMinor = Math.round(
+    (Number(original.net_profit_minor || 0) * grossMinor) / originalGross,
+  );
+  await supabase.from('platform_revenue_entries').upsert({
+    idempotency_key: refundKey,
+    entry_type: 'refund',
+    accounting_category: 'refund_reversal',
+    firebase_uid: original.firebase_uid || null,
+    reference_type: original.reference_type || 'stripe',
+    reference_id: original.reference_id || lookupId,
+    currency: 'USD',
+    gross_minor: grossMinor,
+    net_profit_minor: -profitMinor,
+    metadata: { reversalKey, source: 'stripe_webhook' },
+  }, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+}
 
 async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -177,9 +244,63 @@ Deno.serve(async (req: Request) => {
       }
       const obj = evt.data?.object || {};
       const metadata = (obj.metadata as Record<string, unknown>) || {};
-      const firebaseUid = typeof metadata.firebaseUid === 'string'
+      const metadataUid = typeof metadata.firebaseUid === 'string'
         ? metadata.firebaseUid
         : (typeof metadata.userId === 'string' ? metadata.userId : null);
+      const providerPaymentId = String(obj.payment_intent || obj.id || '').trim();
+      let resolvedUid = metadataUid;
+      if (!resolvedUid && providerPaymentId) {
+        const { data: orderRow } = await supabase
+          .from('payment_orders')
+          .select('firebase_uid')
+          .eq('provider', 'stripe')
+          .eq('provider_payment_id', providerPaymentId)
+          .maybeSingle();
+        resolvedUid = orderRow?.firebase_uid ? String(orderRow.firebase_uid) : null;
+      }
+      // Subscription orders are keyed by invoice, not PaymentIntent, and ad
+      // deposits are not coin orders at all. Without resolving those shapes the
+      // dispute/refund handler saw no uid and skipped the restoration or hold.
+      if (!resolvedUid && (eventType === 'charge.refunded' || eventType.startsWith('charge.dispute.'))) {
+        const eventInvoice = typeof obj.invoice === 'string'
+          ? obj.invoice
+          : (obj.invoice && typeof obj.invoice === 'object'
+            ? String((obj.invoice as Record<string, unknown>).id || '')
+            : '');
+        const eventCharge = typeof obj.charge === 'string'
+          ? obj.charge
+          : (obj.charge && typeof obj.charge === 'object'
+            ? String((obj.charge as Record<string, unknown>).id || '')
+            : '');
+        const invoiceId = eventInvoice || await resolveStripeChargeInvoiceId(eventCharge || null);
+        const lookupId = invoiceId || providerPaymentId;
+        if (lookupId) {
+          const { data: orderRow } = await supabase
+            .from('payment_orders')
+            .select('firebase_uid')
+            .eq('provider', 'stripe')
+            .eq('provider_payment_id', lookupId)
+            .maybeSingle();
+          resolvedUid = orderRow?.firebase_uid ? String(orderRow.firebase_uid) : null;
+        }
+      }
+      if (!resolvedUid && providerPaymentId) {
+        const { data: depositRow } = await supabase
+          .from('ad_billing_ledger')
+          .select('ad_account_id')
+          .eq('entry_type', 'deposit')
+          .eq('stripe_payment_intent_id', providerPaymentId)
+          .maybeSingle();
+        if (depositRow?.ad_account_id) {
+          const { data: adAccount } = await supabase
+            .from('ad_accounts')
+            .select('owner_uid')
+            .eq('id', depositRow.ad_account_id)
+            .maybeSingle();
+          resolvedUid = adAccount?.owner_uid ? String(adAccount.owner_uid) : null;
+        }
+      }
+      const firebaseUid = resolvedUid;
       const amountMinor = Number(obj.amount_received || obj.amount_paid || obj.amount || 0);
       const currency = String(obj.currency || 'usd').toUpperCase();
 
@@ -204,39 +325,28 @@ Deno.serve(async (req: Request) => {
       if (eventType === 'payment_intent.succeeded' && firebaseUid && amountMinor > 0) {
         const pkgId = typeof metadata.packageId === 'string' ? metadata.packageId : '';
         const pkg = COIN_PACKAGES_BY_ID[pkgId];
-        const coinsToCredit = pkg ? pkg.coins : Math.max(0, Math.floor(Number(metadata.coins || 0)));
+        const coinsToCredit = pkg
+          && currency === 'USD'
+          && Math.round(amountMinor) === pkg.priceUsdCents
+          ? pkg.coins
+          : 0;
         if (metadata.type === 'ad_account_deposit') {
           const piId = String(obj.id || eventId);
-          const { data: existingDep } = await supabase
-            .from('ad_billing_ledger')
-            .select('id')
-            .eq('stripe_payment_intent_id', piId)
-            .maybeSingle();
-          if (!existingDep) {
-            let { data: acc } = await supabase.from('ad_accounts').select('*').eq('owner_uid', firebaseUid).maybeSingle();
-            if (!acc) {
-              const { data: inserted } = await supabase
-                .from('ad_accounts')
-                .insert({ owner_uid: firebaseUid, currency: 'USD_CENTS', verification_status: 'verified' })
-                .select('*')
-                .single();
-              acc = inserted;
-            }
-            if (acc) {
-              const nextBal = Number(acc.balance_minor || 0) + Math.round(amountMinor);
-              await supabase.from('ad_accounts').update({ balance_minor: nextBal, updated_at: new Date().toISOString() }).eq('id', acc.id);
-              await supabase.from('ad_billing_ledger').insert({
-                ad_account_id: acc.id,
-                entry_type: 'deposit',
-                amount_minor: Math.round(amountMinor),
-                currency: 'USD_CENTS',
-                stripe_payment_intent_id: piId,
-                status: 'settled',
-                metadata: { webhookEventId: eventId, balanceAfterCents: nextBal },
-              });
-            }
+          const { error: depositErr } = await supabase.rpc('arvdoul_apply_ad_deposit', {
+            p_owner_uid: firebaseUid,
+            p_amount_minor: Math.round(amountMinor),
+            p_idempotency_key: `ad_deposit:${piId}`,
+            p_stripe_payment_intent_id: piId,
+            p_metadata: { webhookEventId: eventId, source: 'stripe_webhook' },
+          });
+          if (depositErr) {
+            throw new GatewayHttpError(500, 'functions/internal', depositErr.message);
           }
-        } else if (coinsToCredit > 0) {
+        } else if (coinsToCredit > 0 && metadata.gateway === 'supabase_coin_purchase') {
+          // Only a PaymentIntent created by this gateway is credited here. The
+          // legacy Firebase receiver also listens to payment_intent.succeeded;
+          // without the marker a Firebase purchase would be credited twice by
+          // two idempotency stores (N1009).
           const key = typeof metadata.idempotencyKey === 'string' && metadata.idempotencyKey
             ? `coin_purchase:${metadata.idempotencyKey}`
             : `stripe_pi_${eventId}`;
@@ -262,75 +372,89 @@ Deno.serve(async (req: Request) => {
       } else if (eventType === 'invoice.payment_succeeded') {
         const subId = typeof obj.subscription === 'string' ? obj.subscription : null;
         const invoiceId = String(obj.id || eventId);
-        if (subId && amountMinor > 0) {
-          const { data: subRow } = await supabase
-            .from('user_subscriptions')
-            .select('*')
-            .eq('stripe_subscription_id', subId)
-            .maybeSingle();
-          const tierCfg = subRow?.tier ? SUBSCRIPTION_TIERS[String(subRow.tier)] : null;
-          if (subRow && tierCfg && String(obj.billing_reason || '') !== 'subscription_create') {
+        const billingReason = String(obj.billing_reason || '');
+        if (subId) {
+          const subRow = await findSubscriptionByStripeId(subId);
+          const tier = subRow?.tier ? String(subRow.tier) : '';
+          const tierCfg = SUBSCRIPTION_TIERS[tier];
+          const subscriberUid = subRow ? String(subRow.userId || '') : '';
+          // A proration (`subscription_update`) is a delta, not a month. Grant
+          // only a real billing cycle (or a manually issued invoice); the first
+          // month is granted by `handleCreateSubscription` under
+          // `sub_first_<invoice|subscription id>`.
+          const grantable = billingReason === 'subscription_cycle' || billingReason === 'manual';
+          const grantableAmount = Math.max(0, Math.round(amountMinor));
+          const shouldGrant = Boolean(subRow && subscriberUid && tierCfg && grantable && grantableAmount > 0);
+          let eligibleNet = 0;
+          if (shouldGrant) {
             await creditPurchasedCoinPackage(supabase, {
-              uid: subRow.firebase_uid,
-              packageId: `sub_${subRow.tier}`,
+              uid: subscriberUid,
+              packageId: `sub_${tier}`,
               coins: tierCfg.coinsPerMonth,
-              grossUsdCents: Math.round(amountMinor),
+              grossUsdCents: grantableAmount,
               paymentIntentId: invoiceId,
               invoiceId,
               idempotencyKey: `sub_grant_inv_${invoiceId}`,
               sourceType: 'subscription_grant',
             });
-            const eligibleNet = computeAllocationEligibleNetMinor(Math.round(amountMinor));
-            const subEcon = computeCashEconomics({ grossUsdCents: Math.round(amountMinor), coinsLiabilityCents: eligibleNet });
-            await supabase.from('platform_revenue_entries').upsert({
+            eligibleNet = computeAllocationEligibleNetMinor(grantableAmount);
+          }
+          // A paid invoice is revenue even when it grants no coins: proration,
+          // tax/credit adjustments, and a cycle whose tier is missing.
+          if (subRow && subscriberUid && grantableAmount > 0) {
+            const subEcon = computeCashEconomics({ grossUsdCents: grantableAmount, coinsLiabilityCents: eligibleNet });
+            const { error: revenueErr } = await supabase.from('platform_revenue_entries').upsert({
               idempotency_key: `sub_inv_${invoiceId}`,
               entry_type: 'subscription_invoice',
-              accounting_category: 'recognized_subscription_margin',
-              firebase_uid: subRow.firebase_uid,
+              accounting_category: shouldGrant ? 'recognized_subscription_margin' : 'subscription_adjustment',
+              firebase_uid: subscriberUid,
               reference_type: 'stripe_invoice',
               reference_id: invoiceId,
               currency: 'USD',
-              gross_minor: Math.round(amountMinor),
+              gross_minor: grantableAmount,
               stripe_fee_minor: subEcon.stripeFeeCents,
               reserve_minor: subEcon.reserveCents,
               coin_liability_minor: eligibleNet,
               net_revenue_minor: subEcon.netRevenueCents,
               net_profit_minor: subEcon.netProfitCents,
               margin_bps: subEcon.marginBps,
-              metadata: { tier: subRow.tier, subscriptionId: subId, billingReason: obj.billing_reason || 'subscription_cycle' },
+              metadata: { tier, subscriptionId: subId, billingReason, granted: shouldGrant },
             }, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+            if (revenueErr) {
+              throw new GatewayHttpError(500, 'functions/internal', revenueErr.message);
+            }
           }
-          if (subRow) {
-            await supabase.from('user_subscriptions').update({
+          // A fully credit-covered renewal has amount_paid = 0 but is still a
+          // successful period. Patch status outside the amount check.
+          if (subRow && subscriberUid) {
+            await patchSubscriptionByStripeId(subId, {
               status: 'active',
-              latest_invoice_id: invoiceId,
-              grace_period_ends_at: null,
-              updated_at: new Date().toISOString(),
-            }).eq('firebase_uid', subRow.firebase_uid);
+              latestInvoice: invoiceId,
+              gracePeriodEndsAt: null,
+            });
           }
         }
       } else if (eventType === 'invoice.payment_failed') {
         const subId = typeof obj.subscription === 'string' ? obj.subscription : null;
         if (subId) {
-          const graceEnds = new Date(Date.now() + SUBSCRIPTION_GRACE_PERIOD_MS).toISOString();
-          await supabase.from('user_subscriptions').update({
+          await patchSubscriptionByStripeId(subId, {
             status: 'past_due',
-            last_payment_failed_at: new Date().toISOString(),
-            last_failed_invoice: String(obj.id || eventId),
-            grace_period_ends_at: graceEnds,
-            updated_at: new Date().toISOString(),
-          }).eq('stripe_subscription_id', subId);
+            lastPaymentFailedAt: new Date(),
+            lastFailedInvoice: String(obj.id || eventId),
+            gracePeriodEndsAt: new Date(Date.now() + SUBSCRIPTION_GRACE_PERIOD_MS),
+          });
         }
       } else if (eventType === 'customer.subscription.deleted' || eventType === 'customer.subscription.updated') {
         const subId = String(obj.id || '');
         if (subId) {
           const nextStatus = eventType === 'customer.subscription.deleted' ? 'canceled' : String(obj.status || 'active');
-          await supabase.from('user_subscriptions').update({
+          await patchSubscriptionByStripeId(subId, {
             status: nextStatus,
-            cancel_at_period_end: Boolean(obj.cancel_at_period_end),
-            current_period_end: obj.current_period_end ? new Date(Number(obj.current_period_end) * 1000).toISOString() : undefined,
-            updated_at: new Date().toISOString(),
-          }).eq('stripe_subscription_id', subId);
+            cancelAtPeriodEnd: Boolean(obj.cancel_at_period_end),
+            ...(obj.current_period_end
+              ? { currentPeriodEnd: new Date(Number(obj.current_period_end) * 1000) }
+              : {}),
+          });
         }
       } else if (eventType === 'account.updated') {
         const acctId = String(obj.id || '');
@@ -338,16 +462,184 @@ Deno.serve(async (req: Request) => {
           const payoutsEnabled = Boolean(obj.payouts_enabled);
           const chargesEnabled = Boolean(obj.charges_enabled);
           const detailsSubmitted = Boolean(obj.details_submitted);
-          await supabase.from('payout_settings').update({
-            payouts_enabled: payoutsEnabled,
-            charges_enabled: chargesEnabled,
-            details_submitted: detailsSubmitted,
+          await patchPayoutSettingsByStripeAccount(acctId, {
+            payoutsEnabled,
+            chargesEnabled,
+            detailsSubmitted,
             status: payoutsEnabled ? 'ready' : (detailsSubmitted ? 'onboarding' : 'restricted'),
-            updated_at: new Date().toISOString(),
-          }).eq('stripe_account_id', acctId);
+          });
         }
-      } else if (eventType === 'charge.dispute.created' && firebaseUid) {
-        await supabase.from('wallet_balances').update({ payout_hold: true, updated_at: new Date().toISOString() }).eq('firebase_uid', firebaseUid);
+      } else if (eventType === 'charge.refunded') {
+        const chargeInvoice = obj.invoice;
+        const chargeInvoiceId = typeof chargeInvoice === 'string'
+          ? chargeInvoice
+          : (chargeInvoice && typeof chargeInvoice === 'object'
+            ? String((chargeInvoice as Record<string, unknown>).id || '')
+            : '');
+        // Prefer the invoice id: subscription grants (first month and renewals)
+        // are stored under it. A one-time coin purchase has no charge invoice
+        // and falls back to the PaymentIntent id.
+        const refundLookupId = chargeInvoiceId || providerPaymentId;
+        const refunds = Array.isArray((obj.refunds as Record<string, unknown> | undefined)?.data)
+          ? ((obj.refunds as { data: Array<Record<string, unknown>> }).data)
+          : [];
+        const rows = refunds.length > 0
+          ? refunds.map((refund) => ({
+            key: String(refund.id || `${eventId}_${refund.amount || 0}`),
+            amount: Math.round(Number(refund.amount || 0)),
+            // Subscription grants are keyed by invoice. A refund object also
+            // carries a PaymentIntent, so prefer the invoice whenever the
+            // charge has one; only a one-time coin purchase falls back to PI.
+            paymentIntent: String(refundLookupId || refund.payment_intent || ''),
+          }))
+          : [{ key: eventId, amount: Math.round(Number(obj.amount_refunded || obj.amount || 0)), paymentIntent: refundLookupId }];
+        for (const row of rows) {
+          if (!row.paymentIntent || row.amount <= 0) continue;
+          const { data: reversal, error: reversalErr } = await supabase.rpc('arvdoul_reverse_coin_purchase', {
+            p_provider: 'stripe',
+            p_provider_payment_id: row.paymentIntent,
+            p_reversal_key: `refund_${row.key}`,
+            p_reversal_amount_minor: row.amount,
+            p_is_dispute: false,
+            p_metadata: { eventId, eventType, source: 'stripe_webhook' },
+          });
+          if (reversalErr && !reversalErr.message.includes('PAYMENT_ORDER_NOT_FOUND')) {
+            throw new GatewayHttpError(500, 'functions/internal', reversalErr.message);
+          }
+          const rev = (Array.isArray(reversal) ? reversal[0] : reversal) as Record<string, unknown> | null;
+          if (reversalErr?.message.includes('PAYMENT_ORDER_NOT_FOUND')) {
+            // An ad-account deposit is not a coin order. Reverse the remaining
+            // ad balance instead of acknowledging the refund and leaving it
+            // spendable.
+            const { error: adErr } = await supabase.rpc('arvdoul_reverse_ad_deposit', {
+              p_provider: 'stripe',
+              p_provider_payment_id: row.paymentIntent,
+              p_reversal_key: `ad_refund_${row.key}`,
+              p_reversal_amount_minor: row.amount,
+              p_is_dispute: false,
+              p_metadata: { eventId, eventType, source: 'stripe_webhook' },
+            });
+            if (adErr && !adErr.message.includes('AD_DEPOSIT_NOT_FOUND')) {
+              throw new GatewayHttpError(500, 'functions/internal', adErr.message);
+            }
+          }
+          if (!reversalErr?.message.includes('PAYMENT_ORDER_NOT_FOUND')) {
+            await recordRevenueReversal(supabase, {
+              lookupId: row.paymentIntent,
+              reversalKey: `refund_${row.key}`,
+              amountMinor: row.amount,
+            });
+          }
+          if (rev && Number(rev.unrecovered_coins) > 0 && firebaseUid) {
+            await Promise.all([
+              supabase.from('wallet_balances').update({ payout_hold: true, updated_at: new Date().toISOString() }).eq('firebase_uid', firebaseUid),
+              firestorePatchDoc(`users_private/${firebaseUid}`, {
+                payoutHold: true,
+                payoutHoldReason: 'stripe_refund_shortfall',
+                payoutHoldUpdatedAt: new Date(),
+                updatedAt: new Date(),
+              }, { useAdmin: true }).catch(() => null),
+            ]);
+          }
+        }
+      } else if (eventType === 'charge.dispute.created') {
+        const disputeAmount = Math.round(Number(obj.amount || 0));
+        const disputeCharge = obj.charge;
+        const disputeChargeId = typeof disputeCharge === 'string'
+          ? disputeCharge
+          : (disputeCharge && typeof disputeCharge === 'object'
+            ? String((disputeCharge as Record<string, unknown>).id || '')
+            : '');
+        const disputeInvoiceId = await resolveStripeChargeInvoiceId(disputeChargeId || null);
+        const disputeLookupId = disputeInvoiceId || providerPaymentId;
+        if (disputeLookupId && disputeAmount > 0) {
+          const { data: reversal, error: reversalErr } = await supabase.rpc('arvdoul_reverse_coin_purchase', {
+            p_provider: 'stripe',
+            p_provider_payment_id: disputeLookupId,
+            p_reversal_key: `dispute_${String(obj.id || eventId)}`,
+            p_reversal_amount_minor: disputeAmount,
+            p_is_dispute: true,
+            p_metadata: { eventId, eventType, source: 'stripe_webhook' },
+          });
+          if (reversalErr && !reversalErr.message.includes('PAYMENT_ORDER_NOT_FOUND')) {
+            throw new GatewayHttpError(500, 'functions/internal', reversalErr.message);
+          }
+          const rev = (Array.isArray(reversal) ? reversal[0] : reversal) as Record<string, unknown> | null;
+          if (reversalErr?.message.includes('PAYMENT_ORDER_NOT_FOUND')) {
+            const { error: adErr } = await supabase.rpc('arvdoul_reverse_ad_deposit', {
+              p_provider: 'stripe',
+              p_provider_payment_id: disputeLookupId,
+              p_reversal_key: `ad_dispute_${String(obj.id || eventId)}`,
+              p_reversal_amount_minor: disputeAmount,
+              p_is_dispute: true,
+              p_metadata: { eventId, eventType, source: 'stripe_webhook' },
+            });
+            if (adErr && !adErr.message.includes('AD_DEPOSIT_NOT_FOUND')) {
+              throw new GatewayHttpError(500, 'functions/internal', adErr.message);
+            }
+          }
+          if (!reversalErr?.message.includes('PAYMENT_ORDER_NOT_FOUND')) {
+            await recordRevenueReversal(supabase, {
+              lookupId: disputeLookupId,
+              reversalKey: `dispute_${String(obj.id || eventId)}`,
+              amountMinor: disputeAmount,
+            });
+          }
+          if (rev && Number(rev.unrecovered_coins) > 0 && firebaseUid) {
+            await firestorePatchDoc(`users_private/${firebaseUid}`, {
+              payoutHoldReason: 'stripe_dispute_shortfall',
+              updatedAt: new Date(),
+            }, { useAdmin: true }).catch(() => null);
+          }
+        }
+        if (firebaseUid) {
+          // The payout handler reads `users_private.payoutHold`; a Supabase-only
+          // flag never stopped a payout.
+          await Promise.all([
+            supabase.from('wallet_balances').update({ payout_hold: true, updated_at: new Date().toISOString() }).eq('firebase_uid', firebaseUid),
+            firestorePatchDoc(`users_private/${firebaseUid}`, {
+              payoutHold: true,
+              payoutHoldReason: 'stripe_dispute',
+              payoutHoldUpdatedAt: new Date(),
+              updatedAt: new Date(),
+            }, { useAdmin: true }).catch(() => null),
+          ]);
+        }
+      } else if (eventType === 'charge.dispute.closed' && firebaseUid && String(obj.status || '') === 'won') {
+        const disputeLookupIdForRestore = providerPaymentId;
+        await supabase.rpc('arvdoul_restore_coin_reversal', {
+          p_reversal_key: `dispute_${String(obj.id || eventId)}`,
+          p_metadata: { eventId, eventType, source: 'stripe_webhook' },
+        }).then(({ error }) => {
+          if (error && !String(error.message).includes('not_found')) {
+            throw new GatewayHttpError(500, 'functions/internal', error.message);
+          }
+        });
+        await recordRevenueReversal(supabase, {
+          lookupId: disputeLookupIdForRestore,
+          reversalKey: `dispute_${String(obj.id || eventId)}`,
+          amountMinor: 0,
+          restore: true,
+        });
+        // An ad-deposit dispute is not a coin reversal. Restore its clawed
+        // balance too, or a won chargeback leaves the account restricted.
+        await supabase.rpc('arvdoul_restore_ad_deposit_reversal', {
+          p_reversal_key: `ad_dispute_${String(obj.id || eventId)}`,
+          p_metadata: { eventId, eventType, source: 'stripe_webhook' },
+        }).then(({ error }) => {
+          if (error && !String(error.message).includes('AD_REVERSAL_NOT_FOUND')) {
+            throw new GatewayHttpError(500, 'functions/internal', error.message);
+          }
+        });
+        await Promise.all([
+          supabase.from('wallet_balances').update({ payout_hold: false, updated_at: new Date().toISOString() }).eq('firebase_uid', firebaseUid),
+          firestorePatchDoc(`users_private/${firebaseUid}`, {
+            payoutHold: false,
+            payoutHoldReason: null,
+            payoutHoldUpdatedAt: new Date(),
+            updatedAt: new Date(),
+          }, { useAdmin: true }).catch(() => null),
+        ]);
       }
 
       await supabase
@@ -408,58 +700,7 @@ Deno.serve(async (req: Request) => {
     // Gifts, Tips, Boosts, PPV & Marketplace
     // ------------------------------------------------------------------
     if (rpc === 'sendGift') {
-      await enforceRateLimit(supabase, `wallet_tx:${caller.uid}`, 20, 60);
-      const recipientUid = String(body.recipientId || body.toUserId || '').trim();
-      const amount = Math.floor(Number(body.amount || body.coinCost || 0));
-      const idempotencyKey = String(body.idempotencyKey || `${rpc}:${caller.uid}:${recipientUid}:${crypto.randomUUID()}`).slice(0, 180);
-      if (!recipientUid || recipientUid === caller.uid) {
-        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid recipientId distinct from caller is required.');
-      }
-      if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
-        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Amount must be a positive integer within limits.');
-      }
-      if (await checkBlockedPairServer(caller.uid, recipientUid, caller.token)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Transaction blocked between these accounts.');
-      }
-      const { data, error } = await supabase.rpc('arvdoul_apply_ledger_entry', {
-        p_idempotency_key: idempotencyKey,
-        p_entry_type: 'gift',
-        p_currency: 'COIN',
-        p_debit_uid: caller.uid,
-        p_credit_uid: recipientUid,
-        p_amount_minor: amount,
-        p_actor_uid: caller.uid,
-        p_reference_type: rpc,
-        p_reference_id: typeof body.postId === 'string' ? body.postId : (typeof body.giftId === 'string' ? body.giftId : null),
-        p_provider: 'internal',
-        p_provider_event_id: null,
-        p_metadata: { note: typeof body.note === 'string' ? body.note.slice(0, 200) : '' },
-      });
-      if (error) {
-        if (error.message.includes('INSUFFICIENT_BALANCE')) {
-          throw new GatewayHttpError(409, 'functions/failed-precondition', 'Insufficient coin balance.');
-        }
-        throw new GatewayHttpError(500, 'functions/internal', error.message);
-      }
-      const row = Array.isArray(data) ? data[0] : data;
-      if (row?.applied) {
-        await dispatchAuthoritativeNotification(supabase, {
-          recipientId: recipientUid,
-          type: 'gift_received',
-          title: 'You received a gift',
-          message: `You received ${amount.toLocaleString()} coins.`,
-          senderId: caller.uid,
-          actionUrl: '/coins',
-          metadata: { amount, ledgerId: row.ledger_id },
-          idempotencyKey: `tx_notif_${row.ledger_id}`,
-        }).catch(() => null);
-      }
-      return jsonResponse({
-        success: true,
-        ledgerId: row?.ledger_id || null,
-        applied: Boolean(row?.applied),
-        balanceAfter: row?.debit_balance_after ?? null,
-      }, 200, req);
+      return jsonResponse(await handleSendPostGift(supabase, caller, callerDoc, body), 200, req);
     }
 
     if (rpc === 'sendCreatorTip') {
@@ -613,26 +854,29 @@ Deno.serve(async (req: Request) => {
       if (!(await checkIsAdminCaller(caller))) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
       }
-      const [{ count: ledgerCount }, { count: paymentEventCount }, { count: activeCampaignCount }, { data: revRows }] = await Promise.all([
+      const [ledgerRes, paymentRes, campaignRes, totalsRes] = await Promise.all([
         supabase.from('financial_ledger').select('id', { count: 'exact', head: true }),
         supabase.from('payment_events').select('id', { count: 'exact', head: true }),
         supabase.from('ad_campaigns').select('id', { count: 'exact', head: true }).eq('status', 'active'),
-        supabase.from('platform_revenue_entries').select('gross_minor, net_profit_minor').limit(500),
+        supabase.rpc('arvdoul_financial_totals'),
       ]);
-      let totalGrossMinor = 0;
-      let totalNetProfitMinor = 0;
-      for (const r of revRows || []) {
-        totalGrossMinor += Number(r.gross_minor || 0);
-        totalNetProfitMinor += Number(r.net_profit_minor || 0);
+      if (ledgerRes.error || paymentRes.error || campaignRes.error || totalsRes.error) {
+        throw new GatewayHttpError(
+          500,
+          'functions/internal',
+          ledgerRes.error?.message || paymentRes.error?.message || campaignRes.error?.message || totalsRes.error?.message || 'Financial totals unavailable.',
+        );
       }
+      const totalsRow = (Array.isArray(totalsRes.data) ? totalsRes.data[0] : totalsRes.data) as Record<string, unknown> | null;
       return jsonResponse({
         success: true,
         report: {
-          ledgerEntries: ledgerCount ?? 0,
-          paymentEvents: paymentEventCount ?? 0,
-          activeInternalCampaigns: activeCampaignCount ?? 0,
-          totalGrossMinor,
-          totalNetProfitMinor,
+          ledgerEntries: ledgerRes.count ?? 0,
+          paymentEvents: paymentRes.count ?? 0,
+          activeInternalCampaigns: campaignRes.count ?? 0,
+          totalGrossMinor: Number(totalsRow?.gross_minor || 0),
+          totalNetProfitMinor: Number(totalsRow?.net_profit_minor || 0),
+          revenueEntries: Number(totalsRow?.entry_count || 0),
           stripeConfigured: stripeSecretConfigured,
           webhookConfigured: Boolean(stripeWebhookSecret),
           generatedAt: new Date().toISOString(),

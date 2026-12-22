@@ -53,7 +53,7 @@ describe('withdrawal settlement is provider-aware (static)', () => {
   test('the payout destination is resolved server-side, not from the request', () => {
     expect(settlement).toContain('resolvePayoutProvider');
     expect(settlement).toContain("collection('payout_settings')");
-    expect(settlement).toContain('stripeAccount: provider.accountId');
+    expect(settlement).toContain('destination: provider.accountId');
     // The client-supplied account id must never reach Stripe again.
     expect(settlement).not.toContain('paymentDetails?.stripeAccountId');
   });
@@ -82,10 +82,10 @@ describe('withdrawal settlement behaviour (emulator)', () => {
   let ledgerCalls = [];
 
   const stripeStub = {
-    payouts: {
+    transfers: {
       create: async (params, opts) => {
         stripeCalls.push({ params, opts });
-        return { id: `po_test_${stripeCalls.length}`, status: 'paid' };
+        return { id: `tr_test_${stripeCalls.length}`, status: 'paid' };
       },
     },
   };
@@ -196,7 +196,7 @@ describe('withdrawal settlement behaviour (emulator)', () => {
 
     expect(res.status).toBe('completed');
     expect(stripeCalls).toHaveLength(1);
-    expect(stripeCalls[0].opts.stripeAccount).toBe('acct_SERVER');
+    expect(stripeCalls[0].params.destination).toBe('acct_SERVER');
     expect(stripeCalls[0].params.amount).toBe(2500); // 5000 coins -> $25.00
 
     const w = (await db.collection('withdrawal_requests').doc(wid).get()).data();

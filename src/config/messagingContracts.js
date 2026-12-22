@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // ============================================================================
 // ARVDOUL — PART 1 MESSAGING CONTRACTS & VALIDATION
 // Single source of truth for Part 1 1:1 messaging bounds, attachment safety,
@@ -271,7 +272,7 @@ function getStorage() {
     if (typeof window !== 'undefined' && window.localStorage) {
       return window.localStorage;
     }
-  } catch {
+  } catch (error) { logIgnored('src/config/messagingContracts.js:274')(error);
     // storage disabled (private mode / sandbox)
   }
   return null;
@@ -290,7 +291,7 @@ function emitDraftChanged(uid, conversationId, text, replyTo = null) {
     window.dispatchEvent(new CustomEvent('arvdoul:draft-changed', {
       detail: { uid, conversationId, text: text || '', replyTo: replyTo || null },
     }));
-  } catch {
+  } catch (error) { logIgnored('src/config/messagingContracts.js:293')(error);
     // ignore event dispatch errors in non-DOM runtimes
   }
 }
@@ -314,7 +315,7 @@ export function saveScopedDraft(uid, conversationId, draft) {
   if (!text.trim() && !replyTo) {
     try {
       storage.removeItem(key);
-    } catch {
+    } catch (error) { logIgnored('src/config/messagingContracts.js:317')(error);
       // ignore
     }
     emitDraftChanged(uid, conversationId, '', null);
@@ -388,12 +389,12 @@ export function listDraftConversationMap(uid) {
               updatedAt: Number(parsed.updatedAt || 0),
             };
           }
-        } catch {
+        } catch (error) { logIgnored('src/config/messagingContracts.js:391')(error);
           // ignore malformed entry
         }
       }
     }
-  } catch {
+  } catch (error) { logIgnored('src/config/messagingContracts.js:396')(error);
     // ignore storage access errors
   }
   return map;
@@ -420,7 +421,7 @@ export function purgeMessageDraftsForOwner(uid = null) {
       storage.removeItem(k);
       removed += 1;
     });
-  } catch {
+  } catch (error) { logIgnored('src/config/messagingContracts.js:423')(error);
     // ignore
   }
   return removed;

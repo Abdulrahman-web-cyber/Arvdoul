@@ -3,6 +3,7 @@
 // Canonical entry point for invoking Firebase Cloud Functions callables from client.
 // Ensures consistent error handling, app instance binding, and admin status retrieval.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { getFunctionsInstance } from '../firebase/firebase.js';
 import { logger } from '../utils/Logger.js';
 import {
@@ -92,6 +93,113 @@ export function normalizeCallableError(error, functionName = '') {
   return normalized;
 }
 
+const FINANCIAL_FUNCTIONS = new Set([
+  'purchaseCoins',
+  'confirmCoinPurchaseIntent',
+  'fundAdAccount',
+  'createSubscription',
+  'changeSubscriptionTier',
+  'cancelSubscription',
+  'sendGift',
+  'sendCreatorTip',
+  'sendMessageGift',
+  'sendVibeGift',
+  'sendLiveGift',
+  'sendLiveTip',
+  'sendTip',
+  'boostPost',
+  'payPerView',
+  'purchaseMarketplaceItem',
+  'requestCreatorPayout',
+  'approveCreatorPayout',
+  'rejectCreatorPayout',
+  'addCoins',
+  'transferCoins',
+  'requestWithdrawal',
+  'recordAdDeliveryEvent',
+  'trackAdConversion',
+  'requestAdRefundOrDispute',
+  'watchAd',
+  'purchaseVideoAccess',
+  'adminResolveAdDispute',
+  'reviewAdCampaign',
+  'refundEventTicket',
+  'cancelEventAndRefundTickets',
+  'fundCollaborationMilestone',
+  'releaseCollaborationMilestone',
+  'updateCreatorTaxProfile',
+  'adminAdjustCoinBalance',
+]);
+
+/**
+ * Read-only callables may safely fall back to Firebase when the Edge route is
+ * unavailable: repeating a read cannot duplicate a mutation. Anything not in
+ * this set is treated as a mutation with a single execution authority — the
+ * Edge gateway — so an ambiguous failure is surfaced, never replayed against a
+ * second backend.
+ */
+const READ_ONLY_FUNCTIONS = new Set([
+  'getAdminStatus',
+  'listAdmins',
+  'listUsers',
+  'getEconomySummary',
+  'getMyCommunities',
+  'getPendingCommunityPosts',
+  'getCommunityChannels',
+  'getChannelMessages',
+  'getEventAttendees',
+  'getUserEventRegistrations',
+  'getFeatureFlagOverrides',
+  'getMutualFriends',
+  'generateFriendRecommendations',
+  'getMyPollVotes',
+  'getUserNotifications',
+  'getNotificationStats',
+  'getCallHistory',
+  'getVideoRecommendations',
+  'getPersonalizedVibes',
+  'getVibeInsights',
+  'getPersonalizedFeedML',
+  'searchGlobalUsers',
+  'getCreatorCashBalance',
+  'getCreatorPayouts',
+  'getSponsoredSearchResult',
+  'getAd',
+  'getSubscriptionStatus',
+  'getPayoutSettings',
+  'listAdCampaigns',
+  'listAdModerationQueue',
+  'getAdCampaignAnalytics',
+  'getAdBillingLedger',
+  'getEligibleFeedAds',
+  'listBrandPartnerships',
+  'listAdAuthorizations',
+  'getPartnershipAnalytics',
+  'getPostSeparatedAnalytics',
+  'getCreatorEarningsLedger',
+  'listCreatorAffiliateAssets',
+  'getFinancialHealthReport',
+  'adminListFinancialReconciliations',
+  'adminQueryFinancialLedger',
+  'getUserBillingHistory',
+  'listAdInvoices',
+  'adminReportSummary',
+  'adminListSupportTickets',
+  'adminListModerationReports',
+  'adminListCommunities',
+  'getMuxPlaybackUrl',
+  'scrapeLink',
+  'predictPostPerformance',
+]);
+
+export function canFallbackAfterEdgeFailure(functionName) {
+  return READ_ONLY_FUNCTIONS.has(String(functionName || ''));
+}
+
+export function isSingleAuthorityMutation(functionName) {
+  return !canFallbackAfterEdgeFailure(functionName);
+}
+
 export const FUNCTIONS = {
   GET_ADMIN_STATUS: 'getAdminStatus',
   GENERATE_AI_CONTENT: 'generateAIContent',
@@ -133,6 +241,8 @@ export const FUNCTIONS = {
   REMOVE_COMMUNITY_SPACE: 'removeCommunitySpace',
   COMMUNITY_MODERATE: 'communityModerate',
   CREATE_COMMUNITY_POST: 'createCommunityPost',
+  GET_PENDING_COMMUNITY_POSTS: 'getPendingCommunityPosts',
+  MODERATE_COMMUNITY_POST: 'moderateCommunityPost',
   GET_MY_COMMUNITIES: 'getMyCommunities',
   GET_COMMUNITY_CHANNELS: 'getCommunityChannels',
   CREATE_COMMUNITY_CHANNEL: 'createCommunityChannel',
@@ -412,7 +522,7 @@ function _syncCircuitStorage(map) {
       if (entry && entry.expiresAt > now) obj[fn] = entry;
     }
     window.sessionStorage.setItem(CALLABLE_CIRCUIT_STORAGE_KEY, JSON.stringify(obj));
-  } catch { /* ignore storage limits */ }
+  } catch (error) { logIgnored('src/services/callableService.js:415')(error); /* ignore storage limits */ }
 }
 
 function _readCircuitEntry(functionName) {
@@ -430,7 +540,7 @@ function _readCircuitEntry(functionName) {
         }
       }
     }
-  } catch { /* ignore */ }
+  } catch (error) { logIgnored('src/services/callableService.js:433')(error); /* ignore */ }
   return null;
 }
 
@@ -481,19 +591,41 @@ export async function callFunction(functionName, data = {}) {
       return edgeRes;
     } catch (edgeErr) {
       const edgeCode = String(edgeErr?.code || '').toLowerCase();
+      const edgeStatus = Number(edgeErr?.status || 0);
       const isEdgeHardFail =
         edgeCode === 'functions/unauthenticated' ||
         edgeCode === 'functions/permission-denied' ||
         edgeCode === 'functions/invalid-argument' ||
-        edgeCode === 'functions/resource-exhausted';
+        edgeCode === 'functions/resource-exhausted' ||
+        edgeCode === 'functions/failed-precondition' ||
+        edgeCode === 'functions/already-exists' ||
+        edgeCode === 'functions/out-of-range' ||
+        [400, 401, 403, 409, 422, 429].includes(edgeStatus) ||
+        // A 500 from the edge handler means it may have committed a financial
+        // write before failing. Replaying the same operation on Firebase could
+        // charge or credit twice, so money callables surface the error instead.
+        (edgeStatus === 500 && FINANCIAL_FUNCTIONS.has(functionName));
       // Authoritative business/auth rejections MUST surface immediately rather
       // than falling through to another backend.
       if (isEdgeHardFail) {
         throw normalizeCallableError(edgeErr, functionName);
       }
-      // Edge function not yet deployed or unreachable — fall through cleanly to
-      // existing Spark client fallback / circuit breaker path.
-      logger.debug(`[callableService] Edge route ${functionName} unavailable; falling back`, {
+      // Mutations have exactly one execution authority. Once an Edge request
+      // has been sent we cannot know whether it committed, so replaying the
+      // same operation on Firebase could double-charge or double-write. Only
+      // read-only callables may fall back.
+      if (!canFallbackAfterEdgeFailure(functionName)) {
+        const terminal = normalizeCallableError(edgeErr, functionName);
+        terminal.edgeAttempted = true;
+        terminal.edgeSingleAuthority = true;
+        logger.warn('[callableService] Edge mutation failed; no Firebase fallback', {
+          functionName,
+          code: edgeErr?.code || null,
+          status: edgeErr?.status || null,
+        });
+        throw terminal;
+      }
+      logger.debug(`[callableService] Edge read ${functionName} unavailable; falling back`, {
         code: edgeErr?.code || null,
         status: edgeErr?.status || null,
       });
@@ -526,7 +658,7 @@ export async function callFunction(functionName, data = {}) {
             }
             return retryResult?.data;
           }
-        } catch { /* fall through and surface the failure */ }
+        } catch (error) { logIgnored('src/services/callableService.js:529')(error); /* fall through and surface the failure */ }
       }
       throw firstErr;
     }

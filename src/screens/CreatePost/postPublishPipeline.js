@@ -34,11 +34,9 @@ function buildControlMetadata(current = {}) {
       communityDestinationId: current.identityMeta?.communityDestinationId || null,
     },
     distributionSettings: {
-      allowDiscovery: current.distributionSettings?.allowDiscovery !== false,
       allowReposts: current.distributionSettings?.allowReposts !== false,
       allowRemixes: current.distributionSettings?.allowRemixes !== false,
       allowDownloads: current.distributionSettings?.allowDownloads !== false,
-      category: String(current.distributionSettings?.category || 'general').slice(0, 60),
       mentions: Array.isArray(current.distributionSettings?.mentions)
         ? current.distributionSettings.mentions.slice(0, 20)
         : [],
@@ -80,8 +78,6 @@ function buildControlMetadata(current = {}) {
     creatorPrograms: {
       enableGiftsForPost: current.creatorPrograms?.enableGiftsForPost !== false,
       enableAdRevenueShare: Boolean(current.creatorPrograms?.enableAdRevenueShare),
-      enableAffiliateTracking: Boolean(current.creatorPrograms?.enableAffiliateTracking),
-      enableSponsorshipAttribution: Boolean(current.creatorPrograms?.enableSponsorshipAttribution),
     },
     safetyAccessibility: {
       contentWarning: String(safety.contentWarning || '').slice(0, 200),
@@ -91,14 +87,9 @@ function buildControlMetadata(current = {}) {
       copyrightConfirmed: safety.copyrightConfirmed !== false,
       captionsText: String(safety.captionsText || '').slice(0, 2000),
       transcriptText: String(safety.transcriptText || '').slice(0, 4000),
-      language: String(safety.language || 'en').slice(0, 12),
-      allowAutoTranslation: safety.allowAutoTranslation !== false,
     },
     lifecycleSettings: {
-      timezone: String(lifecycle.timezone || 'UTC').slice(0, 80),
       expiresAt: lifecycle.expiresAt || null,
-      notifyFollowers: lifecycle.notifyFollowers !== false,
-      priorityAlert: Boolean(lifecycle.priorityAlert),
     },
     enableComments: engagement.commentMode === 'off' ? false : engagement.enableComments !== false,
     enableGifts: engagement.enableGifts !== false && current.creatorPrograms?.enableGiftsForPost !== false,
@@ -1047,13 +1038,13 @@ export async function executePostPublish({
         poll:
           effectiveType === 'poll'
             ? {
-                question: effectiveText,
+                question: String(effectiveText || '').slice(0, 300),
                 options: (current.typeData?.poll?.options || [])
                   .filter((o) => o && String(o.text ?? o).trim())
                   .map((o, idx) =>
                     typeof o === 'string'
                       ? { id: `opt_${idx}`, text: o.trim(), votes: 0 }
-                      : { id: o.id || `opt_${idx}`, text: String(o.text || o.label || '').trim(), votes: Number(o.votes) || 0 }
+                      : { id: o.id || `opt_${idx}`, text: String(o.text || o.label || '').trim().slice(0, 120), votes: 0, percentage: 0 }
                   ),
                 totalVotes: 0,
                 allowMultiple: !!current.typeData?.poll?.allowMultiple,

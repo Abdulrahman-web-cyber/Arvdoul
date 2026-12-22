@@ -613,12 +613,22 @@ class EventService {
       includeWaitlist: options.includeWaitlist === true,
     });
     const attendees = Array.isArray(result?.attendees) ? result.attendees : [];
-    if (!options.viewerId) return attendees;
+    const totalCount = Number(result?.totalCount) || attendees.length;
+    if (!options.viewerId) {
+      attendees.totalCount = totalCount;
+      attendees.truncated = result?.truncated === true;
+      return attendees;
+    }
     const hidden = await this._getHiddenAuthors(options.viewerId);
-    return attendees.filter((attendee) => {
+    const visible = attendees.filter((attendee) => {
       const uid = attendee?.userId || attendee?.id || attendee?.uid;
       return !uid || !hidden.has(uid);
     });
+    // The server caps the roster at 200; the visible count is not the total,
+    // and a hidden attendee also means this page is not the whole roster.
+    visible.totalCount = totalCount;
+    visible.truncated = result?.truncated === true || visible.length < attendees.length;
+    return visible;
   }
 
   /**
@@ -677,7 +687,9 @@ class EventService {
     if (!event) throw new Error('Event not found');
 
     const attendees = Object.values(event.attendees || {});
-    const registered = attendees.filter(a => a.status === 'registered').length;
+    // A checked-in attendee still holds a seat. Counting only `registered`
+    // made a full event look like it had capacity and under-reported turnout.
+    const registered = attendees.filter(a => a.status === 'registered' || a.status === 'checked_in').length;
     const waitlisted = attendees.filter(a => a.status === 'waitlisted').length;
     const checkedIn = attendees.filter(a => a.status === 'checked_in').length;
 

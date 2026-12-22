@@ -4,7 +4,12 @@
 // Keeps App Check enforcement toggleable via environment config without
 // duplicating boilerplate across 100+ endpoints.
 
-const ENFORCE_APP_CHECK = String(process.env.ENFORCE_APPCHECK || '').trim().toLowerCase() === 'true';
+// `ENFORCE_APP_CHECK` is the documented name (AGENTS.md, deploy notes); the
+// older `ENFORCE_APPCHECK` spelling is kept as an alias so an existing
+// deployment is not silently left unenforced after the rename.
+const ENFORCE_APP_CHECK = String(
+  process.env.ENFORCE_APP_CHECK || process.env.ENFORCE_APPCHECK || ''
+).trim().toLowerCase() === 'true';
 
 /**
  * Returns runtime options passed to `functions.https.onCall(callableOptions(), handler)`

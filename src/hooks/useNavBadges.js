@@ -11,6 +11,7 @@
 // that key, so the Chat and Alerts badges rendered 0 forever. This hook reads
 // the real sources and refreshes on the events that change them.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContextValue.js';
 import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCache.js';
@@ -50,7 +51,7 @@ export function markProfileViewsSeen(uid, totalViews) {
     window.dispatchEvent(new CustomEvent('arvdoul:profile_updates_changed', {
       detail: { userId: uid, unseenProfileViews: 0 },
     }));
-  } catch {
+  } catch (error) { logIgnored('src/hooks/useNavBadges.js:53')(error);
     /* ignore storage errors */
   }
 }
@@ -149,7 +150,7 @@ async function refreshSecondaryBadges(uid, followReqCountHint = null, force = fa
             if (typeof window !== 'undefined' && window.localStorage) {
               window.localStorage.setItem(`${SEEN_PROFILE_VIEWS_PREFIX}${uid}`, String(totalViews));
             }
-          } catch {
+          } catch (error) { logIgnored('src/hooks/useNavBadges.js:152')(error);
             /* ignore storage quota errors */
           }
           unseenViews = 0;

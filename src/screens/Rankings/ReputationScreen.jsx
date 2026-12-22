@@ -38,7 +38,7 @@ export default function ReputationScreen() {
     setLoading(true);
     setError(null);
     try {
-      const data = await reputationService.getReputationProfile(targetUserId);
+      const data = await reputationService.getReputationProfile(targetUserId, null, user?.uid || null);
       setProfile(data);
     } catch (err) {
       setError(err?.message || 'Failed to load reputation profile');
@@ -46,7 +46,7 @@ export default function ReputationScreen() {
     } finally {
       setLoading(false);
     }
-  }, [targetUserId, authInitialized]);
+  }, [targetUserId, authInitialized, user?.uid]);
 
   useEffect(() => {
     fetchReputation();

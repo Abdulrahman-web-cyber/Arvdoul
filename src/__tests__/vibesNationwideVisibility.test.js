@@ -22,15 +22,19 @@ jest.unstable_mockModule('../utils/AuditLogger.js', () => ({
   default: { log: async () => {} },
 }));
 
+const hydrateProfiles = jest.fn(async (ids) => ids.map((id) => ({ id, isPrivate: false })));
+
 jest.unstable_mockModule('../services/socialGraphService.js', () => ({
   getSocialGraphService: () => ({
     listEdges,
     getEdgeSet,
+    hydrateProfiles,
     getHiddenAuthorIds: async () => new Set(),
   }),
   socialGraphService: {
     listEdges,
     getEdgeSet,
+    hydrateProfiles,
     getHiddenAuthorIds: async () => new Set(),
   },
 }));
@@ -42,7 +46,7 @@ jest.unstable_mockModule('../services/callableService.js', () => ({
 
 const { getStoryService } = await import('../services/storyService.js');
 
-const makeDoc = (id, data) => ({ id, data: () => data });
+const makeDoc = (id, data) => ({ id, data: () => data, exists: () => true });
 
 function makeFs(stories) {
   const match = (data, c) => {
@@ -58,6 +62,11 @@ function makeFs(stories) {
     orderBy: (field, direction = 'asc') => ({ type: 'orderBy', field, direction }),
     limit: (value) => ({ type: 'limit', value }),
     startAfter: (value) => ({ type: 'startAfter', value }),
+    doc: (_ref, id) => ({ id }),
+    getDoc: async (ref) => {
+      const found = stories.find((s) => s.id === ref?.id);
+      return found ? makeDoc(found.id, found.data()) : { exists: () => false };
+    },
     getDocs: async (q) => {
       let rows = q.ref.name === 'stories' ? [...stories] : [];
       for (const c of (q.constraints || []).filter((x) => x.type === 'where')) {

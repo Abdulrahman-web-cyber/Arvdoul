@@ -27,6 +27,7 @@ const { spendPurchasedCoins, creditCreatorEarnings } = require('./creatorFinance
 const { writeNotification } = require('./notificationWriter');
 const { log } = require('./logger');
 const { cleanText } = require('./validation');
+const { callableOptions } = require('./callableOptions');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -119,7 +120,7 @@ async function addTeamMember(projectId, userId, role, addedBy) {
   });
 }
 
-exports.createCollaborationProject = functions.https.onCall(async (data, context) => {
+exports.createCollaborationProject = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createCollaborationProject', 10, 60000);
 
@@ -149,7 +150,7 @@ exports.createCollaborationProject = functions.https.onCall(async (data, context
   return { id: projectRef.id };
 });
 
-exports.updateCollaborationProject = functions.https.onCall(async (data, context) => {
+exports.updateCollaborationProject = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateCollaborationProject', 30, 60000);
 
@@ -173,7 +174,7 @@ exports.updateCollaborationProject = functions.https.onCall(async (data, context
   return { success: true };
 });
 
-exports.deleteCollaborationProject = functions.https.onCall(async (data, context) => {
+exports.deleteCollaborationProject = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'deleteCollaborationProject', 10, 60000);
 
@@ -196,7 +197,7 @@ exports.deleteCollaborationProject = functions.https.onCall(async (data, context
   return { success: true };
 });
 
-exports.addCollaborationTeamMember = functions.https.onCall(async (data, context) => {
+exports.addCollaborationTeamMember = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'addCollaborationTeamMember', 30, 60000);
 
@@ -208,7 +209,7 @@ exports.addCollaborationTeamMember = functions.https.onCall(async (data, context
   return { success: true };
 });
 
-exports.updateCollaborationMemberRole = functions.https.onCall(async (data, context) => {
+exports.updateCollaborationMemberRole = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateCollaborationMemberRole', 30, 60000);
 
@@ -225,7 +226,7 @@ exports.updateCollaborationMemberRole = functions.https.onCall(async (data, cont
   return { success: true };
 });
 
-exports.removeCollaborationTeamMember = functions.https.onCall(async (data, context) => {
+exports.removeCollaborationTeamMember = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'removeCollaborationTeamMember', 30, 60000);
 
@@ -247,7 +248,7 @@ exports.removeCollaborationTeamMember = functions.https.onCall(async (data, cont
   return { success: true };
 });
 
-exports.createCollaborationInvite = functions.https.onCall(async (data, context) => {
+exports.createCollaborationInvite = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createCollaborationInvite', 20, 60000);
 
@@ -271,7 +272,7 @@ exports.createCollaborationInvite = functions.https.onCall(async (data, context)
   return { inviteId: inviteRef.id };
 });
 
-exports.acceptCollaborationInvite = functions.https.onCall(async (data, context) => {
+exports.acceptCollaborationInvite = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'acceptCollaborationInvite', 20, 60000);
 
@@ -299,7 +300,7 @@ exports.acceptCollaborationInvite = functions.https.onCall(async (data, context)
   return { success: true, projectId: invite.projectId };
 });
 
-exports.declineCollaborationInvite = functions.https.onCall(async (data, context) => {
+exports.declineCollaborationInvite = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'declineCollaborationInvite', 20, 60000);
 
@@ -321,7 +322,7 @@ exports.declineCollaborationInvite = functions.https.onCall(async (data, context
   return { success: true };
 });
 
-exports.createCollaborationContent = functions.https.onCall(async (data, context) => {
+exports.createCollaborationContent = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createCollaborationContent', 60, 60000);
 
@@ -351,7 +352,7 @@ exports.createCollaborationContent = functions.https.onCall(async (data, context
   return { versionId: versionRef.id };
 });
 
-exports.submitCollaborationContentForReview = functions.https.onCall(async (data, context) => {
+exports.submitCollaborationContentForReview = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'submitCollaborationContentForReview', 60, 60000);
 
@@ -368,7 +369,7 @@ exports.submitCollaborationContentForReview = functions.https.onCall(async (data
   return { success: true };
 });
 
-exports.reviewCollaborationContent = functions.https.onCall(async (data, context) => {
+exports.reviewCollaborationContent = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'reviewCollaborationContent', 60, 60000);
 
@@ -395,7 +396,7 @@ exports.reviewCollaborationContent = functions.https.onCall(async (data, context
   return { success: true, state };
 });
 
-exports.publishCollaborationContent = functions.https.onCall(async (data, context) => {
+exports.publishCollaborationContent = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'publishCollaborationContent', 30, 60000);
 
@@ -427,7 +428,7 @@ const toIsoSafe = (val) => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
-exports.createBrandPartnership = functions.https.onCall(async (data, context) => {
+exports.createBrandPartnership = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createBrandPartnership', 20, 60000);
 
@@ -481,7 +482,7 @@ exports.createBrandPartnership = functions.https.onCall(async (data, context) =>
   return { success: true, partnershipId: ref.id, status: payload.status };
 });
 
-exports.respondBrandPartnership = functions.https.onCall(async (data, context) => {
+exports.respondBrandPartnership = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'respondBrandPartnership', 30, 60000);
 
@@ -513,7 +514,7 @@ exports.respondBrandPartnership = functions.https.onCall(async (data, context) =
   return { success: true, partnershipId, status: statusMap[decision] };
 });
 
-exports.updatePartnershipDeliverable = functions.https.onCall(async (data, context) => {
+exports.updatePartnershipDeliverable = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updatePartnershipDeliverable', 40, 60000);
 
@@ -547,7 +548,7 @@ exports.updatePartnershipDeliverable = functions.https.onCall(async (data, conte
   return { success: true, partnershipId, deliverables: nextDeliverables };
 });
 
-exports.listBrandPartnerships = functions.https.onCall(async (data, context) => {
+exports.listBrandPartnerships = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'listBrandPartnerships', 60, 60000);
 
@@ -572,7 +573,7 @@ exports.listBrandPartnerships = functions.https.onCall(async (data, context) => 
   return { success: true, partnerships: Array.from(seen.values()) };
 });
 
-exports.grantAdAuthorization = functions.https.onCall(async (data, context) => {
+exports.grantAdAuthorization = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'grantAdAuthorization', 20, 60000);
 
@@ -616,7 +617,7 @@ exports.grantAdAuthorization = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.revokeAdAuthorization = functions.https.onCall(async (data, context) => {
+exports.revokeAdAuthorization = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'revokeAdAuthorization', 30, 60000);
 
@@ -638,7 +639,7 @@ exports.revokeAdAuthorization = functions.https.onCall(async (data, context) => 
   return { success: true, authorizationId, status: 'revoked' };
 });
 
-exports.listAdAuthorizations = functions.https.onCall(async (data, context) => {
+exports.listAdAuthorizations = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'listAdAuthorizations', 60, 60000);
 
@@ -663,7 +664,7 @@ exports.listAdAuthorizations = functions.https.onCall(async (data, context) => {
   return { success: true, authorizations: Array.from(byId.values()) };
 });
 
-exports.getPartnershipAnalytics = functions.https.onCall(async (data, context) => {
+exports.getPartnershipAnalytics = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getPartnershipAnalytics', 40, 60000);
 
@@ -711,7 +712,7 @@ function safeCollabKey(raw) {
   return cleaned || `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-exports.createCollaborationMilestone = functions.https.onCall(async (data, context) => {
+exports.createCollaborationMilestone = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createCollaborationMilestone', 30, 60000);
 
@@ -769,7 +770,7 @@ exports.createCollaborationMilestone = functions.https.onCall(async (data, conte
   };
 });
 
-exports.fundCollaborationMilestone = functions.https.onCall(async (data, context) => {
+exports.fundCollaborationMilestone = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'fundCollaborationMilestone', 20, 60000);
 
@@ -925,7 +926,7 @@ exports.fundCollaborationMilestone = functions.https.onCall(async (data, context
   return result;
 });
 
-exports.releaseCollaborationMilestone = functions.https.onCall(async (data, context) => {
+exports.releaseCollaborationMilestone = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'releaseCollaborationMilestone', 20, 60000);
 

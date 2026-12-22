@@ -8,6 +8,7 @@
 //   - Loading skeleton, Error + Retry, Offline/Cached status, Empty CTA
 //   - Scroll position preservation across navigation & pagination
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useEffect, useRef, useCallback, memo } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
@@ -230,7 +231,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       if (Number.isFinite(saved) && saved > 0) {
         scrollerRef.current.scrollLeft = saved;
       }
-    } catch {
+    } catch (error) { logIgnored('src/components/feed/InFeedStoriesModule.jsx:233')(error);
       // Ignore storage failures
     }
   }, [loading]);
@@ -271,7 +272,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
     if (!scrollerRef.current) return;
     try {
       sessionStorage.setItem(STRIP_SCROLL_KEY, String(scrollerRef.current.scrollLeft));
-    } catch {
+    } catch (error) { logIgnored('src/components/feed/InFeedStoriesModule.jsx:274')(error);
       // Ignore storage quota errors
     }
   };

@@ -1,5 +1,5 @@
 // src/screens/CreatePost/CreatePoll.jsx
-import React, { useEffect, useCallback, useState, useRef, useMemo, lazy, Suspense } from 'react';
+import React, { useEffect, useCallback, useState, useRef, useMemo, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
@@ -8,9 +8,10 @@ import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS, SURFACE_WELL_CLASS } from './createPostConstants.js';
+import { lazyWithRetry } from '../../utils/lazyWithRetry.js';
 import 'react-datepicker/dist/react-datepicker.css';
 
-const DateTimePicker = lazy(() => import('react-datepicker'));
+const DateTimePicker = lazyWithRetry(() => import('react-datepicker'), 'PollDateTimePicker');
 
 const MAX_OPTIONS = 5;
 const MIN_OPTIONS = 2;

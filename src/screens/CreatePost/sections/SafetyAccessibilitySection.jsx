@@ -139,18 +139,6 @@ export default function SafetyAccessibilitySection() {
             className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
           />
         </label>
-
-        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer">
-          <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
-            Allow auto-translation
-          </span>
-          <input
-            type="checkbox"
-            checked={safety.allowAutoTranslation !== false}
-            onChange={(e) => updateSafety({ allowAutoTranslation: e.target.checked })}
-            className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
-          />
-        </label>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

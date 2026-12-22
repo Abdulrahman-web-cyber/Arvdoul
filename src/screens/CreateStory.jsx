@@ -289,7 +289,7 @@ export default function CreateStory() {
           await storySvc.retryPendingUploads(user.uid);
           const refreshed = (await storySvc.getQueueStatus?.(user.uid).catch(() => null)) || { pending: 0, failed: 0 };
           if (!cancelled) setQueueStatus(refreshed);
-        } catch {
+        } catch (error) { logIgnored('src/screens/CreateStory.jsx:292')(error);
           /* retryPendingUploads handles queue backoff/failure state */
         } finally {
           if (!cancelled) setRetryingQueue(false);
@@ -484,7 +484,7 @@ export default function CreateStory() {
       try {
         audioEl.pause();
         audioEl.src = '';
-      } catch { /* noop */ }
+      } catch (error) { logIgnored('src/screens/CreateStory.jsx:487')(error); /* noop */ }
       musicPreviewAudioRef.current = null;
     }
     setPreviewMusicId(null);
@@ -1582,7 +1582,7 @@ export default function CreateStory() {
     abortControllerRef.current?.abort();
     try {
       await activeUploadHandleRef.current?.cancel?.();
-    } catch { /* noop */ }
+    } catch (error) { logIgnored('src/screens/CreateStory.jsx:1585')(error); /* noop */ }
     await getStoryService().cancelUpload(idempotencyKey);
     setUploadState(VIBE_UPLOAD_STATES.CANCELLED);
     setUploadError('Upload cancelled before publishing.');
@@ -1926,7 +1926,7 @@ export default function CreateStory() {
                     const vid = e.currentTarget;
                     const tStart = Math.max(0, Number(mediaEdits.trimStart || 0));
                     if (tStart > 0 && vid.currentTime < tStart) {
-                      try { vid.currentTime = tStart; } catch { /* noop */ }
+                      try { vid.currentTime = tStart; } catch (error) { logIgnored('src/screens/CreateStory.jsx:1929')(error); /* noop */ }
                     }
                   }}
                   onTimeUpdate={(e) => {

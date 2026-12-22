@@ -1,5 +1,6 @@
 // src/services/storageService.js
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
@@ -832,7 +833,7 @@ class StorageSecurityService {
           const revoke = () => {
             try {
               URL.revokeObjectURL(objectUrl);
-            } catch {
+            } catch (error) { logIgnored('src/services/storageService.js:835')(error);
               /* ignore */
             }
           };
@@ -912,7 +913,7 @@ class StorageSecurityService {
               }
             }
           }
-        } catch {
+        } catch (error) { logIgnored('src/services/storageService.js:915')(error);
           // Fall through to HTMLCanvasElement
         }
       }
@@ -2063,7 +2064,7 @@ class EnterpriseStorageService {
                 results.push({ path: p, success: true, url: fbRes.url });
                 return;
               }
-            } catch {
+            } catch (error) { logIgnored('src/services/storageService.js:2066')(error);
               // Report failure below
             }
             errors.push({ path: p, error: 'Failed to resolve URL' });

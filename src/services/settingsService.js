@@ -15,9 +15,11 @@
  *  - Fully unit-tested with a mocked Firestore layer
  */
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
 import { QUEUE_DB } from '../utils/OfflineQueue.js';
 import { cacheManager } from '../utils/CacheManager.js';
+import { countersManager } from '../utils/CountersManager.js';
 import {
   readWarmSettings,
   writeWarmSettings,
@@ -29,7 +31,6 @@ export const SETTINGS_NAMESPACE = 'settings';
 export const DEFAULT_SETTINGS = Object.freeze({
   notifications: {
     push: true,
-    email: true,
     soundFx: true,
     directMessages: true,
     groupMessages: true,
@@ -331,21 +332,20 @@ class SettingsService {
     try {
       cacheManager.clear();
       cleared.push('memory:cacheManager');
-    } catch {
+    } catch (error) { logIgnored('src/services/settingsService.js:334')(error);
       /* noop */
     }
     try {
-      const { countersManager } = await import('../utils/CountersManager.js');
       countersManager.clearCache?.();
       cleared.push('memory:countersManager');
-    } catch {
+    } catch (error) { logIgnored('src/services/settingsService.js:341')(error);
       /* noop */
     }
     try {
       const { clearMediaCache } = await import('../utils/mediaCache.js');
       clearMediaCache();
       cleared.push('memory:mediaCache');
-    } catch {
+    } catch (error) { logIgnored('src/services/settingsService.js:348')(error);
       /* noop */
     }
 

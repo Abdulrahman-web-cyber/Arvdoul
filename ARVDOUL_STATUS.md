@@ -16,7 +16,7 @@
 > below was checked against the working tree; a ✅ requires a real frontend +
 > service + backend (rules/functions) path, not just a file.
 
-_Last updated: this session. Branch `harden/fabrication-and-integrity-sweep`._
+_Last updated: 2026-12-21. Latest full run: `407/407` suites, `3903` passed, `5` skipped, `0` failed; ESLint `0` errors, `0` warnings; `npm run build` clean. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
 
 ---
 
@@ -34,11 +34,11 @@ _Last updated: this session. Branch `harden/fabrication-and-integrity-sweep`._
 | # | Claimed before | Reality | Correction |
 | --- | --- | --- | --- |
 | 2 | "Cover image upload with crop" ✅ | Cover photos are **banned by product policy** | claim removed (`event.coverImage` / story `coverUrl` are unrelated event/story media and stay) |
-| 3 | "Security audit pending", "Complete Firestore indexes" ☐ | rules are deny-by-default with role helpers; 135 indexes declared | marked complete; the audit is the ledger `REPOSITORY_RECONSTRUCTION_V1.md` |
+| 3 | "Security audit pending", "Complete Firestore indexes" ☐ | rules are deny-by-default with role helpers; 223 indexes declared (requires billing; N1056) | marked complete; the audit is the ledger `REPOSITORY_RECONSTRUCTION_V1.md` |
 | 5 | "Jest configuration" ☐, "Firebase emulator setup" ☐, "Sentry integration" ☐ | `jest.config.cjs` + emulator-backed rule tests exist; `crashReportingService.js`/`rumService.js` exist | marked complete except Firebase Performance Monitoring + custom metrics, which remain **not implemented** |
 | 30 | "Cloud Run containerized deployment build" ✅ | **No `Dockerfile`, no Cloud Run config** | corrected to Firebase Hosting only |
 | 33 | "Lite Mode toggle" ✅, "pull-to-refresh (`usePullToRefresh.js`, `PullToRefresh.jsx`)" ✅ | those files **do not exist** | corrected; recorded as **not implemented** |
-| 34 | "601 tests / 40 suites" | live tree: **1,709 tests / 152 suites** | corrected |
+| 34 | "601 tests / 40 suites" | live tree: **3,908 tests / 407 suites** (5 skipped) | corrected |
 | 36 | "span tracking (`observabilityService.js`)" ✅ | **`observabilityService.js` does not exist** | corrected |
 | 38 | "sharded counter engine (`src/utils/shardedCounter.js`)" ✅ | the real engine is `src/utils/CountersManager.js` | corrected |
 | 39 | "100% sign-off", "634+ tests / 43 suites" | unverifiable | replaced with live numbers |
@@ -65,7 +65,7 @@ validation (`profileContracts.js`), privacy scopes (`profileCapabilityEngine` +
 ### 3. Authorization & Security Rules — ✅ COMPLETE
 `firestore.rules` is deny-by-default with `isAdmin()`, `isCommunityMember()`,
 `communityPrivacyOpen()`, `collabProjectAccess()`, `followEdgeExists()` helpers;
-`storage.rules` present; `firestore.indexes.json` declares **135** composite indexes. The
+`storage.rules` present; `firestore.indexes.json` declares **223** composite indexes. The
 security audit is the audit ledger `docs/audits/REPOSITORY_RECONSTRUCTION_V1.md`.
 
 ### 4. Core Data Models — ✅ COMPLETE
@@ -229,15 +229,16 @@ service-worker lifecycle.
 ## PHASE 8 — AUTOMATED TEST SUITES & LOAD BENCHMARKING
 
 ### 34. Automated Test Suites — ✅ COMPLETE
-**152 suites, 1,709 tests (1,704 passing, 5 skipped)** with enforced coverage floors.
+**407 suites, 3,908 tests (3,903 passing, 5 skipped)** with enforced coverage floors.
 
-### 35. Load & Stress Benchmarking — ❌ NOT IMPLEMENTED
-No real HTTP/k6 load harness exists on disk yet (`k6-health` is absent). The three
-existing scripts — `tests/load/feed-load.js` (empty default export),
-`tests/load/concurrency-stress.js` (simulated `setTimeout` latency loop), and
-`tests/load/offline-sync-benchmark.js` (in-memory array benchmark) — do not
-execute real network I/O against live endpoints, so automated load benchmarking
-remains outstanding.
+### 35. Load & Stress Benchmarking — ⚠️ HARNESS READY, NOT MEASURED
+`tests/load/k6-health.js` makes real HTTP requests to `healthCheck` and the
+token-gated `systemMetrics` endpoint with a threshold contract (p95 < 800 ms,
+p99 < 2 s, failures < 1 %), and the manual **Load Test** workflow runs it. The
+previous empty `feed-load.js` and the two `setTimeout` simulators were deleted;
+they measured the event loop, not the platform. **No run against a deployed
+project has been recorded from this environment**, and the script does not
+measure signed-in user journeys, Firestore client latency or media delivery.
 
 ---
 

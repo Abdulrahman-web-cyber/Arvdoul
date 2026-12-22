@@ -117,6 +117,54 @@ service cloud.firestore {
         !('resolvedAt' in request.resource.data);
     }
 
+    // A post poll is created by the client, so its result fields must start at
+    // zero: a pre-seeded totalVotes/votes/percentage renders fabricated
+    // consensus before anyone has voted. `votePostPoll` is the only writer of
+    // the counters after create.
+    function pollOptionsHaveNoVotes(options) {
+      return options is list && options.size() <= 10 &&
+        (options.size() < 1 || options[0] is string ||
+          (options[0] is map &&
+            options[0].get('votes', 0) == 0 &&
+            options[0].get('percentage', 0) == 0)) &&
+        (options.size() < 2 || options[1] is string ||
+          (options[1] is map &&
+            options[1].get('votes', 0) == 0 &&
+            options[1].get('percentage', 0) == 0)) &&
+        (options.size() < 3 || options[2] is string ||
+          (options[2] is map &&
+            options[2].get('votes', 0) == 0 &&
+            options[2].get('percentage', 0) == 0)) &&
+        (options.size() < 4 || options[3] is string ||
+          (options[3] is map &&
+            options[3].get('votes', 0) == 0 &&
+            options[3].get('percentage', 0) == 0)) &&
+        (options.size() < 5 || options[4] is string ||
+          (options[4] is map &&
+            options[4].get('votes', 0) == 0 &&
+            options[4].get('percentage', 0) == 0)) &&
+        (options.size() < 6 || options[5] is string ||
+          (options[5] is map &&
+            options[5].get('votes', 0) == 0 &&
+            options[5].get('percentage', 0) == 0)) &&
+        (options.size() < 7 || options[6] is string ||
+          (options[6] is map &&
+            options[6].get('votes', 0) == 0 &&
+            options[6].get('percentage', 0) == 0)) &&
+        (options.size() < 8 || options[7] is string ||
+          (options[7] is map &&
+            options[7].get('votes', 0) == 0 &&
+            options[7].get('percentage', 0) == 0)) &&
+        (options.size() < 9 || options[8] is string ||
+          (options[8] is map &&
+            options[8].get('votes', 0) == 0 &&
+            options[8].get('percentage', 0) == 0)) &&
+        (options.size() < 10 || options[9] is string ||
+          (options[9] is map &&
+            options[9].get('votes', 0) == 0 &&
+            options[9].get('percentage', 0) == 0));
+    }
+
     // ---------- direct-message privacy ----------
     // The recipient's allowDMs preference (users/{uid}.settings.privacy.allowDMs,
     // written by the Settings screen) governs who may open a 1:1 conversation
@@ -293,6 +341,57 @@ service cloud.firestore {
       let postPath = /databases/$(database)/documents/posts/$(postId);
       return exists(postPath) && postDataReadable(get(postPath).data);
     }
+    // A post's creator controls are persisted on the post, so the rules must
+    // consult the parent, not trust the client service that already checked it.
+    function postAllowsComments(postId) {
+      let postPath = /databases/$(database)/documents/posts/$(postId);
+      let p = exists(postPath) ? get(postPath).data : null;
+      let ec = p != null ? p.get('engagementControls', {}) : {};
+      let mode = ec.get('commentMode', 'everyone');
+      return p != null &&
+        postDataReadable(p) &&
+        p.get('isDeleted', false) == false &&
+        p.get('status', 'published') == 'published' &&
+        p.get('enableComments', true) != false &&
+        p.get('commentsEnabled', true) != false &&
+        p.get('allowComments', true) != false &&
+        ec.get('enableComments', true) != false &&
+        mode != 'off' &&
+        (
+          p.get('authorId', '') == uid() ||
+          mode == 'everyone' ||
+          (mode == 'followers' && followEdgeExists(uid(), p.get('authorId', ''))) ||
+          (mode == 'friends' &&
+            followEdgeExists(uid(), p.get('authorId', '')) &&
+            followEdgeExists(p.get('authorId', ''), uid()))
+        );
+    }
+    function postAllowsSharing(postId) {
+      let postPath = /databases/$(database)/documents/posts/$(postId);
+      let p = exists(postPath) ? get(postPath).data : null;
+      let ec = p != null ? p.get('engagementControls', {}) : {};
+      return p != null &&
+        postDataReadable(p) &&
+        p.get('isDeleted', false) == false &&
+        p.get('status', 'published') == 'published' &&
+        p.get('enableShares', true) != false &&
+        p.get('allowSharing', true) != false &&
+        ec.get('enableShares', true) != false;
+    }
+    function postAllowsRepost(postId) {
+      let postPath = /databases/$(database)/documents/posts/$(postId);
+      let p = exists(postPath) ? get(postPath).data : null;
+      let ec = p != null ? p.get('engagementControls', {}) : {};
+      return p != null &&
+        postDataReadable(p) &&
+        p.get('status', 'published') == 'published' &&
+        p.get('visibility', 'public') == 'public' &&
+        (p.get('authorIsPrivate', true) == false || p.get('authorId', '') == uid()) &&
+        p.get('enableShares', true) != false &&
+        p.get('allowSharing', true) != false &&
+        p.get('distributionSettings', {}).get('allowReposts', true) != false &&
+        ec.get('enableShares', true) != false;
+    }
     // Reaction totals are aggregate counters, but a non-author may update them
     // to record their own reaction. Bound the change to one reaction type and
     // to +/-1 so a client cannot set a 999999 total in a single write.
@@ -338,6 +437,15 @@ service cloud.firestore {
       return isSignedIn() &&
         exists(commPath) &&
         uid() in get(commPath).data.get('members', {});
+    }
+    // The join queue is privilege data (who asked to join a private community),
+    // not directory data. Only community staff and the requester may read it.
+    function isCommunityStaff(communityId) {
+      let commPath = /databases/$(database)/documents/communities/$(communityId);
+      return isSignedIn() &&
+        exists(commPath) &&
+        get(commPath).data.get('members', {}).get(uid(), {}).get('role', '') in
+          ['owner', 'admin', 'moderator'];
     }
     // A "secret" community is members-only: its document, join requests and
     // member roster must not be readable by a non-member. "public" and
@@ -836,7 +944,10 @@ service cloud.firestore {
     match /users/{userId}/{subcollection}/{docId} {
       // `{subcollection}` also matches `notifications` and `feeds`, so this
       // sibling grant must exclude both to prevent forging inbox/feed items.
-      allow read, write: if isOwner(userId) && subcollection != 'notifications' && subcollection != 'feeds';
+      allow read, write: if isOwner(userId) &&
+        subcollection != 'notifications' &&
+        subcollection != 'feeds' &&
+        subcollection != 'profile_info';
     }
     // Message requests (spec §35): id = `${recipientId}_${senderId}`.
     // Create only by the sender; read by either party; respond (accept/
@@ -882,6 +993,22 @@ service cloud.firestore {
         // every feed reader; the composer's maxLength is not the authority.
         request.resource.data.get('content', '').size() <= 2200 &&
         request.resource.data.get('title', '').size() <= 200 &&
+        (request.resource.data.get('poll', null) == null ||
+          (request.resource.data.poll is map &&
+            request.resource.data.poll.get('totalVotes', 0) == 0 &&
+            request.resource.data.poll.get('question', '') is string &&
+            request.resource.data.poll.get('question', '').size() <= 300 &&
+            pollOptionsHaveNoVotes(request.resource.data.poll.get('options', [])))) &&
+        // A question starts unanswered. Answers, bounty, closure and the
+        // accepted answer are written by the answer/bounty callables after the
+        // post exists; seeding them here renders fabricated consensus.
+        (request.resource.data.get('question', null) == null ||
+          (request.resource.data.question is map &&
+            request.resource.data.question.get('answers', []) is list &&
+            request.resource.data.question.get('answers', []).size() == 0 &&
+            request.resource.data.question.get('bounty', 0) == 0 &&
+            request.resource.data.question.get('closed', false) == false &&
+            request.resource.data.question.get('acceptedAnswerId', null) == null)) &&
         request.resource.data.authorIsPrivate ==
           (exists(/databases/$(database)/documents/users/$(uid())) &&
             get(/databases/$(database)/documents/users/$(uid())).data.get('isPrivate', false) == true) &&
@@ -889,6 +1016,11 @@ service cloud.firestore {
         // server-side `boostPost` callable after it debits coins. A create must
         // not seed it (else a client mints a free promotion at post-creation).
         request.resource.data.get('boostData', null) == null &&
+        // A repost is a public copy of another post. The author's repost/share
+        // controls are enforced here because a modified client can write the
+        // posts collection directly.
+        (request.resource.data.get('type', '') != 'repost' ||
+          postAllowsRepost(request.resource.data.get('originalPostId', ''))) &&
         // Server-owned Spark/Mux & ranking fields cannot be forged on client create.
         request.resource.data.get('muxAssetId', null) == null &&
         request.resource.data.get('muxPlaybackId', null) == null &&
@@ -943,7 +1075,7 @@ service cloud.firestore {
               'processingState', 'playbackPolicy', 'audioFingerprint',
               'audioFingerprintStatus', 'viralScore', 'rankingScore', 'videoStats',
               'adReviewStatus', 'paidStats', 'sponsoredMetrics', 'adAttribution', 'monetizationLedgerRef',
-              'poll', 'gifts', 'boostData',
+              'poll', 'question', 'gifts', 'boostData',
               // Viewer-scoped engagement belongs in the viewer's own
               // subcollection (`likes/{uid}`, `saves/{uid}`), never on the
               // shared post doc. Allowing it lets one viewer's flag render as
@@ -1104,6 +1236,24 @@ service cloud.firestore {
           videoCommentParentReadable(targetId))
       );
     }
+    // The create path has no `resource`; resolve the parent from the incoming
+    // document and apply the same visibility plus creator permission checks.
+    function commentParentReadableForCreate() {
+      let d = request.resource.data;
+      let explicitType = d.get('targetType', '');
+      let targetType = explicitType != ''
+        ? explicitType
+        : ((d.get('videoId', null) != null && d.get('postId', null) == null)
+          ? 'video'
+          : ((d.get('storyId', null) != null && d.get('postId', null) == null) ? 'story' : 'post'));
+      let targetId = d.get('targetId', d.get('postId', d.get('videoId', d.get('storyId', null))));
+      return isSignedIn() && targetId != null && (
+        (targetType == 'post' && postAllowsComments(targetId)) ||
+        (targetType == 'story' && storyCommentParentReadable(targetId)) ||
+        ((targetType == 'video' || targetType == 'legacy_video') &&
+          videoCommentParentReadable(targetId))
+      );
+    }
     match /comments/{commentId} {
       allow read: if isAdmin() || commentParentReadable();
       // A client-created comment must enter moderation as `pending`; the
@@ -1118,7 +1268,8 @@ service cloud.firestore {
         request.resource.data.get('dislikes', 0) == 0 &&
         // `COMMENTS_CONFIG.MAX_COMMENT_LENGTH` is client-side only; the rule is
         // the authority, so a modified client cannot write an unbounded body.
-        request.resource.data.get('content', '').size() <= 1000;
+        request.resource.data.get('content', '').size() <= 1000 &&
+        commentParentReadableForCreate();
       // Two legitimate updates, nothing else:
       //  - the author editing their own comment, minus the moderation verdict
       //    (moderation is server-only: the moderateComment onCreate trigger and
@@ -1141,7 +1292,13 @@ service cloud.firestore {
           ])) ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'likesBy', 'dislikesBy', 'reactionCounts', 'updatedAt', 'lastActivityAt'
-        ])
+        ]) &&
+        reactionMapDeltaBounded(
+          resource.data.get('reactionCounts', {}),
+          request.resource.data.get('reactionCounts', {})
+        ) &&
+        request.resource.data.get('likesBy', []).size() <= 200 &&
+        request.resource.data.get('dislikesBy', []).size() <= 200
       ));
       allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
       // The per-user like/dislike marker (existence only; the tallies live on
@@ -1294,7 +1451,11 @@ service cloud.firestore {
         (resource.data.blockerId == uid() || resource.data.blockedId == uid());
       // On create `resource` is null, so the blocker must be asserted from the
       // incoming payload; on delete it must match the stored owner.
-      allow create: if isSignedIn() && request.resource.data.blockerId == uid();
+      allow create: if isSignedIn() &&
+        request.resource.data.blockerId == uid() &&
+        // Canonical id so the rules' `blockEdgeBetween` can prove the edge; an
+        // arbitrary id would hide the block from every rules-side gate.
+        blockId == request.resource.data.blockerId + '_' + request.resource.data.blockedId;
       allow delete: if isSignedIn() && resource.data.blockerId == uid();
     }
     match /mutes/{muteId} {
@@ -1376,12 +1537,15 @@ service cloud.firestore {
           s.get('moderationStatus', 'approved') != 'removed' &&
           (s.get('expiresAt', null) == null || s.get('expiresAt', request.time) > request.time);
       }
+      function storyAuthorAllowsPublicView(ownerId, viewerId) {
+        return !targetIsPrivate(ownerId) || followEdgeExists(viewerId, ownerId);
+      }
       function vibeVisibleToViewer(s, viewerId) {
         let vis = s.get('visibility', 'public');
         let ownerId = s.get('userId', '');
         return s != null && (
           ownerId == viewerId ||
-          vis == 'public' ||
+          (vis == 'public' && storyAuthorAllowsPublicView(ownerId, viewerId)) ||
           (vis == 'followers' &&
             exists(/databases/$(database)/documents/follows/$(viewerId + '_' + ownerId))) ||
           (vis == 'connections' && (
@@ -1479,20 +1643,18 @@ service cloud.firestore {
       // else stays point-read (`get` above) so a list can never enumerate a
       // friends/close-circle story. A query that omits the visibility
       // constraint is denied on purpose (the client must ask for public).
+      // A list must prove the SAME conditions as a point read. The old list
+      // rule only checked `visibility == 'public'`, so an expired, rejected or
+      // private-author Vibe stayed enumerable even though its `get` was denied
+      // (N989). `get()`/`exists()` are evaluated per returned document; the
+      // discovery query keeps its public/isDeleted constraints so no private
+      // scope is ever returned by a broad scan.
       allow list: if isSignedIn() && (
         resource.data.userId == uid() ||
-        (resource.data.visibility == 'public' && resource.data.isDeleted == false) ||
-        (resource.data.visibility == 'selected' && resource.data.isDeleted == false &&
-          uid() in resource.data.get('selectedUserIds', [])) ||
-        (resource.data.visibility == 'followers' && resource.data.isDeleted == false &&
-          followEdgeExists(uid(), resource.data.userId)) ||
-        (resource.data.visibility == 'connections' && resource.data.isDeleted == false && (
-          exists(/databases/$(database)/documents/friend_pairs/$(uid() + '_' + resource.data.userId)) ||
-          exists(/databases/$(database)/documents/friend_pairs/$(resource.data.userId + '_' + uid())) ||
-          (followEdgeExists(uid(), resource.data.userId) && followEdgeExists(resource.data.userId, uid()))
-        )) ||
-        (resource.data.visibility == 'close_circle' && resource.data.isDeleted == false &&
-          exists(/databases/$(database)/documents/users/$(resource.data.userId)/close_circle/$(uid())))
+        isAdmin() ||
+        (vibeIsActive(resource.data) &&
+          vibeVisibleToViewer(resource.data, uid()) &&
+          vibeNotBlocked(resource.data, uid()))
       );
       allow create: if isSignedIn() && authoredBy('userId') &&
         request.resource.data.status == 'published' &&
@@ -1903,6 +2065,12 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
           isMessageShardCollection(messageShardCollection) &&
           uid() in convParticipants() &&
+          // A block cuts the direct thread in both directions; the service gate
+          // alone could be bypassed by a direct SDK write from the blocked party.
+          !(convParticipants().size() == 2 && (
+            blockEdgeBetween(uid(), convParticipants()[0]) ||
+            blockEdgeBetween(uid(), convParticipants()[1])
+          )) &&
           !(request.resource.data.get('type', 'text') in ['gift_message', 'royal_announcement']) &&
           // A `system` type is reserved for the synthetic sender; a member must
           // not render a fake "X left / admin changed" event in the thread.
@@ -2065,7 +2233,13 @@ service cloud.firestore {
       // A missing doc (`resource == null`) is readable — that is the normal
       // "no duplicate yet" case, and it reveals nothing.
       allow read: if isSignedIn() && (resource == null || resource.data.senderId == uid());
-      allow create, update: if isSignedIn() && request.resource.data.senderId == uid();
+      allow create: if isSignedIn() && request.resource.data.senderId == uid();
+      // An update must prove the EXISTING row belongs to the caller. Otherwise
+      // one user could overwrite another user's dedupe row by stamping their
+      // own senderId on the new value (N995).
+      allow update: if isSignedIn() &&
+        resource.data.senderId == uid() &&
+        request.resource.data.senderId == uid();
       // Records expire via the `ttlExpiresAt` TTL policy; no client delete.
       allow delete: if false;
     }
@@ -2517,6 +2691,9 @@ service cloud.firestore {
         liveStreamVisible(
           get(/databases/$(database)/documents/live_streams/$(resource.data.streamId)).data);
       allow create: if isSignedIn() && authoredBy('userId') &&
+        request.resource.data.get('content', '') is string &&
+        request.resource.data.get('content', '').size() <= 500 &&
+        request.resource.data.get('isDeleted', false) == false &&
         exists(/databases/$(database)/documents/live_streams/$(request.resource.data.streamId)) &&
         liveStreamVisible(
           get(/databases/$(database)/documents/live_streams/$(request.resource.data.streamId)).data);
@@ -2541,11 +2718,15 @@ service cloud.firestore {
     // not a data surface: it exists so a Firebase-only deployment can negotiate
     // peer connections without a WebSocket server.
     match /live_rooms/{roomId} {
-      allow read: if isSignedIn();
+      // Signaling and presence are scoped to viewers who may join the room.
+      // A signed-in read here leaked SDP/ICE (and therefore peer IPs) for
+      // private/followers-only streams to any authenticated account.
+      allow read: if liveRoomJoinable();
 
       function liveRoomJoinable() {
         let stream = get(/databases/$(database)/documents/live_streams/$(roomId)).data;
         return isSignedIn() &&
+          stream != null &&
           stream.isDeleted != true &&
           (stream.visibility == 'public' ||
             stream.userId == uid() ||
@@ -2553,7 +2734,7 @@ service cloud.firestore {
       }
 
       match /participants/{peerId} {
-        allow read: if isSignedIn();
+        allow read: if liveRoomJoinable();
         allow create: if liveRoomJoinable() &&
           request.resource.data.uid == uid() &&
           request.resource.data.peerId == peerId;
@@ -2562,8 +2743,8 @@ service cloud.firestore {
       }
 
       match /signals/{signalId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn() &&
+        allow read: if liveRoomJoinable();
+        allow create: if liveRoomJoinable() &&
           request.resource.data.fromUid == uid() &&
           request.resource.data.toPeerId is string;
         // The sender cleans up its own signal; the recipient deletes it after
@@ -2574,8 +2755,8 @@ service cloud.firestore {
       }
 
       match /room_events/{eventId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn() && request.resource.data.fromUid == uid();
+        allow read: if liveRoomJoinable();
+        allow create: if liveRoomJoinable() && request.resource.data.fromUid == uid();
         allow delete: if isSignedIn() && resource.data.fromUid == uid();
       }
     }
@@ -2598,6 +2779,13 @@ service cloud.firestore {
         (isSignedIn() && uid() in resource.data.members) ||
         isAdmin();
       allow write: if false; // server-verified
+      // Pending join requests live here, not in a map on the world-readable
+      // community document. A map exposed every requester's identity to any
+      // signed-in client that could read the directory row.
+      match /join_requests/{requesterId} {
+        allow read: if isSignedIn() && (requesterId == uid() || isCommunityStaff(communityId));
+        allow write: if false;
+      }
       match /channels/{channelId} {
         allow read: if communityPrivacyOpen(communityId);
         allow write: if false; // server-verified via functions/communities.js
@@ -2611,13 +2799,15 @@ service cloud.firestore {
         // the parent community's visibility: only a non-secret community or a
         // member (or admin) may read it. `communityPrivacyOpen` get()s the
         // parent, so a missing parent denies the read.
-        allow read: if communityPrivacyOpen(communityId);
+        // `join_requests` has its own staff-scoped block above; the generic
+        // directory read would otherwise expose the queue.
+        allow read: if subcollection != 'join_requests' && communityPrivacyOpen(communityId);
         // Members may create their own content; only the author (or admin) may edit/delete.
-        // Channels are excluded and enforced server-side above.
-        allow create: if isSignedIn() && subcollection != 'channels' &&
+        // Channels and join requests are excluded and enforced server-side above.
+        allow create: if isSignedIn() && subcollection != 'channels' && subcollection != 'join_requests' &&
           isCommunityMember(communityId) &&
           (request.resource.data.authorId == uid() || request.resource.data.userId == uid());
-        allow update, delete: if isSignedIn() && subcollection != 'channels' &&
+        allow update, delete: if isSignedIn() && subcollection != 'channels' && subcollection != 'join_requests' &&
           (resource.data.authorId == uid() || resource.data.userId == uid() || isAdmin());
       }
     }
@@ -2880,7 +3070,8 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
       // A share record is immutable and must name the sharer as its author;
       // `if isSignedIn()` let anyone rewrite or delete another user's shares.
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
+      allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        postAllowsSharing(request.resource.data.get('postId', ''));
       allow update, delete: if isAdmin();
     }
     match /scheduled_messages/{messageId} {
@@ -3066,8 +3257,29 @@ service cloud.firestore {
         && request.resource.data.get('totalVotes', 0) == 0
         && request.resource.data.options is list
         && request.resource.data.options.size() >= 2
-        && request.resource.data.options.size() <= 10;
-      allow update, delete: if isSignedIn() && (resource.data.creatorId == uid() || resource.data.authorId == uid() || isAdmin());
+        && request.resource.data.options.size() <= 10
+        && pollOptionsHaveNoVotes(request.resource.data.options);
+      // A creator may edit the copy, but never the vote aggregate. `options`
+      // and `totalVotes` are written only by the `votePoll` callable; letting
+      // the creator rewrite them after votes landed turned the result into a
+      // client-controlled number. Options stay editable only while no vote has
+      // been cast (totalVotes == 0 on both sides).
+      allow update: if isSignedIn() && (resource.data.creatorId == uid() || resource.data.authorId == uid() || isAdmin()) &&
+        request.resource.data.get('creatorId', resource.data.get('creatorId')) == resource.data.get('creatorId') &&
+        request.resource.data.get('authorId', resource.data.get('authorId')) == resource.data.get('authorId') &&
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'question', 'category', 'endsAt', 'status', 'updatedAt'
+          ]) ||
+          (
+            resource.data.get('totalVotes', 0) == 0 &&
+            request.resource.data.get('totalVotes', 0) == 0 &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'question', 'category', 'endsAt', 'status', 'options', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && (resource.data.creatorId == uid() || resource.data.authorId == uid() || isAdmin());
       match /votes/{voteId} {
         // Message polls default to `anonymousVotes: true` (messagesService
         // createPoll), yet the vote doc id IS the voter's uid and the read was

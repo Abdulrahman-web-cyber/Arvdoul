@@ -188,9 +188,10 @@ describe('post-surface interaction analytics wiring', () => {
     // The dead no-op handler must be gone.
     expect(src).not.toContain('onAnalytics={() => {}}');
     for (const card of ['TextCard', 'ImageCard', 'VideoCard', 'PollCard', 'LinkCard']) {
-      const m = src.match(new RegExp(`<${card}\\b[^>]*>`));
+      // Match the prop list, not only up to the first `>`: an arrow-function
+      // prop (`() => ...`) contains `>` before the tag closes.
+      const m = src.match(new RegExp(`<${card}\\b[\\s\\S]*?onAnalytics=\\{handleAnalytics\\}`));
       expect(m).not.toBeNull();
-      expect(m[0]).toContain('onAnalytics={handleAnalytics}');
     }
   });
 
@@ -409,7 +410,7 @@ describe('comment reliability: moderation-visible states stay in the thread', ()
     expect(method).toMatch(/startAfter\(cursorSnap\)/);
     // The cursor now also covers the index-failure fallback page (N552), so the
     // assertion pins the guarded expression rather than one literal line.
-    expect(method).toMatch(/const hasMore = usedFallback \? fallbackHasMore : snapshot\.size === pageSize/);
+    expect(method).toMatch(/const hasMore = usedFallback \? \(fallbackCursorMissing \? false : fallbackHasMore\) : snapshot\.size === pageSize/);
     expect(method).toMatch(/snapshot\.docs\?\.length \? snapshot\.docs\[snapshot\.docs\.length - 1\]\.id/);
   });
 });

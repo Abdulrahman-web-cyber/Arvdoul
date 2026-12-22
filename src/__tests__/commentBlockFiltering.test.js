@@ -128,3 +128,14 @@ test('every comment read path resolves the hidden-author set', () => {
     expect(block).toMatch(/hiddenAuthors\.has\(data\.userId\)/);
   }
 });
+
+test('invalidateViewerCache drops only that viewer’s cached threads and comments', () => {
+  const svc = getCommentService();
+  svc.cache.set('post_comments_p_viewer-1_{}', { comments: [{ id: 'blocked' }], timestamp: Date.now() });
+  svc.cache.set('comment_c1_viewer-1', { comment: { id: 'c1' }, timestamp: Date.now() });
+  svc.cache.set('post_comments_p_viewer-2_{}', { comments: [{ id: 'other' }], timestamp: Date.now() });
+  svc.invalidateViewerCache('viewer-1');
+  expect(svc.cache.get('post_comments_p_viewer-1_{}')).toBeFalsy();
+  expect(svc.cache.get('comment_c1_viewer-1')).toBeFalsy();
+  expect(svc.cache.get('post_comments_p_viewer-2_{}')).toBeTruthy();
+});

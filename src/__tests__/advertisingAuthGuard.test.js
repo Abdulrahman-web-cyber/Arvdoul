@@ -71,6 +71,8 @@ describe('functions/advertising.js auth & ownership guards', () => {
     expect(byName.get('fundAdAccount')).toMatch(/idempotency_ledger/);
     expect(byName.get('fundAdAccount')).toMatch(/userId\s*!==\s*uid/);
     expect(byName.get('recordAdDeliveryEvent')).toMatch(/idempotency_ledger/);
+    // A day-long default key billed only the first impression of the day.
+    expect(byName.get('recordAdDeliveryEvent')).toMatch(/minuteBucket/);
   });
 });
 

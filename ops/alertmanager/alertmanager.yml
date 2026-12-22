@@ -1,0 +1,35 @@
+# ops/alertmanager/alertmanager.yml
+# Receives every alert Prometheus routes to `alertmanager:9093`
+# (ops/prometheus/prometheus.yml) and delivers it to ALERT_WEBHOOK_URL.
+# `--config.expand-env` is set in ops/docker-compose.observability.yml, so the
+# receiver URL comes from the environment instead of being committed.
+route:
+  receiver: default
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: critical
+      repeat_interval: 1h
+    - matchers:
+        - severity="warning"
+      receiver: warning
+      repeat_interval: 4h
+
+receivers:
+  - name: default
+    webhook_configs:
+      - url: '${ALERT_WEBHOOK_URL}'
+        send_resolved: true
+  - name: critical
+    webhook_configs:
+      - url: '${ALERT_WEBHOOK_URL}'
+        send_resolved: true
+        max_alerts: 0
+  - name: warning
+    webhook_configs:
+      - url: '${ALERT_WEBHOOK_URL}'
+        send_resolved: true

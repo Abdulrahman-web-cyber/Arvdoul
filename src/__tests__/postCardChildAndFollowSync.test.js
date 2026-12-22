@@ -79,7 +79,7 @@ describe('PostCard author follow detection & child card contracts', () => {
       expect(latestStanding['author-legacy']?.isCreator).toBe(true);
     });
 
-    expect(mockHydrateProfiles).toHaveBeenCalledWith(['author-new', 'author-legacy']);
+    expect(mockHydrateProfiles).toHaveBeenCalledWith(['author-new', 'author-legacy'], { withCounts: false });
   });
 
   test('useFeedCardHydration resolves followStateByAuthorId + isFollowerByAuthorId for authorId and userId and syncs follow events', async () => {

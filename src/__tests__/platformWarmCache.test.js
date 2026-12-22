@@ -212,6 +212,28 @@ describe('platform warm snapshots', () => {
     expect(readWarmMarketplace('viewer-1', 'All')).toBeNull();
     expect(readWarmSpaces('viewer-1', 'All')).toBeNull();
   });
+
+  test('sign-out purge also clears uid-scoped helper keys (not just warm namespaces)', () => {
+    const keys = [
+      'arvdoul_coins_viewer-1',
+      'arvdoul_daily_login_viewer-1',
+      'arvdoul_hidden_ads_viewer-1',
+      'arvdoul_shared_posts_viewer-1',
+      'arvdoul:chat:recent_emojis:viewer-1',
+      'arvdoul_composer_post-1',
+      'lastAdImpression_viewer-1',
+    ];
+    for (const key of keys) window.localStorage.setItem(key, '1');
+    // Session/auth keys must survive: they belong to the device, not the account.
+    window.localStorage.setItem('arvdoul_uid', 'viewer-1');
+    window.localStorage.setItem('rememberMe', '1');
+
+    purgeDeviceLocalContent();
+
+    for (const key of keys) expect(window.localStorage.getItem(key)).toBeNull();
+    expect(window.localStorage.getItem('arvdoul_uid')).toBe('viewer-1');
+    expect(window.localStorage.getItem('rememberMe')).toBe('1');
+  });
 });
 
 describe('warm snapshot wiring', () => {

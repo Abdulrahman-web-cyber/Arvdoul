@@ -4,6 +4,7 @@
  * 
  * @module hooks/useAnalytics
  */
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 
 import { useCallback, useEffect } from 'react';
@@ -41,7 +42,7 @@ export const useAnalytics = (userId) => {
       import('../services/metricsService.js').then(({ metricsService }) => {
         metricsService.incrementCounter(`event_${event}`, 1);
       }).catch((err) => __log.warn('[Analytics] metric increment failed', err?.message));
-    } catch {
+    } catch (error) { logIgnored('src/hooks/useAnalytics.js:44')(error);
       // analytics must never break a UI interaction
     }
   }, []);

@@ -156,9 +156,19 @@ const AI_RATE_LIMIT_WINDOW_MS = 60_000;
 
 function checkAiRateLimit(uid: string): boolean {
   const now = Date.now();
+  const current = aiRateWindows.get(uid);
+  if (current && now > current.resetAt) aiRateWindows.delete(uid);
+  // Expired-only eviction could not bound a burst of live windows (one per
+  // account), so the map grew for the life of the process. Evict expired
+  // entries first, then the oldest live ones down to the cap (N1012).
   if (aiRateWindows.size > 5000) {
     for (const [k, v] of aiRateWindows.entries()) {
       if (now > v.resetAt) aiRateWindows.delete(k);
+    }
+    while (aiRateWindows.size > 5000) {
+      const oldest = aiRateWindows.keys().next().value;
+      if (oldest === undefined) break;
+      aiRateWindows.delete(oldest);
     }
   }
   const entry = aiRateWindows.get(uid);
