@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 // src/utils/audioRecorderUtils.js
 //
 // Cross-browser audio recording MIME negotiation so Safari/iOS (MP4/AAC),
@@ -21,7 +22,7 @@ export function selectBestAudioRecordingFormat() {
         if (MediaRecorder.isTypeSupported(candidate.mimeType)) {
           return candidate;
         }
-      } catch {
+      } catch (error) { logIgnored('src/utils/audioRecorderUtils.js:24')(error);
         // Ignore browser-specific probe quirks
       }
     }

@@ -1,6 +1,7 @@
 // src/routes/AppRoutes.jsx
 
 import { Suspense, useState, useEffect } from "react";
+import { logIgnored } from '../utils/logIgnored.js';
 import { Routes, Route, Navigate, Outlet, useParams, useLocation, useMatch } from "react-router-dom";
 import AppStateGuard from "../app/AppStateGuard.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -359,7 +360,7 @@ export default function AppRoutes() {
                     metrics.recordHistogram("splash_ms_to_handoff", m.msToHandoff);
                   }
                 })
-                .catch(() => {});
+                .catch(logIgnored('AppRoutes:prefetch'));
             }}
             onRenderError={(error, info) =>
               logger.error("Splash render error", {

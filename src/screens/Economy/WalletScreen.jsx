@@ -628,6 +628,11 @@ export default function WalletScreen() {
               <Receipt className="w-3.5 h-3.5 text-sky-500" />
               <span>Stripe Orders &amp; Subscription Invoices</span>
             </h3>
+            {billingHistory.billingHistoryTruncated && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                Showing the most recent page of orders and invoices; older entries are not included here.
+              </p>
+            )}
             <div className={cn(
               'rounded-2xl border divide-y',
               isDark ? 'bg-[#0B1435] border-white/[0.11] divide-white/[0.06]' : 'bg-white border-slate-200 divide-slate-100 shadow-sm'
@@ -688,6 +693,11 @@ export default function WalletScreen() {
               <Sparkles className="w-3.5 h-3.5 text-purple-500" />
               <span>Paid Content &amp; Entitlements</span>
             </h3>
+            {billingHistory.billingHistoryTruncated?.contentPurchases && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                Showing the most recent page of paid content; older purchases are not included here.
+              </p>
+            )}
             <div className={cn(
               'rounded-2xl border divide-y',
               isDark ? 'bg-[#0B1435] border-white/[0.11] divide-white/[0.06]' : 'bg-white border-slate-200 divide-slate-100 shadow-sm'

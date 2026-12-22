@@ -5,6 +5,7 @@
 // applied to the live BiquadFilterNodes in the audio engine. The loudness meter
 // reads the engine's measured output — it is never animated with random values.
 
+import { logIgnored } from '../../../utils/logIgnored.js';
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Power, ChevronDown, RotateCcw } from 'lucide-react';
 import { cn } from '../../../lib/utils';
@@ -191,7 +192,7 @@ export default function EqualizerModule({
       isDraggingRef.current = true;
       dragBandIndexRef.current = nearestIdx;
       setActiveBandIndex(nearestIdx);
-      try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      try { canvas.setPointerCapture(e.pointerId); } catch (error) { logIgnored('src/screens/AudioEditor/components/EqualizerModule.jsx:194')(error); /* ignore */ }
     }
   };
 
@@ -223,7 +224,7 @@ export default function EqualizerModule({
     if (canvas && e?.pointerId !== undefined) {
       try {
         if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-      } catch { /* ignore */ }
+      } catch (error) { logIgnored('src/screens/AudioEditor/components/EqualizerModule.jsx:226')(error); /* ignore */ }
     }
     isDraggingRef.current = false;
     dragBandIndexRef.current = null;

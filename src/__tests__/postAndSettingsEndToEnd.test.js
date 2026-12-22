@@ -149,6 +149,21 @@ describe('firestoreService post types & settings enforcement', () => {
     ).rejects.toThrow(/Reposting is disabled/i);
   });
 
+  test('repostPost fails closed on a legacy private flag and a non-published post', async () => {
+    storeMap.set('users/viewer_1', { displayName: 'Viewer One' });
+    storeMap.set('posts/p_legacy_private', { authorId: 'author_1' });
+    await expect(firestoreService.repostPost('p_legacy_private', 'viewer_1'))
+      .rejects.toThrow(/private account/i);
+
+    storeMap.set('posts/p_scheduled', {
+      authorId: 'author_1',
+      authorIsPrivate: false,
+      status: 'scheduled',
+    });
+    await expect(firestoreService.repostPost('p_scheduled', 'viewer_1'))
+      .rejects.toThrow(/published/i);
+  });
+
   test('getUserPollVote reads multi-choice _opt_ docs and single-choice fallback', async () => {
     storeMap.set('posts/poll_multi/poll_votes/u1_opt_0', { optionId: 'opt_0', optionIndex: 0 });
     storeMap.set('posts/poll_multi/poll_votes/u1_opt_2', { optionId: 'opt_2', optionIndex: 2 });

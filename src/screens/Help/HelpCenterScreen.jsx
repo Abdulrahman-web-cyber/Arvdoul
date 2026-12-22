@@ -42,7 +42,7 @@ const FAQ_SECTIONS = [
       },
       {
         q: 'How do I get coins?',
-        a: 'Coins are purchased from the Coin Vault and spent on gifts, tips and post boosts. Community contributions and achievements grant XP; advertisements do not grant coins or XP.',
+        a: 'Coins are purchased from the Coin Vault and spent on gifts, tips and post boosts. Community contributions and achievements grant XP; a rewarded ad grants XP only, never coins.',
       },
       {
         q: 'How do creator payouts work?',

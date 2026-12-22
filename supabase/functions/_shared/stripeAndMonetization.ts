@@ -25,8 +25,10 @@ import {
   firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
+  isFirestoreConflictError,
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
+import { creditCreatorCashEarnings, SYSTEM_REVENUE_UID } from './creatorEarnings.ts';
 import {
   GatewayHttpError,
   checkBlockedPairServer,
@@ -34,6 +36,7 @@ import {
   enforceRateLimit,
   type VerifiedCaller,
 } from './supabaseClient.ts';
+import { assertRecipientGiftPolicy } from './giftPolicyServer.ts';
 
 // ---------------------------------------------------------------------------
 // Single source of truth constants (keep synced with src/shared/levelConfig.cjs)
@@ -59,13 +62,25 @@ const STRIPE_PERCENT_BPS = 290;
 const STRIPE_FIXED_FEE_CENTS = 30;
 const PLATFORM_RESERVE_BPS = 600;
 const CREATOR_SHARE_RATE = 0.8;
-const COIN_TO_MINOR_CENTS = 1;
 const MIN_CREATOR_PAYOUT_MINOR = 1000;
 const MAX_CREATOR_PAYOUT_MINOR = 500_000;
-const MIN_AD_IMPRESSION_CENTS = 3;
 const MAX_ADS_PER_USER_PER_DAY = 10;
 const MAX_COIN_OPERATION = 10_000;
 const LEVEL_GATE_CREATOR = 5;
+
+// Money handlers write a Firestore projection (users_private.coins,
+// subscriptions, creator_balances, content). Without Admin credentials those
+// writes are unauthenticated, so the PostgreSQL ledger and the read model would
+// diverge. Fail closed rather than accept a payment the product cannot show.
+function requireFirebaseAdminForMoney(): void {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new GatewayHttpError(
+      503,
+      'functions/unavailable',
+      'Financial services are not fully configured (FIREBASE_SERVICE_ACCOUNT_JSON is missing).',
+    );
+  }
+}
 
 const PAYOUT_JURISDICTIONS: Record<string, { currency: string; railsLabel: string }> = {
   US: { currency: 'USD', railsLabel: 'Stripe Express (US ACH / Instant)' },
@@ -153,6 +168,24 @@ export function computeAllocationEligibleNetMinor(grossUsdCents: number): number
 function safeKey(raw: unknown, prefix = 'key'): string {
   const cleaned = String(raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
   return cleaned || `${prefix}_${crypto.randomUUID()}`;
+}
+
+async function commitDedupedWrite(
+  markerPath: string,
+  writes: Array<Record<string, unknown>>,
+): Promise<boolean> {
+  const existing = await firestoreGetDoc(markerPath, { useAdmin: true }).catch(() => null);
+  if (existing) return false;
+  try {
+    await firestoreCommitWrites(writes);
+    return true;
+  } catch (err) {
+    if (isFirestoreConflictError(err)) {
+      const recheck = await firestoreGetDoc(markerPath, { useAdmin: true }).catch(() => null);
+      if (recheck) return false;
+    }
+    throw err;
+  }
 }
 
 function cleanText(raw: unknown, maxLen = 200): string {
@@ -395,6 +428,28 @@ async function getOrCreateStripeCustomerId(uid: string, callerToken?: string): P
   return customer.id;
 }
 
+/**
+ * A subscription grant is stored in `payment_orders` under the invoice id,
+ * because that is the authoritative period object. Refund/dispute events carry
+ * the charge or PaymentIntent id instead, so a straight lookup by the event's
+ * payment id misses and the clawback is silently skipped.
+ */
+export async function resolveStripeChargeInvoiceId(chargeId: string | null): Promise<string | null> {
+  if (!chargeId) return null;
+  try {
+    const charge = await stripeRequest<Record<string, unknown>>('GET', `/charges/${encodeURIComponent(chargeId)}`);
+    const invoice = charge?.invoice;
+    if (typeof invoice === 'string' && invoice) return invoice;
+    if (invoice && typeof invoice === 'object' && typeof (invoice as Record<string, unknown>).id === 'string') {
+      return String((invoice as Record<string, unknown>).id);
+    }
+  } catch {
+    // The event still has to be acknowledged; the caller falls back to the
+    // PaymentIntent id it carries.
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Coin crediting & ledger helpers
 // ---------------------------------------------------------------------------
@@ -426,17 +481,15 @@ export async function creditPurchasedCoinPackage(
   if (!uid || safeCoins <= 0) {
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid uid and positive coin amount required.');
   }
-  const { data, error } = await supabase.rpc('arvdoul_apply_ledger_entry', {
+  const eligibleNet = computeAllocationEligibleNetMinor(grossUsdCents);
+  const { data, error } = await supabase.rpc('arvdoul_apply_coin_purchase', {
     p_idempotency_key: idempotencyKey.slice(0, 180),
-    p_entry_type: 'coin_purchase',
-    p_currency: 'COIN',
-    p_debit_uid: 'system:coin_issuance',
-    p_credit_uid: uid,
-    p_amount_minor: safeCoins,
-    p_actor_uid: uid,
-    p_reference_type: sourceType,
-    p_reference_id: paymentIntentId,
-    p_provider: 'stripe',
+    p_uid: uid,
+    p_coins: safeCoins,
+    p_eligible_value_minor: eligibleNet,
+    p_source_type: sourceType,
+    p_source_id: paymentIntentId,
+    p_provider_payment_id: paymentIntentId,
     p_provider_event_id: paymentIntentId,
     p_metadata: {
       packageId,
@@ -448,9 +501,60 @@ export async function creditPurchasedCoinPackage(
     throw new GatewayHttpError(500, 'functions/internal', error.message);
   }
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
-  const newBalance = row?.credit_balance_after != null ? Number(row.credit_balance_after) : null;
+  const applied = Boolean(row?.applied);
+  const newBalance = row?.balance_after != null ? Number(row.balance_after) : null;
+  const allocationId = row?.allocation_id ? String(row.allocation_id) : null;
+  const ledgerId = row?.ledger_id ? String(row.ledger_id) : null;
+  const orderKey = safeKey(`${sourceType}_${paymentIntentId}`, 'order');
 
-  if (row?.applied && getFirebaseAdminAvailability().configured) {
+  const { error: orderErr } = await supabase.from('payment_orders').upsert({
+    order_key: orderKey,
+    firebase_uid: uid,
+    provider: 'stripe',
+    provider_payment_id: paymentIntentId,
+    product_type: sourceType,
+    product_id: packageId,
+    amount_minor: Math.max(0, Math.round(grossUsdCents)),
+    coins: safeCoins,
+    currency: 'USD_CENTS',
+    status: 'succeeded',
+    metadata: { packageId, ledgerId, allocationId, invoiceId: invoiceId || null },
+    fulfilled_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'order_key' });
+  if (orderErr) {
+    throw new GatewayHttpError(503, 'functions/unavailable', 'Payment order could not be recorded. Please retry.');
+  }
+
+  // A subscription grant is already recorded as subscription revenue by the
+  // invoice handler (`sub_inv_*`). Recording the same invoice as a coin sale
+  // again doubled `gross_minor` in the financial health report. Keep the coin
+  // liability entry, but carry no cash on it.
+  const isSubscriptionGrant = sourceType === 'subscription_grant';
+  const grossMinor = Math.max(0, Math.round(grossUsdCents));
+  const saleEcon = computeCashEconomics({ grossUsdCents: grossMinor, coinsLiabilityCents: eligibleNet });
+  const { error: revenueErr } = await supabase.from('platform_revenue_entries').upsert({
+    idempotency_key: `coin_sale_${paymentIntentId}`,
+    entry_type: isSubscriptionGrant ? 'subscription_coin_grant' : 'coin_sale',
+    accounting_category: isSubscriptionGrant ? 'subscription_coin_liability' : 'deferred_coin_liability',
+    firebase_uid: uid,
+    reference_type: sourceType,
+    reference_id: paymentIntentId,
+    currency: 'USD',
+    gross_minor: isSubscriptionGrant ? 0 : grossMinor,
+    stripe_fee_minor: isSubscriptionGrant ? 0 : saleEcon.stripeFeeCents,
+    reserve_minor: isSubscriptionGrant ? 0 : saleEcon.reserveCents,
+    coin_liability_minor: eligibleNet,
+    net_revenue_minor: 0,
+    net_profit_minor: 0,
+    margin_bps: 0,
+    metadata: { packageId, ledgerId, allocationId, sourceType, invoiceId: invoiceId || null, grossMinor },
+  }, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+  if (revenueErr) {
+    throw new GatewayHttpError(503, 'functions/unavailable', 'Coin sale revenue could not be recorded. Please retry.');
+  }
+
+  if (row?.ledger_id && getFirebaseAdminAvailability().configured) {
     const writes: Array<Record<string, unknown>> = [];
     if (newBalance != null) {
       writes.push({
@@ -461,32 +565,161 @@ export async function creditPurchasedCoinPackage(
         updateMask: { fieldPaths: ['coins', 'updatedAt'] },
       });
     }
-    const eligibleNet = computeAllocationEligibleNetMinor(grossUsdCents);
+    if (applied) {
+      // Never re-seed `remainingCoins` on a webhook replay: the allocation is
+      // decremented as the user spends, and a replay that reset it to the full
+      // purchase would make already-spent coins spendable again.
+      writes.push({
+        update: {
+          name: fullFirestoreDocResourceName(`coin_allocations/${safeKey(idempotencyKey, 'alloc')}`),
+          fields: encodeFirestoreFields({
+            uid,
+            packageId,
+            originalCoins: safeCoins,
+            remainingCoins: safeCoins,
+            eligibleValueMinor: eligibleNet,
+            remainingValueMinor: eligibleNet,
+            currency: 'USD',
+            sourceType,
+            paymentIntentId,
+            providerPaymentId: paymentIntentId,
+            gatewayManaged: true,
+            paymentOrderId: orderKey,
+            createdAt: new Date(),
+          }),
+        },
+      });
+    }
     writes.push({
       update: {
-        name: fullFirestoreDocResourceName(`coin_allocations/${safeKey(idempotencyKey, 'alloc')}`),
+        name: fullFirestoreDocResourceName(`payment_orders/${orderKey}`),
         fields: encodeFirestoreFields({
-          uid,
-          packageId,
-          originalCoins: safeCoins,
-          remainingCoins: safeCoins,
-          eligibleValueMinor: eligibleNet,
-          remainingValueMinor: eligibleNet,
+          orderId: orderKey,
+          userId: uid,
+          provider: 'stripe',
+          providerPaymentId: paymentIntentId,
+          productType: sourceType,
+          productId: packageId,
+          amountMinor: Math.max(0, Math.round(grossUsdCents)),
+          coins: safeCoins,
           currency: 'USD',
-          sourceType,
-          paymentIntentId,
+          status: 'succeeded',
+          ledgerId,
+          allocationId,
           createdAt: new Date(),
+          updatedAt: new Date(),
         }),
       },
     });
-    await firestoreCommitWrites(writes).catch(() => null);
+    if (applied) {
+      writes.push({
+        transform: {
+          document: fullFirestoreDocResourceName('system/coin_supply'),
+          fieldTransforms: [
+            { fieldPath: 'totalCoins', increment: { integerValue: String(safeCoins) } },
+          ],
+        },
+      });
+      writes.push({
+        update: {
+          name: fullFirestoreDocResourceName(`coin_transactions/${ledgerId}`),
+        fields: encodeFirestoreFields({
+          userId: uid,
+          type: 'credit',
+          amount: safeCoins,
+          reason: sourceType,
+          metadata: { packageId, providerPaymentId: paymentIntentId, source: 'supabase_gateway' },
+          idempotencyKey: `coin_sale_${paymentIntentId}`,
+          balanceAfter: newBalance,
+          createdAt: new Date(),
+          expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        }),
+        },
+      });
+    }
+    try {
+      await firestoreCommitWrites(writes);
+    } catch {
+      // The Stripe webhook/ledger committed; the read model did not. A retry
+      // replays this mirror because it is keyed on ledger_id, not applied.
+      throw new GatewayHttpError(503, 'functions/unavailable', 'Coin balance projection failed. Please retry.');
+    }
   }
 
   return {
-    ledgerId: row?.ledger_id ? String(row.ledger_id) : null,
+    ledgerId,
     applied: Boolean(row?.applied),
     newBalance,
   };
+}
+
+export async function buildFirestoreAllocationSpendWrites(
+  supabase: SupabaseClient,
+  params: { idempotencyKey: string },
+  allocations: Array<Record<string, unknown>>,
+): Promise<Array<Record<string, unknown>>> {
+  if (!getFirebaseAdminAvailability().configured || allocations.length === 0) return [];
+  const syncId = safeKey(`alloc_sync_${params.idempotencyKey}`, 'alloc_sync');
+  const syncPath = `coin_spend_syncs/${syncId}`;
+  const existingSync = await firestoreGetDoc(syncPath, { useAdmin: true }).catch(() => null);
+  if (existingSync) return [];
+
+  const allocationIds = allocations
+    .map((part) => String(part.allocationId || ''))
+    .filter(Boolean);
+  if (allocationIds.length === 0) return [];
+
+  const { data: rows, error } = await supabase
+    .from('coin_allocations')
+    .select('id, allocation_key')
+    .in('id', allocationIds);
+  if (error) throw new Error(`allocation key lookup failed: ${error.message}`);
+  const keyById = new Map<string, string>(
+    (rows || []).map((row: Record<string, unknown>) => [String(row.id), String(row.allocation_key || '')]),
+  );
+
+  const writes: Array<Record<string, unknown>> = [];
+  const paths = allocations
+    .map((part) => keyById.get(String(part.allocationId || '')))
+    .filter((key): key is string => Boolean(key))
+    .map((key) => `coin_allocations/${safeKey(key, 'alloc')}`);
+  const docs = paths.length > 0
+    ? await firestoreBatchGetDocs(paths, { useAdmin: true }).catch(() => ({}))
+    : {};
+
+  allocations.forEach((part) => {
+    const key = keyById.get(String(part.allocationId || ''));
+    if (!key) return;
+    const path = `coin_allocations/${safeKey(key, 'alloc')}`;
+    if (!docs[path]) return;
+    const coins = Math.max(0, Math.round(Number(part.coins) || 0));
+    const valueMinor = Math.max(0, Math.round(Number(part.valueMinor) || 0));
+    if (coins <= 0) return;
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(path),
+        fields: encodeFirestoreFields({ updatedAt: new Date() }),
+        updateMask: { fieldPaths: ['updatedAt'] },
+        updateTransforms: [
+          { fieldPath: 'remainingCoins', increment: { integerValue: String(-coins) } },
+          { fieldPath: 'remainingValueMinor', increment: { integerValue: String(-valueMinor) } },
+        ],
+      },
+    });
+  });
+
+  if (writes.length === 0) return [];
+  writes.push({
+    update: {
+      name: fullFirestoreDocResourceName(syncPath),
+      fields: encodeFirestoreFields({
+        idempotencyKey: params.idempotencyKey,
+        createdAt: new Date(),
+      }),
+    },
+    currentDocument: { exists: false },
+  });
+  return writes;
 }
 
 async function applyInternalCoinSpend(
@@ -501,40 +734,94 @@ async function applyInternalCoinSpend(
     referenceId: string | null;
     metadata: Record<string, unknown>;
   },
-): Promise<{ ledgerId: string | null; applied: boolean; newBalance: number | null }> {
-  const { data, error } = await supabase.rpc('arvdoul_apply_ledger_entry', {
+): Promise<{
+  ledgerId: string | null;
+  applied: boolean;
+  newBalance: number | null;
+  valueMinor: number;
+  allocations: Array<Record<string, unknown>>;
+}> {
+  const { data, error } = await supabase.rpc('arvdoul_spend_coin_allocations', {
     p_idempotency_key: params.idempotencyKey.slice(0, 180),
-    p_entry_type: params.entryType,
-    p_currency: 'COIN',
-    p_debit_uid: params.senderUid,
+    p_uid: params.senderUid,
     p_credit_uid: params.creditUid,
-    p_amount_minor: params.coins,
-    p_actor_uid: params.senderUid,
+    p_coins: params.coins,
+    p_entry_type: params.entryType,
     p_reference_type: params.referenceType,
     p_reference_id: params.referenceId,
-    p_provider: 'internal',
-    p_provider_event_id: null,
     p_metadata: params.metadata,
   });
   if (error) {
     if (error.message.includes('INSUFFICIENT_BALANCE')) {
       throw new GatewayHttpError(409, 'functions/failed-precondition', 'Insufficient coin balance.');
     }
+    if (error.message.includes('INSUFFICIENT_PURCHASED_ALLOCATIONS')) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'No purchased coin allocation backs this spend.');
+    }
     throw new GatewayHttpError(500, 'functions/internal', error.message);
   }
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
-  const newBalance = row?.debit_balance_after != null ? Number(row.debit_balance_after) : null;
-  if (row?.applied && newBalance != null && getFirebaseAdminAvailability().configured) {
-    await firestorePatchDoc(
-      `users_private/${params.senderUid}`,
-      { coins: newBalance, updatedAt: new Date() },
-      { useAdmin: true, fieldPaths: ['coins', 'updatedAt'] },
-    ).catch(() => null);
+  const applied = Boolean(row?.applied);
+  const newBalance = row?.new_balance != null ? Number(row.new_balance) : null;
+  const valueMinor = Math.max(0, Math.round(Number(row?.value_minor) || 0));
+  const allocations = Array.isArray(row?.allocations) ? row.allocations as Array<Record<string, unknown>> : [];
+  if (getFirebaseAdminAvailability().configured) {
+    const writes: Array<Record<string, unknown>> = [];
+    if (newBalance != null) {
+      writes.push({
+        update: {
+          name: fullFirestoreDocResourceName(`users_private/${params.senderUid}`),
+          fields: encodeFirestoreFields({ coins: newBalance, updatedAt: new Date() }),
+        },
+        updateMask: { fieldPaths: ['coins', 'updatedAt'] },
+      });
+      if (applied) {
+        writes.push({
+          transform: {
+            document: fullFirestoreDocResourceName('system/coin_supply'),
+            fieldTransforms: [
+              { fieldPath: 'totalCoins', increment: { integerValue: String(-params.coins) } },
+            ],
+          },
+        });
+        writes.push({
+          update: {
+            name: fullFirestoreDocResourceName(`coin_transactions/${params.idempotencyKey.slice(0, 120)}`),
+          fields: encodeFirestoreFields({
+            userId: params.senderUid,
+            type: 'debit',
+            amount: params.coins,
+            reason: params.referenceType,
+            metadata: { ...params.metadata, source: 'supabase_gateway' },
+            idempotencyKey: params.idempotencyKey,
+            balanceAfter: newBalance,
+            createdAt: new Date(),
+            expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+          }),
+          },
+        });
+      }
+    }
+    const allocationWrites = await buildFirestoreAllocationSpendWrites(
+      supabase,
+      { idempotencyKey: params.idempotencyKey },
+      allocations,
+    ).catch(() => []);
+    writes.push(...allocationWrites);
+    if (writes.length > 0) {
+      try {
+        await firestoreCommitWrites(writes);
+      } catch {
+        throw new GatewayHttpError(503, 'functions/unavailable', 'Coin balance projection failed. Please retry.');
+      }
+    }
   }
   return {
     ledgerId: row?.ledger_id ? String(row.ledger_id) : null,
     applied: Boolean(row?.applied),
     newBalance,
+    valueMinor,
+    allocations,
   };
 }
 
@@ -547,7 +834,8 @@ export async function handlePurchaseCoins(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `purchase_coins:${caller.uid}`, 5, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `purchase_coins:${caller.uid}`, 5, 60, true);
   const packageId = String(body.packageId || '').trim();
   const paymentMethodId = typeof body.paymentMethodId === 'string' ? body.paymentMethodId.trim() : '';
   const allow3ds = Boolean(body.allow3ds);
@@ -566,7 +854,7 @@ export async function handlePurchaseCoins(
   const { data: existingEvent } = await supabase
     .from('payment_events')
     .select('*')
-    .eq('provider', 'stripe_rpc')
+    .eq('provider', 'stripe')
     .eq('provider_event_id', `coin:${key}`)
     .maybeSingle();
   if (existingEvent && existingEvent.firebase_uid === caller.uid && existingEvent.status === 'processed') {
@@ -591,6 +879,9 @@ export async function handlePurchaseCoins(
         packageId,
         coins: pkg.coins,
         idempotencyKey: key,
+        // Marks the PaymentIntent as gateway-owned. The legacy Firebase
+        // webhook must not also credit the same purchase (N1009).
+        gateway: 'supabase_coin_purchase',
       },
     },
     `pi_${key}`,
@@ -635,7 +926,7 @@ export async function handlePurchaseCoins(
   };
 
   await supabase.from('payment_events').upsert({
-    provider: 'stripe_rpc',
+    provider: 'stripe',
     provider_event_id: `coin:${key}`,
     event_type: 'purchaseCoins',
     signature_verified: true,
@@ -655,7 +946,8 @@ export async function handleConfirmCoinPurchaseIntent(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `confirm_coin:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `confirm_coin:${caller.uid}`, 10, 60, true);
   const packageId = String(body.packageId || '').trim();
   const paymentIntentId = typeof body.paymentIntentId === 'string' ? body.paymentIntentId.trim() : '';
   const pkg = COIN_PACKAGES_BY_ID[packageId];
@@ -687,7 +979,10 @@ export async function handleConfirmCoinPurchaseIntent(
     );
   }
 
-  const key = safeKey(body.idempotencyKey || paymentIntentId, `coin_3ds_${caller.uid}`);
+  // Use the key stamped on the PaymentIntent at creation. A client retry that
+  // omits `idempotencyKey` must not mint a second credit for the same intent,
+  // and the webhook settles it under the same key.
+  const key = safeKey(pi.metadata?.idempotencyKey || body.idempotencyKey || paymentIntentId, `coin_3ds_${caller.uid}`);
   const credit = await creditPurchasedCoinPackage(supabase, {
     uid: caller.uid,
     packageId,
@@ -717,7 +1012,8 @@ export async function handleFundAdAccount(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_fund:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `ad_fund:${caller.uid}`, 10, 60, true);
   const amountCents = Number(body.amountCents);
   if (!Number.isInteger(amountCents) || amountCents < 100 || amountCents > 50_000_000) {
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'amountCents must be an integer between 100 ($1) and 50,000,000.');
@@ -736,20 +1032,32 @@ export async function handleFundAdAccount(
   }
 
   const idempotencyKey = safeKey(body.idempotencyKey, `ad_fund_${caller.uid}`);
-  const { data: existingEntry } = await supabase
-    .from('ad_billing_ledger')
-    .select('*')
-    .eq('external_ref', `ad_fund:${idempotencyKey}`)
-    .maybeSingle();
-  if (existingEntry) {
-    const meta = (existingEntry.metadata as Record<string, unknown>) || {};
-    return {
-      success: true,
-      balanceCents: meta.balanceAfterCents ?? null,
-      entryId: existingEntry.id,
-      currency,
-      stripePaymentIntentId: existingEntry.stripe_payment_intent_id || paymentIntentId,
-    };
+  if (paymentIntentId) {
+    const { data: existingEntry } = await supabase
+      .from('ad_billing_ledger')
+      .select('*')
+      .eq('idempotency_key', `ad_deposit:${paymentIntentId}`)
+      .maybeSingle();
+    if (existingEntry) {
+      // The idempotency key is caller-chosen, so a cached entry must be proved
+      // to belong to the caller's ad account before its balance is returned.
+      const { data: account } = await supabase
+        .from('ad_accounts')
+        .select('id, balance_minor')
+        .eq('id', existingEntry.ad_account_id)
+        .eq('owner_uid', caller.uid)
+        .maybeSingle();
+      if (!account) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Deposit reference belongs to another ad account.');
+      }
+      return {
+        success: true,
+        balanceCents: account.balance_minor ?? null,
+        entryId: existingEntry.id,
+        currency,
+        stripePaymentIntentId: existingEntry.stripe_payment_intent_id || paymentIntentId,
+      };
+    }
   }
 
   let pi: { id: string; status: string; amount: number; currency: string; client_secret?: string; metadata?: Record<string, string> };
@@ -779,6 +1087,7 @@ export async function handleFundAdAccount(
           type: 'ad_account_deposit',
           idempotencyKey,
           paymentReference,
+          gateway: 'supabase_ad_deposit',
         },
       },
       `ad_pi_${idempotencyKey}`,
@@ -804,60 +1113,118 @@ export async function handleFundAdAccount(
     );
   }
 
-  let { data: acc } = await supabase.from('ad_accounts').select('*').eq('owner_uid', caller.uid).maybeSingle();
-  if (!acc) {
-    const { data: created, error: createErr } = await supabase
-      .from('ad_accounts')
-      .insert({ owner_uid: caller.uid, currency: 'USD_CENTS', verification_status: 'verified' })
-      .select('*')
-      .single();
-    if (createErr || !created) {
-      throw new GatewayHttpError(500, 'functions/internal', createErr?.message || 'Failed to initialize ad account.');
-    }
-    acc = created;
+  // One transaction: insert the ledger row (idempotency key is UNIQUE), then
+  // move the balance only when the row was actually inserted. The previous
+  // read-then-update let a concurrent duplicate credit the account twice while
+  // the ledger insert failed silently.
+  const { data: depositRows, error: depositErr } = await supabase.rpc('arvdoul_apply_ad_deposit', {
+    p_owner_uid: caller.uid,
+    p_amount_minor: amountCents,
+    // Key on the PaymentIntent, not the client's retry key: the webhook
+    // settles the same intent with `ad_deposit:<pi.id>`. Two different keys
+    // would credit the same payment twice.
+    p_idempotency_key: `ad_deposit:${pi.id}`,
+    p_stripe_payment_intent_id: pi.id,
+    p_metadata: {
+      paymentReference: paymentReference || `stripe_${pi.id}`,
+      idempotencyKey,
+      source: 'fund_ad_account',
+    },
+  });
+  if (depositErr) {
+    throw new GatewayHttpError(500, 'functions/internal', depositErr.message);
   }
-
-  const nextBal = Math.max(0, Number(acc.balance_minor || 0)) + amountCents;
-  const nextDeposited = Math.max(0, Number(acc.total_deposited_minor || 0)) + amountCents;
-  const { error: updErr } = await supabase
-    .from('ad_accounts')
-    .update({
-      balance_minor: nextBal,
-      total_deposited_minor: nextDeposited,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', acc.id);
-  if (updErr) {
-    throw new GatewayHttpError(500, 'functions/internal', updErr.message);
+  const deposit = (Array.isArray(depositRows) ? depositRows[0] : depositRows) as Record<string, unknown> | null;
+  const nextBal = deposit?.balance_after != null ? Number(deposit.balance_after) : null;
+  if (nextBal == null) {
+    throw new GatewayHttpError(500, 'functions/internal', 'Ad deposit did not return a balance.');
   }
-
-  const { data: ledgerRow } = await supabase
-    .from('ad_billing_ledger')
-    .insert({
-      ad_account_id: acc.id,
-      entry_type: 'deposit',
-      amount_minor: amountCents,
-      currency: 'USD_CENTS',
-      external_ref: `ad_fund:${idempotencyKey}`,
-      stripe_payment_intent_id: pi.id,
-      status: 'settled',
-      metadata: {
-        paymentReference: paymentReference || `stripe_${pi.id}`,
-        balanceAfterCents: nextBal,
-        idempotencyKey,
-      },
-    })
-    .select('id')
-    .maybeSingle();
 
   return {
     success: true,
     balanceCents: nextBal,
-    entryId: ledgerRow?.id || null,
+    entryId: deposit?.ledger_id ? String(deposit.ledger_id) : null,
     currency,
     paymentIntentId: pi.id,
     stripePaymentIntentId: pi.id,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Firestore-backed subscription & payout lookups for Stripe webhooks
+//
+// `subscriptions/{uid}` is the authoritative subscription document (written by
+// `handleCreateSubscription` and read by `handleGetSubscriptionStatus`). The
+// webhook used to update a Supabase `user_subscriptions` table that no
+// migration created, so renewals silently never granted their monthly coins.
+// ---------------------------------------------------------------------------
+function requireFirebaseAdminForWebhook(): void {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new GatewayHttpError(
+      503,
+      'functions/unavailable',
+      'FIREBASE_SERVICE_ACCOUNT_JSON is required to reconcile Stripe webhooks.',
+    );
+  }
+}
+
+export async function findSubscriptionByStripeId(
+  stripeSubscriptionId: string,
+): Promise<Record<string, unknown> | null> {
+  if (!stripeSubscriptionId) return null;
+  requireFirebaseAdminForWebhook();
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'subscriptions' }],
+    where: {
+      fieldFilter: {
+        field: { fieldPath: 'stripeSubscriptionId' },
+        op: 'EQUAL',
+        value: { stringValue: stripeSubscriptionId },
+      },
+    },
+    limit: 1,
+  }, { useAdmin: true });
+  return rows[0] || null;
+}
+
+export async function patchSubscriptionByStripeId(
+  stripeSubscriptionId: string,
+  patch: Record<string, unknown>,
+): Promise<boolean> {
+  const row = await findSubscriptionByStripeId(stripeSubscriptionId);
+  const docId = String(row?.__id || row?.userId || '').trim();
+  if (!docId) return false;
+  await firestorePatchDoc(`subscriptions/${docId}`, {
+    ...patch,
+    updatedAt: new Date(),
+  }, { useAdmin: true });
+  return true;
+}
+
+export async function patchPayoutSettingsByStripeAccount(
+  stripeAccountId: string,
+  patch: Record<string, unknown>,
+): Promise<boolean> {
+  if (!stripeAccountId) return false;
+  requireFirebaseAdminForWebhook();
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'payout_settings' }],
+    where: {
+      fieldFilter: {
+        field: { fieldPath: 'stripeAccountId' },
+        op: 'EQUAL',
+        value: { stringValue: stripeAccountId },
+      },
+    },
+    limit: 1,
+  }, { useAdmin: true });
+  const docId = String(rows[0]?.__id || rows[0]?.userId || '').trim();
+  if (!docId) return false;
+  await firestorePatchDoc(`payout_settings/${docId}`, {
+    ...patch,
+    updatedAt: new Date(),
+  }, { useAdmin: true });
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -900,7 +1267,8 @@ export async function handleCreateSubscription(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `sub_create:${caller.uid}`, 5, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `sub_create:${caller.uid}`, 5, 60, true);
   const tier = String(body.tier || '').trim();
   const paymentMethodId = typeof body.paymentMethodId === 'string' ? body.paymentMethodId.trim() : '';
   const tierCfg = SUBSCRIPTION_TIERS[tier];
@@ -924,6 +1292,65 @@ export async function handleCreateSubscription(
 
   const key = safeKey(body.idempotencyKey, `sub_${caller.uid}_${tier}`);
   const customerId = await getOrCreateStripeCustomerId(caller.uid, caller.token);
+
+  // A retry after a failed local write must not open a second Stripe
+  // subscription. If the customer already has an active subscription for this
+  // tier, reconcile the local document and return it instead of charging again.
+  const activeSubs = await stripeRequest<{ data?: Array<Record<string, unknown>> }>(
+    'GET',
+    `/subscriptions?customer=${encodeURIComponent(customerId)}&status=active&limit=1`,
+  ).catch(() => ({ data: [] }));
+  const activeSub = activeSubs?.data?.[0];
+  if (activeSub?.id) {
+    const activeTier = String((activeSub.metadata as Record<string, unknown> | undefined)?.tier || '');
+    if (activeTier && activeTier !== tier) {
+      throw new GatewayHttpError(
+        409,
+        'functions/failed-precondition',
+        `You already have an active ${activeTier} subscription. Cancel it before starting a ${tier} subscription.`,
+      );
+    }
+    const activeInvoice = typeof activeSub.latest_invoice === 'string'
+      ? activeSub.latest_invoice
+      : (activeSub.latest_invoice && typeof activeSub.latest_invoice === 'object'
+        ? String((activeSub.latest_invoice as Record<string, unknown>).id || '')
+        : '');
+    // The first attempt may have created the Stripe subscription and then
+    // failed before granting the first month or writing the local document. A
+    // retry lands here; grant idempotently under the same invoice key instead
+    // of returning success with no coins.
+    if (String(activeSub.status || '') === 'active') {
+      await creditPurchasedCoinPackage(supabase, {
+        uid: caller.uid,
+        packageId: `sub_${tier}`,
+        coins: tierCfg.coinsPerMonth,
+        grossUsdCents: tierCfg.priceUsdCents,
+        paymentIntentId: activeInvoice || String(activeSub.id),
+        invoiceId: activeInvoice || null,
+        idempotencyKey: `sub_first_${activeInvoice || String(activeSub.id)}`,
+        sourceType: 'subscription_grant',
+      });
+    }
+    await firestorePatchDoc(`subscriptions/${caller.uid}`, {
+      tier,
+      status: String(activeSub.status || 'active'),
+      stripeSubscriptionId: String(activeSub.id),
+      stripeCustomerId: customerId,
+      cancelAtPeriodEnd: Boolean(activeSub.cancel_at_period_end),
+      ...(activeSub.current_period_end
+        ? { currentPeriodEnd: new Date(Number(activeSub.current_period_end) * 1000) }
+        : {}),
+      updatedAt: new Date(),
+    }, { useAdmin: true }).catch(() => null);
+    return {
+      success: true,
+      alreadyActive: true,
+      tier,
+      status: String(activeSub.status || 'active'),
+      subscriptionId: String(activeSub.id),
+      clientSecret: null,
+    };
+  }
 
   const price = await stripeRequest<{ id: string }>(
     'POST',
@@ -964,7 +1391,7 @@ export async function handleCreateSubscription(
       customer: customerId,
       items: [{ price: price.id }],
       payment_behavior: 'error_if_incomplete',
-      metadata: { userId: caller.uid, firebaseUid: caller.uid, tier },
+      metadata: { userId: caller.uid, firebaseUid: caller.uid, tier, gateway: 'supabase_subscription' },
     },
     `sub_create_${key}`,
   );
@@ -992,7 +1419,9 @@ export async function handleCreateSubscription(
       grossUsdCents: tierCfg.priceUsdCents,
       paymentIntentId: latestInvoiceId || sub.id,
       invoiceId: latestInvoiceId,
-      idempotencyKey: `sub_first_${key}`,
+      // The invoice/subscription id is server-derived, so a retry cannot mint
+      // a second first-month grant just because the client omitted its key.
+      idempotencyKey: `sub_first_${latestInvoiceId || sub.id}`,
       sourceType: 'subscription_grant',
     });
   }
@@ -1032,7 +1461,8 @@ export async function handleChangeSubscriptionTier(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `sub_chg:${caller.uid}`, 5, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `sub_chg:${caller.uid}`, 5, 60, true);
   const targetTier = String(body.tier || '').trim();
   const tierCfg = SUBSCRIPTION_TIERS[targetTier];
   if (!tierCfg) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Invalid subscription tier.');
@@ -1124,7 +1554,8 @@ export async function handleCancelSubscription(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `sub_cancel:${caller.uid}`, 5, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `sub_cancel:${caller.uid}`, 5, 60, true);
   const subData = await firestoreGetDoc(`subscriptions/${caller.uid}`, { callerToken: caller.token });
   if (!subData) throw new GatewayHttpError(404, 'functions/not-found', 'No active subscription.');
 
@@ -1174,7 +1605,8 @@ export async function handlePayPerView(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ppv:${caller.uid}`, 5, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `ppv:${caller.uid}`, 5, 60, true);
   const targetId = String(body.postId || body.videoId || '').trim();
   if (!targetId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'videoId or postId required.');
 
@@ -1206,35 +1638,45 @@ export async function handlePayPerView(
   }
 
   if (price <= 0) {
-    if (getFirebaseAdminAvailability().configured) {
-      await firestorePatchDoc(purchasePath, {
-        userId: caller.uid,
-        videoId: targetId,
-        postId: targetId,
-        title: cleanText(primary.title || videoDoc?.title || '', 120),
-        price: 0,
-        grantedAt: new Date(),
-      }, { useAdmin: true }).catch(() => null);
-    }
+    await firestorePatchDoc(purchasePath, {
+      userId: caller.uid,
+      videoId: targetId,
+      postId: targetId,
+      title: cleanText(primary.title || videoDoc?.title || '', 120),
+      price: 0,
+      grantedAt: new Date(),
+    }, { useAdmin: true });
     return { success: true, free: true, postId: targetId };
   }
 
   const key = safeKey(body.idempotencyKey, `ppv_${caller.uid}_${targetId}`);
   const ledger = await applyInternalCoinSpend(supabase, {
     idempotencyKey: `ppv_${key}`,
-    entryType: 'purchase',
+    entryType: 'coin_spend',
     senderUid: caller.uid,
-    creditUid: ownerId,
+    creditUid: SYSTEM_REVENUE_UID,
     coins: price,
     referenceType: 'pay_per_view',
     referenceId: targetId,
     metadata: { videoId: targetId, postId: targetId, idempotencyKey: key },
   });
 
-  const creatorEarningsMinor = Math.floor(price * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE);
-  const platformRevenueMinor = Math.max(0, price * COIN_TO_MINOR_CENTS - creatorEarningsMinor);
+  const creatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const platformRevenueMinor = Math.max(0, ledger.valueMinor - creatorEarningsMinor);
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid: ownerId,
+    creatorEarningsMinor,
+    platformEarningsMinor: platformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'pay_per_view',
+    sourceId: targetId,
+    idempotencyKey: `ppv_${key}`,
+    metadata: { postId: targetId, videoId: targetId },
+  });
 
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+  // Write the entitlement even when the ledger call was a duplicate: a retry
+  // after a failed entitlement write must not return success with no access.
+  if (ledger.ledgerId) {
     await firestorePatchDoc(purchasePath, {
       userId: caller.uid,
       videoId: targetId,
@@ -1246,7 +1688,7 @@ export async function handlePayPerView(
       currency: 'USD',
       transactionId: ledger.ledgerId,
       createdAt: new Date(),
-    }, { useAdmin: true }).catch(() => null);
+    }, { useAdmin: true });
 
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: ownerId,
@@ -1276,7 +1718,8 @@ export async function handleSendSparkTip(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `spark_tip:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `spark_tip:${caller.uid}`, 10, 60, true);
   const targetId = String(body.postId || body.videoId || '').trim();
   const safeAmount = Math.floor(Number(body.amount));
   if (!targetId || !Number.isFinite(safeAmount) || safeAmount <= 0 || safeAmount > 100_000) {
@@ -1289,6 +1732,9 @@ export async function handleSendSparkTip(
   ]);
   const primary = postDoc || videoDoc;
   if (!primary) throw new GatewayHttpError(404, 'functions/not-found', 'Spark not found.');
+  if (primary.isDeleted === true || primary.status === 'removed' || primary.status === 'scheduled' || primary.moderationStatus === 'rejected') {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'This Spark is not available for tips.');
+  }
 
   const ownerId = String(primary.authorId || primary.userId || videoDoc?.userId || videoDoc?.authorId || '');
   if (!ownerId) throw new GatewayHttpError(409, 'functions/failed-precondition', 'Spark owner missing.');
@@ -1296,6 +1742,7 @@ export async function handleSendSparkTip(
   if (await checkBlockedPairServer(caller.uid, ownerId, caller.token)) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
   }
+  await assertRecipientGiftPolicy(ownerId, caller.uid, caller.token);
 
   const key = safeKey(body.idempotencyKey, `tip_${caller.uid}_${targetId}`);
   const safeMessage = cleanText(body.message || '', 300);
@@ -1303,17 +1750,27 @@ export async function handleSendSparkTip(
     idempotencyKey: `spark_tip_${key}`,
     entryType: 'gift',
     senderUid: caller.uid,
-    creditUid: ownerId,
+    creditUid: SYSTEM_REVENUE_UID,
     coins: safeAmount,
     referenceType: 'tip',
     referenceId: targetId,
     metadata: { videoId: targetId, postId: targetId, message: safeMessage, idempotencyKey: key },
   });
 
-  const creatorEarningsMinor = Math.floor(safeAmount * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE);
-  const platformRevenueMinor = Math.max(0, safeAmount * COIN_TO_MINOR_CENTS - creatorEarningsMinor);
+  const creatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const platformRevenueMinor = Math.max(0, ledger.valueMinor - creatorEarningsMinor);
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid: ownerId,
+    creatorEarningsMinor,
+    platformEarningsMinor: platformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'spark_tip',
+    sourceId: targetId,
+    idempotencyKey: `spark_tip_${key}`,
+    metadata: { postId: targetId, videoId: targetId },
+  });
 
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+  if (ledger.ledgerId) {
     await firestorePatchDoc(`tips/tip_${key}`, {
       videoId: targetId,
       postId: targetId,
@@ -1327,7 +1784,7 @@ export async function handleSendSparkTip(
       transactionId: ledger.ledgerId,
       idempotencyKey: key,
       createdAt: new Date(),
-    }, { useAdmin: true }).catch(() => null);
+    }, { useAdmin: true });
 
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: ownerId,
@@ -1357,7 +1814,8 @@ export async function handlePurchaseMarketplaceItem(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `marketplace:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `marketplace:${caller.uid}`, 10, 60, true);
   const productId = String(body.productId || '').trim();
   if (!productId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'productId required.');
 
@@ -1385,18 +1843,21 @@ export async function handlePurchaseMarketplaceItem(
   }
 
   const key = safeKey(body.idempotencyKey || body.orderId, `mp_${caller.uid}_${productId}`);
+  const ESCROW_UID = 'system:marketplace_escrow';
   const ledger = await applyInternalCoinSpend(supabase, {
     idempotencyKey: `mp_${key}`,
-    entryType: 'purchase',
+    entryType: 'marketplace_purchase',
     senderUid: caller.uid,
-    creditUid: sellerId,
+    // Coins leave circulation into escrow until the stock decrement commits.
+    // The seller is paid in cash (creator earnings), never in coins.
+    creditUid: ESCROW_UID,
     coins: price,
     referenceType: 'marketplace_purchase',
     referenceId: productId,
     metadata: { productId, productTitle: String(product.title || '').slice(0, 120) },
   });
 
-  const sellerEarningsMinor = Math.floor(price * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE);
+  const sellerEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
   const orderId = `ord_${key}`;
   const orderPayload = {
     orderId,
@@ -1406,7 +1867,7 @@ export async function handlePurchaseMarketplaceItem(
     sellerId,
     purchasedAt: new Date().toISOString(),
     amountPaidCoins: price,
-    amountPaidMinor: price * COIN_TO_MINOR_CENTS,
+    amountPaidMinor: ledger.valueMinor,
     sellerEarningsMinor,
     currency: 'USD',
     downloadUrl: product.downloadUrl || null,
@@ -1414,29 +1875,85 @@ export async function handlePurchaseMarketplaceItem(
     createdAt: new Date().toISOString(),
   };
 
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`orders/${orderId}`),
-          fields: encodeFirestoreFields({
-            ...orderPayload,
-            product,
-            purchasedAt: new Date(),
-            createdAt: new Date(),
-          }),
+  const settleSeller = () => creditCreatorCashEarnings(supabase, {
+    creatorUid: sellerId,
+    creatorEarningsMinor: sellerEarningsMinor,
+    platformEarningsMinor: Math.max(0, ledger.valueMinor - sellerEarningsMinor),
+    grossMinor: ledger.valueMinor,
+    sourceType: 'marketplace_sale',
+    sourceId: orderId,
+    idempotencyKey: `mp_settle_${key}`,
+    metadata: { orderId, productId },
+  });
+
+  if (!ledger.applied && getFirebaseAdminAvailability().configured) {
+    // A retry after a successful stock decrement must still settle the seller.
+    const existingOrder = await firestoreGetDoc(`orders/${orderId}`, { callerToken: caller.token }).catch(() => null);
+    if (existingOrder) {
+      await settleSeller();
+      return { success: true, duplicate: true, order: existingOrder, newBalance: null, transactionId: ledger.ledgerId };
+    }
+    // The debit committed but the order/stock commit did not. Fall through and
+    // repair that projection instead of refusing a purchase the buyer paid for.
+  }
+
+  if (getFirebaseAdminAvailability().configured) {
+    try {
+      await firestoreCommitWrites([
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`orders/${orderId}`),
+            fields: encodeFirestoreFields({
+              ...orderPayload,
+              product,
+              purchasedAt: new Date(),
+              createdAt: new Date(),
+            }),
+          },
         },
-      },
-      {
-        transform: {
-          document: fullFirestoreDocResourceName(`marketplace_items/${productId}`),
-          fieldTransforms: [
-            { fieldPath: 'stock', increment: { integerValue: '-1' } },
-            { fieldPath: 'salesCount', increment: { integerValue: '1' } },
-          ],
+        {
+          transform: {
+            document: fullFirestoreDocResourceName(`marketplace_items/${productId}`),
+            fieldTransforms: [
+              { fieldPath: 'stock', increment: { integerValue: '-1' } },
+              { fieldPath: 'salesCount', increment: { integerValue: '1' } },
+            ],
+          },
+          // Two buyers can read stock=1 at the same time. The precondition
+          // makes the second commit fail instead of selling the last item twice.
+          ...(product.__updateTime ? { currentDocument: { updateTime: String(product.__updateTime) } } : {}),
         },
-      },
-    ]).catch(() => null);
+      ]);
+    } catch (err) {
+      // The debit already moved the coins into escrow. Return them from escrow;
+      // a system debit cannot fail on the seller's balance.
+      const refund = await applyInternalCoinSpend(supabase, {
+        idempotencyKey: `mp_refund_${key}`,
+        entryType: 'refund',
+        senderUid: ESCROW_UID,
+        creditUid: caller.uid,
+        coins: price,
+        referenceType: 'marketplace_refund',
+        referenceId: productId,
+        metadata: { reason: 'stock_conflict', orderId },
+      }).catch(() => null);
+      if (!refund?.applied) {
+        throw new GatewayHttpError(
+          500,
+          'functions/internal',
+          'The purchase could not be completed and the refund could not be recorded. Contact support with this order id.',
+        );
+      }
+      throw new GatewayHttpError(
+        409,
+        'functions/failed-precondition',
+        'This item sold out while your purchase was completing. Your coins have been returned.',
+      );
+    }
+
+    // The item is sold and the order exists. Settlement is idempotent; a retry
+    // of this request re-runs it through the duplicate branch above.
+    await settleSeller();
   }
 
   return {
@@ -1455,7 +1972,7 @@ export async function handleGetCreatorCashBalance(
   supabase: SupabaseClient,
   caller: VerifiedCaller,
 ) {
-  await enforceRateLimit(supabase, `creator_bal:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `creator_bal:${caller.uid}`, 30, 60, true);
   const bal = await firestoreGetDoc(`creator_balances/${caller.uid}`, { callerToken: caller.token });
   const d = bal || {};
   return {
@@ -1485,7 +2002,8 @@ export async function handleCreatePayoutAccount(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `payout_acct:${caller.uid}`, 5, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `payout_acct:${caller.uid}`, 5, 60, true);
   const countryCode = String(body.countryCode || 'US');
   const jurisdiction = validatePayoutJurisdiction(countryCode);
   if (!jurisdiction.allowed) {
@@ -1558,7 +2076,8 @@ export async function handleRequestCreatorPayout(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `req_payout:${caller.uid}`, 3, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `req_payout:${caller.uid}`, 3, 60, true);
   const [userDoc, privDoc, settingsDoc, balDoc] = await Promise.all([
     firestoreGetDoc(`users/${caller.uid}`, { callerToken: caller.token }),
     firestoreGetDoc(`users_private/${caller.uid}`, { callerToken: caller.token }),
@@ -1622,28 +2141,45 @@ export async function handleRequestCreatorPayout(
     schemaVersion: 1,
   };
 
-  if (getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`creator_balances/${caller.uid}`),
-          fields: encodeFirestoreFields({ updatedAt: new Date() }),
+  // Optimistic concurrency: read the balance and commit the decrement with the
+  // document's updateTime as a precondition. A concurrent payout invalidates the
+  // precondition, so the second request re-reads and sees the reduced balance
+  // instead of overdrawing it. The old read-then-increment did not.
+  let committed = false;
+  for (let attempt = 0; attempt < 4 && !committed; attempt += 1) {
+    const freshBalance = await firestoreGetDoc(`creator_balances/${caller.uid}`, { useAdmin: true });
+    const freshAvailable = Math.max(0, Math.round(Number(freshBalance?.availableMinor) || 0));
+    if (freshAvailable < amountMinor) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Insufficient available creator earnings.');
+    }
+    const updateTime = String(freshBalance?.__updateTime || '');
+    try {
+      await firestoreCommitWrites([
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`creator_balances/${caller.uid}`),
+            fields: encodeFirestoreFields({ updatedAt: new Date() }),
+          },
+          updateMask: { fieldPaths: ['updatedAt'] },
+          updateTransforms: [
+            { fieldPath: 'availableMinor', increment: { integerValue: String(-amountMinor) } },
+            { fieldPath: 'heldMinor', increment: { integerValue: String(amountMinor) } },
+            { fieldPath: 'projectionVersion', increment: { integerValue: '1' } },
+          ],
+          ...(updateTime ? { currentDocument: { updateTime } } : {}),
         },
-        updateMask: { fieldPaths: ['updatedAt'] },
-        updateTransforms: [
-          { fieldPath: 'availableMinor', increment: { integerValue: String(-amountMinor) } },
-          { fieldPath: 'heldMinor', increment: { integerValue: String(amountMinor) } },
-          { fieldPath: 'projectionVersion', increment: { integerValue: '1' } },
-        ],
-      },
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`creator_payouts/${payoutId}`),
-          fields: encodeFirestoreFields(payout),
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`creator_payouts/${payoutId}`),
+            fields: encodeFirestoreFields(payout),
+          },
+          currentDocument: { exists: false },
         },
-        currentDocument: { exists: false },
-      },
-    ]);
+      ]);
+      committed = true;
+    } catch (err) {
+      if (attempt === 3) throw err;
+    }
   }
 
   return {
@@ -1663,7 +2199,7 @@ export async function handleGetCreatorPayouts(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `list_payouts:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `list_payouts:${caller.uid}`, 30, 60, true);
   const limitNum = Math.min(Math.max(Number(body.limit) || 25, 1), 100);
   const docs = await firestoreRunQuery('', {
     from: [{ collectionId: 'creator_payouts' }],
@@ -1694,10 +2230,11 @@ export async function handleAdminListCreatorPayouts(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
+  requireFirebaseAdminForMoney();
   if (!(await checkIsAdminCaller(caller))) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
   }
-  await enforceRateLimit(supabase, `admin_payouts:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `admin_payouts:${caller.uid}`, 30, 60, true);
   const limitNum = Math.min(Math.max(Number(body.limit) || 100, 1), 200);
   const status = String(body.status || 'awaiting');
 
@@ -1742,6 +2279,7 @@ export async function handleApproveCreatorPayout(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
+  requireFirebaseAdminForMoney();
   if (!(await checkIsAdminCaller(caller))) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
   }
@@ -1790,6 +2328,16 @@ export async function handleApproveCreatorPayout(
   }
 
   const amountMinor = Math.round(Number(payout.amountMinor || 0));
+  if (!Number.isInteger(amountMinor) || amountMinor <= 0 || amountMinor > MAX_CREATOR_PAYOUT_MINOR) {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'Payout amount is invalid. Resolve reconciliation before paying.');
+  }
+  if (Number(bal.heldMinor || 0) < amountMinor) {
+    throw new GatewayHttpError(
+      409,
+      'functions/failed-precondition',
+      'Creator ledger anomaly: the held amount is smaller than the payout. Resolve reconciliation before paying.',
+    );
+  }
   const transfer = await stripeRequest<{ id: string }>(
     'POST',
     '/transfers',
@@ -1803,7 +2351,8 @@ export async function handleApproveCreatorPayout(
   );
 
   if (getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
+    try {
+      await firestoreCommitWrites([
       {
         update: {
           name: fullFirestoreDocResourceName(`creator_payouts/${payoutId}`),
@@ -1816,6 +2365,7 @@ export async function handleApproveCreatorPayout(
           }),
         },
         updateMask: { fieldPaths: ['status', 'providerTransferId', 'paidAt', 'approvedBy', 'updatedAt'] },
+        ...(payout.__updateTime ? { currentDocument: { updateTime: String(payout.__updateTime) } } : {}),
       },
       {
         update: {
@@ -1828,6 +2378,7 @@ export async function handleApproveCreatorPayout(
           { fieldPath: 'paidMinor', increment: { integerValue: String(amountMinor) } },
           { fieldPath: 'projectionVersion', increment: { integerValue: '1' } },
         ],
+        ...(bal.__updateTime ? { currentDocument: { updateTime: String(bal.__updateTime) } } : {}),
       },
       {
         update: {
@@ -1844,7 +2395,17 @@ export async function handleApproveCreatorPayout(
           }),
         },
       },
-    ]);
+      ]);
+    } catch (err) {
+      // Another admin may have won the race. The Stripe transfer is idempotent
+      // on `payout_<id>`, so returning the paid record is safe; never decrement
+      // `heldMinor` twice.
+      const fresh = await firestoreGetDoc(`creator_payouts/${payoutId}`, { useAdmin: true }).catch(() => null);
+      if (String(fresh?.status || '') === 'paid') {
+        return { success: true, payoutId, providerTransferId: String(fresh?.providerTransferId || transfer.id), duplicate: true };
+      }
+      throw err;
+    }
   }
 
   return { success: true, payoutId, providerTransferId: transfer.id };
@@ -1855,6 +2416,7 @@ export async function handleRejectCreatorPayout(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
+  requireFirebaseAdminForMoney();
   if (!(await checkIsAdminCaller(caller))) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
   }
@@ -1864,6 +2426,8 @@ export async function handleRejectCreatorPayout(
 
   const payout = await firestoreGetDoc(`creator_payouts/${payoutId}`, { useAdmin: true });
   if (!payout) throw new GatewayHttpError(404, 'functions/not-found', 'Payout not found.');
+  const creatorId = String(payout.creatorId || '');
+  const bal = await firestoreGetDoc(`creator_balances/${creatorId}`, { useAdmin: true }).catch(() => null);
   if (payout.creatorId === caller.uid) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Separation of duties: admins cannot approve or reject their own creator payout.');
   }
@@ -1874,8 +2438,18 @@ export async function handleRejectCreatorPayout(
   }
 
   const amountMinor = Math.round(Number(payout.amountMinor || 0));
-  const creatorId = String(payout.creatorId || '');
+  if (!Number.isInteger(amountMinor) || amountMinor <= 0 || amountMinor > MAX_CREATOR_PAYOUT_MINOR) {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'Payout amount is invalid. Resolve reconciliation before rejecting.');
+  }
+  if (Number(bal?.heldMinor || 0) < amountMinor) {
+    throw new GatewayHttpError(
+      409,
+      'functions/failed-precondition',
+      'Creator ledger anomaly: the held amount is smaller than the payout. Resolve reconciliation before rejecting.',
+    );
+  }
   if (getFirebaseAdminAvailability().configured) {
+    try {
     await firestoreCommitWrites([
       {
         update: {
@@ -1888,6 +2462,7 @@ export async function handleRejectCreatorPayout(
           }),
         },
         updateMask: { fieldPaths: ['status', 'rejectionReason', 'rejectedBy', 'updatedAt'] },
+        ...(payout.__updateTime ? { currentDocument: { updateTime: String(payout.__updateTime) } } : {}),
       },
       {
         update: {
@@ -1900,6 +2475,7 @@ export async function handleRejectCreatorPayout(
           { fieldPath: 'availableMinor', increment: { integerValue: String(amountMinor) } },
           { fieldPath: 'projectionVersion', increment: { integerValue: '1' } },
         ],
+        ...(bal?.__updateTime ? { currentDocument: { updateTime: String(bal.__updateTime) } } : {}),
       },
       {
         update: {
@@ -1916,6 +2492,11 @@ export async function handleRejectCreatorPayout(
         },
       },
     ]);
+    } catch (err) {
+      const fresh = await firestoreGetDoc(`creator_payouts/${payoutId}`, { useAdmin: true }).catch(() => null);
+      if (String(fresh?.status || '') === 'rejected') return { success: true, payoutId, duplicate: true };
+      throw err;
+    }
   }
 
   return { success: true, payoutId };
@@ -1926,7 +2507,8 @@ export async function handleUpdateCreatorTaxProfile(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `tax_profile:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `tax_profile:${caller.uid}`, 10, 60, true);
   if ('ssn' in body || 'tin' in body || 'ein' in body || 'taxId' in body || 'passportNumber' in body) {
     throw new GatewayHttpError(
       400,
@@ -1942,10 +2524,14 @@ export async function handleUpdateCreatorTaxProfile(
   if (!CREATOR_TAX_CLASSIFICATIONS.has(classification)) {
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid creator tax classification is required.');
   }
-  const taxFormStatus = String(body.taxFormStatus || 'declared').trim();
-  if (!TAX_DECLARATION_STATUSES.has(taxFormStatus)) {
+  const requestedTaxStatus = String(body.taxFormStatus || 'declared').trim();
+  if (!TAX_DECLARATION_STATUSES.has(requestedTaxStatus)) {
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'Invalid tax declaration status.');
   }
+  if (requestedTaxStatus !== 'declared' && requestedTaxStatus !== 'unverified') {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Tax verification status is set by the verification provider, not the client.');
+  }
+  const taxFormStatus = 'declared';
   const legalEntityName = cleanText(body.legalEntityName || '', 120);
   const jurisdiction = validatePayoutJurisdiction(countryCode);
 
@@ -1994,7 +2580,7 @@ export async function handleGetCreatorEarningsLedger(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `creator_ledger:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `creator_ledger:${caller.uid}`, 60, 60, true);
   const limitNum = Math.min(Math.max(Number(body.limit) || 50, 1), 100);
 
   const [ledgerDocs, giftDocs, balanceDoc] = await Promise.all([
@@ -2013,14 +2599,16 @@ export async function handleGetCreatorEarningsLedger(
     firestoreGetDoc(`creator_balances/${caller.uid}`, { callerToken: caller.token }).catch(() => null),
   ]);
 
-  const entries = ledgerDocs.map((row) => ({
+  const ledgerRows = ledgerDocs as unknown as Array<Record<string, unknown>>;
+  const giftRows = giftDocs as unknown as Array<Record<string, unknown>>;
+  const entries = ledgerRows.map((row) => ({
     id: row.__id,
     ...row,
     amountMinor: Number(row.amountMinor ?? row.amountCents ?? 0),
     amountCents: Number(row.amountMinor ?? row.amountCents ?? 0),
     createdAt: toIsoSafe(row.createdAt),
   }));
-  const giftEntries = giftDocs.map((g) => ({
+  const giftEntries = giftRows.map((g) => ({
     id: `gift_${g.__id}`,
     sourceType: 'gift',
     postId: g.postId || null,
@@ -2036,8 +2624,8 @@ export async function handleGetCreatorEarningsLedger(
   return {
     success: true,
     summary: {
-      totalGiftCoins: giftDocs.reduce((acc, g) => acc + (Number(g.value) || 0), 0),
-      totalCashCents: ledgerDocs.reduce((acc, r) => acc + (Number(r.amountCents ?? r.amountMinor) || 0), 0),
+      totalGiftCoins: giftRows.reduce((acc, g) => acc + (Number(g.value) || 0), 0),
+      totalCashCents: ledgerRows.reduce((acc, r) => acc + (Number(r.amountCents ?? r.amountMinor) || 0), 0),
       totalPaidCents: Math.max(0, Number(bal.paidMinor) || 0),
       pendingMinor: Math.max(0, Number(bal.pendingMinor) || 0),
       availableMinor: Math.max(0, Number(bal.availableMinor) || 0),
@@ -2055,7 +2643,7 @@ export async function handleGetUserBillingHistory(
   supabase: SupabaseClient,
   caller: VerifiedCaller,
 ) {
-  await enforceRateLimit(supabase, `billing_hist:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `billing_hist:${caller.uid}`, 30, 60, true);
   const [
     batchDocs,
     allocDocs,
@@ -2217,7 +2805,8 @@ export async function handleCreateAffiliateLink(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `aff_link:${caller.uid}`, 20, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `aff_link:${caller.uid}`, 20, 60, true);
   const userDoc = await firestoreGetDoc(`users/${caller.uid}`, { callerToken: caller.token });
   if (!userDoc) throw new GatewayHttpError(404, 'functions/not-found', 'User not found.');
   if (!hasCreatorStanding(userDoc)) {
@@ -2250,7 +2839,8 @@ export async function handleCreatePromoCode(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `promo_code:${caller.uid}`, 20, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `promo_code:${caller.uid}`, 20, 60, true);
   const userDoc = await firestoreGetDoc(`users/${caller.uid}`, { callerToken: caller.token });
   if (!userDoc) throw new GatewayHttpError(404, 'functions/not-found', 'User not found.');
   if (!hasCreatorStanding(userDoc)) {
@@ -2278,7 +2868,7 @@ export async function handleListCreatorAffiliateAssets(
   supabase: SupabaseClient,
   caller: VerifiedCaller,
 ) {
-  await enforceRateLimit(supabase, `list_aff:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `list_aff:${caller.uid}`, 60, 60, true);
   const [linksDocs, codesDocs] = await Promise.all([
     firestoreRunQuery('', {
       from: [{ collectionId: 'affiliate_links' }],
@@ -2306,7 +2896,8 @@ export async function handleTrackAffiliateConversion(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `aff_track:${caller.uid}`, 60, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `aff_track:${caller.uid}`, 60, 60, true);
   const linkId = String(body.linkId || '').trim().slice(0, 128);
   const eventType = String(body.eventType || 'click').trim();
   if (!linkId || (eventType !== 'click' && eventType !== 'conversion')) {
@@ -2331,7 +2922,7 @@ export async function handleTrackAffiliateConversion(
   }
 
   if (getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
+    await commitDedupedWrite(`affiliate_events/${eventDocId}`, [
       {
         update: {
           name: fullFirestoreDocResourceName(`affiliate_events/${eventDocId}`),
@@ -2357,7 +2948,7 @@ export async function handleTrackAffiliateConversion(
           { fieldPath: eventType === 'conversion' ? 'conversions' : 'clicks', increment: { integerValue: '1' } },
         ],
       },
-    ]).catch(() => null);
+    ]);
   }
 
   return { success: true, linkId, eventType, deduplicated: false };
@@ -2372,7 +2963,7 @@ export async function handleGetAd(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `get_ad:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `get_ad:${caller.uid}`, 30, 60, true);
   const placement = String(body.placement || '').trim();
   if (!placement) throw new GatewayHttpError(400, 'functions/invalid-argument', 'placement is required.');
   const adContext = (body.context && typeof body.context === 'object' ? body.context : {}) as Record<string, unknown>;
@@ -2381,7 +2972,11 @@ export async function handleGetAd(
 
   if (requestedAdId) {
     const specific = await firestoreGetDoc(`ads/${requestedAdId}`, { callerToken: caller.token });
-    if (specific && specific.active === true) {
+    const specificAdvertiser = String(specific?.advertiserId || specific?.ownerId || specific?.userId || '');
+    const specificBlocked = specificAdvertiser
+      ? await checkBlockedPairServer(caller.uid, specificAdvertiser, caller.token).catch(() => false)
+      : false;
+    if (specific && specific.active === true && !specificBlocked) {
       const startMs = toEpochMsSafe(specific.startDate);
       const endMs = toEpochMsSafe(specific.endDate);
       if ((!startMs || startMs <= nowMs) && (!endMs || endMs >= nowMs)) {
@@ -2417,11 +3012,16 @@ export async function handleGetAd(
     limit: 5,
   }, { callerToken: caller.token }).catch(() => []);
 
-  const eligible = docs.find((a) => {
-    const startMs = toEpochMsSafe(a.startDate);
-    const endMs = toEpochMsSafe(a.endDate);
-    return (!startMs || startMs <= nowMs) && (!endMs || endMs >= nowMs);
-  });
+  let eligible: Record<string, unknown> | null = null;
+  for (const candidate of docs) {
+    const startMs = toEpochMsSafe(candidate.startDate);
+    const endMs = toEpochMsSafe(candidate.endDate);
+    if ((startMs && startMs > nowMs) || (endMs && endMs < nowMs)) continue;
+    const advertiser = String(candidate.advertiserId || candidate.ownerId || candidate.userId || '');
+    if (advertiser && await checkBlockedPairServer(caller.uid, advertiser, caller.token).catch(() => false)) continue;
+    eligible = candidate;
+    break;
+  }
 
   if (!eligible) return { success: true, ad: null, cacheTTL: 300 };
   return {
@@ -2444,8 +3044,8 @@ export async function handleWatchAd(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `watch_ad:${caller.uid}`, 20, 60);
-  await enforceRateLimit(supabase, `watch_ad_daily:${caller.uid}:${new Date().toISOString().slice(0, 10)}`, MAX_ADS_PER_USER_PER_DAY, 86400);
+  await enforceRateLimit(supabase, `watch_ad:${caller.uid}`, 20, 60, true);
+  await enforceRateLimit(supabase, `watch_ad_daily:${caller.uid}:${new Date().toISOString().slice(0, 10)}`, MAX_ADS_PER_USER_PER_DAY, 86400, true);
 
   const placement = String(body.placement || '').trim();
   const adId = String(body.adId || '').trim();
@@ -2464,46 +3064,33 @@ export async function handleWatchAd(
   }
 
   const key = safeKey(body.idempotencyKey, `watch_${caller.uid}_${adId}`);
-  const campaignBudgetCents = Number(ad.budgetCents || 0);
-  const campaignSpentCents = Number(ad.spentCents || 0);
-  const configuredPerView = Math.max(
-    0,
-    Math.round(Number(ad.revenuePerViewCents) || (ad.ecpmCents ? Math.round(Number(ad.ecpmCents) / 1000) : 0)),
+  const maxWatchSeconds = Math.max(
+    5,
+    Math.min(120, Number(ad.durationSeconds || ad.duration || 0) || 120),
   );
-  const estimatedCents = campaignBudgetCents > 0 ? Math.max(MIN_AD_IMPRESSION_CENTS, configuredPerView) : configuredPerView;
-  if (campaignBudgetCents > 0 && campaignSpentCents + estimatedCents > campaignBudgetCents) {
-    throw new GatewayHttpError(409, 'functions/failed-precondition', 'Ad campaign budget exhausted.');
-  }
+  const verifiedWatchSeconds = Math.min(seconds, maxWatchSeconds);
 
   if (getFirebaseAdminAvailability().configured) {
-    const writes: Array<Record<string, unknown>> = [
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`ad_impressions/watch_${key}`),
-          fields: encodeFirestoreFields({
-            userId: caller.uid,
-            adId,
-            placement,
-            watchDurationSeconds: Math.min(seconds, 120),
-            rewardCoins: 0,
-            xpAwarded: 0,
-            createdAt: new Date(),
-            expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
-          }),
-        },
+    // A rewarded view is not a delivery charge. `recordAdDeliveryEvent` is the
+    // only writer that prices an event and debits the advertiser's prepaid
+    // account in one transaction; incrementing `spentCents` here billed a
+    // campaign without moving the balance it is supposed to come from.
+    await commitDedupedWrite(`ad_impressions/watch_${key}`, [{
+      update: {
+        name: fullFirestoreDocResourceName(`ad_impressions/watch_${key}`),
+        fields: encodeFirestoreFields({
+          userId: caller.uid,
+          adId,
+          placement,
+          watchDurationSeconds: verifiedWatchSeconds,
+          rewardCoins: 0,
+          xpAwarded: 0,
+          createdAt: new Date(),
+          expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+        }),
       },
-    ];
-    if (campaignBudgetCents > 0) {
-      writes.push({
-        update: {
-          name: fullFirestoreDocResourceName(`ads/${adId}`),
-          fields: encodeFirestoreFields({ updatedAt: new Date() }),
-        },
-        updateMask: { fieldPaths: ['updatedAt'] },
-        updateTransforms: [{ fieldPath: 'spentCents', increment: { integerValue: String(estimatedCents) } }],
-      });
-    }
-    await firestoreCommitWrites(writes).catch(() => null);
+      currentDocument: { exists: false },
+    }]);
   }
 
   return { success: true, coinsAdded: 0, rewardCoins: 0, xpAwarded: 0, rewardType: 'none' };
@@ -2514,7 +3101,7 @@ export async function handleRecordAdImpression(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_imp:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_imp:${caller.uid}`, 60, 60, true);
   const adId = String(body.adId || '').trim().slice(0, 128);
   const placement = String(body.placement || '').trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48);
   if (!adId || !placement) {
@@ -2523,7 +3110,7 @@ export async function handleRecordAdImpression(
 
   const [batchDocs, campaignRes] = await Promise.all([
     firestoreBatchGetDocs([`ads/${adId}`, `ad_campaigns/${adId}`, `stories/${adId}`], { callerToken: caller.token }),
-    supabase.from('ad_campaigns').select('id, owner_uid, status, moderation_status').eq('id', adId).maybeSingle(),
+    supabase.from('ad_campaigns').select('id, owner_uid, status').eq('id', adId).maybeSingle(),
   ]);
 
   const adDoc = batchDocs[`ads/${adId}`];
@@ -2533,7 +3120,7 @@ export async function handleRecordAdImpression(
 
   let ownerId: string | null = null;
   if (pgCampaign) {
-    if (pgCampaign.status !== 'active' && pgCampaign.moderation_status !== 'approved') {
+    if (pgCampaign.status !== 'active') {
       throw new GatewayHttpError(409, 'functions/failed-precondition', 'Ad campaign is not active.');
     }
     ownerId = String(pgCampaign.owner_uid || '');
@@ -2590,7 +3177,7 @@ export async function handleRecordAdImpression(
         updateMask: { fieldPaths: ['updatedAt'] },
         updateTransforms: [{ fieldPath: 'impressions', increment: { integerValue: '1' } }],
       },
-    ]).catch(() => null);
+    ]);
   }
 
   return { success: true, deduplicated: false };
@@ -2601,7 +3188,7 @@ export async function handleReportAd(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `report_ad:${caller.uid}`, 10, 60);
+  await enforceRateLimit(supabase, `report_ad:${caller.uid}`, 10, 60, true);
   const adId = String(body.adId || '').trim();
   if (!adId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'adId is required.');
   const cleanedReason = cleanText(body.reason || 'unspecified', 300) || 'unspecified';
@@ -2641,7 +3228,7 @@ export async function handleGetSponsoredSearchResult(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `sponsored_search:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `sponsored_search:${caller.uid}`, 30, 60, true);
   const query = typeof body.query === 'string' ? body.query.trim() : '';
   if (!query) throw new GatewayHttpError(400, 'functions/invalid-argument', 'query must be a string.');
 

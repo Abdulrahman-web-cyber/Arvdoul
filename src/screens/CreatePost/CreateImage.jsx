@@ -1,12 +1,13 @@
 // src/screens/CreatePost/CreateImage.jsx
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
+import { lazyWithRetry } from '../../utils/lazyWithRetry.js';
 import React, {
   useCallback,
   useEffect,
   useRef,
   useState,
   useMemo,
-  lazy,
   Suspense,
 } from 'react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -47,8 +48,8 @@ import {
   normalizeImageFileWithMagic,
 } from '../../utils/imageUploadUtils.js';
 
-const ImageEditor = lazy(() => import('./ImageEditor'));
-const Collage = lazy(() => import('../../components/Shared/Collage'));
+const ImageEditor = lazyWithRetry(() => import('./ImageEditor'), 'CreateImageEditor');
+const Collage = lazyWithRetry(() => import('../../components/Shared/Collage'), 'CreateImageCollage');
 
 const MAX_IMAGES = MEDIA_LIMITS.maxImages;
 const MAX_IMAGE_SIZE_BYTES = MEDIA_LIMITS.maxImageSizeMB * 1024 * 1024;
@@ -1637,7 +1638,7 @@ export default function CreateImage() {
           width = bitmap.width || 0;
           height = bitmap.height || 0;
           bitmap.close?.();
-        } catch {
+        } catch (error) { logIgnored('src/screens/CreatePost/CreateImage.jsx:1640')(error);
           /* fallback to Image probe below */
         }
       }

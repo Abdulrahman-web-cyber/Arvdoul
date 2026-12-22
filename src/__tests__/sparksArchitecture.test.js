@@ -140,5 +140,7 @@ describe('Canonical Sparks cross-layer invariants', () => {
     expect(videoSvcSrc).toContain("from '../shared/videoConfig.cjs'");
     expect(videoSvcSrc).toContain('getMuxPlaybackUrl');
     expect(videoSvcSrc).toContain('deleteVideo');
+    // The client pre-check must read the same tier decision as the server.
+    expect(videoSvcSrc).toContain('getDailyUploadLimit(userSnap.exists() ? userSnap.data() : {})');
   });
 });

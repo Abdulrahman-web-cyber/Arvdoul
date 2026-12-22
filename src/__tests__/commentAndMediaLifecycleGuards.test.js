@@ -44,8 +44,8 @@ describe('comment and media lifecycle contracts (N550-N556)', () => {
   it('N552 the fallback comment query pages and reports hasMore', () => {
     const src = read('src/services/commentService.js');
     expect(src).toContain('let usedFallback = false');
-    expect(src).toMatch(/if \(usedFallback\) \{[\s\S]{0,400}comments\.length = pageSize/);
-    expect(src).toContain('const hasMore = usedFallback ? fallbackHasMore');
+    expect(src).toMatch(/if \(usedFallback\) \{[\s\S]{0,800}comments\.length = pageSize/);
+    expect(src).toMatch(/const hasMore = usedFallback \? \(fallbackCursorMissing \? false : fallbackHasMore\)/);
   });
 
   it('N553 mutual friends are never truncated to five and presented as the total', () => {

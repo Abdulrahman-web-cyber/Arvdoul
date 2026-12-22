@@ -151,8 +151,9 @@ describe('Monetization Audit Fixes — Backend & Frontend Contracts', () => {
     expect(monSrc).toMatch(/exports\.changeSubscriptionTier\s*=/);
     expect(monSrc).toMatch(/case 'payment_intent\.succeeded':/);
     expect(monSrc).toMatch(/resolveSubscriptionEntitlement/);
-    expect(monSrc).toMatch(/blockerId/);
-    expect(monSrc).toMatch(/blockedId/);
+    // The both-direction block read is centralized in `readMutualBlockIds`
+    // (blockerId == uid and blockedId == uid); the guard follows the helper.
+    expect(monSrc).toMatch(/readMutualBlockIds/);
 
     const evtSrc = readText('functions/events.js');
     expect(evtSrc).toMatch(/exports\.cancelEventAndRefundTickets\s*=/);

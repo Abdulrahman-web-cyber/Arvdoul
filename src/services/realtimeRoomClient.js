@@ -39,7 +39,7 @@ export function createRealtimeRoomClient() {
     listeners.forEach((cb) => {
       try {
         cb(event);
-      } catch {
+      } catch (error) { logIgnored('src/services/realtimeRoomClient.js:42')(error);
         // listener errors must not break the signaling loop
       }
     });
@@ -57,7 +57,7 @@ export function createRealtimeRoomClient() {
     if (pc) {
       try {
         pc.close();
-      } catch {
+      } catch (error) { logIgnored('src/services/realtimeRoomClient.js:60')(error);
         // noop
       }
       peers.delete(remotePeerId);
@@ -121,7 +121,7 @@ export function createRealtimeRoomClient() {
         targetPeerId: remotePeerId,
         sdp: { type: offer.type, sdp: offer.sdp },
       });
-    } catch {
+    } catch (error) { logIgnored('src/services/realtimeRoomClient.js:124')(error);
       // peer may have disconnected mid-negotiation
     }
   };
@@ -173,7 +173,7 @@ export function createRealtimeRoomClient() {
           targetPeerId: msg.fromPeerId,
           sdp: { type: answer.type, sdp: answer.sdp },
         });
-      } catch {
+      } catch (error) { logIgnored('src/services/realtimeRoomClient.js:176')(error);
         // ignore stale offer
       }
       return;
@@ -186,7 +186,7 @@ export function createRealtimeRoomClient() {
         if (pc.signalingState === 'have-local-offer') {
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
         }
-      } catch {
+      } catch (error) { logIgnored('src/services/realtimeRoomClient.js:189')(error);
         // ignore duplicate answer
       }
       return;
@@ -197,7 +197,7 @@ export function createRealtimeRoomClient() {
       if (!pc) return;
       try {
         await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-      } catch {
+      } catch (error) { logIgnored('src/services/realtimeRoomClient.js:200')(error);
         // ignore invalid ice
       }
       return;
@@ -438,7 +438,7 @@ export function createRealtimeRoomClient() {
           if (typeof ev.data !== 'string') return;
           try {
             onInbound(JSON.parse(ev.data));
-          } catch {
+          } catch (error) { logIgnored('src/services/realtimeRoomClient.js:441')(error);
             // ignore malformed frames
           }
         };
@@ -515,7 +515,7 @@ export function createRealtimeRoomClient() {
             ws.send(JSON.stringify({ type: 'leave' }));
           }
           ws.close();
-        } catch {
+        } catch (error) { logIgnored('src/services/realtimeRoomClient.js:518')(error);
           // noop
         }
         ws = null;

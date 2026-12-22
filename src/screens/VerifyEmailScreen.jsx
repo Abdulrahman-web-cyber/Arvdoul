@@ -1,5 +1,6 @@
 // src/screens/VerifyEmailScreen.jsx
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -844,7 +845,7 @@ export default function EmailVerification() {
           'signup_data',
           'verification_email',
         ].forEach((k) => sessionStorage.removeItem(k));
-      } catch { /* ignore storage errors */ }
+      } catch (error) { logIgnored('src/screens/VerifyEmailScreen.jsx:847')(error); /* ignore storage errors */ }
       toast.info("Please sign up again with your new email.");
       navigate("/signup/step2", { replace: true });
     } catch (err) {

@@ -61,6 +61,8 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      - name: Validate production artifact
+        run: npm run validate:artifact
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -110,10 +112,23 @@ jobs:
   deploy-staging:
     name: Deploy to Staging
     runs-on: ubuntu-latest
-    needs: [build, test]
+    needs: [build, test, guards]
     if: github.ref == 'refs/heads/develop'
     environment:
       name: staging
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+      VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.VITE_STRIPE_PUBLISHABLE_KEY }}
+      VITE_FIREBASE_VAPID_KEY: ${{ secrets.VITE_FIREBASE_VAPID_KEY }}
+      VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+      VITE_MEDIA_API_BASE_URL: ${{ secrets.VITE_MEDIA_API_BASE_URL }}
+      VITE_ALGOLIA_APP_ID: ${{ secrets.VITE_ALGOLIA_APP_ID }}
+      VITE_ALGOLIA_SEARCH_KEY: ${{ secrets.VITE_ALGOLIA_SEARCH_KEY }}
+      VITE_GIPHY_API_KEY: ${{ secrets.VITE_GIPHY_API_KEY }}
+      VITE_AI_GATEWAY_URL: ${{ secrets.VITE_AI_GATEWAY_URL }}
+      VITE_SFU_ENDPOINT: ${{ secrets.VITE_SFU_ENDPOINT }}
+      VITE_REALTIME_WS_URL: ${{ secrets.VITE_REALTIME_WS_URL }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -127,6 +142,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Validate production configuration
+        run: node scripts/validate-build-env.mjs --strict
+
       - name: Build application
         run: npm run build
         env:
@@ -136,6 +154,8 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      - name: Validate production artifact
+        run: npm run validate:artifact
 
       - name: Deploy to Firebase Hosting (Staging)
         uses: FirebaseExtended/action-hosting-deploy@v0
@@ -150,10 +170,25 @@ jobs:
   deploy-production:
     name: Deploy to Production
     runs-on: ubuntu-latest
-    needs: [build, test]
+    needs: [build, test, guards]
     if: github.ref == 'refs/heads/main'
     environment:
       name: production
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL_PROD || secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY_PROD || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+      VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.VITE_STRIPE_PUBLISHABLE_KEY_PROD || secrets.VITE_STRIPE_PUBLISHABLE_KEY }}
+      VITE_FIREBASE_VAPID_KEY: ${{ secrets.VITE_FIREBASE_VAPID_KEY_PROD || secrets.VITE_FIREBASE_VAPID_KEY }}
+      VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APPCHECK_SITE_KEY_PROD || secrets.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+      VITE_MEDIA_API_BASE_URL: ${{ secrets.VITE_MEDIA_API_BASE_URL_PROD || secrets.VITE_MEDIA_API_BASE_URL }}
+      VITE_ALGOLIA_APP_ID: ${{ secrets.VITE_ALGOLIA_APP_ID_PROD || secrets.VITE_ALGOLIA_APP_ID }}
+      VITE_ALGOLIA_SEARCH_KEY: ${{ secrets.VITE_ALGOLIA_SEARCH_KEY_PROD || secrets.VITE_ALGOLIA_SEARCH_KEY }}
+      VITE_GIPHY_API_KEY: ${{ secrets.VITE_GIPHY_API_KEY_PROD || secrets.VITE_GIPHY_API_KEY }}
+      VITE_AI_GATEWAY_URL: ${{ secrets.VITE_AI_GATEWAY_URL_PROD || secrets.VITE_AI_GATEWAY_URL }}
+      VITE_SFU_ENDPOINT: ${{ secrets.VITE_SFU_ENDPOINT_PROD || secrets.VITE_SFU_ENDPOINT }}
+      VITE_REALTIME_WS_URL: ${{ secrets.VITE_REALTIME_WS_URL_PROD || secrets.VITE_REALTIME_WS_URL }}
+      ARVDOUL_REQUIRE_PAYMENTS: ${{ vars.ARVDOUL_REQUIRE_PAYMENTS || 'false' }}
+      ARVDOUL_REQUIRE_APP_CHECK: ${{ vars.ARVDOUL_REQUIRE_APP_CHECK || 'true' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -167,6 +202,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Validate production configuration
+        run: node scripts/validate-build-env.mjs --strict
+
       - name: Build application
         run: npm run build
         env:
@@ -176,40 +214,26 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET_PROD }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID_PROD }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID_PROD }}
+      - name: Validate production artifact
+        run: npm run validate:artifact
+
+      - name: Deploy Firestore, Storage and RTDB rules + indexes
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROD }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID_PROD }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          npx --no-install firebase deploy \
+            --project "$FIREBASE_PROJECT_ID" \
+            --only firestore:rules,firestore:indexes,storage,database \
+            --non-interactive
 
       - name: Deploy to Firebase Hosting (Production)
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROD }}
           projectId: ${{ secrets.FIREBASE_PROJECT_ID_PROD }}
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-
-  # ========== DEPLOY FUNCTIONS ==========
-  deploy-functions:
-    name: Deploy Cloud Functions
-    runs-on: ubuntu-latest
-    needs: [build, test]
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          working-directory: functions
-
-      - name: Install dependencies
-        run: npm ci
-        working-directory: functions
-
-      - name: Deploy to Firebase Functions
-        uses: firebase/firebase-action@master
-        with:
-          args: deploy --only functions --project ${{ secrets.FIREBASE_PROJECT_ID_PROD }}
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
 
@@ -264,6 +288,7 @@ jobs:
           src/__tests__/serviceSurfaceGuard.test.js
           src/__tests__/eventAttendeeNotifyGuard.test.js
           src/__tests__/communityAndMonetizationGuard.test.js
+          src/__tests__/financialIntegrityHardening.test.js
           src/__tests__/messageShardIndexGuard.test.js
           src/__tests__/securityServices.test.js
           src/__tests__/startupPayloadGuard.test.js
@@ -334,6 +359,12 @@ jobs:
           src/__tests__/offlineDrainIntegrity.test.js
           src/__tests__/profileFeedGridLikeCount.test.jsx
           src/__tests__/xpWiring.test.js
+          src/__tests__/profileCreationAndReadIntegrity.test.js
+          src/__tests__/phaseARulesHardening.test.js
+          src/__tests__/qaNotificationGuard.test.js
+          src/__tests__/backgroundSyncWiring.test.js
+          src/__tests__/ciDeployGate.test.js
+          src/__tests__/supabaseEdgeAuthGuard.test.js
           src/__tests__/withdrawalGate.test.js
           src/__tests__/withdrawalSettlementProvider.test.js
           src/__tests__/moneyPathIdempotencyKeyGuard.test.js
@@ -462,6 +493,20 @@ jobs:
           src/__tests__/discoveryUxPassV4.test.js
           src/__tests__/discoveryReachabilityGuard.test.js
           src/__tests__/platformPolishPassV5.test.js
+          src/__tests__/i18nScopeHonesty.test.js
+          src/__tests__/messagingLimitsGuard.test.js
+          src/__tests__/liveRoomTransportLifecycle.test.js
+          src/__tests__/realtimeRoomTransport.test.js
+          src/__tests__/postEngagementRules.test.js
+          src/__tests__/giftPostStateGuard.test.js
+          src/__tests__/turnCredentials.test.js
+          src/__tests__/lazyChunkGuard.test.js
+          src/__tests__/indexBudgetGuard.test.js
+          src/__tests__/sitemapPublicRoutesGuard.test.js
+          src/__tests__/securityHeadersGuard.test.js
+          src/__tests__/secretScanScript.test.js
+          src/__tests__/supabaseEdgeModuleGraph.test.js
+          src/__tests__/edgeFinancialOwnershipGuard.test.js
 
       # The rules/graph adversarial checks only run against a live emulator.
       # `emulators:exec` boots it and exports FIRESTORE_EMULATOR_HOST for the

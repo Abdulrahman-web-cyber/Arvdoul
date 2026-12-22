@@ -168,7 +168,9 @@ export async function assertActiveFirestoreAccount(
 export async function checkIsAdminCaller(
   caller: VerifiedFirebaseCaller & { token: string },
 ): Promise<boolean> {
-  if (caller.claims?.admin === true) return true;
+  // `admins/{uid}` is the canonical grant (the same document `firestore.rules`
+  // and `functions/auth.js` check). A stale custom claim must not outlive a
+  // revoked grant, so the claim is not an authority here.
   if (!getFirebaseAdminAvailability().configured) return false;
   return firestoreDocExists(`admins/${caller.uid}`, { useAdmin: true }).catch(() => false);
 }
@@ -196,6 +198,7 @@ export async function enforceRateLimit(
   key: string,
   maxRequests: number,
   windowSeconds: number,
+  failClosed = true,
 ): Promise<void> {
   const { data, error } = await supabase.rpc('arvdoul_check_rate_limit', {
     p_key: key.slice(0, 180),
@@ -203,8 +206,12 @@ export async function enforceRateLimit(
     p_window_seconds: Math.max(1, Math.floor(windowSeconds)),
   });
   if (error) {
-    // If migration has not yet applied the RPC, log and allow gracefully rather than breaking reads.
-    logStructured('WARN', 'rate-limit', 'rpc_unavailable', { key, error: error.message });
+    // A money path must never continue because the limiter is missing. Read
+    // surfaces may degrade, but an unbounded spend/credit path is worse.
+    logStructured(failClosed ? 'ERROR' : 'WARN', 'rate-limit', 'rpc_unavailable', { key, error: error.message });
+    if (failClosed) {
+      throw new GatewayHttpError(503, 'functions/unavailable', 'Rate limiting is unavailable. Please retry shortly.');
+    }
     return;
   }
   const row = Array.isArray(data) ? data[0] : data;

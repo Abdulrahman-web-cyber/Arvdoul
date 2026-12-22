@@ -1193,7 +1193,7 @@ const Histogram = memo(function Histogram({ data }) {
 
 const FontPicker = ({ current, onSelect }) => {
   const handleSelect = async (font) => {
-    try { await document.fonts.load(`16px "${font}"`); } catch { /* font may be unavailable – still apply */ }
+    try { await document.fonts.load(`16px "${font}"`); } catch (error) { logIgnored('src/screens/CreatePost/ImageEditor.jsx:1196')(error); /* font may be unavailable – still apply */ }
     onSelect(font);
   };
   return (
@@ -1396,7 +1396,7 @@ const detectFormats = () => {
     c.width = 1;
     c.height = 1;
     ['webp', 'avif'].forEach((f) => { if (c.toDataURL(MIME[f]).startsWith(`data:${MIME[f]}`)) out.push(f); });
-  } catch { /* canvas unavailable */ }
+  } catch (error) { logIgnored('src/screens/CreatePost/ImageEditor.jsx:1399')(error); /* canvas unavailable */ }
   return out;
 };
 
@@ -1576,13 +1576,13 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
 
   // Revoke only blob URLs / images created by ImageEditor itself on unmount
   useEffect(() => () => {
-    objectUrlsRef.current.forEach((u) => { try { URL.revokeObjectURL(u); } catch { /* noop */ } });
+    objectUrlsRef.current.forEach((u) => { try { URL.revokeObjectURL(u); } catch (error) { logIgnored('src/screens/CreatePost/ImageEditor.jsx:1579')(error); /* noop */ } });
     imagesRef.current.forEach((img) => {
       try {
         if (img?._arvdoulOwnedBlobUrl) {
           URL.revokeObjectURL(img._arvdoulOwnedBlobUrl);
         }
-      } catch { /* noop */ }
+      } catch (error) { logIgnored('src/screens/CreatePost/ImageEditor.jsx:1585')(error); /* noop */ }
     });
   }, []);
 

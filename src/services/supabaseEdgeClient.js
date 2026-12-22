@@ -12,6 +12,7 @@
 //   - Fails cleanly with normalized Firebase-style error codes so existing
 //     Spark client fallbacks and circuit breakers work seamlessly.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
 
 export const SUPABASE_EDGE_ROUTES = Object.freeze({
@@ -250,7 +251,7 @@ function readGatewayCircuit(fnName) {
         }
       }
     }
-  } catch { /* ignore storage restrictions */ }
+  } catch (error) { logIgnored('src/services/supabaseEdgeClient.js:253')(error); /* ignore storage restrictions */ }
   return null;
 }
 
@@ -269,7 +270,7 @@ function recordTransientFailure(fnName, status = 503) {
       parsed[fnName] = entry;
       window.sessionStorage.setItem(EDGE_GATEWAY_CIRCUIT_KEY, JSON.stringify(parsed));
     }
-  } catch { /* ignore storage restrictions */ }
+  } catch (error) { logIgnored('src/services/supabaseEdgeClient.js:272')(error); /* ignore storage restrictions */ }
 }
 
 function clearGatewayCircuit(fnName) {
@@ -286,7 +287,7 @@ function clearGatewayCircuit(fnName) {
         }
       }
     }
-  } catch { /* ignore */ }
+  } catch (error) { logIgnored('src/services/supabaseEdgeClient.js:289')(error); /* ignore */ }
 }
 
 export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {}) {

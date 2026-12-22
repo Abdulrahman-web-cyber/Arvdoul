@@ -3,9 +3,10 @@
  * Persistence uses only the existing canonical calls; the UI is never the security boundary.
  */
 import { logIgnored } from '../../utils/logIgnored.js';
+import { lazyWithRetry } from '../../utils/lazyWithRetry.js';
 
 import {
-  Component, Suspense, lazy, memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState,
+  Component, Suspense, memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState,
 } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
@@ -37,8 +38,8 @@ import { readWarmProfile } from '../../utils/localContentCache.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
-const ProfileLocationModal = lazy(() => import('../../components/profile/ProfileLocationModal'));
-const AvatarUploadModal = lazy(() => import('../../components/profile/AvatarUploadModal'));
+const ProfileLocationModal = lazyWithRetry(() => import('../../components/profile/ProfileLocationModal'), 'ProfileLocationModal');
+const AvatarUploadModal = lazyWithRetry(() => import('../../components/profile/AvatarUploadModal'), 'AvatarUploadModal');
 
 const PROFILE_TYPE_OPTIONS = [
   { id: PROFILE_TYPES.PERSONAL, label: 'Personal', hint: 'Individual citizen profile' },
@@ -217,7 +218,7 @@ let idCounter = 0;
 const makeId = () => {
   try {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  } catch { /* fall through */ }
+  } catch (error) { logIgnored('src/screens/Profile/EditProfileScreen.jsx:220')(error); /* fall through */ }
   idCounter += 1;
   return `link_${Date.now().toString(36)}_${idCounter}_${Math.random().toString(36).slice(2, 8)}`;
 };
@@ -674,7 +675,7 @@ function useAvatarEditor(alive) {
 
   const revoke = useCallback(() => {
     if (urlRef.current) {
-      try { URL.revokeObjectURL(urlRef.current); } catch { /* already released */ }
+      try { URL.revokeObjectURL(urlRef.current); } catch (error) { logIgnored('src/screens/Profile/EditProfileScreen.jsx:677')(error); /* already released */ }
       urlRef.current = null;
     }
   }, []);
@@ -2019,7 +2020,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     const el = document.getElementById(focusRequest.id);
     if (el) {
       el.focus();
-      try { el.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }); } catch { /* ignore */ }
+      try { el.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }); } catch (error) { logIgnored('src/screens/Profile/EditProfileScreen.jsx:2022')(error); /* ignore */ }
     }
   }, [focusRequest]);
 

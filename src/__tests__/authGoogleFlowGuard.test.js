@@ -59,7 +59,10 @@ describe('Google OAuth browser flow', () => {
 
   test('browsers try signInWithPopup first and block redirect inside iframes', () => {
     expect(method).toContain('await signInWithPopup(this.auth, provider)');
-    expect(method).toContain('window.self !== window.top');
+    // The iframe check is centralised in `_isInIframe()` (which must contain
+    // the literal comparison) instead of repeating it in every method.
+    expect(method).toMatch(/_isInIframe\(\)|window\.self !== window\.top/);
+    expect(auth).toContain('window.self !== window.top');
     expect(method).toContain('!isInIframe && redirectFallbackCodes.has(popupError.code)');
     expect(method).not.toMatch(/if\s*\(prefersRedirect\)/);
     expect(method).not.toMatch(/await setPersistence\(/);

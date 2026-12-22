@@ -163,7 +163,7 @@ function writeCallsLastSeenMs(uid, ms) {
     if (Number.isFinite(safeMs) && safeMs > 0) {
       window.localStorage.setItem(`${CALLS_LAST_SEEN_PREFIX}${uid}`, String(safeMs));
     }
-  } catch { /* ignore */ }
+  } catch (error) { logIgnored('src/screens/MessagingScreen.jsx:166')(error); /* ignore */ }
 }
 
 function mapServiceConversation(c, uid, recentlyReadMs = 0) {
@@ -799,7 +799,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             return { ...c, activeDot: nextOnline, presenceLastActive: nextLast };
           })
         );
-      } catch { /* keep cached presence */ }
+      } catch (error) { logIgnored('src/screens/MessagingScreen.jsx:802')(error); /* keep cached presence */ }
     };
 
     const handleFocus = () => {
@@ -1330,7 +1330,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     return () => {
       cancelled = true;
       unsubs.forEach((fn) => {
-        try { fn(); } catch { /* noop */ }
+        try { fn(); } catch (error) { logIgnored('src/screens/MessagingScreen.jsx:1333')(error); /* noop */ }
       });
     };
   }, [user?.uid, typingWatchKey]);

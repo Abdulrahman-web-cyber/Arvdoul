@@ -845,7 +845,9 @@ const AdminEconomyScreen = () => {
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
                       <span className="text-slate-500 dark:text-slate-400 block">Open Payment Issues</span>
                       <span className="text-base font-bold tabular-nums mt-0.5 block">
-                        {risk?.openPaymentExceptions ?? '—'}
+                        {risk?.openPaymentExceptions == null
+                          ? '—'
+                          : `${risk.openPaymentExceptions}${risk.openPaymentExceptionsTruncated ? '+' : ''}`}
                       </span>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">

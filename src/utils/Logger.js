@@ -55,10 +55,19 @@ export function flushLogSink() {
   const batch = SINK_QUEUE;
   SINK_QUEUE = [];
   if (SINK_TIMER) { clearTimeout(SINK_TIMER); SINK_TIMER = null; }
+  // The sink is a transport boundary: reporting through this logger would
+  // recurse into the sink that just failed, so the console is the last resort.
+  const reportSinkFailure = (error) => {
+    // eslint-disable-next-line no-console -- the dev console is the local sink
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      // eslint-disable-next-line no-console -- the dev console is the local sink
+      console.warn('[Logger] remote sink transport failed:', error?.message || String(error));
+    }
+  };
   try {
-    Promise.resolve(REMOTE_SINK(batch)).catch(() => { /* transport failure must not surface */ });
-  } catch {
-    /* transport failure must not surface */
+    Promise.resolve(REMOTE_SINK(batch)).catch(reportSinkFailure);
+  } catch (error) {
+    reportSinkFailure(error);
   }
 }
 

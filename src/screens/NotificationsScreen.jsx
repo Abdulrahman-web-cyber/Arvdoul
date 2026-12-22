@@ -246,7 +246,7 @@ export default function NotificationsScreen() {
       if (r.status === 'fulfilled' || fr.status === 'fulfilled') {
         lastPendingReqLoadedAtRef.current = { uid: targetUid, ts: Date.now() };
       }
-    } catch {
+    } catch (error) { logIgnored('src/screens/NotificationsScreen.jsx:249')(error);
       // Non-fatal: full loadNetwork handles error surface on tab open.
     }
   }, [user?.uid]);
@@ -282,16 +282,16 @@ export default function NotificationsScreen() {
       const detail = event?.detail || {};
       const targetId = detail.targetId;
       if (!targetId) return;
-      if (detail.action === 'block') {
+      if (detail.action === 'block' || detail.action === 'mute') {
+        // Both a block and a mute are read through the same hidden-author set,
+        // so the inbox and every network list must drop the author.
         setNotifications((prev) => prev.filter((n) => n.user?.id !== targetId));
         setRequests((prev) => prev.filter((r) => r.fromUserId !== targetId));
         setFollowRequests((prev) => prev.filter((r) => r.fromUserId !== targetId));
         setFollowers((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
         setFollowing((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
         setRecommended((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
-      } else if (detail.action === 'mute') {
-        setRecommended((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
-      } else if (detail.action === 'unblock') {
+      } else if (detail.action === 'unblock' || detail.action === 'unmute') {
         loadPendingRequestsOnly();
       }
     };
@@ -1473,7 +1473,7 @@ export default function NotificationsScreen() {
         if (!cancelled && Number.isFinite(Number(total))) {
           setAuthoritativeUnread(Math.max(0, Number(total)));
         }
-      } catch {
+      } catch (error) { logIgnored('src/screens/NotificationsScreen.jsx:1476')(error);
         // Keep the page-derived fallback; the counter is an enhancement.
       }
     };

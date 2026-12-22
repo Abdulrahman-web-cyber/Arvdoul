@@ -20,8 +20,10 @@ const {
   CATEGORY_PREF_MAP,
   isDNDActive,
   deriveCollapseKey,
+  AGGREGATABLE_TYPES,
 } = require('./notificationWriter');
 const { derivePushLink } = require('./pushLinks');
+const { mapWithConcurrency } = require('./concurrency');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -108,7 +110,11 @@ async function checkGlobalPushRate(priority = 'normal') {
       if (current >= MAX_PUSHES_PER_SECOND / NUM_RATE_SHARDS) {
         throw new Error('RATE_LIMITED');
       }
-      t.set(ref, { count: (current + 1), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      t.set(ref, {
+        count: (current + 1),
+        updatedAt: FieldValue.serverTimestamp(),
+        expireAt: new Date(now + 120000),
+      }, { merge: true });
     });
     return { allowed: true };
   } catch (err) {
@@ -442,19 +448,14 @@ const CLIENT_SOCIAL_NOTIFICATION_TYPES = new Set([
   'group_message',
   'message_request',
   'group_join_request',
-  'event_invite',
-  'event_rsvp',
-  'event_update',
-  'poll_ending',
   'vibe_reaction',
   'vibe_reply',
   'vibe_share',
-  'vibe_milestone',
   'story_reply',
   'story_collaboration',
-  'community_announcement',
-  'community_activity',
-  'channel_mention',
+  // Royal broadcast is client-sent but the handler below verifies the sender
+  // actually holds a royal title before delivery.
+  'royal_announcement',
 ]);
 const CLIENT_SELF_NOTIFICATION_TYPES = new Set(['welcome', 'system']);
 
@@ -496,10 +497,10 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   // block would hide their content but not their harassment channel.
   try {
     const [outgoingBlock, incomingBlock] = await Promise.all([
-      db.collection('blocks').doc(`${senderId}_${recipientId}`).get(),
-      db.collection('blocks').doc(`${recipientId}_${senderId}`).get(),
+      db.collection('blocks').where('blockerId', '==', senderId).where('blockedId', '==', recipientId).limit(1).get(),
+      db.collection('blocks').where('blockerId', '==', recipientId).where('blockedId', '==', senderId).limit(1).get(),
     ]);
-    if (outgoingBlock.exists || incomingBlock.exists) {
+    if (!outgoingBlock.empty || !incomingBlock.empty) {
       log('INFO', 'Notification suppressed by block', { senderId, recipientId });
       return { success: false, skipped: true, reason: 'blocked' };
     }
@@ -507,6 +508,12 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     log('ERROR', 'Block check failed; withholding notification', { senderId, recipientId, error: err.message });
     throw new functions.https.HttpsError('unavailable', 'Unable to verify notification permissions');
   }
+
+  // Recipient cap that does not depend on an inbox row existing. A recipient
+  // with `inApp: false` has no `notifications/*` rows, so the query below
+  // always counted zero and the sender could push them at the per-sender
+  // rate-limit ceiling.
+  await checkRateLimit(senderId, `notify_recipient_${recipientId}`, 20, 3600000);
 
   // Recipient cap: at most N notifications from the same sender per hour.
   try {
@@ -528,8 +535,10 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const prefsSnap = await db.collection('user_settings').doc(recipientId).get();
   const prefs = prefsSnap.exists ? prefsSnap.data().notificationPreferences : null;
   if (prefs?.doNotDisturb?.enabled) {
-    const dndActive = isDNDActive(prefs.doNotDisturb);
-    if (dndActive && notificationData.priority !== 'high') {
+    // A client-sent social notice may not buy its way past the recipient's
+    // quiet hours by claiming `priority: 'high'`; DND applies to every
+    // client-sendable type.
+    if (isDNDActive(prefs.doNotDisturb)) {
       return { success: false, skipped: true, reason: 'DND active' };
     }
   }
@@ -618,6 +627,17 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     if (!convSnap.exists || !participants.includes(senderId) || !participants.includes(recipientId)) {
       throw new functions.https.HttpsError('permission-denied', 'Sender and recipient must be participants of the conversation.');
     }
+    // The message must exist and belong to the sender. Otherwise a participant
+    // could raise an arbitrary "Message from …" notice without sending one.
+    const messageId = metadata.messageId;
+    if (typeof messageId !== 'string' || !messageId || messageId.includes('/')) {
+      throw new functions.https.HttpsError('invalid-argument', 'messageId is required for message notifications.');
+    }
+    const messageSnap = await db.collection('conversations').doc(conversationId)
+      .collection('messages').doc(messageId).get();
+    if (!messageSnap.exists || messageSnap.data()?.senderId !== senderId) {
+      throw new functions.https.HttpsError('permission-denied', 'The message does not belong to the sender.');
+    }
   }
   const hidePreview = Boolean(prefs?.hidePreview);
   const pushBody = isMessageType && hidePreview ? 'Sent you a new message' : rawMessage;
@@ -642,7 +662,9 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     targetId: metadata.postId || metadata.videoId || conversationId || null,
     conversationId: conversationId || null,
     clickAction: clickAction || null,
-    priority: notificationData.priority || 'normal',
+    // A client may raise a normal/high notice but never `critical`: that
+    // priority bypasses the global push-rate limiter.
+    priority: notificationData.priority === 'high' ? 'high' : 'normal',
     data: Object.fromEntries(
       Object.entries(metadata).filter(([, v]) => v !== undefined)
     ),
@@ -656,14 +678,19 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const deterministicId = dedupeTarget
     ? crypto.createHash('sha256').update(`${senderId}:${recipientId}:${type}:${dedupeTarget}`).digest('hex').slice(0, 32)
     : null;
+  // Social activity aggregates on `(type, target)` in the writer. Passing a
+  // per-sender explicit id disabled that path, so every like/follow was its own
+  // inbox row. Only non-aggregatable types get the event id.
+  const isAggregatable = Boolean(dedupeTarget) && AGGREGATABLE_TYPES.has(type);
+  const eventId = isAggregatable ? null : deterministicId;
   // The dedupe probe must run even for a push-only recipient: gating it on
   // `inAppEnabled` meant a user with `prefs.inApp === false` got a fresh push
   // for every replayed call, because the row it checks never exists for them.
-  if (deterministicId) {
+  if (eventId) {
     const existing = await db.collection('users').doc(recipientId)
-      .collection('notifications').doc(deterministicId).get();
+      .collection('notifications').doc(eventId).get();
     if (existing.exists) {
-      return { success: true, duplicate: true, notificationId: deterministicId, pushEnabled, inAppEnabled };
+      return { success: true, duplicate: true, notificationId: eventId, pushEnabled, inAppEnabled };
     }
   }
 
@@ -688,6 +715,7 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
         status: 'pending',
         retries: 0,
         nextRetryAt: new Date(),
+        expireAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         createdAt: FieldValue.serverTimestamp(),
       });
     } catch (err) {
@@ -707,7 +735,7 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   if (inAppEnabled) {
     // Canonical writer keeps the record and the unread shard in step.
     const notificationId = await writeNotification(recipientId, {
-      id: deterministicId || undefined,
+      id: eventId || undefined,
       type: notificationData.type,
       title: notificationData.title,
       message,
@@ -1046,7 +1074,10 @@ async function processBulkJob(jobRef) {
 
     for (const recipientId of recipients) {
       const prefs = prefsByRecipient.get(recipientId) || null;
-      if (prefs && prefs.inApp === false && prefs.push === false) continue;
+      // This job writes only the in-app record; the in-app opt-out must stop it
+      // on its own (requiring push to be off too let a user who disabled the
+      // inbox still receive the announcement there).
+      if (prefs?.inApp === false) continue;
       const notificationId = uuidv4();
       // Route through the canonical writer so the unread shard is bumped too;
       // a direct `set()` here left every bulk notification counted as read
@@ -1202,22 +1233,25 @@ exports.generateNotificationDigest = functions.pubsub
       }
 
       const emailTargets = [];
-      for (const userDoc of usersSnap.docs) {
+      const cutoff = Timestamp.fromDate(new Date(Date.now() - 6 * 60 * 60 * 1000));
+      // One notification query per user is unavoidable without a fan-out index,
+      // but running them serially made a page of 500 users take minutes and
+      // time the job out. Bounded concurrency keeps the page within budget.
+      await mapWithConcurrency(usersSnap.docs, 20, async (userDoc) => {
         const userId = userDoc.id;
         const prefs = prefsByUser.get(userId) || null;
         // Opt-out, matching the client default (`digestEnabled: true`). Requiring
         // an explicit `true` here meant the digest never ran: the Settings screen
         // never writes the flag, so every user was silently skipped.
-        if (prefs?.digestEnabled === false) continue;
-        const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000);
+        if (prefs?.digestEnabled === false) return;
         const notifsRef = db.collection('users').doc(userId).collection('notifications');
         const q = notifsRef
-          .where('createdAt', '>=', Timestamp.fromDate(cutoff))
+          .where('createdAt', '>=', cutoff)
           .orderBy('createdAt', 'desc')
           .limit(20)
           .select('type', 'createdAt');
         const snap = await q.get();
-        if (snap.empty) continue;
+        if (snap.empty) return;
         const byType = {};
         snap.forEach(doc => {
           const type = doc.data().type;
@@ -1227,7 +1261,7 @@ exports.generateNotificationDigest = functions.pubsub
           if (type === 'digest') return;
           byType[type] = (byType[type] || 0) + 1;
         });
-        if (Object.keys(byType).length === 0) continue;
+        if (Object.keys(byType).length === 0) return;
         const digestMessage = Object.entries(byType).map(([t, c]) => `${c} ${t}s`).join(', ');
         // In-app digest record (respects the in-app opt-out). Routed through the
         // canonical writer so it bumps the unread shard; the previous direct
@@ -1246,16 +1280,15 @@ exports.generateNotificationDigest = functions.pubsub
           emailTargets.push({ userId, digestMessage });
         }
         processed += 1;
-      }
+      });
 
       if (emailTargets.length > 0) {
         const emails = await resolveDigestEmails(emailTargets.map((target) => target.userId));
-        for (const target of emailTargets) {
+        await mapWithConcurrency(emailTargets, 8, async (target) => {
           const to = emails.get(target.userId);
-          if (to) {
-            await sendDigestEmail(to, 'Your Arvdoul digest', `<p>You have ${target.digestMessage}.</p>`);
-          }
-        }
+          if (!to) return;
+          await sendDigestEmail(to, 'Your Arvdoul digest', `<p>You have ${target.digestMessage}.</p>`);
+        });
       }
 
       cursor = usersSnap.docs[usersSnap.docs.length - 1];

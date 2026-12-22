@@ -280,7 +280,7 @@ async function settleWithdrawal(deps, withdrawalId, action) {
     const usdAmount = coinsToUsd(withdrawalData.amount);
     const stripeAmount = Math.round(usdAmount * 100);
     const stripeIdempotencyKey = `wd_${withdrawalId}`;
-    if (!stripe || typeof stripe.payouts?.create !== 'function') {
+    if (!stripe || typeof stripe.transfers?.create !== 'function') {
       // No provider call was attempted, so this is a definite non-payout: clear
       // the lock without marking the payout as possibly existing.
       await withdrawalRef.update({
@@ -298,9 +298,20 @@ async function settleWithdrawal(deps, withdrawalId, action) {
     await withdrawalRef.update({ payoutMayExist: true });
     let payout;
     try {
-      payout = await stripe.payouts.create(
-        { amount: stripeAmount, currency: 'usd', method: 'standard' },
-        { idempotencyKey: stripeIdempotencyKey, stripeAccount: provider.accountId }
+      // One payout rail: move the creator's money from the platform balance to
+      // their connected account with a transfer, exactly like
+      // `creatorFinance.processCreatorPayout`. The old
+      // `payouts.create(stripeAccount: …)` paid out from the connected
+      // account's own (usually empty) balance, so a second balance model was
+      // required to make it work (N982).
+      payout = await stripe.transfers.create(
+        {
+          amount: stripeAmount,
+          currency: 'usd',
+          destination: provider.accountId,
+          metadata: { withdrawalId, userId: withdrawalData.userId || null },
+        },
+        { idempotencyKey: stripeIdempotencyKey }
       );
     } catch (stripeError) {
       // A request rejection (invalid amount/destination) is a definite

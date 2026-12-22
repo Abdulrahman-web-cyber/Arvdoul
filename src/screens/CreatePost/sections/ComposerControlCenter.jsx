@@ -33,7 +33,7 @@ import SafetyAccessibilitySection from './SafetyAccessibilitySection.jsx';
 import SchedulingLifecycleSection from './SchedulingLifecycleSection.jsx';
 
 function LivePostPreviewCard({ state, user }) {
-  const authorName = pickDisplayName([user?.displayName, user?.name, user?.username], { fallback: 'Citizen' });
+  const authorName = pickDisplayName([user?.displayName, user?.name, user?.username], { fallback: 'A member' });
   const handle = deriveHandle(user?.username);
   const avatar = getSafeAvatarUrl(user?.photoURL, authorName, user?.uid);
   const visibility = state.visibility || 'public';

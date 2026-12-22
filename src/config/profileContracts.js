@@ -733,12 +733,15 @@ function applyLocationPrivacy(sanitized) {
     sanitized.location = '';
     sanitized.locationCoordinates = null;
   } else if (sanitized.locationPrivacy === 'country_only') {
-    // Only narrow a location that was actually sent with this update; a partial
-    // privacy-only write must not blank an existing stored city.
+    // A privacy-only write must also clear a previously stored precise city.
+    // Leaving it in place would keep the city readable on the identity card
+    // while the user believes only their country is shared.
     if (typeof sanitized.location === 'string' && sanitized.location) {
       sanitized.location = sanitized.location.includes(',')
         ? sanitized.location.split(',').pop().trim()
         : sanitized.location;
+    } else {
+      sanitized.location = '';
     }
     sanitized.locationCoordinates = null;
   }

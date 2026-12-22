@@ -21,6 +21,7 @@
  *   class Foo extends React.Component { render() { const { t } = this.props; ... } }
  *   export default withLanguage(Foo);
  */
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 
 import i18n from 'i18next';
@@ -64,7 +65,7 @@ export function applyLocaleDirection(lng) {
     const isRtl = locale ? locale.rtl : false;
     document.documentElement.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
     document.documentElement.setAttribute('lang', lng || 'en');
-  } catch {
+  } catch (error) { logIgnored('src/i18n/index.js:67')(error);
     /* never break rendering for direction cosmetics */
   }
 }
@@ -136,7 +137,7 @@ export async function initI18n() {
           react: { useSuspense: false },
         });
       }
-    } catch {
+    } catch (error) { logIgnored('src/i18n/index.js:139')(error);
       /* noop */
     }
   }
@@ -164,7 +165,7 @@ export function withLanguage(WrappedComponent) {
         this._unsubscribe = i18n?.on?.('languageChanged', (lng) =>
           this.setState({ language: lng })
         );
-      } catch {
+      } catch (error) { logIgnored('src/i18n/index.js:167')(error);
         /* noop */
       }
     }
@@ -172,7 +173,7 @@ export function withLanguage(WrappedComponent) {
     componentWillUnmount() {
       try {
         if (typeof this._unsubscribe === 'function') this._unsubscribe();
-      } catch {
+      } catch (error) { logIgnored('src/i18n/index.js:175')(error);
         /* noop */
       }
     }

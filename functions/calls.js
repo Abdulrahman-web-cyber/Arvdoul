@@ -15,6 +15,7 @@ const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext, getRuntimeConfig } = require('./auth');
 const { writeNotification } = require('./notificationWriter');
 const { enqueuePush } = require('./pushQueue');
+const { buildTurnCredentials } = require('./turnCredentials');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -124,7 +125,7 @@ async function recordCallLogMessage(callId, call, finalStatus, durationSeconds =
       id: msgId,
       conversationId: convId,
       senderId: call.callerId || 'system',
-      senderName: call.callerName || 'Citizen',
+      senderName: call.callerName || (call.callerId ? `user ${String(call.callerId).slice(0, 6)}` : null),
       type: 'call',
       content: summaryText,
       callData,
@@ -165,7 +166,7 @@ async function sendMissedCallNotifications(callId, call) {
   const callees = Array.isArray(call?.calleeIds) ? call.calleeIds : [];
   if (callees.length === 0) return;
   const callTypeLabel = call.callType === 'video' ? 'video' : 'voice';
-  const callerLabel = call.callerName || 'Someone';
+  const callerLabel = call.callerName || (call.callerId ? `user ${String(call.callerId).slice(0, 6)}` : 'A member');
   const targetConvId = call.conversationId || callId;
   await Promise.allSettled(
     callees.flatMap((calleeId) => [
@@ -187,9 +188,11 @@ async function sendMissedCallNotifications(callId, call) {
         body: `${callerLabel} tried to ${callTypeLabel === 'video' ? 'video call' : 'call'} you`,
         type: 'missed_call',
         priority: 'high',
+        senderId: call.callerId,
         conversationId: targetConvId,
         clickAction: `/messages/${targetConvId}`,
         data: {
+          senderId: call.callerId,
           callId,
           conversationId: targetConvId,
           callType: call.callType || 'audio',
@@ -199,46 +202,37 @@ async function sendMissedCallNotifications(callId, call) {
   );
 }
 
-function getIceConfiguration() {
+function getIceConfiguration(uid = null) {
   const turnUrlsRaw = getRuntimeConfig('TURN_URLS', 'webrtc.turn_urls');
-  const turnUsername = getRuntimeConfig('TURN_USERNAME', 'webrtc.turn_username');
-  const turnCredential = getRuntimeConfig('TURN_CREDENTIAL', 'webrtc.turn_credential');
+  const turnSecret = getRuntimeConfig('TURN_STATIC_AUTH_SECRET', 'webrtc.turn_static_auth_secret');
   const sfuEndpoint = getRuntimeConfig('SFU_ENDPOINT', 'webrtc.sfu_endpoint');
 
   const iceServers = [
     { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   ];
 
-  let turnConfigured = false;
-  if (turnUrlsRaw && turnUsername && turnCredential) {
-    const urls = String(turnUrlsRaw)
-      .split(',')
-      .map((u) => u.trim())
-      .filter(Boolean);
-    if (urls.length > 0) {
-      iceServers.push({
-        urls,
-        username: String(turnUsername),
-        credential: String(turnCredential),
-      });
-      turnConfigured = true;
-    }
+  const turn = buildTurnCredentials({ urls: turnUrlsRaw, secret: turnSecret, uid });
+  if (turn) {
+    iceServers.push({ urls: turn.urls, username: turn.username, credential: turn.credential });
   }
 
   return {
     iceServers,
-    turnConfigured,
+    turnConfigured: Boolean(turn),
+    turnExpiresAt: turn ? turn.expiresAt : null,
     sfuConfigured: Boolean(sfuEndpoint),
     sfuEndpoint: sfuEndpoint ? String(sfuEndpoint) : null,
   };
 }
 
 async function isMutuallyBlocked(uidA, uidB) {
+  // Actor-field queries, not canonical ids: a legacy block row can carry an
+  // arbitrary document id (N842), and a missed block would allow the call.
   const [ab, ba] = await Promise.all([
-    db.collection('blocks').doc(`${uidA}_${uidB}`).get(),
-    db.collection('blocks').doc(`${uidB}_${uidA}`).get(),
+    db.collection('blocks').where('blockerId', '==', uidA).where('blockedId', '==', uidB).limit(1).get(),
+    db.collection('blocks').where('blockerId', '==', uidB).where('blockedId', '==', uidA).limit(1).get(),
   ]);
-  return ab.exists || ba.exists;
+  return !ab.empty || !ba.empty;
 }
 
 async function canCallerReachRecipient(callerId, recipientId) {
@@ -259,15 +253,19 @@ async function canCallerReachRecipient(callerId, recipientId) {
   }
   if (whoCanCall === 'friends') {
     const [f1, f2] = await Promise.all([
-      db.collection('follows').doc(`${callerId}_${recipientId}`).get(),
-      db.collection('follows').doc(`${recipientId}_${callerId}`).get(),
+      db.collection('follows').where('followerId', '==', callerId).where('followingId', '==', recipientId).limit(1).get(),
+      db.collection('follows').where('followerId', '==', recipientId).where('followingId', '==', callerId).limit(1).get(),
     ]);
-    if (!f1.exists || !f2.exists) {
+    if (f1.empty || f2.empty) {
       return { allowed: false, code: 'permission-denied', reason: 'Recipient only accepts calls from friends.' };
     }
   } else if (whoCanCall === 'followers') {
-    const f1 = await db.collection('follows').doc(`${recipientId}_${callerId}`).get();
-    if (!f1.exists) {
+    const f1 = await db.collection('follows')
+      .where('followerId', '==', recipientId)
+      .where('followingId', '==', callerId)
+      .limit(1)
+      .get();
+    if (f1.empty) {
       return { allowed: false, code: 'permission-denied', reason: 'Recipient only accepts calls from accounts they follow.' };
     }
   }
@@ -345,8 +343,8 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
   const isGroup = Boolean(conv?.type === 'group' || participants.length > 2);
   const callerSnap = await db.collection('users').doc(uid).get();
   const callerData = callerSnap.exists ? callerSnap.data() : {};
-  const callerName = callerData.displayName || callerData.username || 'Citizen';
-  const iceConfig = getIceConfiguration();
+  const callerName = callerData.displayName || callerData.username || `user ${String(uid).slice(0, 6)}`;
+  const iceConfig = getIceConfiguration(uid);
 
   const sameAttempt = (existing) => {
     if (!existing || TERMINAL_STATES.has(existing.status)) return false;
@@ -477,9 +475,10 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
           body: `${callerName} is calling you`,
           type: 'incoming_call',
           priority: 'high',
+          senderId: uid,
           conversationId: conversationId || callRef.id,
           clickAction: callTargetUrl,
-          data: { callId: callRef.id, conversationId: conversationId || callRef.id, callType },
+          data: { senderId: uid, callId: callRef.id, conversationId: conversationId || callRef.id, callType },
         }).catch((err) => logger.warn('incoming_call push enqueue failed', { calleeId, error: err.message }));
       }
     })
@@ -532,10 +531,14 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
     }
     const call = snap.data();
     const participants = Array.isArray(call.participants) ? call.participants : [];
+    const calleeIds = Array.isArray(call.calleeIds) ? call.calleeIds : [];
     if (!participants.includes(uid)) {
       throw httpError('permission-denied', 'You are not a participant in this call.');
     }
-    if (action === 'cancel' && call.callerId !== uid && participants.length <= 2) {
+    if ((action === 'accept' || action === 'reject') && !calleeIds.includes(uid)) {
+      throw httpError('permission-denied', 'Only a callee can accept or reject this call.');
+    }
+    if (action === 'cancel' && call.callerId !== uid) {
       throw httpError('permission-denied', 'Only the caller can cancel a ringing call.');
     }
 
@@ -571,6 +574,15 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
     return { call, nextStatus };
   });
 
+  // An accept that arrived after `expiresAt` committed `timed_out`; record the
+  // timeout once and return. Running the generic terminal branch first wrote a
+  // second call-log message and a second missed-call notification.
+  if (outcome.expired) {
+    await recordCallLogMessage(callId, outcome.call, 'timed_out', 0);
+    await sendMissedCallNotifications(callId, outcome.call);
+    return { success: false, expired: true, callId, status: outcome.nextStatus, ...getIceConfiguration(uid) };
+  }
+
   if (['rejected', 'missed', 'cancelled', 'timed_out'].includes(outcome.nextStatus)) {
     await recordCallLogMessage(callId, outcome.call, outcome.nextStatus, outcome.call.durationSeconds || 0);
   }
@@ -579,11 +591,7 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
     await sendMissedCallNotifications(callId, outcome.call);
   }
 
-  if (outcome.expired) {
-    return { success: false, expired: true, callId, status: outcome.nextStatus, ...getIceConfiguration() };
-  }
-
-  return { success: true, callId, status: outcome.nextStatus, ...getIceConfiguration() };
+  return { success: true, callId, status: outcome.nextStatus, ...getIceConfiguration(uid) };
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
     logger.error('[calls] respondToCall failed', { error: err?.message || String(err) });
@@ -811,7 +819,7 @@ exports.getCallHistory = functions.https.onCall(async (data, context) => {
     }
     calls = calls.map(({ _sortMs, ...rest }) => rest);
 
-    return { success: true, calls, ...getIceConfiguration() };
+    return { success: true, calls, ...getIceConfiguration(uid) };
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
     logger.error('[calls] getCallHistory failed', { error: err?.message || String(err) });

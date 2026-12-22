@@ -1,5 +1,6 @@
 // src/context/ThemeProvider.jsx
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, memo } from "react";
 import { BRAND_GRADIENT, tokens } from "../design-system/tokens.js";
@@ -179,7 +180,7 @@ function safeStorageSet(key, value) {
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(key, value);
-  } catch {
+  } catch (error) { logIgnored('src/context/ThemeProvider.jsx:182')(error);
     /* storage blocked - theme just won't persist */
   }
 }

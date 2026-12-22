@@ -6,6 +6,7 @@ import { logIgnored } from '../utils/logIgnored.js';
  */
 
 import { offlineQueue } from '../utils/OfflineQueue';
+import { settingsService } from '../services/settingsService';
 
 // Re-export the canonical queue singleton. A second OfflineQueue instance
 // would keep its own in-memory fallback and drain state, so operations queued
@@ -197,7 +198,6 @@ registerSyncHandler('comment.create', async (payload) => {
 });
 
 registerSyncHandler('settings.update', async (payload) => {
-  const { settingsService } = await import('../services/settingsService');
   return settingsService.updateSetting(payload.userId, payload.path, payload.value);
 });
 
@@ -315,10 +315,11 @@ export async function syncQueue({ ownerUid = undefined } = {}) {
   currentSyncPromise = (async () => {
     isSyncing = true;
     notifyListeners(await getQueueStatus({ ownerUid: effectiveOwnerUid }));
+    let stats = { processed: 0, failed: 0, skipped: 0 };
 
     try {
       // Process items in the queue
-      await offlineQueue.drain(async (op) => {
+      stats = await offlineQueue.drain(async (op) => {
         const handler = operationHandlers.get(op.type);
         if (!handler) {
           __log.warn(`[SyncEngine] No handler registered for op type: "${op.type}". Marking resolved.`);
@@ -353,6 +354,7 @@ export async function syncQueue({ ownerUid = undefined } = {}) {
       currentSyncPromise = null;
       notifyListeners(await getQueueStatus({ ownerUid: effectiveOwnerUid }));
     }
+    return stats;
   })();
 
   return currentSyncPromise;

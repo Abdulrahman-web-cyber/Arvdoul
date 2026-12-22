@@ -473,7 +473,7 @@ export default function CreatorDashboardScreen() {
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm font-medium text-slate-900 dark:text-white truncate">
-                              {item.senderName || item.title || 'Someone'}
+                              {item.senderName || item.title || 'A member'}
                             </span>
                             <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">
                               {item.message || item.title || type.replace(/_/g, ' ')}

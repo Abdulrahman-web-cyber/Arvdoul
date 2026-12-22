@@ -1,5 +1,6 @@
 // src/app/GlobalErrorBoundary.jsx
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import { Component, createRef } from "react";
 import { useTheme } from '../context/ThemeContext';
@@ -55,7 +56,7 @@ class GlobalErrorBoundaryBase extends Component {
           time: new Date().toISOString(),
         })
       );
-    } catch {
+    } catch (error) { logIgnored('src/app/GlobalErrorBoundary.jsx:58')(error);
       /* reporting must never throw */
     }
 
@@ -74,7 +75,7 @@ class GlobalErrorBoundaryBase extends Component {
       }).catch(() => {
         /* remote reporting must never throw */
       });
-    } catch {
+    } catch (error) { logIgnored('src/app/GlobalErrorBoundary.jsx:77')(error);
       /* reporting must never throw */
     }
   }

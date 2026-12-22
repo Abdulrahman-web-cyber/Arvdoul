@@ -59,7 +59,11 @@ test('a verified email returns the owner profile and refreshes the ID token', as
 
   expect(reload).toHaveBeenCalled();
   expect(getIdToken).toHaveBeenCalledWith(true);
-  expect(getUserProfile).toHaveBeenCalledWith('user-1', 'user-1', { forSelf: true });
+  expect(getUserProfile).toHaveBeenCalledWith(
+    'user-1',
+    'user-1',
+    expect.objectContaining({ forSelf: true, throwOnReadError: true })
+  );
   expect(result).toMatchObject({
     verified: true,
     user: { uid: 'user-1', emailVerified: true },

@@ -16,7 +16,7 @@ const db = admin.firestore();
 db.settings({ ignoreUndefinedProperties: true });
 
 const { assertAdmin, getUserIdFromContext } = require('./auth');
-const { readMutualBlockIds } = require('./graphHelpers');
+const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
 
 // ----------------------------------------------------------------------
 // CONSTANTS
@@ -44,7 +44,14 @@ const STUCK_TASK_TIMEOUT_MS = 10 * 60 * 1000;
  */
 async function resolveHiddenAuthorIds(userId) {
   if (!userId) return new Set();
-  return readMutualBlockIds(userId);
+  // The client feed hides blocked (both directions) AND muted authors. Server
+  // feed callables must apply the same set or a muted creator reappears only
+  // when the ML/following callable answers.
+  const [blocked, muted] = await Promise.all([
+    readMutualBlockIds(userId),
+    readAllEdgeIds('mutes', 'muterId', 'mutedId', userId),
+  ]);
+  return new Set([...blocked, ...muted]);
 }
 
 async function commitBatchWithRetry(batch, maxRetries = 5) {
@@ -561,6 +568,19 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
         return { feed: [], hasMore: false, feedType, experimentGroup, generatedAt: new Date().toISOString(), latencyMs: Date.now() - startTime };
       }
 
+      let friendsCursorDate = null;
+      if (lastPostId) {
+        const cursorSnap = await db.collection('posts').doc(lastPostId).get();
+        if (!cursorSnap.exists) {
+          throw new functions.https.HttpsError('not-found', `Post not found: ${lastPostId}`);
+        }
+        const cursorCreated = cursorSnap.data()?.createdAt;
+        friendsCursorDate = typeof cursorCreated?.toDate === 'function' ? cursorCreated.toDate() : cursorCreated;
+        if (!friendsCursorDate) {
+          throw new functions.https.HttpsError('failed-precondition', 'The feed cursor has no timestamp');
+        }
+      }
+
       const friendPosts = [];
       for (let i = 0; i < friendIds.length; i += 30) {
         const chunk = friendIds.slice(i, i + 30);
@@ -569,6 +589,9 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
           .where('status', '==', 'published')
           .where('isDeleted', '==', false);
         if (allowedType) fq = fq.where('type', '==', allowedType);
+        // Page the friends feed on the same timestamp cursor the client sends;
+        // ignoring it returned page 1 forever on "load more".
+        if (friendsCursorDate) fq = fq.where('createdAt', '<', friendsCursorDate);
         fq = fq.orderBy('createdAt', 'desc').limit(15);
         const fSnap = await fq.get();
         fSnap.forEach((doc) => {
@@ -593,6 +616,9 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
     let query = db.collection('posts')
       .where('status', '==', 'published')
       .where('visibility', '==', 'public')
+      // A public post from a private account is readable only by its approved
+      // followers; a global discovery query must not serve it to strangers.
+      .where('authorIsPrivate', '==', false)
       .where('isDeleted', '==', false);
     if (allowedType) {
       query = query.where('type', '==', allowedType);
@@ -783,6 +809,7 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
     let query = db.collection('posts')
       .where('status', '==', 'published')
       .where('visibility', '==', 'public')
+      .where('authorIsPrivate', '==', false)
       .where('isDeleted', '==', false)
       .orderBy('createdAt', 'desc');
 
@@ -911,7 +938,6 @@ exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
       let postsQuery = db.collection('posts')
         .where('authorId', 'in', chunk)
         .where('status', '==', 'published')
-        .where('visibility', '==', 'public')
         .where('isDeleted', '==', false);
       if (validCursorDate) {
         postsQuery = postsQuery.where('createdAt', '<=', validCursorDate);
@@ -924,6 +950,12 @@ exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
       snapshot.forEach(doc => {
         if (seenIds.has(doc.id)) return;
         const d = doc.data();
+        const visibility = d.visibility || 'public';
+        // A follow edge is the viewer's consent to see this author's public
+        // and followers-only posts, including when the author is private.
+        // Friends/connections still require the reverse edge and are served by
+        // the friends feed.
+        if (visibility !== 'public' && visibility !== 'followers') return;
         if (!blockedIds.has(d.authorId)) {
           seenIds.add(doc.id);
           posts.push({

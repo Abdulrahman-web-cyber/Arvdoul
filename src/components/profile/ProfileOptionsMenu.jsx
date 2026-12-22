@@ -5,6 +5,7 @@
 // crisp 18px monochrome/accent icons, zero decorative pill clutter,
 // Lite Mode backdrop gating, and accessible keyboard focus controls.
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from 'react-router-dom';
@@ -197,7 +198,7 @@ const ProfileOptionsMenu = ({
         toast.success('Profile link copied to clipboard!');
       }
       onClose?.();
-    } catch {
+    } catch (error) { logIgnored('src/components/profile/ProfileOptionsMenu.jsx:200')(error);
       // user canceled
     }
   }, [profile, userId, onClose]);

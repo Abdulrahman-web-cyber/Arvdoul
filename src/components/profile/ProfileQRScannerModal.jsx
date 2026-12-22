@@ -46,6 +46,10 @@ const ProfileQRScannerModal = memo(({
   const streamRef = useRef(null);
   const animFrameRef = useRef(null);
   const fileInputRef = useRef(null);
+  const cameraRequestRef = useRef(0);
+  const scanGenerationRef = useRef(0);
+  const processingRef = useRef(false);
+  const closeTimerRef = useRef(null);
 
   const [activeMode, setActiveMode] = useState('camera'); // 'camera', 'upload', 'manual'
   const [cameraAllowed, setCameraAllowed] = useState(null);
@@ -57,6 +61,11 @@ const ProfileQRScannerModal = memo(({
 
   // Stop camera helper
   const stopCamera = useCallback(() => {
+    // Invalidate an in-flight getUserMedia / BarcodeDetector await. Without
+    // this, a scan frame that resolves after close reschedules itself forever,
+    // and a permission prompt that resolves late leaves the camera on.
+    cameraRequestRef.current += 1;
+    scanGenerationRef.current += 1;
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
@@ -71,7 +80,8 @@ const ProfileQRScannerModal = memo(({
 
   // Handle successful detection
   const handleDetected = useCallback(async (targetIdOrUsername) => {
-    if (isProcessing || !targetIdOrUsername) return;
+    if (processingRef.current || !targetIdOrUsername) return;
+    processingRef.current = true;
     setIsProcessing(true);
     setScanHint('');
     setLookupError(null);
@@ -103,7 +113,7 @@ const ProfileQRScannerModal = memo(({
 
       const finalId = targetProfile.id || targetProfile.uid || targetIdOrUsername;
       const resolvedUsername = pickHandle([targetProfile.username, targetProfile.handle]) || '';
-      const resolvedName = pickDisplayName([targetProfile.displayName, targetProfile.name], { fallback: resolvedUsername || 'Citizen' });
+      const resolvedName = pickDisplayName([targetProfile.displayName, targetProfile.name], { fallback: resolvedUsername || 'A member' });
       const avatar = getSafeAvatarUrl(targetProfile.photoURL, resolvedName, finalId);
       const navHandle = getProfileHandle(targetProfile) || finalId;
 
@@ -115,7 +125,9 @@ const ProfileQRScannerModal = memo(({
         photoURL: avatar,
       });
 
-      setTimeout(() => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
         onClose();
         navigate(`/profile/${encodeURIComponent(navHandle)}`);
       }, 750);
@@ -123,9 +135,10 @@ const ProfileQRScannerModal = memo(({
       toast.error('Could not verify profile right now. Please try again.', { id: loadingToastId });
       setLookupError('Unable to reach Arvdoul directory. Check your connection and try again.');
     } finally {
+      processingRef.current = false;
       setIsProcessing(false);
     }
-  }, [isProcessing, viewerId, navigate, onClose, stopCamera]);
+  }, [viewerId, navigate, onClose, stopCamera]);
 
   // Real-time camera scanner loop
   const startScanningLoop = useCallback(() => {
@@ -133,6 +146,7 @@ const ProfileQRScannerModal = memo(({
     const canvas = canvasRef.current;
     if (!video || !canvas) return;
 
+    const generation = ++scanGenerationRef.current;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     let hasBarcodeDetector = typeof window !== 'undefined' && 'BarcodeDetector' in window;
     let detector = null;
@@ -146,7 +160,8 @@ const ProfileQRScannerModal = memo(({
     }
 
     const scanFrame = async () => {
-      if (!video || video.readyState < 2 || isProcessing) {
+      if (generation !== scanGenerationRef.current) return;
+      if (!video || video.readyState < 2 || processingRef.current) {
         animFrameRef.current = requestAnimationFrame(scanFrame);
         return;
       }
@@ -162,6 +177,7 @@ const ProfileQRScannerModal = memo(({
 
         if (detector) {
           const barcodes = await detector.detect(canvas);
+          if (generation !== scanGenerationRef.current) return;
           if (barcodes && barcodes.length > 0) {
             const result = parseQRPayload(barcodes[0].rawValue);
             if (result.ok) {
@@ -187,19 +203,22 @@ const ProfileQRScannerModal = memo(({
           // alive and tell the viewer why nothing happened.
           setScanHint(describeQRRejection(result.reason));
         }
-      } catch {
+      } catch (error) { logIgnored('src/components/profile/ProfileQRScannerModal.jsx:190')(error);
         // Frame scan drop
       }
 
-      animFrameRef.current = requestAnimationFrame(scanFrame);
+      if (generation === scanGenerationRef.current) {
+        animFrameRef.current = requestAnimationFrame(scanFrame);
+      }
     };
 
     animFrameRef.current = requestAnimationFrame(scanFrame);
-  }, [handleDetected, isProcessing]);
+  }, [handleDetected]);
 
   // Start camera stream
   const startCamera = useCallback(async () => {
     stopCamera();
+    const requestId = cameraRequestRef.current;
     setCameraError(null);
     setCameraAllowed(null);
 
@@ -219,6 +238,11 @@ const ProfileQRScannerModal = memo(({
         },
       });
 
+      if (requestId !== cameraRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -227,6 +251,7 @@ const ProfileQRScannerModal = memo(({
       setCameraAllowed(true);
       startScanningLoop();
     } catch (err) {
+      if (requestId !== cameraRequestRef.current) return;
       __log.warn('Camera request failed:', err);
       setCameraAllowed(false);
       setCameraError(
@@ -236,6 +261,13 @@ const ProfileQRScannerModal = memo(({
       );
     }
   }, [startScanningLoop, stopCamera]);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (isOpen && activeMode === 'camera') {

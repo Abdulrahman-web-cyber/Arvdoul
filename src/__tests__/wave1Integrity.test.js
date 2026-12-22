@@ -76,7 +76,8 @@ describe('Wave 1 Priority 2 — Counter reconciliation & transactional comment r
     expect(src).toMatch(/\.collection\('saves'\)\.count\(\)\.get\(\)/);
     expect(src).toMatch(/\.collection\('comments'\)/);
     expect(src).toMatch(/\.collection\('shares'\)/);
-    expect(src).toMatch(/\.collection\('viewers'\)\.count\(\)\.get\(\)/);
+    expect(src).toMatch(/\.collection\('daily_stats'\)/);
+    expect(src).toMatch(/AggregateField\.sum\('views'\)/);
   });
 
   test('userCounters reconciles followerCount/followingCount shards against follows', () => {
@@ -170,7 +171,7 @@ describe('Wave 1 Priority 5 — Analytics atomicity, live shards & cache-first l
     expect(src).toMatch(/incrementShardedCounter\(`posts\/\$\{postId\}`, 'views', 1, transaction\)/);
     const sepStart = src.indexOf('exports.getPostSeparatedAnalytics');
     const sepBody = src.slice(sepStart, sepStart + 3200);
-    expect(sepBody).toMatch(/readPostCounterShards\(postId\)/);
+    expect(sepBody).toMatch(/readPostCounterShards\(postId, \[/);
   });
 
   test('getCreatorRanking does not run guaranteed-denied cross-user profile_analytics query', () => {

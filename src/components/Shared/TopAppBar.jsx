@@ -1,5 +1,6 @@
 // src/components/Shared/TopAppBar.jsx
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -488,7 +489,7 @@ export const TopAppBar = ({
       setShowReconnectedBanner(true);
       if (reconnectedTimerRef.current) clearTimeout(reconnectedTimerRef.current);
       reconnectedTimerRef.current = setTimeout(() => setShowReconnectedBanner(false), 3600);
-    } catch {
+    } catch (error) { logIgnored('src/components/Shared/TopAppBar.jsx:491')(error);
       /* backgroundSyncService handles logging */
     } finally {
       setIsSyncing(false);

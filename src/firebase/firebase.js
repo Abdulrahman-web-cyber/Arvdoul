@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import appletConfig from '../../firebase-applet-config.json' with { type: 'json' };
 
@@ -128,7 +129,7 @@ try {
   if (!auth.settings) auth.settings = {};
   auth.settings.appVerificationDisabledForTesting = false;
   auth.languageCode = (typeof navigator !== 'undefined' && navigator.language) || 'en';
-} catch (_eagerAuthErr) {
+} catch (_eagerAuthErr) { logIgnored('src/firebase/firebase.js:131')(_eagerAuthErr);
   /* Auth settings are optional in restricted test/browser contexts. */
 }
 

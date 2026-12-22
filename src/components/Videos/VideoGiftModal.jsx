@@ -2,6 +2,7 @@
 //
 // Send coin gifts to creators — double-entry coin transfer via the monetization ledger
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import { newIdempotencyKey } from '../../utils/IdempotencyKey.js';
 import { useState, memo, useEffect } from 'react';
@@ -92,7 +93,7 @@ const VideoGiftModal = memo(({
         }
         window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { balance: b } }));
       }
-    } catch {
+    } catch (error) { logIgnored('src/components/Videos/VideoGiftModal.jsx:95')(error);
       /* best-effort balance refresh */
     }
   };

@@ -29,6 +29,13 @@ as failures.
   corresponding `firebaseCostBaseline.json` decision.
 - **Settings UI**: `/settings` (`src/screens/SettingsScreen.jsx`) is the canonical settings
   screen. `/profile/settings` redirects there. Do not reintroduce a second settings screen.
+- **Profile creation is idempotent.** `createUserProfile` is also the retry path for a
+  pending profile. Completion is monotonic (an existing `isProfileComplete: true`
+  survives a stale `false` payload), and an existing account is renamed only when
+  the caller passes `allowUsernameChange: true` — `SetupProfile` does, because the
+  user chose the handle on that form; a pending-profile recovery does not. A replay
+  after onboarding must not send a finished user back to setup or replace their
+  handle. `profileCreationAndReadIntegrity.test.js` pins both.
 - **Profile field constraints/validation**: `src/config/profileContracts.js`
   (`PROFILE_CONSTRAINTS`, `VISIBILITY_SCOPES`, `DEFAULT_PROFILE_PRIVACY`,
   `validateProfileUpdate`). Reuse these instead of hardcoding limits or duplicating validators.
@@ -294,6 +301,16 @@ as failures.
   Do not add a second publisher, and do not surface a scheduled post (local
   optimistic cache, feed, notification) before it publishes. The composer must
   not offer a recurrence model — nothing schedules recurring posts.
+- **Post expiry**: `posts/{id}.expiresAt` is a read-time gate, not a display
+  preference. `src/utils/postLifecycle.js` (`isPostExpired`,
+  `filterExpiredPosts`) is the single client helper; feed, profile, saved/liked,
+  tagged, collections, search, Sparks and the Home warm cache must all apply it,
+  and `functions/postAccess.js` already denies an expired post to every caller.
+  The Algolia post record carries `expiresAt` so search can drop a record that
+  expires between index writes. `functions/postLifecycle.js#archiveExpiredPosts`
+  (pubsub, every 5 min, bounded 100) is the only writer that soft-deletes an
+  expired post; it uses the `posts(isDeleted, expiresAt)` index and lets
+  `userCounters.onPostWrite` move the count.
 - **Admin gate**: `admins/{uid}` is not client-readable, so admin screens must
   call `fetchAdminStatus()` rather than `getDoc(doc(firestore, 'admins', uid))`
   (which always denies and silently shows the "no access" state).
@@ -550,7 +567,9 @@ PII-redacted) with no uid in the payload; real telemetry goes to `metricsService
 (`recordHistogram`/`incrementCounter`), never a console line dressed up as tracking — the
 feed-load timings now reach `feed_ms_to_loaded` / `feed_ms_to_first_post` histograms. Never log
 an auth token or a reCAPTCHA response; the `callback:` of a reCAPTCHA widget must take no
-argument it forwards.
+argument it forwards. Redaction is key-based, so a raw identifier passed as an argument
+(`logger.warn('sent to', email)`) is written verbatim — pass a correlation id instead.
+`piiLoggingGuard.test.js` fails on a raw email/phone argument.
 
 ## Module-scope timers are a leak unless something can clear them
 A `setInterval` at module scope keeps running for the whole session and cannot be stopped on
@@ -758,13 +777,18 @@ reputation/contribution/influence model, `friendsCount`,
 N432 ledger row until the product defines them.
 
 ## Survivable failures still get logged
-`catch(() => {})` and `catch (e) {}` are banned in `src`
-(`noSwallowedErrors.test.js`). When a flow deliberately survives a failure —
-optional cleanup, a lazily imported toast lib, a closed audio node — use
-`logIgnored('<file:line>')` from `src/utils/logIgnored.js`. It records the error
-at debug level with its origin, so "it says it worked but nothing happened" is
-diagnosable instead of invisible. Do not add a new empty catch; do not widen the
-guard.
+Any catch clause with an empty body is banned in `src` — `catch {}` (including
+one that only holds a comment), `catch (e) {}` and `catch(() => {})`
+(`noSwallowedErrors.test.js` parses every `src/**/*.{js,jsx}` with
+`@babel/parser` and fails on an empty `CatchClause`, not on a regex). When a flow
+deliberately survives a failure — optional cleanup, a lazily imported toast lib,
+a closed audio node — use `logIgnored('<file:line>')` from
+`src/utils/logIgnored.js`. It records the error at debug level with its origin,
+so "it says it worked but nothing happened" is diagnosable instead of invisible.
+`src/utils/Logger.js` is the one exception: its sink transport failure is
+reported through `console.warn` because routing it back through the logger would
+recurse into the sink that just failed. Do not add a new empty catch; do not
+widen the guard.
 
 ## The profile identity card is a data boundary
 `users/{uid}` is readable by any signed-in client, so the descriptive identity
@@ -792,11 +816,15 @@ already enforced in rules.
 
 ## Gift privacy is enforced by every coin-gift path
 `settings.privacy.whoCanSendGifts` (`everyone` | `friends` | `none`) is read by
-`functions/monetization.js#assertGiftPolicyAllowed`, which `sendGift`,
-`sendMessageGift`, `sendLiveGift` and `sendLiveTip` each call inside their
-transaction. `friends` means a mutual follow, matching `functions/calls.js`
-`whoCanCall`. Do not add a new coin-moving gift/tip path without calling the
-helper, and do not skip the check to make a transfer succeed.
+`functions/giftPolicy.js#assertGiftPolicyAllowed`, which `sendGift`,
+`sendMessageGift`, `sendLiveGift`, `sendLiveTip`, `sendVibeGift` and
+`sendCreatorTip` each call inside their transaction. `friends` means a mutual
+follow, matching `functions/calls.js` `whoCanCall`. The same helper denies a
+blocked pair in **either** direction — it used to live only in `sendMessageGift`,
+so a blocked user could still gift a post, a live stream or a creator tip. Do not
+add a new coin-moving gift/tip path without calling the helper, and do not skip
+the check to make a transfer succeed. `giftPolicyBlock.test.js` pins the block
+gate, the privacy scopes and every callable's use of the helper.
 
 ## Live viewer count is join/leave idempotent
 `liveService.joinLiveStream` increments the sharded `viewerCount` only when the
@@ -1115,11 +1143,14 @@ JSX into modules the Functions runtime or a service test loads). Enforced by
 `src/utils/routePrefetcher.js`, whose dynamic `../screens/*` imports are its job.
 
 ## CI enforcement jobs must fail, not advise
-The `lint`/`test` jobs in `.github/workflows/ci.yml` use `continue-on-error: true`
-(advisory). The `guards` job is deliberately hard-failing and runs the invariant
-suites: architecture boundaries, Firebase cost, security-services, deploy
-integrity, shared-config sync, Firestore rules compile, dead-event and
-orphan-module reachability. Add new invariant suites to that job.
+The `lint`, `build`, `test` and `guards` jobs in `.github/workflows/ci.yml` are
+hard-failing; only the full-tree `npm audit` step is advisory. The `guards` job
+runs the invariant suites: architecture boundaries, Firebase cost, security
+services, deploy integrity, shared-config sync, Firestore rules compile,
+dead-event and orphan-module reachability, plus the zero-trust, platform-scale,
+observability, retention and discovery guards. Every test path named in that job
+must exist — Jest exits non-zero for a missing file, so a stale path breaks the
+pipeline (N892). Add new invariant suites to that job and keep the list real.
 
 ## Realtime listeners must handle errors
 Every `onSnapshot` call takes an error callback as its third argument; a
@@ -1798,9 +1829,10 @@ a live one. `liveRoomTransportLifecycle.test.js` pins the shape.
 
 ## Capacity model
 
-`docs/SCALE_CEILINGS.md` is the honest capacity model: measured baseline, the
-Firestore limits that bind, per-subsystem ceilings with the mitigation in place,
-and the residual risks (client-writable counter shards first). Update it when a
+`docs/SCALE_CEILINGS.md` is the honest capacity model: the structural baseline,
+the Firestore limits that bind, per-subsystem ceilings with the mitigation in
+place, and the residual risks (client-writable counter shards first). It records
+that no production load test has been run; do not present it as a benchmark. Update it when a
 ceiling moves; do not describe a limit as "solved" there unless a guard enforces it.
 
 ## CI checks must be able to fail (N862-N865)
@@ -1898,6 +1930,16 @@ suite that "passes" while the mock is inert proves nothing.
   (`bio 500`, `website 200`, `location 100`, …), `profile_info/creator`
   (`creatorCategory 100`, `inquiriesEmail 200`, `tipMessage 300`). `MAX_CAPTION_LENGTH`
   lives once in `src/screens/CreatePost/createPostConstants.js` — do not re-declare it.
+- **A poll vote or answer is a post read.** `votePostPoll`, `addAnswer`, `editAnswer`,
+  `castAnswerVote` and `acceptAnswer` are callables, and callables bypass
+  `firestore.rules`, so `functions/postAccess.js#createPostAccess.assertVisible`
+  re-checks the parent post's `isDeleted`, `status`, `expiresAt`, both block
+  directions, `authorIsPrivate`, `visibility` (`public`/`followers`/`friends`/
+  `community`) and community membership before recording a vote/answer or
+  returning option results. `deleteAnswer` opts out because it returns no content
+  and is separately authorized by answer ownership, question authorship or admin
+  standing (an owner must still be able to withdraw an answer). It mirrors `postDataReadable()`; a new poll surface (or a new
+  post visibility value) must update both. `postAccess.test.js` pins it.
 - **An aggregate a client can seed is fabricated consensus.** `polls.totalVotes == 0` at
   create; `marketplace_items` forbids seeding `salesCount`/`reviewsCount`/`rating` and
   forbids the seller rewriting them (or `creatorId`) later; the only writers are the
@@ -1953,16 +1995,20 @@ test, not a smoke import.
   participant. `ChatScreen` computes them for the last own message only, and the scalar
   `peerLastReadAt`/`peerLastDeliveredAt` path is direct-chat only.
 - **A callable must bound what it writes.** Callables bypass `firestore.rules`, so use
-  `functions/validation.js` (`assertString`, `assertNumber`, `assertArray`,
-  `assertHttpsUrl`, `cleanText`). `cleanText` has one definition — do not re-declare it.
+  `functions/validation.js` (`cleanText`, `cleanInt`) for text and integer bounds.
+  `cleanText` has one definition — do not re-declare it.
 - **Money and admin callables opt into App Check.** They use
   `functions.https.onCall(callableOptions(), handler)`; `ENFORCE_APP_CHECK=true` at deploy
-  turns enforcement on for all of them. Adding a money/admin callable without it fails
-  the guard.
+  turns enforcement on for all of them (`ENFORCE_APPCHECK` is a legacy alias). Adding a
+  money/admin callable without it fails the guard. The guarded set is `monetization`,
+  `admin`, `advertising`, `creatorFinance`, `financialEngine`, `collaboration`,
+  `events`, `moderation`, `user`, `video` and the inline callables in `index.js`; the
+  remaining modules are auth-gated but not App Check gated (N900).
 - **The coin ledger is reconciled daily, not trusted.** `functions/ledgerReconciliation.js`
-  compares the newest `coin_transactions.balanceAfter` with `users/{uid}.coins` for the
-  last 24h (bounded 500 rows, batched `getAll`) and writes `platform_alerts`
-  `coin_balance_drift`. It reports and never repairs — a silent fix hides the writer bug.
+  `auditCoinBalanceDrift` compares the newest `coin_transactions.balanceAfter` with
+  `users/{uid}.coins` for the last 24h (bounded 500 rows, batched `getAll`) and writes
+  `reconciliation_findings/coin_balance_drift`. It reports and never repairs — a silent
+  fix hides the writer bug.
 - **A feed page caps one author.** `MAX_SAME_AUTHOR_PER_PAGE` (2) on top of the
   consecutive-author rule; otherwise one account takes every other slot.
 - **DND is computed on a 0-23 clock on both sides** (`hourCycle: 'h23'`); `hour12: false`
@@ -2007,3 +2053,92 @@ A few fixes are operations, not commits — do not report them as shipped until 
 - `node scripts/backfill-search-tokens.mjs --apply` — makes legacy accounts findable.
 - `node scripts/backfill-post-author-privacy.mjs --apply` — legacy posts in For You.
 - `ENFORCE_APP_CHECK=true firebase deploy --only functions` — App Check enforcement.
+
+## Finance readiness is a gate, not a promise (N901-N911)
+- `supabase/functions/_shared/stripeAndMonetization.ts` and `commerceHandlers.ts` call
+  `requireFirebaseAdminForMoney()` at the top of every value-moving handler. Without
+  `FIREBASE_SERVICE_ACCOUNT_JSON` they return 503 instead of moving a PostgreSQL balance
+  the Firestore read model cannot show. Do not remove the gate; configure Admin first.
+- Ad funding is one atomic RPC: `arvdoul_apply_ad_deposit` inserts the
+  `ad_billing_ledger` row (unique idempotency key) and moves `ad_accounts.balance_minor`
+  in the same transaction. Both `handleFundAdAccount` and the Stripe webhook must call it.
+  Never restore the read-then-update pattern.
+- Subscription webhooks read the authoritative Firestore `subscriptions` document by
+  `stripeSubscriptionId`; `user_subscriptions` and `payout_settings` are not Supabase
+  tables. A proration (`subscription_update`) is not a month: only
+  `subscription_cycle`/`manual` grant coins.
+- `platform_revenue_entries` exists and `arvdoul_financial_totals` returns exact sums.
+  A failed financial read must return an error, never zero.
+- The recipient's `users_private.coins` projection is mirrored after a coin transfer, not
+  only the sender's.
+- Gift policy reads `user_settings/{recipientUid}` with server credentials and fails
+  closed. `sendGift` is a post gift: resolve `postId` → author, price from `GIFT_VALUES`,
+  check policy, then debit. Do not accept a client `amount`.
+- `src/__tests__/financialIntegrityHardening.test.js` is in the hard-failing `guards`
+  job. Update it with any new money path.
+- Creator payouts are optimistic-concurrency writes: approval rejects when
+  `heldMinor < amountMinor`, and both approval and rejection commit with the payout
+  and `creator_balances` `updateTime` preconditions. A lost race returns the already
+  paid/rejected record; never decrement `heldMinor` twice.
+- Marketplace purchases carry the listing's `updateTime` on the stock transform. A
+  stock conflict refunds the buyer through `mp_refund_<key>` and returns 409.
+- `handleCreateSubscription` lists the customer's active Stripe subscriptions before
+  creating one; a same-tier retry reconciles and returns it, a different tier is 409.
+  Do not rely on the client to reuse an idempotency key for this.
+- `applyInternalCoinSpend` and `applyCoinDebitToLedger` mirror both the sender's and
+  the recipient's `users_private.coins`, including on an idempotent replay.
+
+## Platform audit phase 1 invariants (N960-N1015)
+
+- Supabase financial literals must match the SQL schema. Every `entryType:` in
+  `supabase/functions/_shared/` must be in `financial_ledger.entry_type`; the
+  coin-purchase idempotency provider is `stripe`, never `stripe_rpc`.
+- A webhook credits coins only for a known `COIN_PACKAGES_BY_ID` package whose
+  `priceUsdCents` equals the charged amount in USD. Never trust
+  `metadata.coins`.
+- A boost/entitlement is granted only when the ledger call returns
+  `applied === true`. An idempotent replay is not a debit.
+- Ad accounts start `unverified`; a non-active ad account cannot be funded.
+  Activation requires `reviewStatus === 'approved'`. An approved refund
+  consumes the spend it refunds.
+- Creator tax verification is provider/admin-owned. The client may submit a
+  declaration only.
+- `users/{uid}/{subcollection}` must not re-grant `profile_info`; the explicit
+  limits on `profile_info/details` and `profile_info/creator` are the authority.
+  Comment `reactionCounts` updates are delta-bounded; arrays stay capped.
+- Account deletion deletes the Firebase Auth credential by default
+  (`PRESERVE_AUTH_USER=true` is test-only). A failed auth deletion reports
+  `data_deleted_auth_pending`, never success.
+- Author-badge hydration passes `withCounts:false`; feed/profile cards do not
+  render follower counts. Retention writers must stamp the `expireAt` field the
+  sweeper queries, and rate-limit cleanup deletes the `shards` children.
+- The full finding and deployment checklist is
+  `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`. Do not enable gateway
+  money flows while N969-N973 (allocation-backed creator cash, chargebacks,
+  duplicate webhook receivers) remain unresolved.
+
+## Build, deploy and relay hardening (Batch 13)
+- **The production build is fail-closed on required integrations.** `scripts/validate-build-env.mjs`
+  requires the Supabase URL/publishable key, Firebase VAPID key, and (production)
+  `VITE_FIREBASE_APPCHECK_SITE_KEY`; `scripts/validate-build-artifact.mjs` checks the built
+  `dist` for the hashed app bundle, service worker, manifest and Supabase chunk; and
+  `scripts/scan-secrets.mjs` is the deterministic offline secret scan. Do not weaken a check
+  to make an unconfigured build pass.
+- **TURN credentials are server-minted, never baked into the bundle.** `functions/calls.js`
+  calls `functions/turnCredentials.js#buildTurnCredentials` with `TURN_URLS` and the
+  server-only `TURN_STATIC_AUTH_SECRET`; the username carries a 10-minute expiry. The client
+  reads the server's `iceServers` and never `VITE_TURN_*`. Without the secret there is no
+  relay (STUN only); configure coturn and the secret together. `turnCredentials.test.js`
+  pins the HMAC and the absence of public TURN vars.
+- **Creator controls are enforced by rules, not only by services.** `postAllowsComments`,
+  `postAllowsSharing` and `postAllowsRepost` in `firestore.rules` resolve the parent post and
+  check published/not-deleted state plus the persisted controls. Gifts additionally pass
+  `functions/postAccess.js#assertVisible` (Firebase) or
+  `giftPolicyServer.ts#assertPostVisibleForGift` (Edge) before a debit.
+- **New invariant suites in `guards`:** `postEngagementRules`, `giftPostStateGuard`,
+  `turnCredentials`, `lazyChunkGuard`, `indexBudgetGuard`, `sitemapPublicRoutesGuard`,
+  `securityHeadersGuard`, `secretScanScript`, `supabaseEdgeModuleGraph`,
+  `edgeFinancialOwnershipGuard`.
+- **The Firestore index count is 223 against Spark's 200 cap.** `indexBudgetGuard` freezes
+  it; production deploy requires billing or pruning 23 indexes. Do not raise the guard
+  without a matching deploy decision.

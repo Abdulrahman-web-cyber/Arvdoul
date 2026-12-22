@@ -171,10 +171,10 @@ describe('Counters, sharded likes, profile views, and friend-request synchroniza
 
   test('functions/analytics.js checks blocks bidirectionally on both profile and post views', () => {
     const fnAnalytics = read('functions/analytics.js');
-    expect(fnAnalytics).toContain('blocks/${viewerId}_${profileOwnerId}');
-    expect(fnAnalytics).toContain('blocks/${profileOwnerId}_${viewerId}');
-    expect(fnAnalytics).toContain('blocks/${viewerId}_${authorId}');
-    expect(fnAnalytics).toContain('blocks/${authorId}_${viewerId}');
+    expect(fnAnalytics).toContain("where('blockerId', '==', viewerId).where('blockedId', '==', profileOwnerId)");
+    expect(fnAnalytics).toContain("where('blockerId', '==', profileOwnerId).where('blockedId', '==', viewerId)");
+    expect(fnAnalytics).toContain("where('blockerId', '==', viewerId).where('blockedId', '==', authorId)");
+    expect(fnAnalytics).toContain("where('blockerId', '==', authorId).where('blockedId', '==', viewerId)");
   });
 
   test('CreatorDashboardScreen uses canonical creator standing and NotificationsScreen synchronizes friend requests', () => {

@@ -4,6 +4,7 @@
 // Prediction-market wagering is intentionally absent — there is no settlement
 // engine to pay out or refund a pool, so no wager control is rendered.
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Plus, RefreshCw, Vote, Clock, Sparkles, Users, X } from "lucide-react";
@@ -63,7 +64,7 @@ function writeWarmPolls(category, userId, items) {
       `${POLLS_WARM_PREFIX}${userId || 'anon'}_${category}`,
       JSON.stringify({ ts: Date.now(), items: items.slice(0, 30) })
     );
-  } catch {
+  } catch (error) { logIgnored('src/screens/Polls/PollsScreen.jsx:66')(error);
     /* best-effort cache */
   }
 }

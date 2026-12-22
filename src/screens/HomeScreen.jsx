@@ -1,7 +1,8 @@
 // src/screens/HomeScreen.jsx
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
-import React, { Suspense, lazy, useState, useEffect, useCallback, useRef, useReducer, useContext, createContext, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef, useReducer, useContext, createContext, useMemo } from 'react';
 import {
   LOCAL_POSTS_KEY,
   readWarmFeed,
@@ -12,6 +13,7 @@ import {
   invalidateWarmFeedsForAuthor,
 } from '../utils/localContentCache.js';
 import { countersManager } from '../utils/CountersManager.js';
+import { isPostExpired } from '../utils/postLifecycle.js';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -26,8 +28,10 @@ import { trackAnalyticsEvent } from '../services/analyticsService';
 import PostCard from './PostCard';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 
-const CommentsDrawer = lazy(() => import('./CommentsDrawer'));
-const PostOptionsDrawer = lazy(() => import('./PostOptionsDrawer'));
+import { lazyWithRetry } from '../utils/lazyWithRetry.js';
+
+const CommentsDrawer = lazyWithRetry(() => import('./CommentsDrawer'), 'HomeCommentsDrawer');
+const PostOptionsDrawer = lazyWithRetry(() => import('./PostOptionsDrawer'), 'HomePostOptionsDrawer');
 import { triggerHaptic } from '../utils/haptics';
 import { metricsService } from '../services/metricsService.js';
 import LoadingSpinner from '../components/Shared/LoadingSpinner';
@@ -551,6 +555,7 @@ function hydratePost(post) {
 function isPostVisibleForFeed(post, viewerUid, hiddenIds = null) {
   if (!post || typeof post !== 'object' || !post.id) return false;
   if (post.isDeleted === true) return false;
+  if (isPostExpired(post)) return false;
   if (post.status && post.status !== 'published') return false;
   if (post.visibility === 'community') return false;
   const authorId = post.authorId || post.userId;
@@ -1222,7 +1227,7 @@ export default function HomeScreen() {
         try {
           localStorage.setItem(`arvdoul_coins_${user.uid}`, String(detail.balance));
           localStorage.setItem(`arvdoul_coins_ts_${user.uid}`, String(Date.now()));
-        } catch {
+        } catch (error) { logIgnored('src/screens/HomeScreen.jsx:1225')(error);
           /* ignore */
         }
         return;
@@ -1497,7 +1502,8 @@ export default function HomeScreen() {
               if (Array.isArray(localPosts) && localPosts.length > 0) {
                 const existingIds = new Set(newPosts.map(p => p.id));
                 const freshLocal = localPosts
-                  .filter(p => p && p.id && p.visibility !== 'community' && !existingIds.has(p.id) && !blockedIds.has(p.authorId) && isSafeFeedItem(p))
+                  .filter(p => p && p.id && p.authorId === effectiveUserId && p.visibility !== 'community'
+                    && !existingIds.has(p.id) && !blockedIds.has(p.authorId) && isSafeFeedItem(p))
                   .map(p => hydratePost(p));
                 newPosts = [...freshLocal, ...newPosts];
               }
@@ -1764,7 +1770,7 @@ export default function HomeScreen() {
       setStatus(STATUS.LOADING_MORE);
       try {
         await preloadPromiseRef.current;
-      } catch { /* fallback below */ }
+      } catch (error) { logIgnored('src/screens/HomeScreen.jsx:1767')(error); /* fallback below */ }
       if (!mountedRef.current || !hasMoreRef.current || isLoadingRef.current || loadMoreLockRef.current) return;
       if (feedRef.current.length > beforeLen) {
         setStatus(STATUS.SUCCESS);
@@ -1821,7 +1827,7 @@ export default function HomeScreen() {
         feedRuntimeRef.current.insertedIds.add(hydrated.id);
         try {
           virtuosoRef.current?.scrollToIndex({ index: 0, align: 'start', behavior: 'smooth' });
-        } catch {
+        } catch (error) { logIgnored('src/screens/HomeScreen.jsx:1824')(error);
           /* the list may not be measured yet; the item is still prepended */
         }
       }
@@ -2197,7 +2203,7 @@ export default function HomeScreen() {
           : [];
         setTopCreators(creatorsList.slice(0, 5));
         setLiveSpaces(spacesList.slice(0, 4));
-      } catch {
+      } catch (error) { logIgnored('src/screens/HomeScreen.jsx:2200')(error);
         // Non-fatal side rail failure
       } finally {
         if (!cancelled) setDiscoveryLoaded(true);

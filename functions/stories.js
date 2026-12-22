@@ -15,6 +15,7 @@ const fetch = require('node-fetch');
 const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
 const { mapWithConcurrency } = require('./concurrency');
 const { getUserIdFromContext } = require('./auth');
+const { canSendDirectMessage } = require('./dmPolicy');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -251,8 +252,17 @@ async function processFanoutTaskInternal(taskRef, taskId, taskData) {
 
   if (visibility === 'close_circle') {
     try {
-      const circleSnap = await db.collection('users').doc(ownerId).collection('close_circle').limit(500).get();
-      const memberIds = circleSnap.docs.map((d) => d.id);
+      const memberIds = [];
+      let circleCursor = null;
+      for (;;) {
+        let circleQuery = db.collection('users').doc(ownerId).collection('close_circle').limit(500);
+        if (circleCursor) circleQuery = circleQuery.startAfter(circleCursor);
+        const circleSnap = await circleQuery.get();
+        if (circleSnap.empty) break;
+        circleSnap.docs.forEach((d) => memberIds.push(d.id));
+        if (circleSnap.size < 500) break;
+        circleCursor = circleSnap.docs[circleSnap.docs.length - 1];
+      }
       const delivered = await writeRecipientBatch(memberIds);
       await taskRef.update({
         status: 'completed',
@@ -306,18 +316,25 @@ async function processFanoutTaskInternal(taskRef, taskId, taskData) {
   if (visibility === 'connections') {
     const connectionIds = new Set();
     try {
-      const pairSnap = await db.collection('friend_pairs')
-        .where('participants', 'array-contains', ownerId)
-        .limit(500)
-        .get();
-      pairSnap.docs.forEach((d) => {
-        const parts = d.data()?.participants;
-        if (Array.isArray(parts)) {
-          parts.forEach((p) => {
-            if (p && p !== ownerId) connectionIds.add(p);
-          });
-        }
-      });
+      let pairCursor = null;
+      for (;;) {
+        let pairQuery = db.collection('friend_pairs')
+          .where('participants', 'array-contains', ownerId)
+          .limit(500);
+        if (pairCursor) pairQuery = pairQuery.startAfter(pairCursor);
+        const pairSnap = await pairQuery.get();
+        if (pairSnap.empty) break;
+        pairSnap.docs.forEach((d) => {
+          const parts = d.data()?.participants;
+          if (Array.isArray(parts)) {
+            parts.forEach((p) => {
+              if (p && p !== ownerId) connectionIds.add(p);
+            });
+          }
+        });
+        if (pairSnap.size < 500) break;
+        pairCursor = pairSnap.docs[pairSnap.docs.length - 1];
+      }
     } catch (err) {
       log('warn', 'friend_pairs lookup skipped in story fanout', { ownerId, error: err.message });
     }
@@ -338,10 +355,14 @@ async function processFanoutTaskInternal(taskRef, taskId, taskData) {
 
         for (let i = 0; i < pageFollowers.length; i += 30) {
           const chunk = pageFollowers.slice(i, i + 30);
-          const mutualRefs = chunk.map((fid) => db.collection('follows').doc(`${ownerId}_${fid}`));
-          const mutualSnaps = await db.getAll(...mutualRefs);
-          mutualSnaps.forEach((s, idx) => {
-            if (s.exists) connectionIds.add(chunk[idx]);
+          // Actor-field query: legacy follow rows can have an arbitrary id (N842).
+          const mutualSnap = await db.collection('follows')
+            .where('followerId', '==', ownerId)
+            .where('followingId', 'in', chunk)
+            .get();
+          mutualSnap.docs.forEach((d) => {
+            const fid = d.data()?.followingId;
+            if (fid) connectionIds.add(fid);
           });
         }
         if (followerSnap.size < FOLLOWER_PAGE_SIZE) break;
@@ -838,13 +859,17 @@ exports.aggregateStoryStats = functions.pubsub
 //  5. cleanupExpiredStories – scheduled hard deletion (optimised)
 // ----------------------------------------------------------------------
 async function deleteSubcollection(subRef, pageSize = 500) {
-  let safety = 0;
-  while (safety++ < 100) {
-    const snap = await subRef.limit(pageSize).get();
+  let last = null;
+  for (;;) {
+    let query = subRef.limit(pageSize);
+    if (last) query = query.startAfter(last);
+    const snap = await query.get();
     if (snap.empty) break;
     const batch = db.batch();
     snap.docs.forEach(d => batch.delete(d.ref));
     await commitBatchWithRetry(batch);
+    if (snap.size < pageSize) break;
+    last = snap.docs[snap.docs.length - 1];
   }
 }
 
@@ -1079,6 +1104,23 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
     return Number.isFinite(ms) ? ms : 0;
   }
 
+  const authorPrivacyCache = new Map();
+  async function authorIsPrivate(authorId) {
+    if (!authorId) return false;
+    if (authorPrivacyCache.has(authorId)) return authorPrivacyCache.get(authorId);
+    let isPrivate = false;
+    try {
+      const snap = await db.collection('users').doc(authorId).get();
+      isPrivate = snap.exists && snap.data()?.isPrivate === true;
+    } catch (err) {
+      // Fail closed for a legacy public row whose author privacy is unknown.
+      log('warn', 'Vibe author privacy read failed; withholding public row', { authorId, error: err.message });
+      isPrivate = true;
+    }
+    authorPrivacyCache.set(authorId, isPrivate);
+    return isPrivate;
+  }
+
   async function canViewerSeeStory(docData) {
     if (!docData || docData.isDeleted) return false;
     if (docData.status === 'expired' || docData.status === 'removed') return false;
@@ -1092,7 +1134,14 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
       return false;
     }
     const vis = docData.visibility || 'public';
-    if (vis === 'public') return true;
+    if (vis === 'public') {
+      // Legacy public rows may predate the write-time widening of a private
+      // author's public Vibe to `followers`; discovery must still honour it.
+      const privateAuthor = docData.authorIsPrivate === true
+        || (docData.authorIsPrivate === undefined && await authorIsPrivate(docData.userId));
+      if (privateAuthor) return followedSet.has(docData.userId);
+      return true;
+    }
     if (vis === 'followers') return followedSet.has(docData.userId);
     if (vis === 'connections') return mutualSet.has(docData.userId);
     if (vis === 'selected') {
@@ -1254,7 +1303,7 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     ? payload.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120)
     : '';
   const type = String(payload.type || '').toLowerCase();
-  const visibility = String(payload.visibility || 'public').toLowerCase();
+  let visibility = String(payload.visibility || 'public').toLowerCase();
 
   if (!ALLOWED_VIBE_TYPES.has(type)) {
     throw new functions.https.HttpsError('invalid-argument', 'Unsupported Vibe type.');
@@ -1349,6 +1398,16 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     ? payload.storyId
     : db.collection('stories').doc().id;
 
+  // A client-supplied id may only name a story the caller already owns. The
+  // callable writes with the Admin SDK (bypassing rules), so without this an
+  // attacker who knew another creator's story id could overwrite that story.
+  if (typeof payload.storyId === 'string') {
+    const existingStory = await db.collection('stories').doc(requestedStoryId).get();
+    if (existingStory.exists && existingStory.data()?.userId !== uid) {
+      throw new functions.https.HttpsError('permission-denied', 'That story id belongs to another account.');
+    }
+  }
+
   // Idempotency guard: avoid duplicate story docs when clients retry
   if (idempotencyKey) {
     const idemRef = db.collection('vibe_idempotency').doc(`${uid}_${idempotencyKey}`);
@@ -1369,16 +1428,33 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
   // Respect user's autoArchive opt-in/opt-out setting and default Vibe interaction policies
   let shouldAutoArchive = true;
   let userVibeSettings = {};
+  let authorIsPrivate = false;
   try {
     const userSnap = await db.collection('users').doc(uid).get();
     if (userSnap.exists) {
-      userVibeSettings = userSnap.data()?.settings?.vibes || {};
+      const userData = userSnap.data() || {};
+      userVibeSettings = userData?.settings?.vibes || {};
+      authorIsPrivate = userData.isPrivate === true;
       if (userVibeSettings.autoArchive === false) {
         shouldAutoArchive = false;
       }
     }
   } catch (err) {
     log('warn', 'Could not read user vibe settings; using defaults', { uid, error: err.message });
+  }
+
+  // A private account's content is follower-only, even if the composer asked
+  // for a public Vibe. Narrower audiences (selected/close circle/private) are
+  // left alone; only the public default is widened.
+  if (authorIsPrivate && visibility === 'public') visibility = 'followers';
+
+  // A client-supplied id can also collide with an archived copy whose original
+  // story was deleted; the auto-archive write below would overwrite it.
+  if (shouldAutoArchive && typeof payload.storyId === 'string') {
+    const existingArchive = await db.collection('archived_stories').doc(requestedStoryId).get();
+    if (existingArchive.exists && existingArchive.data()?.userId !== uid) {
+      throw new functions.https.HttpsError('permission-denied', 'That archived story id belongs to another account.');
+    }
   }
 
   const ALLOWED_POLICY = new Set(['everyone', 'followers', 'connections', 'close_circle', 'nobody']);
@@ -1436,6 +1512,9 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     processingState: 'done',
     type,
     content,
+    // Denormalised so discovery can gate a private author's public row without
+    // a per-story users read.
+    authorIsPrivate,
     hashtags,
     mentions,
     media,
@@ -1832,22 +1911,34 @@ function stripVibeText(value, maxLen = 500) {
 
 async function isMutualBlockedOrRestricted(uidA, uidB) {
   if (!uidA || !uidB || uidA === uidB) return false;
-  const [b1, b2, r1, r2] = await db.getAll(
-    db.doc(`blocks/${uidA}_${uidB}`),
-    db.doc(`blocks/${uidB}_${uidA}`),
-    db.doc(`restricts/${uidA}_${uidB}`),
-    db.doc(`restricts/${uidB}_${uidA}`),
-  );
-  return b1.exists || b2.exists || r1.exists || r2.exists;
+  // Actor-field queries: legacy edges can carry an arbitrary document id
+  // (N842), and a missed edge would leak a Vibe to a blocked viewer.
+  const [b1, b2, r1, r2] = await Promise.all([
+    db.collection('blocks').where('blockerId', '==', uidA).where('blockedId', '==', uidB).limit(1).get(),
+    db.collection('blocks').where('blockerId', '==', uidB).where('blockedId', '==', uidA).limit(1).get(),
+    db.collection('restricts').where('restricterId', '==', uidA).where('restrictedId', '==', uidB).limit(1).get(),
+    db.collection('restricts').where('restricterId', '==', uidB).where('restrictedId', '==', uidA).limit(1).get(),
+  ]);
+  return !b1.empty || !b2.empty || !r1.empty || !r2.empty;
 }
 
 async function isMutualBlockedOnly(uidA, uidB) {
   if (!uidA || !uidB || uidA === uidB) return false;
-  const [b1, b2] = await db.getAll(
-    db.doc(`blocks/${uidA}_${uidB}`),
-    db.doc(`blocks/${uidB}_${uidA}`),
-  );
-  return b1.exists || b2.exists;
+  const [b1, b2] = await Promise.all([
+    db.collection('blocks').where('blockerId', '==', uidA).where('blockedId', '==', uidB).limit(1).get(),
+    db.collection('blocks').where('blockerId', '==', uidB).where('blockedId', '==', uidA).limit(1).get(),
+  ]);
+  return !b1.empty || !b2.empty;
+}
+
+async function hasFollowEdge(followerId, followingId) {
+  if (!followerId || !followingId) return false;
+  const snap = await db.collection('follows')
+    .where('followerId', '==', followerId)
+    .where('followingId', '==', followingId)
+    .limit(1)
+    .get();
+  return !snap.empty;
 }
 
 async function satisfiesVibeScope(ownerId, viewerId, scope, storyData = {}) {
@@ -1860,17 +1951,16 @@ async function satisfiesVibeScope(ownerId, viewerId, scope, storyData = {}) {
     return Array.isArray(storyData.selectedUserIds) && storyData.selectedUserIds.includes(viewerId);
   }
   if (s === 'followers') {
-    const f = await db.doc(`follows/${viewerId}_${ownerId}`).get();
-    return f.exists;
+    return hasFollowEdge(viewerId, ownerId);
   }
   if (s === 'connections') {
     const pairId = viewerId < ownerId ? `${viewerId}_${ownerId}` : `${ownerId}_${viewerId}`;
-    const [f1, f2, pairSnap] = await db.getAll(
-      db.doc(`follows/${viewerId}_${ownerId}`),
-      db.doc(`follows/${ownerId}_${viewerId}`),
-      db.doc(`friend_pairs/${pairId}`),
-    );
-    return (f1.exists && f2.exists) || pairSnap.exists;
+    const [f1, f2, pairSnap] = await Promise.all([
+      hasFollowEdge(viewerId, ownerId),
+      hasFollowEdge(ownerId, viewerId),
+      db.doc(`friend_pairs/${pairId}`).get(),
+    ]);
+    return (f1 && f2) || pairSnap.exists;
   }
   if (s === 'close_circle') {
     const cc = await db.doc(`users/${ownerId}/close_circle/${viewerId}`).get();
@@ -1901,6 +1991,14 @@ async function resolveVibeForViewer(storyId, viewerId) {
   if (!visible) {
     return { ok: false, reason: 'unauthorized', story, ref };
   }
+  // Legacy public Vibes written before private accounts forced follower-only
+  // audiences must not stay world-readable.
+  if ((story.visibility || 'public') === 'public' && story.userId !== viewerId) {
+    const ownerSnap = await db.collection('users').doc(story.userId).get().catch(() => null);
+    if (ownerSnap?.data()?.isPrivate === true && !(await hasFollowEdge(viewerId, story.userId))) {
+      return { ok: false, reason: 'unauthorized', story, ref };
+    }
+  }
   return { ok: true, story, ref };
 }
 
@@ -1926,16 +2024,21 @@ async function notifyVibeEventSafely({
   if (dedupKey) {
     const cleanKey = dedupKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 140);
     const dedupRef = db.collection('vibe_idempotency').doc(`notif_${cleanKey}`);
-    const dedupSnap = await dedupRef.get();
-    if (dedupSnap.exists) {
-      return { skipped: true, reason: 'duplicate' };
+    try {
+      // `create` is atomic: a read-then-set let two concurrent events both pass
+      // the check and deliver duplicate notifications.
+      await dedupRef.create({
+        recipientId,
+        type,
+        createdAt: FieldValue.serverTimestamp(),
+        expireAt: Timestamp.fromMillis(Date.now() + 24 * 3600000),
+      });
+    } catch (err) {
+      if (err?.code === 6 || String(err?.message || '').includes('ALREADY_EXISTS')) {
+        return { skipped: true, reason: 'duplicate' };
+      }
+      throw err;
     }
-    await dedupRef.set({
-      recipientId,
-      type,
-      createdAt: FieldValue.serverTimestamp(),
-      expireAt: Timestamp.fromMillis(Date.now() + 24 * 3600000),
-    });
   }
 
   const [userSnap, settingsSnap] = await Promise.all([
@@ -2187,6 +2290,11 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
   if (!(await satisfiesVibeScope(story.userId, uid, replyPolicy, story))) {
     throw new functions.https.HttpsError('permission-denied', 'Replies are restricted on this Vibe.');
   }
+  // A Vibe reply lands in a direct conversation, so the recipient's DM policy
+  // applies too. Admin SDK writes bypass the `conversations` rules.
+  if (!(await canSendDirectMessage(uid, story.userId))) {
+    throw new functions.https.HttpsError('permission-denied', 'This creator does not accept direct messages.');
+  }
 
   const senderSnap = await db.collection('users').doc(uid).get().catch(() => null);
   const senderData = senderSnap?.exists ? senderSnap.data() : {};
@@ -2413,13 +2521,18 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
   const ttlExpiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
   const deliveredConversations = [];
+  const shareDateKey = new Date().toISOString().slice(0, 10);
+  const shareEventRef = (suffix) => db.collection('vibe_share_events')
+    .doc(`${vibeId}_${uid}_${String(suffix).replace(/[^A-Za-z0-9_-]/g, '_')}_${shareDateKey}`);
 
+  let linkShareIsNew = false;
   if (mode === 'direct' || mode === 'group') {
     // Resolve direct recipients into direct conversation entries
     const directTargets = [];
     for (const recipientId of recipientIds) {
       if (await isMutualBlockedOrRestricted(uid, recipientId)) continue;
       if (story.userId !== recipientId && await isMutualBlockedOrRestricted(story.userId, recipientId)) continue;
+      if (!(await canSendDirectMessage(uid, recipientId))) continue;
       const recipientAllowed = visibility === 'public'
         ? true
         : await satisfiesVibeScope(story.userId, recipientId, visibility, story);
@@ -2447,6 +2560,7 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
         if (!otherId) continue;
         if (await isMutualBlockedOrRestricted(uid, otherId)) continue;
         if (story.userId !== otherId && await isMutualBlockedOrRestricted(story.userId, otherId)) continue;
+        if (!(await canSendDirectMessage(uid, otherId))) continue;
         const allowed = visibility === 'public'
           ? true
           : await satisfiesVibeScope(story.userId, otherId, visibility, story);
@@ -2468,8 +2582,19 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
       dedupTargets.set(target.conversationId, target);
     }
 
+    const allTargets = [...dedupTargets.values()];
+    const eventRefs = allTargets.map((target) => shareEventRef(target.conversationId));
+    const eventSnaps = eventRefs.length
+      ? await db.getAll(...eventRefs)
+      : [];
+    const freshTargets = allTargets.filter((_, idx) => !eventSnaps[idx]?.exists);
+    if (freshTargets.length === 0) {
+      return { success: true, alreadyShared: true, vibeId, mode, sharedCount: 0, conversationIds: [], deepLink };
+    }
+
     const batch = db.batch();
-    for (const target of dedupTargets.values()) {
+    for (let targetIdx = 0; targetIdx < freshTargets.length; targetIdx += 1) {
+      const target = freshTargets[targetIdx];
       const msgId = uuidv4();
       const convRef = db.collection('conversations').doc(target.conversationId);
       const shardPath = getConversationShardPath(target.conversationId, target.conv || { type: 'direct' });
@@ -2549,6 +2674,14 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
         updatedAt: nowTs,
       });
       deliveredConversations.push(target.conversationId);
+      batch.set(eventRefs[targetIdx], {
+        vibeId,
+        userId: uid,
+        conversationId: target.conversationId,
+        dateKey: shareDateKey,
+        createdAt: nowTs,
+        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      });
     }
 
     batch.update(db.collection('stories').doc(vibeId), {
@@ -2557,13 +2690,33 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
     });
     await batch.commit();
   } else {
-    await db.collection('stories').doc(vibeId).update({
-      'stats.shares': FieldValue.increment(1),
-      updatedAt: nowTs,
-    });
+    // A copied link is one logical share per viewer per day; repeated taps
+    // must not inflate the public share count.
+    const linkEventRef = shareEventRef('link');
+    const linkSnap = await linkEventRef.get();
+    if (!linkSnap.exists) {
+      const batch = db.batch();
+      batch.update(db.collection('stories').doc(vibeId), {
+        'stats.shares': FieldValue.increment(1),
+        updatedAt: nowTs,
+      });
+      batch.set(linkEventRef, {
+        vibeId,
+        userId: uid,
+        conversationId: null,
+        dateKey: shareDateKey,
+        createdAt: nowTs,
+        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      });
+      await batch.commit();
+      linkShareIsNew = true;
+    }
   }
 
-  const shareDelta = mode === 'link' ? 1 : deliveredConversations.length;
+  const shareDelta = mode === 'link' ? (linkShareIsNew ? 1 : 0) : deliveredConversations.length;
+  if (shareDelta === 0) {
+    return { success: true, alreadyShared: true, vibeId, mode, sharedCount: 0, conversationIds: [], deepLink };
+  }
   if (story.userId !== uid) {
     await notifyVibeEventSafely({
       recipientId: story.userId,
@@ -2818,7 +2971,8 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
     ...rawReplies.map((r) => r.userId || r.authorId).filter(Boolean),
   ])];
 
-  const blockedSet = new Set();
+  // Both block directions, resolved once (legacy ids included).
+  const blockedSet = await readMutualBlockIds(uid);
   const profileMap = new Map();
   // Hydrate every candidate, not the first 60. A truncated hydrate left the
   // remaining viewers/reactors unmasked (and unnamed), so a blocked user could
@@ -2827,21 +2981,9 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
   for (let i = 0; i < candidateIds.length; i += HYDRATE_CHUNK) {
     const chunk = candidateIds.slice(i, i + HYDRATE_CHUNK);
     const userRefs = chunk.map((cid) => db.collection('users').doc(cid));
-    const blockRefs = chunk.flatMap((cid) => [
-      db.doc(`blocks/${uid}_${cid}`),
-      db.doc(`blocks/${cid}_${uid}`),
-    ]);
-    const [userSnaps, blockSnaps] = await Promise.all([
-      db.getAll(...userRefs),
-      db.getAll(...blockRefs),
-    ]);
+    const userSnaps = await db.getAll(...userRefs);
     userSnaps.forEach((s) => {
       if (s.exists) profileMap.set(s.id, s.data());
-    });
-    chunk.forEach((cid, idx) => {
-      if (blockSnaps[idx * 2]?.exists || blockSnaps[idx * 2 + 1]?.exists) {
-        blockedSet.add(cid);
-      }
     });
   }
 
@@ -2853,6 +2995,21 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
     if (norm) reactionBreakdown[norm] = (reactionBreakdown[norm] || 0) + Math.max(0, Number(count) || 0);
   }
   const totalReactions = Number(stats.totalReactions ?? Object.values(reactionBreakdown).reduce((a, b) => a + b, 0)) || 0;
+  // `rawReplies` is capped at 100. Using its length as the reply total showed a
+  // fabricated 100 once a Vibe passed the page size.
+  let repliesTotal = Number(stats.replies);
+  if (!Number.isFinite(repliesTotal)) {
+    try {
+      const replyCountSnap = await db.collection('story_replies')
+        .where('storyId', '==', vibeId)
+        .where('toUserId', '==', uid)
+        .count()
+        .get();
+      repliesTotal = Number(replyCountSnap.data()?.count) || 0;
+    } catch (err) {
+      repliesTotal = null;
+    }
+  }
 
   return {
     success: true,
@@ -2865,7 +3022,11 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
       replays: Number(stats.replays) || 0,
       totalReactions,
       reactionBreakdown,
-      replies: Number.isFinite(Number(stats.replies)) ? Number(stats.replies) : rawReplies.length,
+      replies: repliesTotal,
+      viewerListTruncated: rawViewers.length >= 100,
+      reactorListTruncated: rawReactors.length >= 100,
+      giftListTruncated: rawGifts.length >= 100,
+      replyListTruncated: rawReplies.length >= 100,
       shares: Number(stats.shares) || 0,
       gifts: Number(stats.gifts) || 0,
       giftCoins: Number(stats.giftCoins) || 0,

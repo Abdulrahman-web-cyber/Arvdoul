@@ -23,6 +23,8 @@ const functions = require('firebase-functions');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
 const { writeAudit } = require('./admin');
+const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
+const { buildPostSearchTokens } = require('./searchTokens');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -40,6 +42,16 @@ const MODERATION_ACTIONS = {
 
 function httpError(code, message) {
   return new functions.https.HttpsError(code, message);
+}
+
+/** Blocked (both directions) + muted authors whose channel content must not surface. */
+async function resolveHiddenChannelAuthors(uid) {
+  if (!uid) return new Set();
+  const [blocked, muted] = await Promise.all([
+    readMutualBlockIds(uid),
+    readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
+  ]);
+  return new Set([...blocked, ...muted]);
 }
 
 
@@ -79,13 +91,35 @@ exports.createCommunity = functions.https.onCall(async (data, context) => {
   const name = cleanText(payload.name, 80);
   if (!name) throw httpError('invalid-argument', 'A community name is required.');
 
+  const requestedSettings = payload.settings && typeof payload.settings === 'object'
+    ? payload.settings
+    : {};
   const settings = {
-    defaultRole: 'member',
-    joinApproval: payload.joinApproval === true,
-    inviteOnly: payload.inviteOnly === true,
-    discoveryEnabled: payload.discoveryEnabled !== false,
+    defaultRole: ['member', 'contributor'].includes(requestedSettings.defaultRole)
+      ? requestedSettings.defaultRole
+      : 'member',
+    joinApproval: requestedSettings.joinApproval === true || payload.joinApproval === true,
+    inviteOnly: requestedSettings.inviteOnly === true || payload.inviteOnly === true,
+    discoveryEnabled: requestedSettings.discoveryEnabled !== false && payload.discoveryEnabled !== false,
   };
   const privacy = ['public', 'private', 'secret'].includes(payload.privacy) ? payload.privacy : 'public';
+  // The create wizard sends the moderation choices; ignoring them created every
+  // community with content approval / slow mode off regardless of the form.
+  const requestedModeration = payload.moderation && typeof payload.moderation === 'object'
+    ? payload.moderation
+    : {};
+  const moderation = {
+    slowMode: requestedModeration.slowMode === true,
+    slowModeDelay: requestedModeration.slowMode === true
+      ? Math.max(1, Math.min(Number(requestedModeration.slowModeDelay) || 10, 3600))
+      : 0,
+    contentApproval: requestedModeration.contentApproval === true,
+    bannedUsers: [],
+  };
+
+  const tags = Array.isArray(payload.tags)
+    ? [...new Set(payload.tags.map((tag) => cleanText(String(tag || '').replace(/^#+/, '').toLowerCase(), 30)).filter(Boolean))].slice(0, 10)
+    : [];
 
   const ref = db.collection('communities').doc();
   const community = {
@@ -96,6 +130,7 @@ exports.createCommunity = functions.https.onCall(async (data, context) => {
     avatar: cleanText(payload.avatar, 500),
     cover: cleanText(payload.cover, 500),
     privacy,
+    tags,
     members: {
       [uid]: { role: 'owner', joinedAt: FieldValue.serverTimestamp(), permissions: ['all'] },
     },
@@ -105,7 +140,7 @@ exports.createCommunity = functions.https.onCall(async (data, context) => {
     ],
     channels: [{ name: 'general', description: 'General chat', isDefault: true }],
     stats: { memberCount: 1, postCount: 0, eventCount: 0, activityScore: 100 },
-    moderation: { slowMode: false, slowModeDelay: 0, contentApproval: false, bannedUsers: [] },
+    moderation,
     settings,
     // The directory/recommendation queries filter on the TOP-LEVEL flag, so it
     // must be written here and kept in sync with settings.discoveryEnabled.
@@ -213,6 +248,36 @@ exports.deleteCommunity = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  join / leave / request / approve / reject
 // ----------------------------------------------------------------------
+async function notifyCommunityJoinRequest(community, communityId, requesterUid) {
+  const reviewers = [...new Set([
+    community.createdBy,
+    ...Object.entries(community.members || {})
+      .filter(([, member]) => ['owner', 'admin', 'moderator'].includes(member?.role))
+      .map(([id]) => id),
+  ])].filter((id) => id && id !== requesterUid).slice(0, 50);
+  if (reviewers.length === 0) return;
+
+  const requesterSnap = await db.doc(`users/${requesterUid}`).get().catch(() => null);
+  const requester = requesterSnap?.exists ? requesterSnap.data() || {} : {};
+  const requesterName = requester.displayName || requester.username || null;
+  const actionUrl = `/community/${communityId}?tab=moderation`;
+  await Promise.all(reviewers.map((reviewerId) => writeNotification(reviewerId, {
+    type: 'community_join_request',
+    title: 'New community join request',
+    message: requesterName
+      ? `${requesterName} requested to join "${community.name || 'your community'}".`
+      : `A user requested to join "${community.name || 'your community'}".`,
+    senderId: requesterUid,
+    senderName: requesterName || undefined,
+    actionUrl,
+    metadata: { communityId, requesterId: requesterUid, actionUrl },
+  }).catch((err) => logger.warn('community join request notification failed', {
+    communityId,
+    reviewerId,
+    error: err.message,
+  }))));
+}
+
 exports.joinCommunity = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'joinCommunity', 30, 60000);
@@ -236,25 +301,39 @@ exports.joinCommunity = functions.https.onCall(async (data, context) => {
     return { success: true, requiresApproval: true, alreadyPending: true };
   }
 
-  const patch = { updatedAt: FieldValue.serverTimestamp() };
   if (requiresApproval) {
-    patch[`pendingRequests.${uid}`] = { requestedAt: FieldValue.serverTimestamp(), status: 'pending' };
-  } else {
-    patch[`members.${uid}`] = { role: community.settings?.defaultRole || 'member', joinedAt: FieldValue.serverTimestamp(), permissions: [] };
-    patch['stats.memberCount'] = FieldValue.increment(1);
-    if (community.pendingRequests?.[uid]) {
-      patch[`pendingRequests.${uid}`] = FieldValue.delete();
+    const pendingSnap = await ref.collection('join_requests').doc(uid).get().catch(() => null);
+    if (pendingSnap?.exists) {
+      return { success: true, requiresApproval: true, alreadyPending: true };
     }
+    await ref.collection('join_requests').doc(uid).set({
+      userId: uid,
+      requestedAt: FieldValue.serverTimestamp(),
+      status: 'pending',
+    });
+    await notifyCommunityJoinRequest(community, communityId, uid);
+    return { success: true, requiresApproval: true };
+  }
+
+  const patch = {
+    [`members.${uid}`]: { role: community.settings?.defaultRole || 'member', joinedAt: FieldValue.serverTimestamp(), permissions: [] },
+    'stats.memberCount': FieldValue.increment(1),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  // Legacy documents stored the queue as a map on the community. Delete that
+  // entry on auto-join; the queue itself now lives in `join_requests/*`, which
+  // the rules expose only to community staff and the requester.
+  if (community.pendingRequests?.[uid]) {
+    patch[`pendingRequests.${uid}`] = FieldValue.delete();
   }
 
   await ref.update(patch);
-  if (!requiresApproval) {
-    await db.doc(`users/${uid}`).set(
-      { joinedCommunities: FieldValue.arrayUnion(communityId), updatedAt: FieldValue.serverTimestamp() },
-      { merge: true }
-    );
-  }
-  return { success: true, requiresApproval };
+  await ref.collection('join_requests').doc(uid).delete().catch(() => null);
+  await db.doc(`users/${uid}`).set(
+    { joinedCommunities: FieldValue.arrayUnion(communityId), updatedAt: FieldValue.serverTimestamp() },
+    { merge: true }
+  );
+  return { success: true, requiresApproval: false };
 });
 
 exports.requestToJoin = functions.https.onCall(async (data, context) => {
@@ -269,10 +348,15 @@ exports.requestToJoin = functions.https.onCall(async (data, context) => {
   if (community.members?.[uid]) throw httpError('failed-precondition', 'Already a member.');
   if (community.privacy !== 'private') throw httpError('failed-precondition', 'This community does not require approval.');
 
-  await ref.update({
-    [`pendingRequests.${uid}`]: { requestedAt: FieldValue.serverTimestamp(), status: 'pending' },
-    updatedAt: FieldValue.serverTimestamp(),
+  const pendingRef = ref.collection('join_requests').doc(uid);
+  const pendingSnap = await pendingRef.get().catch(() => null);
+  if (pendingSnap?.exists) return { success: true, alreadyPending: true };
+  await pendingRef.set({
+    userId: uid,
+    requestedAt: FieldValue.serverTimestamp(),
+    status: 'pending',
   });
+  await notifyCommunityJoinRequest(community, communityId, uid);
   return { success: true };
 });
 
@@ -316,23 +400,31 @@ exports.approveJoinRequest = functions.https.onCall(async (data, context) => {
   if (!requesterId) throw httpError('invalid-argument', 'requesterId is required.');
   const { ref, data: community } = await loadCommunity(communityId);
   assertRole(community, uid, ['owner', 'admin']);
-  if (!community.pendingRequests?.[requesterId]) throw httpError('not-found', 'No pending request from that user.');
+  if (community.moderation?.bannedUsers?.includes(requesterId)) {
+    throw httpError('permission-denied', 'That user is banned from this community.');
+  }
+  const pendingRef = ref.collection('join_requests').doc(requesterId);
+  const pendingSnap = await pendingRef.get().catch(() => null);
+  const legacyPending = Boolean(community.pendingRequests?.[requesterId]);
+  if (!pendingSnap?.exists && !legacyPending) throw httpError('not-found', 'No pending request from that user.');
   if (community.members?.[requesterId]) {
     // A concurrent approval or an auto-join already granted membership; do not
     // increment memberCount a second time.
-    await ref.update({
-      [`pendingRequests.${requesterId}`]: FieldValue.delete(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    await pendingRef.delete().catch(() => null);
+    if (legacyPending) {
+      await ref.update({ [`pendingRequests.${requesterId}`]: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+    }
     return { success: true, alreadyMember: true };
   }
 
-  await ref.update({
+  const patch = {
     [`members.${requesterId}`]: { role: community.settings?.defaultRole || 'member', joinedAt: FieldValue.serverTimestamp(), permissions: [] },
-    [`pendingRequests.${requesterId}`]: FieldValue.delete(),
     'stats.memberCount': FieldValue.increment(1),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+  if (legacyPending) patch[`pendingRequests.${requesterId}`] = FieldValue.delete();
+  await ref.update(patch);
+  await pendingRef.delete().catch(() => null);
   await db.doc(`users/${requesterId}`).set(
     { joinedCommunities: FieldValue.arrayUnion(communityId), updatedAt: FieldValue.serverTimestamp() },
     { merge: true }
@@ -349,10 +441,13 @@ exports.rejectJoinRequest = functions.https.onCall(async (data, context) => {
   const { ref, data: community } = await loadCommunity(communityId);
   assertRole(community, uid, ['owner', 'admin']);
 
-  await ref.update({
-    [`pendingRequests.${requesterId}`]: FieldValue.delete(),
-    updatedAt: FieldValue.serverTimestamp(),
-  });
+  await ref.collection('join_requests').doc(requesterId).delete().catch(() => null);
+  if (community.pendingRequests?.[requesterId]) {
+    await ref.update({
+      [`pendingRequests.${requesterId}`]: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
   return { success: true };
 });
 
@@ -486,6 +581,9 @@ exports.communityModerate = functions.https.onCall(async (data, context) => {
   }
 
   await ref.update(patch);
+  if (action === 'ban') {
+    await ref.collection('join_requests').doc(targetUserId).delete().catch(() => null);
+  }
   if (action === 'ban' && wasMemberOnBan) {
     await db.doc(`users/${targetUserId}`).set(
       { joinedCommunities: FieldValue.arrayRemove(communityId), updatedAt: FieldValue.serverTimestamp() },
@@ -525,7 +623,10 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
     throw httpError('permission-denied', 'You are banned from this community.');
   }
 
-  const content = cleanText(post?.content, 5000);
+  // Match the `posts` create rule bound (2200) — a callable bypasses rules,
+  // so a longer community post would be the one document class the feed's
+  // read-cost bound does not cover.
+  const content = cleanText(post?.content, 2200);
   if (!content && !(Array.isArray(post?.media) && post.media.length)) {
     throw httpError('invalid-argument', 'A post needs text or media.');
   }
@@ -591,9 +692,11 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
     id: postRef.id,
     authorId: uid,
     authorIsPrivate,
-    authorName: cleanText(post?.authorName || userData.displayName || userData.username, 120) || '',
-    authorUsername: cleanText(post?.authorUsername || userData.username, 60) || '',
-    authorPhoto: safeHttpUrl(post?.authorPhoto || userData.photoURL) || '',
+    // Author identity comes from the authenticated profile, never the request
+    // body: a member could otherwise post as "Admin" with any avatar.
+    authorName: cleanText(userData.displayName || userData.username, 120) || '',
+    authorUsername: cleanText(userData.username, 60) || '',
+    authorPhoto: safeHttpUrl(userData.photoURL) || '',
     communityId,
     content,
     contentJSON: post?.contentJSON && typeof post.contentJSON === 'object' ? post.contentJSON : null,
@@ -604,13 +707,14 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
     thumbnailUrl: safeHttpUrl(post?.thumbnailUrl) || cleanMedia[0]?.thumbnail || cleanMedia[0]?.coverUrl || cleanMedia[0]?.url || '',
     ...(postType === 'poll' && post?.poll && {
       poll: {
-        question: cleanText(post.poll.question || content, 500),
+        // Same bound as the `posts` create rule (a callable bypasses rules).
+        question: cleanText(post.poll.question || content, 300),
         options: Array.isArray(post.poll.options)
           ? post.poll.options.slice(0, 10).map((opt, idx) => {
               const rawText = typeof opt === 'string' ? opt : opt?.text;
               const rawId = typeof opt === 'object' && opt?.id ? opt.id : `opt_${idx}`;
               return {
-                id: cleanText(rawId, 40),
+                id: (cleanText(rawId, 40) || `opt_${idx}`).replace(/[^A-Za-z0-9_-]/g, '_'),
                 text: cleanText(rawText, 120),
                 votes: 0,
               };
@@ -626,9 +730,11 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
         text: cleanText(post?.question?.text || post?.question?.title || content, 500),
         title: cleanText(post?.question?.title || post?.question?.text || content, 300),
         details: cleanText(post?.question?.details || '', 2000),
-        bounty: Number(post?.question?.bounty) || 0,
-        closed: Boolean(post?.question?.closed),
-        acceptedAnswerId: post?.question?.acceptedAnswerId || null,
+        // A new question starts unanswered; bounty/closure/acceptance are
+        // written only by the Q&A callables after publish.
+        bounty: 0,
+        closed: false,
+        acceptedAnswerId: null,
         answers: [],
         totalAnswers: 0,
         bestAnswerId: null,
@@ -719,6 +825,15 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
     reactions: { like: 0, love: 0, laugh: 0, celebrate: 0, support: 0, insightful: 0 },
     hashtags: normalizedHashtags,
     mentions: Array.isArray(post?.mentions) ? post.mentions.slice(0, 30) : [],
+    // Community posts bypass the client composer, so the server must stamp the
+    // same discovery tokens the client create path writes; otherwise every
+    // community post is invisible to search.
+    searchTokens: buildPostSearchTokens({
+      content,
+      hashtags: normalizedHashtags,
+      authorName: cleanText(userData.displayName || userData.username, 120) || '',
+      authorUsername: cleanText(userData.username, 60) || '',
+    }),
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
     publishedAt: FieldValue.serverTimestamp(),
@@ -738,6 +853,127 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
   await postRef.set(newPost);
 
   return { success: true, post: { ...newPost, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } };
+});
+
+// ----------------------------------------------------------------------
+//  community post approval queue
+//
+//  `contentApproval` makes `createCommunityPost` write `status: 'pending'`.
+//  Without a reviewer path that status was terminal: the post never appeared in
+//  the feed, never counted, and the setting was a dead control. These callables
+//  are the reviewer surface.
+// ----------------------------------------------------------------------
+exports.getPendingCommunityPosts = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'getPendingCommunityPosts', 60, 60000);
+
+  const { communityId } = data || {};
+  const { data: community } = await loadCommunity(communityId);
+  assertRole(community, uid, ['owner', 'admin', 'moderator']);
+
+  const snap = await db.collection('posts')
+    .where('communityId', '==', communityId)
+    .where('visibility', '==', 'community')
+    .where('status', '==', 'pending')
+    .where('isDeleted', '==', false)
+    .orderBy('createdAt', 'asc')
+    .limit(50)
+    .get();
+
+  return {
+    success: true,
+    posts: snap.docs.map((d) => {
+      const row = d.data() || {};
+      return {
+        id: d.id,
+        ...row,
+        createdAt: row.createdAt?.toDate?.()?.toISOString?.() || null,
+      };
+    }),
+  };
+});
+
+exports.moderateCommunityPost = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'moderateCommunityPost', 60, 60000);
+
+  const { communityId, postId, action } = data || {};
+  if (!postId || typeof postId !== 'string') {
+    throw httpError('invalid-argument', 'postId is required.');
+  }
+  if (!['approve', 'reject', 'remove'].includes(action)) {
+    throw httpError('invalid-argument', 'action must be approve, reject or remove.');
+  }
+
+  const { data: community } = await loadCommunity(communityId);
+  assertRole(community, uid, ['owner', 'admin', 'moderator']);
+
+  const postRef = db.collection('posts').doc(postId);
+  const postSnap = await postRef.get();
+  if (!postSnap.exists) throw httpError('not-found', 'Post not found.');
+  const post = postSnap.data() || {};
+  if (post.communityId !== communityId) {
+    throw httpError('permission-denied', 'That post does not belong to this community.');
+  }
+  if (post.isDeleted === true && action !== 'remove') {
+    throw httpError('failed-precondition', 'Post has been deleted.');
+  }
+
+  const patch = {
+    moderatedBy: uid,
+    moderatedAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  if (action === 'approve') {
+    if (post.status === 'published') return { success: true, alreadyPublished: true };
+    if (post.status !== 'pending') {
+      throw httpError('failed-precondition', 'Only a pending post can be approved.');
+    }
+    // A scheduled post stays scheduled after approval; the single scheduled
+    // publisher flips it when due. Publishing it here would surface it early.
+    const scheduledMs = post.scheduledTime?.toMillis?.()
+      ?? (post.scheduledTime ? new Date(post.scheduledTime).getTime() : NaN);
+    const publishNow = !(Number.isFinite(scheduledMs) && scheduledMs > Date.now());
+    patch.status = publishNow ? 'published' : 'scheduled';
+    patch.moderationStatus = 'approved';
+    patch.publishedAt = publishNow ? FieldValue.serverTimestamp() : null;
+  } else if (action === 'reject') {
+    if (post.status !== 'pending') {
+      throw httpError('failed-precondition', 'Only a pending post can be rejected.');
+    }
+    patch.status = 'rejected';
+    patch.moderationStatus = 'rejected';
+  } else {
+    patch.status = 'deleted';
+    patch.isDeleted = true;
+    patch.deletedAt = FieldValue.serverTimestamp();
+    patch.deletedBy = uid;
+    patch.moderationStatus = 'removed';
+  }
+  await postRef.update(patch);
+
+  if (post.authorId && post.authorId !== uid) {
+    const actionLabel = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'removed';
+    await writeNotification(post.authorId, {
+      type: 'community_post_moderation',
+      title: `Community post ${actionLabel}`,
+      message: `Your post in "${cleanText(community.name, 80) || 'a community'}" was ${actionLabel}.`,
+      senderId: uid,
+      actionUrl: `/post/${postId}`,
+      metadata: { postId, communityId, action, actionUrl: `/post/${postId}` },
+    }).catch((err) => logger.warn('community post moderation notification failed', {
+      postId,
+      authorId: post.authorId,
+      error: err.message,
+    }));
+  }
+
+  await writeAudit(uid, `community_post_${action}`, postId, {
+    communityId,
+    authorId: post.authorId || null,
+  }, 'post');
+
+  return { success: true, status: patch.status };
 });
 
 // ----------------------------------------------------------------------
@@ -934,6 +1170,7 @@ exports.getChannelMessages = functions.https.onCall(async (data, context) => {
   }
 
   const snap = await q.get();
+  const hiddenAuthors = await resolveHiddenChannelAuthors(uid);
   const messages = snap.docs
     .filter((d) => d.data().isDeleted !== true)
     .map((d) => ({
@@ -941,6 +1178,7 @@ exports.getChannelMessages = functions.https.onCall(async (data, context) => {
       ...d.data(),
       createdAt: d.data().createdAt?.toDate?.()?.toISOString?.() || null,
     }))
+    .filter((message) => !message.senderId || !hiddenAuthors.has(message.senderId))
     .reverse();
 
   return { success: true, messages, hasMore: snap.size === pageLimit };
@@ -994,7 +1232,7 @@ exports.sendChannelMessage = functions.https.onCall(async (data, context) => {
     communityId,
     channelId,
     senderId: uid,
-    senderName: u.displayName || u.username || 'Member',
+    senderName: u.displayName || u.username || null,
     senderPhoto: u.photoURL || null,
     senderRole: role,
     type: ['text', 'image', 'event_share', 'announcement'].includes(type) ? type : 'text',
@@ -1082,7 +1320,19 @@ exports.moderateChannelMessage = functions.https.onCall(async (data, context) =>
     if (!isStaff && msg.senderId !== uid) {
       throw httpError('permission-denied', 'Only staff or the message author can delete this message.');
     }
-    await msgRef.update({ isDeleted: true, deletedBy: uid, deletedAt: FieldValue.serverTimestamp() });
+    if (msg.isDeleted !== true) {
+      await msgRef.update({ isDeleted: true, deletedBy: uid, deletedAt: FieldValue.serverTimestamp() });
+      // Keep the channel's message count a net count; a delete is a real
+      // removal from the channel, not just a hidden row.
+      await ref.collection('channels').doc(channelId).update({
+        messageCount: FieldValue.increment(-1),
+        updatedAt: FieldValue.serverTimestamp(),
+      }).catch((err) => logger.warn('channel message count decrement failed', {
+        communityId,
+        channelId,
+        error: err.message,
+      }));
+    }
   } else {
     if (!isStaff) {
       throw httpError('permission-denied', 'Only community leaders and moderators can pin messages.');

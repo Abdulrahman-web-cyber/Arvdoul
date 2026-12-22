@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse } from '@babel/parser';
 
 const ROOT = path.resolve(process.cwd(), 'src');
 
@@ -16,6 +17,25 @@ function walk(dir, out = []) {
   return out;
 }
 
+function parseModule(src) {
+  return parse(src, {
+    sourceType: 'module',
+    plugins: ['jsx', 'importAttributes', 'classProperties', 'optionalChaining', 'nullishCoalescingOperator', 'topLevelAwait'],
+  });
+}
+
+function eachNode(node, visit) {
+  if (!node || typeof node !== 'object') return;
+  visit(node);
+  for (const key of Object.keys(node)) {
+    if (key === 'loc' || key === 'start' || key === 'end'
+      || key === 'leadingComments' || key === 'trailingComments' || key === 'innerComments') continue;
+    const value = node[key];
+    if (Array.isArray(value)) value.forEach((child) => eachNode(child, visit));
+    else if (value && typeof value.type === 'string') eachNode(value, visit);
+  }
+}
+
 describe('no swallowed errors', () => {
   const files = walk(ROOT);
 
@@ -30,13 +50,32 @@ describe('no swallowed errors', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('no empty catch block remains in src', () => {
+  test('no catch clause has an empty body in src', () => {
     const offenders = [];
     for (const file of files) {
       const src = fs.readFileSync(file, 'utf8');
-      if (/catch\s*\(\s*[A-Za-z_$][\w$]*\s*\)\s*\{\s*\}/.test(src)) {
-        offenders.push(path.relative(process.cwd(), file));
-      }
+      const ast = parseModule(src);
+      eachNode(ast.program, (node) => {
+        if (node.type !== 'CatchClause') return;
+        const statements = node.body?.body;
+        if (!Array.isArray(statements) || statements.length === 0) {
+          offenders.push(`${path.relative(process.cwd(), file)}:${src.slice(0, node.start).split('\n').length}`);
+        }
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test('every ignored failure is recorded through the helper', () => {
+    const offenders = [];
+    for (const file of files) {
+      if (file.endsWith(`${path.sep}logIgnored.js`) || file.endsWith(`${path.sep}Logger.js`)) continue;
+      const src = fs.readFileSync(file, 'utf8');
+      if (!/\blogIgnored\s*\(/.test(src)) continue;
+      const ast = parseModule(src);
+      const imported = ast.program.body.some((node) => node.type === 'ImportDeclaration'
+        && node.specifiers.some((specifier) => specifier.local?.name === 'logIgnored'));
+      if (!imported) offenders.push(path.relative(process.cwd(), file));
     }
     expect(offenders).toEqual([]);
   });

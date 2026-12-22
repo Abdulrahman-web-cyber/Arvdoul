@@ -27,6 +27,10 @@ const DOC = path.join(root, 'ARVDOUL_STATUS.md');
 // Paths the document explicitly records as REMOVED / NOT IMPLEMENTED. These are
 // expected to be absent; anything else the document names must exist.
 const DOCUMENTED_REMOVED = new Set([
+  // Deleted fake load benchmarks (N899): they measured the event loop.
+  'feed-load.js',
+  'concurrency-stress.js',
+  'offline-sync-benchmark.js',
   // Phase 11–20 fabricated services
   'recommendationEngine.js',
   'spacesOrchestrator.js',

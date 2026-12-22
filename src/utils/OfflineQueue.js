@@ -85,7 +85,7 @@ class OfflineQueue {
         this._statusListeners.forEach((fn) => {
           try {
             fn(summary);
-          } catch {
+          } catch (error) { logIgnored('src/utils/OfflineQueue.js:88')(error);
             // ignore listener errors
           }
         });

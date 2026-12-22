@@ -18,6 +18,7 @@ const AdminModerationQueueScreen = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [reports, setReports] = useState([]);
+  const [queueWarning, setQueueWarning] = useState('');
   const [denied, setDenied] = useState(false);
   const [filter, setFilter] = useState('pending');
   const [selectedReport, setSelectedReport] = useState(null);
@@ -35,6 +36,11 @@ const AdminModerationQueueScreen = () => {
         }
         const res = await callFunction(FUNCTIONS.ADMIN_LIST_MODERATION_REPORTS, { limit: 100 });
         setReports(Array.isArray(res?.reports) ? res.reports : []);
+        setQueueWarning(
+          res?.partial
+            ? `Some report queues could not be read (${(res.failedTypes || []).join(', ')}). This list is incomplete.`
+            : ''
+        );
       } catch {
         toast.error('Could not load moderation queue.');
       } finally {
@@ -169,6 +175,11 @@ const AdminModerationQueueScreen = () => {
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {queueWarning && (
+          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+            {queueWarning}
+          </div>
+        )}
         <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit">
           {['pending', 'reviewing', 'resolved', 'all'].map((status) => (
             <button

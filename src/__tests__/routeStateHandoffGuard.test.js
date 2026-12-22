@@ -32,6 +32,8 @@ function consumedKeys(source) {
   const keys = new Set();
   for (const m of source.matchAll(/state\?\.([A-Za-z_$][\w$]*)/g)) keys.add(m[1]);
   for (const m of source.matchAll(/location\.state\.([A-Za-z_$][\w$]*)/g)) keys.add(m[1]);
+  // Screens normalise route state into a `routeIntent` helper before reading it.
+  for (const m of source.matchAll(/routeIntent\??\.([A-Za-z_$][\w$]*)/g)) keys.add(m[1]);
   return keys;
 }
 

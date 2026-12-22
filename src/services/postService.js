@@ -24,12 +24,12 @@ class PostService {
     return await this.fs.createPost(postData);
   }
 
-  async getPost(postId) {
+  async getPost(postId, options = {}) {
     // firestoreService returns a `{ success, post }` envelope; the service
     // contract is the post itself (or a thrown error). Callers read
     // `post.stats`/`post.views` directly, so returning the envelope silently
     // made every metric read undefined.
-    const res = await this.fs.getPost(postId);
+    const res = await this.fs.getPost(postId, options);
     if (!res?.success || !res.post) {
       const err = new Error(res?.error || 'Post not found');
       err.code = res?.code || 'not-found';
@@ -83,7 +83,7 @@ export const getPostService = () => {
 export const postService = {
   ensureInitialized: () => getPostService().ensureInitialized(),
   createPost: (data) => getPostService().createPost(data),
-  getPost: (id) => getPostService().getPost(id),
+  getPost: (id, opts) => getPostService().getPost(id, opts),
   deletePost: (id, userId) => getPostService().deletePost(id, userId),
   likePost: (id, userId) => getPostService().likePost(id, userId),
   unlikePost: (id, userId) => getPostService().unlikePost(id, userId),

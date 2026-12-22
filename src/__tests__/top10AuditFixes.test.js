@@ -241,8 +241,8 @@ describe('Top-10 Upgrade 4: Fast Search & Unblocked Filtered Pagination', () => 
 
     const hookSrc = read('src/hooks/useSearch.js');
     expect(hookSrc).toMatch(/180\s*\)/);
-    expect(hookSrc).toMatch(/readWarmSearch\(effectiveViewer,\s*warmScope\)/);
-    expect(hookSrc).toMatch(/writeWarmSearch\(effectiveViewer,\s*warmScope/);
+    expect(hookSrc).toMatch(/readWarmSearch\(warmScopeKey,\s*warmScope\)/);
+    expect(hookSrc).toMatch(/writeWarmSearch\(warmScopeKey,\s*warmScope/);
 
     const resultsSrc = read('src/components/search/SearchResults.jsx');
     expect(resultsSrc).toMatch(/Load more results/);

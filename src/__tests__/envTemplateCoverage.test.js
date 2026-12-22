@@ -48,7 +48,7 @@ function readUsedVars() {
     /import\.meta\.env\??\.(VITE_[A-Z0-9_]+)/g,
     /import\.meta\.env\s*\[\s*['"](VITE_[A-Z0-9_]+)['"]\s*\]/g,
     /\benv\s*\[\s*['"](VITE_[A-Z0-9_]+)['"]\s*\]/g,
-    /\b(?:pick|getEnv|readEnv|envValue)\(\s*['"](VITE_[A-Z0-9_]+)['"]/g,
+    /\b(?:pick|getEnv|readEnv|readClientEnv|envValue)\(\s*['"](VITE_[A-Z0-9_]+)['"]/g,
   ];
   for (const file of walk(SRC)) {
     const src = fs.readFileSync(file, 'utf8');

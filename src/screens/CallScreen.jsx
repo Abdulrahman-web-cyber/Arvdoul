@@ -96,7 +96,7 @@ export default function CallScreen() {
       ringDeadlineTimerRef.current = null;
     }
     if (audioCtxRef.current) {
-      try { audioCtxRef.current.close(); } catch { /* noop */ }
+      try { audioCtxRef.current.close(); } catch (error) { logIgnored('src/screens/CallScreen.jsx:99')(error); /* noop */ }
       audioCtxRef.current = null;
     }
   }, []);
@@ -125,7 +125,7 @@ export default function CallScreen() {
       };
       pulse();
       ringTimerRef.current = setInterval(pulse, 2600);
-    } catch {
+    } catch (error) { logIgnored('src/screens/CallScreen.jsx:128')(error);
       /* Autoplay policy may suppress ringtone prior to gesture */
     }
   }, []);
@@ -359,7 +359,7 @@ export default function CallScreen() {
               const label = rttMs < 150 ? 'Good' : rttMs < 350 ? 'Fair' : 'Weak';
               setQuality({ label, rttMs });
             }
-          } catch { /* ignore telemetry poll errors */ }
+          } catch (error) { logIgnored('src/screens/CallScreen.jsx:362')(error); /* ignore telemetry poll errors */ }
         }, 4000);
 
         pc.onicecandidate = (e) => {
@@ -390,7 +390,7 @@ export default function CallScreen() {
           for (const candidate of queued) {
             const rtcCandidate = toRtcIce(candidate);
             if (!rtcCandidate) continue;
-            try { await pc.addIceCandidate(rtcCandidate); } catch { /* stale/duplicate candidate */ }
+            try { await pc.addIceCandidate(rtcCandidate); } catch (error) { logIgnored('src/screens/CallScreen.jsx:393')(error); /* stale/duplicate candidate */ }
           }
         };
         iceUnsubRef.current = await svc.subscribeToIce(callId, user.uid, async (candidate) => {
@@ -402,7 +402,7 @@ export default function CallScreen() {
           }
           const rtcCandidate = toRtcIce(candidate);
           if (!rtcCandidate) return;
-          try { await pc.addIceCandidate(rtcCandidate); } catch { /* stale/duplicate candidate */ }
+          try { await pc.addIceCandidate(rtcCandidate); } catch (error) { logIgnored('src/screens/CallScreen.jsx:405')(error); /* stale/duplicate candidate */ }
         });
 
         unsubRef.current = await svc.subscribe(callId, async (data) => {
@@ -567,7 +567,7 @@ export default function CallScreen() {
         if (localRef.current && localStreamRef.current) localRef.current.srcObject = localStreamRef.current;
       };
       setScreenSharing(true);
-    } catch {
+    } catch (error) { logIgnored('src/screens/CallScreen.jsx:570')(error);
       /* user cancelled screen picker */
     }
   };

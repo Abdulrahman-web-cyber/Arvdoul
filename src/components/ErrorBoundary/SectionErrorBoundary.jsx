@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import { Component } from "react";
 import { 
@@ -70,7 +71,7 @@ export class SectionErrorBoundary extends Component {
           }
         });
       }
-    } catch {
+    } catch (error) { logIgnored('src/components/ErrorBoundary/SectionErrorBoundary.jsx:73')(error);
       // Ignore storage errors
     }
 

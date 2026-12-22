@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import jsQR from 'jsqr';
 import { buildMatrix } from '../utils/qrCodeGenerator.js';
 import { getFeedService } from '../services/feedService.js';
@@ -70,6 +73,28 @@ describe('QR Code encoder/decoder end-to-end verification', () => {
     const decoded = decodeMatrixWithJsQr(matrix, size, { occludeCenterFraction: 0.17 });
     expect(decoded).not.toBeNull();
     expect(decoded.data).toBe(url);
+  });
+});
+
+describe('ProfileQRScannerModal camera lifecycle (N1028)', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const src = fs.readFileSync(path.join(root, 'src/components/profile/ProfileQRScannerModal.jsx'), 'utf8');
+
+  test('a late getUserMedia result cannot start a stream after close or restart', () => {
+    expect(src).toContain('const requestId = cameraRequestRef.current;');
+    expect(src).toContain('if (requestId !== cameraRequestRef.current) {');
+    expect(src).toContain('stream.getTracks().forEach((track) => track.stop());');
+  });
+
+  test('an in-flight detector frame cannot reschedule the scan loop after teardown', () => {
+    expect(src).toContain('const generation = ++scanGenerationRef.current;');
+    expect(src).toContain('if (generation !== scanGenerationRef.current) return;');
+    expect(src).toContain('if (generation === scanGenerationRef.current) {');
+  });
+
+  test('the post-scan navigation timer is cleared on unmount', () => {
+    expect(src).toContain('closeTimerRef.current = setTimeout');
+    expect(src).toContain('clearTimeout(closeTimerRef.current)');
   });
 });
 

@@ -23,6 +23,14 @@ jest.unstable_mockModule('../utils/CountersManager.js', () => ({
   CountersManager: class {},
 }));
 
+jest.unstable_mockModule('../services/socialGraphService.js', () => ({
+  getSocialGraphService: () => ({
+    getHiddenAuthorIds: async () => new Set(),
+    getEdgeSet: async () => new Map(),
+  }),
+  socialGraphService: {},
+}));
+
 const { getFirestoreService } = await import('../services/firestoreService.js');
 
 function installFakeFirestore(svc) {

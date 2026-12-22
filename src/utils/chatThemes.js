@@ -1,4 +1,5 @@
 // src/utils/chatThemes.js
+import { logIgnored } from './logIgnored.js';
 import { brandHexRgba, brandRgba, tokens } from '../design-system/tokens';
 import { logger } from './Logger.js';
 
@@ -263,7 +264,7 @@ export function setConversationThemeId(uid, conversationId, themeId, options = {
     if (uid && uid !== 'anon') {
       void persistThemeConfigToCloud(uid, conversationId, { themeId: valid, customWallpaper: nextWallpaper });
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/chatThemes.js:266')(error);
     // Ignore storage quota issues
   }
   return valid;
@@ -280,7 +281,7 @@ export function setConversationCustomWallpaper(uid, conversationId, wallpaperInp
     if (uid && uid !== 'anon') {
       void persistThemeConfigToCloud(uid, conversationId, { themeId, customWallpaper: sanitized });
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/chatThemes.js:283')(error);
     // Ignore quota issues
   }
   return sanitized;
@@ -305,7 +306,7 @@ export function updateConversationWallpaperOptions(uid, conversationId, patch = 
     if (uid && uid !== 'anon') {
       void persistThemeConfigToCloud(uid, conversationId, { themeId, customWallpaper: next });
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/chatThemes.js:308')(error);
     // Ignore quota issues
   }
   return next;
@@ -321,7 +322,7 @@ export function clearConversationCustomWallpaper(uid, conversationId) {
     if (uid && uid !== 'anon') {
       void persistThemeConfigToCloud(uid, conversationId, { themeId, customWallpaper: null });
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/chatThemes.js:324')(error);
     // Ignore storage issues
   }
   return current?.storagePath || null;
@@ -343,7 +344,7 @@ export function purgeChatPrefsForOwner(uid) {
         removed += 1;
       }
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/chatThemes.js:346')(error);
     // Ignore storage access failure
   }
   return removed;

@@ -5,6 +5,7 @@
 // Routes: /sparks/:videoId and /video/:videoId.
 
 import { logger as __log } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -364,7 +365,7 @@ export default function VideoDetailScreen() {
       setMuted(false);
       if (el) {
         el.muted = false;
-        if (el.paused) el.play().then(() => setIsPlaying(true)).catch(() => {});
+        if (el.paused) el.play().then(() => setIsPlaying(true)).catch(logIgnored('VideoDetail:play'));
       }
       return;
     }

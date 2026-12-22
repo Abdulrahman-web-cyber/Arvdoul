@@ -53,6 +53,14 @@ const SERVER_ONLY_TYPES = [
   'gift_received',
   'subscription_renewal',
   'royalty_promotion',
+  'event_invite',
+  'event_rsvp',
+  'event_update',
+  'poll_ending',
+  'vibe_milestone',
+  'community_announcement',
+  'community_activity',
+  'channel_mention',
 ];
 
 function walk(dir) {
@@ -121,5 +129,11 @@ describe('client notification types are allowlisted (no fabricated system/financ
     expect(notifications).toMatch(/CLIENT_SOCIAL_NOTIFICATION_TYPES\.has\(type\)/);
     expect(notifications).toMatch(/CLIENT_SELF_NOTIFICATION_TYPES\.has\(type\)/);
     expect(notifications).toMatch(/cannot be sent by a client/);
+  });
+
+  test('a message notification must reference a message the sender wrote', () => {
+    expect(notifications).toContain("messageSnap.data()?.senderId !== senderId");
+    expect(notifications).toContain("messageId.includes('/')");
+    expect(notifications).toContain('The message does not belong to the sender.');
   });
 });

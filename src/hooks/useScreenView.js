@@ -11,6 +11,7 @@
  * code directly in screens).
  */
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 
@@ -42,7 +43,7 @@ export function useScreenView() {
       if (typeof performance !== 'undefined' && performance.mark) {
         performance.mark(`screen_view_${name}_start`);
       }
-    } catch { /* noop */ }
+    } catch (error) { logIgnored('src/hooks/useScreenView.js:45')(error); /* noop */ }
 
     Promise.all([
       import('../services/metricsService.js'),
@@ -60,14 +61,14 @@ export function useScreenView() {
         try {
           rumService.endRouteTiming(screenNameFromPath(location.pathname));
           rumService.startRouteTiming(name);
-        } catch { /* noop */ }
+        } catch (error) { logIgnored('src/hooks/useScreenView.js:63')(error); /* noop */ }
 
         try {
           if (typeof performance !== 'undefined' && performance.mark) {
             performance.mark(`screen_view_${name}_end`);
             performance.measure(`screen_view_${name}`, `screen_view_${name}_start`, `screen_view_${name}_end`);
           }
-        } catch { /* noop */ }
+        } catch (error) { logIgnored('src/hooks/useScreenView.js:70')(error); /* noop */ }
       })
       .catch(() => { /* analytics must never break navigation */ });
 
@@ -78,7 +79,7 @@ export function useScreenView() {
         Promise.all([import('../services/rumService.js')]).then(([rumMod]) => {
           rumMod.rumService.endRouteTiming(name);
         });
-      } catch { /* noop */ }
+      } catch (error) { logIgnored('src/hooks/useScreenView.js:81')(error); /* noop */ }
     };
   }, [location.pathname]);
 

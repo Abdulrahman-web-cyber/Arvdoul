@@ -1,5 +1,6 @@
 // src/components/messaging/MessageBubble.jsx
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -387,7 +388,7 @@ const MessageBubble = React.memo(
       } else {
         if (audioError) {
           setAudioError(false);
-          try { el.load(); } catch { /* noop */ }
+          try { el.load(); } catch (error) { logIgnored('src/components/messaging/MessageBubble.jsx:390')(error); /* noop */ }
         }
         el.playbackRate = playbackRate;
         el
@@ -1512,7 +1513,7 @@ const MessageBubble = React.memo(
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               {profile?.photoURL ? (
-                                <img
+                                <LazyImage
                                   src={profile.photoURL}
                                   alt=""
                                   referrerPolicy="no-referrer"

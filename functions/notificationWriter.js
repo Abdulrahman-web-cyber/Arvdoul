@@ -26,15 +26,37 @@ const MAX_AGGREGATED_ACTORS = 3;
 const MAX_ACTOR_COUNT = 999;
 
 /** The object a social notification is about; aggregation is per (type, target). */
-function aggregateTarget(metadata = {}) {
-  return metadata.postId || metadata.videoId || metadata.storyId || metadata.vibeId
+function aggregateTarget(metadata = {}, type = '') {
+  const target = metadata.postId || metadata.videoId || metadata.storyId || metadata.vibeId
     || metadata.commentId || metadata.liveStreamId || metadata.communityId
     || metadata.targetId || null;
+  // A follow has no content target, but a popular account must not get one
+  // inbox row per follower. Use one stable bucket for the account's follows.
+  if (!target && type === 'follow') return 'followers';
+  return target;
 }
 
 // Preference-controlled notification categories. A type outside this map is a
 // transactional notice (security alert, payout, verification) and must never be
 // silenced by a preference.
+// Transactional notices that must not be silenced by quiet hours. Every other
+// type (including social likes/follows/live-start) honours DND; a missing
+// category entry is not proof that a notice is transactional.
+const DND_EXEMPT_TYPES = new Set([
+  'security_alert',
+  'payment_received',
+  'withdrawal_approved',
+  'withdrawal_rejected',
+  'payout_approved',
+  'payout_rejected',
+  'verification',
+  'verification_approved',
+  'verification_rejected',
+  'purchase',
+  'tip',
+  'tip_received',
+]);
+
 const CATEGORY_PREF_MAP = {
   message: 'directMessages',
   message_request: 'directMessages',
@@ -44,6 +66,13 @@ const CATEGORY_PREF_MAP = {
   group_join_request: 'groupMessages',
   mention: 'mentions',
   channel_mention: 'mentions',
+  // "Mentions & replies" is the toggle users see; replies and Q&A answers are
+  // replies, so they must honour it instead of bypassing every category.
+  comment: 'mentions',
+  post_comment: 'mentions',
+  reply: 'mentions',
+  answer: 'mentions',
+  answer_accepted: 'mentions',
   community_announcement: 'communityAnnouncements',
   community_activity: 'communityActivity',
   incoming_call: 'callNotifications',
@@ -51,6 +80,9 @@ const CATEGORY_PREF_MAP = {
   voice_call: 'callNotifications',
   video_call: 'callNotifications',
   gift_received: 'giftNotifications',
+  gift: 'giftNotifications',
+  tip: 'giftNotifications',
+  tip_received: 'giftNotifications',
   creator_request: 'creatorRequests',
   royal_announcement: 'royalAnnouncements',
   event_update: 'eventNotifications',
@@ -109,9 +141,10 @@ async function shouldDeliver(recipientId, type, channel = 'inApp') {
   if (!prefs) return { deliver: true };
   if (channel === 'push' && prefs.push === false) return { deliver: false, reason: 'push_disabled' };
   if (channel === 'inApp' && prefs.inApp === false) return { deliver: false, reason: 'in_app_disabled' };
-  if (!prefKey) return { deliver: true }; // transactional notice — never gated
-  if (prefs[prefKey] === false) return { deliver: false, reason: `category_${prefKey}_disabled` };
-  if (prefs.doNotDisturb?.enabled && isDNDActive(prefs.doNotDisturb)) {
+  if (prefKey && prefs[prefKey] === false) {
+    return { deliver: false, reason: `category_${prefKey}_disabled` };
+  }
+  if (!DND_EXEMPT_TYPES.has(type) && prefs.doNotDisturb?.enabled && isDNDActive(prefs.doNotDisturb)) {
     return { deliver: false, reason: 'DND active' };
   }
   return { deliver: true };
@@ -127,11 +160,11 @@ async function shouldDeliver(recipientId, type, channel = 'inApp') {
 async function isBlockedPair(db, senderId, recipientId) {
   if (!senderId || senderId === recipientId) return false;
   try {
-    const [outgoing, incoming] = await db.getAll(
-      db.collection('blocks').doc(`${senderId}_${recipientId}`),
-      db.collection('blocks').doc(`${recipientId}_${senderId}`)
-    );
-    return Boolean(outgoing?.exists || incoming?.exists);
+    const [outgoing, incoming] = await Promise.all([
+      db.collection('blocks').where('blockerId', '==', senderId).where('blockedId', '==', recipientId).limit(1).get(),
+      db.collection('blocks').where('blockerId', '==', recipientId).where('blockedId', '==', senderId).limit(1).get(),
+    ]);
+    return !outgoing.empty || !incoming.empty;
   } catch (err) {
     // A block must cut the notification channel. If the graph cannot be read,
     // fail closed rather than deliver a blocked party's notice.
@@ -141,6 +174,31 @@ async function isBlockedPair(db, senderId, recipientId) {
       error: err.message,
     });
     return true;
+  }
+}
+
+/**
+ * A mute is a viewer preference: the muter must not receive the muted party's
+ * social notifications (or an unread badge for a row the inbox then hides).
+ * Transactional notices are exempt, matching DND.
+ */
+async function isMutedPair(db, recipientId, senderId) {
+  if (!recipientId || !senderId || recipientId === senderId) return false;
+  try {
+    const snap = await db.collection('mutes')
+      .where('muterId', '==', recipientId)
+      .where('mutedId', '==', senderId)
+      .limit(1)
+      .get();
+    return !snap.empty;
+  } catch (err) {
+    // A preference read failure must not drop notifications.
+    log('WARNING', 'Notification mute check failed; delivering', {
+      recipientId,
+      senderId,
+      error: err.message,
+    });
+    return false;
   }
 }
 
@@ -171,6 +229,7 @@ function normalizeActionUrl(value) {
 async function writeNotification(recipientId, notificationDoc = {}) {
   if (!recipientId) throw new Error('writeNotification requires a recipientId');
   const db = admin.firestore();
+  const type = notificationDoc.type || 'system';
   if (await isBlockedPair(db, notificationDoc.senderId, recipientId)) {
     log('INFO', 'Notification suppressed by block', {
       senderId: notificationDoc.senderId,
@@ -179,11 +238,18 @@ async function writeNotification(recipientId, notificationDoc = {}) {
     });
     return null;
   }
-  const gate = await shouldDeliver(recipientId, notificationDoc.type || 'system');
+  if (!DND_EXEMPT_TYPES.has(type) && await isMutedPair(db, recipientId, notificationDoc.senderId)) {
+    log('INFO', 'Notification suppressed by mute', {
+      senderId: notificationDoc.senderId,
+      recipientId,
+      type,
+    });
+    return null;
+  }
+  const gate = await shouldDeliver(recipientId, type);
   if (!gate.deliver) return null;
   const FieldValue = admin.firestore.FieldValue;
-  const type = notificationDoc.type || 'system';
-  const target = aggregateTarget(notificationDoc.metadata);
+  const target = aggregateTarget(notificationDoc.metadata, type);
   // Aggregatable social activity gets a deterministic id so a repeat on the same
   // target is an update of one row, never a second document. An explicit id
   // (a caller that needs idempotency for a specific event) always wins.
@@ -234,14 +300,25 @@ async function writeNotification(recipientId, notificationDoc = {}) {
       const patch = {
         actors: nextActors,
         actorCount: alreadyCounted ? actorCount : actorCount + 1,
+        senderId: actor?.id || data.senderId || null,
+        senderName: actor?.name || data.senderName || null,
+        senderAvatar: actor?.avatar || data.senderAvatar || null,
         lastActorId: actor?.id || data.lastActorId || null,
         lastActorName: actor?.name || data.lastActorName || null,
         lastActorAvatar: actor?.avatar || data.lastActorAvatar || null,
+        // Follow rows aggregate under one bucket; keep the tap pointing at the
+        // newest actor instead of the first follower who created the row.
+        actionUrl: normalizeActionUrl(notificationDoc.actionUrl)
+          || normalizeActionUrl(notificationDoc.metadata?.actionUrl)
+          || data.actionUrl
+          || null,
+        metadata: notificationDoc.metadata || data.metadata || {},
         updatedAt: FieldValue.serverTimestamp(),
       };
       // New activity on an already-read row re-raises it; the badge must move
       // with the row or the inbox shows unread activity with a zero badge.
-      if (data.read === true) {
+      // A replay from an actor already in the row is not new activity.
+      if (data.read === true && !alreadyCounted) {
         patch.read = false;
         patch.clicked = false;
         patch.readAt = FieldValue.delete();
@@ -257,8 +334,10 @@ async function writeNotification(recipientId, notificationDoc = {}) {
       recipientId,
       userId: recipientId,
       type,
-      title: notificationDoc.title || 'Notification',
-      message: notificationDoc.message || '',
+      // A client callable can supply these; bound them in the canonical writer
+      // so no producer can write a multi-kilobyte inbox row.
+      title: String(notificationDoc.title || 'Notification').slice(0, 200),
+      message: String(notificationDoc.message || '').slice(0, 2000),
       read: false,
       clicked: false,
       senderId: notificationDoc.senderId || null,
@@ -322,6 +401,8 @@ module.exports = {
   NOTIFICATION_SHARDS,
   shouldDeliver,
   isBlockedPair,
+  isMutedPair,
   isDNDActive,
+  DND_EXEMPT_TYPES,
   CATEGORY_PREF_MAP,
 };

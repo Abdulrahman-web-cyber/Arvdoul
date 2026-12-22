@@ -25,6 +25,7 @@
  *
  * @component
  */
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense, lazy,
@@ -594,7 +595,7 @@ export default function ProfileMyScreen() {
     setViewMode(mode);
     try {
       localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
-    } catch {
+    } catch (error) { logIgnored('src/screens/Profile/ProfileMyScreen.jsx:597')(error);
       /* view-mode persistence is a preference, not state */
     }
   }, []);
@@ -1039,7 +1040,7 @@ export default function ProfileMyScreen() {
           friend: Array.isArray(fReqs?.requests) ? fReqs.requests.length : 0,
           follow: Array.isArray(flReqs?.requests) ? flReqs.requests.length : 0,
         });
-      } catch {
+      } catch (error) { logIgnored('src/screens/Profile/ProfileMyScreen.jsx:1042')(error);
         /* ignore count failure */
       }
     };

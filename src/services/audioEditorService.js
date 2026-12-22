@@ -1026,7 +1026,7 @@ export function purgeAudioProjectsForOwner(ownerUid) {
         if (parsed?.ownerUid === ownerUid) {
           toRemove.push(key);
         }
-      } catch {
+      } catch (error) { logIgnored('src/services/audioEditorService.js:1029')(error);
         /* ignore corrupt entry */
       }
     }

@@ -865,7 +865,7 @@ describe('Unbounded queries bounded', () => {
 
   test('collections items + blocks reads are bounded', () => {
     const cols = fs.readFileSync(path.join(root, 'src/services/collectionsService.js'), 'utf8');
-    expect(cols).toContain('limit(200)');
+    expect(cols).toContain('limit(pageSize)');
     // The block/mute reads moved onto the graph spine, which bounds every edge
     // list; the feed must delegate rather than query `blocks`/`mutes` itself,
     // and it must honour a MUTE as well as a block (muting was a dead control).
@@ -895,7 +895,7 @@ describe('Unbounded queries bounded', () => {
     // rendered to the viewer. It now uses the both-direction reader.
     const svc = fs.readFileSync(path.join(root, 'src/services/userService.js'), 'utf8');
     expect(svc).toContain('async getBlockedUserIds(userId)');
-    expect(svc).toContain("graph.listEdges(userId, 'blocked_by'");
+    expect(svc).toContain('getBlockedPairIds(userId)');
     const drawer = fs.readFileSync(path.join(root, 'src/screens/CommentsDrawer.jsx'), 'utf8');
     expect(drawer).toContain('getHiddenAuthorIds(currentUser.uid)');
     expect(drawer).not.toContain('getBlockedUsers(currentUser.uid)');
@@ -1022,7 +1022,7 @@ describe('Unbounded queries bounded', () => {
     // Every exposed board must map to a field the service orders by.
     expect(cfg).toContain("FOLLOWERS: { id: 'followers'");
     expect(cfg).toContain("POSTS: { id: 'posts'");
-    expect(cfg).toContain("const orderField = category === 'posts' ? 'postsCount' : 'membersCount';");
+    expect(cfg).toContain("const orderField = category === 'posts' ? 'stats.postCount' : 'stats.memberCount';");
     const screen = fs.readFileSync(path.join(root, 'src/screens/Rankings/RankingsScreen.jsx'), 'utf8');
     expect(screen).not.toContain('TimeRangeSelector');
   });
@@ -1881,9 +1881,9 @@ describe('Admin economy - real data, server-side settlement', () => {
 
   test('the Stripe settlement path exists exactly once', () => {
     const settlement = fs.readFileSync(path.join(root, 'functions/withdrawalSettlement.js'), 'utf8');
-    expect(settlement).toContain('stripe.payouts.create');
+    expect(settlement).toContain('stripe.transfers.create');
     const monetization = fs.readFileSync(path.join(root, 'functions/monetization.js'), 'utf8');
-    expect(monetization).not.toContain('stripe.payouts.create');
+    expect(monetization).not.toContain('stripe.transfers.create');
     expect(monetization).toContain("require('./withdrawalSettlement')");
   });
 
@@ -2334,7 +2334,8 @@ describe('Rewarded ads - real inventory only, no invented sponsor or reward', ()
     expect(s).toContain("collection('ads').doc(adId).get()");
     expect(s).toContain("ad.active !== true");
     expect(s).toContain('watchDurationSeconds must be >= 5');
-    expect(s).toContain('Math.min(seconds, 120)');
+    expect(s).toContain('const verifiedWatchSeconds = Math.min(seconds, maxWatchSeconds);');
+    expect(s).toContain('watchDurationSeconds: verifiedWatchSeconds');
     expect(s).toContain("rewardType: 'none'");
     expect(s).toContain('xpAwarded: 0');
     expect(s).not.toContain("awardXpSafe(uid, 'ad_reward_claimed'");
@@ -3554,7 +3555,7 @@ describe('A count the ledger did not confirm is unknown, never 0 (N156)', () => 
     expect(fn).not.toContain('views: 1, reach: 1, engagement: 0, coins: 0');
     expect(fn).not.toContain('engagement: todayStats.engagement || 0');
     expect(fn).not.toContain('coins: todayStats.coins || 0');
-    expect(fn).toContain('dailyStats: { [today]: { views: 1, reach: 1 } }');
+    expect(fn).toContain('dailyStats: { [today]: { views: 1, reach: isNewReach ? 1 : 0 } }');
   });
 });
 

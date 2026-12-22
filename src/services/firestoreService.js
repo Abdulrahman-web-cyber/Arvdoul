@@ -14,6 +14,7 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { extractHashtags as parseHashtags, extractMentions as parseMentions } from '../utils/entityParser.js';
 import { buildPostSearchTokens } from '../utils/searchTokens.js';
 import { logIgnored } from '../utils/logIgnored.js';
+import { isPostExpired, filterExpiredPosts } from '../utils/postLifecycle.js';
 import {
   resolveMediaUrls,
   extractSupabaseStoragePath,
@@ -233,7 +234,7 @@ class EnterpriseFirestoreService {
             new Promise((res) => setTimeout(res, 1000))
           ]);
           currentUser = auth.currentUser;
-        } catch {
+        } catch (error) { logIgnored('src/services/firestoreService.js:236')(error);
           /* authStateReady raced the timeout; fall back to currentUser */
         }
       }
@@ -265,12 +266,27 @@ class EnterpriseFirestoreService {
       // users/{uid}.isPrivate, so it cannot be spoofed; a read failure defaults
       // to public and a genuinely-private author is then rejected (fail closed).
       let authorIsPrivate = false;
+      let authorProfile = null;
       try {
         const authorSnap = await getDoc(doc(this.firestore, 'users', postData.authorId));
-        if (authorSnap.exists()) authorIsPrivate = authorSnap.data()?.isPrivate === true;
+        if (authorSnap.exists()) {
+          authorProfile = authorSnap.data() || {};
+          authorIsPrivate = authorProfile.isPrivate === true;
+        }
       } catch (privacyErr) {
         logger.warn('Author privacy lookup failed; defaulting post to public', { error: privacyErr?.message });
       }
+      // The author identity is derived from the signed-in account's profile,
+      // never from the composer payload. A client-supplied `authorName` let a
+      // malicious writer publish under someone else's name.
+      const authorDisplayName = pickDisplayName(
+        [authorProfile?.displayName, authorProfile?.name, currentUser.displayName],
+        { fallback: `user ${String(currentUser.uid).slice(0, 6)}` }
+      );
+      const authorHandle = deriveHandle(
+        authorProfile?.username || authorProfile?.handle || postData.authorUsername
+      ) || '';
+      const authorPhoto = authorProfile?.photoURL || currentUser.photoURL || postData.authorPhoto;
 
       const scheduledTime = postData.scheduledTime && !isNaN(new Date(postData.scheduledTime).getTime())
         ? new Date(postData.scheduledTime)
@@ -406,28 +422,34 @@ class EnterpriseFirestoreService {
         videoUrl: isSafeRemoteUrl(postData.videoUrl) ? postData.videoUrl : (isSafeRemoteUrl(postData.video?.url) ? postData.video.url : (videoItem?.url || '')),
         thumbnailUrl: isSafeRemoteUrl(postData.thumbnailUrl) ? postData.thumbnailUrl : (firstMedia?.thumbnail || firstMedia?.coverUrl || firstMedia?.url || ''),
         authorId: postData.authorId,
-        authorName: pickDisplayName([postData.authorName, currentUser.displayName]),
-        authorUsername: deriveHandle(postData.authorUsername) || '',
+        authorName: authorDisplayName,
+        authorUsername: authorHandle,
         authorIsPrivate,
-        authorPhoto: getSafeAvatarUrl(postData.authorPhoto, pickDisplayName([postData.authorName, currentUser.displayName]), postData.authorId),
+        authorPhoto: getSafeAvatarUrl(authorPhoto, authorDisplayName, postData.authorId),
         ...(postData.type === 'poll' && {
           poll: {
-            question: String(postData.poll?.question || postData.content || '').slice(0, 500),
+            question: String(postData.poll?.question || postData.content || '').slice(0, 300),
             options: Array.isArray(postData.poll?.options)
               ? postData.poll.options
                   .map((opt, idx) => {
                     if (typeof opt === 'string') {
-                      const text = opt.trim();
+                      const text = opt.trim().slice(0, 120);
                       return text ? { id: `opt_${idx}`, text, votes: 0 } : null;
                     }
                     if (opt && typeof opt === 'object') {
-                      const text = String(opt.text || opt.label || '').trim();
+                      const text = String(opt.text || opt.label || '').trim().slice(0, 120);
                       if (!text) return null;
+                      const optionId = String(opt.id || `opt_${idx}`)
+                        .replace(/[^A-Za-z0-9_-]/g, '_')
+                        .slice(0, 40) || `opt_${idx}`;
                       return {
                         ...opt,
-                        id: opt.id || `opt_${idx}`,
+                        id: optionId,
                         text,
-                        votes: Number(opt.votes) || 0,
+                        // The create rule pins poll results to zero; the vote
+                        // callable is the only writer after publish.
+                        votes: 0,
+                        percentage: 0,
                       };
                     }
                     return null;
@@ -456,8 +478,8 @@ class EnterpriseFirestoreService {
           title: postData.title,
           content: postData.content,
           description: postData.description,
-          authorName: pickDisplayName([postData.authorName, currentUser.displayName]),
-          authorUsername: deriveHandle(postData.authorUsername) || '',
+          authorName: authorDisplayName,
+          authorUsername: authorHandle,
           hashtags: mergedHashtags,
           tags: postData.tags || [],
           location: postData.location || null,
@@ -486,7 +508,10 @@ class EnterpriseFirestoreService {
         expiresAt: expiresAt || null,
         stats: {
           likes: 0, comments: 0, shares: 0, saves: 0, views: 0, gifts: 0, giftValue: 0,
-          reactions: Object.fromEntries(CONFIG.ALLOWED_REACTIONS.map(r => [r, 0])),
+          // Reactions start with no keys. The create rule forbids a seeded
+          // map; the first reaction inserts its key through the bounded update
+          // path, so a zero-filled map is rejected as fabricated engagement.
+          reactions: {},
           pollVotes: 0,
         },
         gifts: [],
@@ -630,11 +655,152 @@ class EnterpriseFirestoreService {
     return posts;
   }
 
+  /**
+   * A cached post bypasses Firestore rules. Re-apply the author/visibility
+   * decision before serving it, or an unfollow/privacy change leaves a
+   * followers-only post readable from the cache.
+   */
+  async _resolveAuthorRelationships(viewerId, posts) {
+    const edges = new Map();
+    if (!viewerId || !Array.isArray(posts) || posts.length === 0) return edges;
+    const authorIds = [...new Set(posts.map((p) => p?.authorId || p?.userId).filter((id) => id && id !== viewerId))];
+    if (authorIds.length === 0) return edges;
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const graph = getSocialGraphService();
+    await Promise.all(authorIds.map(async (authorId) => {
+      try {
+        edges.set(authorId, await graph.getRelationship(viewerId, authorId));
+      } catch {
+        // Fail closed for that author; _canViewerReadPost will deny.
+        edges.set(authorId, null);
+      }
+    }));
+    return edges;
+  }
+
+  async _canViewerReadPost(post, viewerId, relationship = null) {
+    if (!post) return true;
+    // Expiry is applied before the owner/anonymous short-circuits: the server
+    // post-access gate denies an expired post to its author too, so a client
+    // read must not keep serving it from a cache or a direct point read.
+    if (isPostExpired(post)) return false;
+    if (!viewerId) return true;
+    const authorId = post.authorId || post.userId;
+    if (!authorId || authorId === viewerId) return true;
+    if (post.isDeleted) return false;
+    if (post.status && post.status !== 'published') return false;
+    const visibility = post.visibility || 'public';
+    if (visibility === 'private' || visibility === 'only_me') return false;
+    // A private author's content is readable only by an approved follower, on
+    // every visibility branch. The community branch used to skip this check and
+    // could serve a cached private-author post from a public community.
+    let edge = relationship;
+    if (post.authorIsPrivate !== false) {
+      try {
+        edge = edge || await (async () => {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          return getSocialGraphService().getRelationship(viewerId, authorId);
+        })();
+      } catch {
+        return false;
+      }
+      if (!edge?.isFollowing) return false;
+    }
+    if (visibility === 'community') {
+      if (!post.communityId) return false;
+      const { doc, getDoc } = this.firestoreMethods;
+      const communitySnap = await getDoc(doc(this.firestore, 'communities', post.communityId)).catch(() => null);
+      if (!communitySnap?.exists?.()) return false;
+      const community = communitySnap.data() || {};
+      if ((community.privacy || 'public') === 'public') return true;
+      return Boolean(community.members && community.members[viewerId]);
+    }
+    // Match the rules: a public post is readable without a follow only when
+    // the author is explicitly public. A legacy document missing the flag is
+    // not proof of a public author (the backfill stamps it), so resolve the
+    // edge instead of failing open.
+    if (visibility === 'public' && post.authorIsPrivate === false) return true;
+    try {
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const resolvedEdge = edge || await getSocialGraphService().getRelationship(viewerId, authorId);
+      if (visibility === 'public') return Boolean(resolvedEdge?.isFollowing);
+      const edge = resolvedEdge;
+      if (visibility === 'followers') return Boolean(edge?.isFollowing);
+      if (visibility === 'friends' || visibility === 'connections') {
+        return Boolean(edge?.isMutualFriend || (edge?.isFollowing && edge?.isFollower));
+      }
+      if (visibility === 'selected') {
+        return Array.isArray(post.selectedUserIds) && post.selectedUserIds.includes(viewerId);
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A saved/liked list is a snapshot the viewer wrote, not a grant of access.
+   * Re-resolve the live post for every row so a post the author later made
+   * private, followers-only, deleted or moderated disappears from the list.
+   *
+   * Point reads, not a `documentId in` list: a list query is denied wholesale
+   * if any saved row is now private (rules are not filters), which would hide
+   * every other saved post. Each point read is independently authorized and a
+   * denied/deleted row is dropped. Bounded by the page size.
+   */
+  async _revalidateViewerListPosts(posts, viewerId) {
+    await this.ensureInitialized();
+    const list = Array.isArray(posts) ? posts.filter((p) => p && p.id) : [];
+    if (!list.length) return [];
+    const { doc, getDoc } = this.firestoreMethods;
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const graph = getSocialGraphService();
+    const hidden = viewerId ? await graph.getHiddenAuthorIds(viewerId) : new Set();
+    // One batched edge read for the whole page instead of one relationship
+    // query set per row.
+    const authorIds = viewerId
+      ? [...new Set(list.map((post) => post.authorId || post.userId).filter((id) => id && id !== viewerId))]
+      : [];
+    const edges = viewerId && authorIds.length
+      ? await graph.getEdgeSet(viewerId, authorIds)
+      : new Map();
+    const checked = await Promise.all(list.map(async (post) => {
+      const snap = await getDoc(doc(this.firestore, 'posts', post.id)).catch(() => null);
+      if (!snap?.exists?.()) return null;
+      const live = snap.data() || {};
+      if (live.isDeleted === true) return null;
+      const merged = { ...post, ...live, id: post.id };
+      if (viewerId && merged.authorId && merged.authorId !== viewerId && hidden.has(merged.authorId)) {
+        return null;
+      }
+      if (!(await this._canViewerReadPost(merged, viewerId, edges.get(merged.authorId || merged.userId)))) return null;
+      return merged;
+    }));
+    return checked.filter(Boolean);
+  }
+
   async getPost(postId, options = {}) {
     await this.ensureInitialized();
+    // A direct post read is a content surface too: a blocked/muted author's
+    // post must not be returned just because the caller knows its id (or it is
+    // still in the viewer-agnostic cache). Resolve the hidden set once.
+    const viewerId = options.viewerId || this.auth?.currentUser?.uid || null;
+    const hiddenAuthors = viewerId
+      ? await (async () => {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          return getSocialGraphService().getHiddenAuthorIds(viewerId);
+        })()
+      : null;
+    const isHiddenForViewer = (post) => {
+      const authorId = post?.authorId || post?.userId;
+      return Boolean(hiddenAuthors && authorId && authorId !== viewerId && hiddenAuthors.has(authorId));
+    };
     if (options.cacheFirst !== false) {
       const cached = this.cache.get(postId);
       if (cached) {
+        if (isHiddenForViewer(cached) || !(await this._canViewerReadPost(cached, viewerId))) {
+          return { success: false, error: 'Post not found', code: 'not-found' };
+        }
         countersManager.hydrateFromCache({
           items: [cached],
           collection: 'posts',
@@ -650,6 +816,9 @@ class EnterpriseFirestoreService {
       const postSnap = await getDoc(postRef);
       if (!postSnap.exists()) return { success: false, error: 'Post not found', code: 'not-found' };
       const postData = { id: postSnap.id, ...postSnap.data() };
+      if (isHiddenForViewer(postData) || !(await this._canViewerReadPost(postData, viewerId))) {
+        return { success: false, error: 'Post not found', code: 'not-found' };
+      }
       // `comments` is sharded-incremented (docPath `posts/{id}`) by
       // commentService/firestoreService; omitting it here left the post-detail
       // view rendering the seeded `0` while the feed showed the real count.
@@ -671,15 +840,29 @@ class EnterpriseFirestoreService {
       // hasMore/nextCursor, so a cached first page looked like the entire feed
       // and pagination silently died.
       if (cached) {
-        if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+        let cachedPosts = filterExpiredPosts(Array.isArray(cached.posts) ? cached.posts : []);
+        const viewerId = options.viewerId || null;
+        if (viewerId && cachedPosts.length > 0) {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(viewerId);
+          // One relationship read per distinct author, not one per cached post.
+          const edges = await this._resolveAuthorRelationships(viewerId, cachedPosts);
+          const readable = await Promise.all(cachedPosts.map(async (post) => {
+            const authorId = post.authorId || post.userId;
+            return (!hiddenAuthors.has(authorId) || authorId === viewerId)
+              && await this._canViewerReadPost(post, viewerId, edges.get(authorId) || null);
+          }));
+          cachedPosts = cachedPosts.filter((_, index) => readable[index]);
+        }
+        if (cachedPosts.length > 0) {
           countersManager.hydrateFromCache({
-            items: cached.posts,
+            items: cachedPosts,
             collection: 'posts',
             fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
             scope: 'stats',
           });
         }
-        return { ...cached, cached: true };
+        return { ...cached, posts: cachedPosts, cached: true };
       }
     }
     try {
@@ -733,7 +916,14 @@ class EnterpriseFirestoreService {
       
       const q = query(postsRef, ...conditions, limit(effectiveLimit));
       const snap = await getDocs(q);
-      const posts = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      let posts = filterExpiredPosts(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+      if (viewerId) {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(viewerId);
+        if (hiddenAuthors.size > 0) {
+          posts = posts.filter((post) => !hiddenAuthors.has(post.authorId || post.userId));
+        }
+      }
       // Batched shard overlay (one `getAll` per field-chunk) — `comments` is
       // sharded-incremented too, so it must be in the field set (see getPost).
       await countersManager.applyAll({
@@ -761,15 +951,28 @@ class EnterpriseFirestoreService {
     if (options.cacheFirst !== false && !options.forceRefresh) {
       const cached = this.cache.get(cacheKey);
       if (cached) {
-        if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+        let cachedPosts = filterExpiredPosts(Array.isArray(cached.posts) ? cached.posts : []);
+        const taggedViewerId = options.viewerId || null;
+        if (taggedViewerId && cachedPosts.length > 0) {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(taggedViewerId);
+          const edges = await this._resolveAuthorRelationships(taggedViewerId, cachedPosts);
+          const readable = await Promise.all(cachedPosts.map(async (post) => {
+            const authorId = post.authorId || post.userId;
+            return (!hiddenAuthors.has(authorId) || authorId === taggedViewerId)
+              && await this._canViewerReadPost(post, taggedViewerId, edges.get(authorId) || null);
+          }));
+          cachedPosts = cachedPosts.filter((_, index) => readable[index]);
+        }
+        if (cachedPosts.length > 0) {
           countersManager.hydrateFromCache({
-            items: cached.posts,
+            items: cachedPosts,
             collection: 'posts',
             fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
             scope: 'stats',
           });
         }
-        return cached;
+        return { ...cached, posts: cachedPosts };
       }
     }
 
@@ -787,12 +990,15 @@ class EnterpriseFirestoreService {
         limit(effectiveLimit)
       );
       const snap = await getDocs(q);
-      let posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      let posts = filterExpiredPosts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       if (options.viewerId) {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(options.viewerId);
         if (hiddenAuthors.size > 0) {
-          posts = posts.filter((p) => !p?.authorId || !hiddenAuthors.has(p.authorId));
+          posts = posts.filter((p) => {
+            const authorId = p?.authorId || p?.userId;
+            return !authorId || !hiddenAuthors.has(authorId);
+          });
         }
       }
       await countersManager.applyAll({
@@ -1065,18 +1271,24 @@ class EnterpriseFirestoreService {
     } catch (error) { throw enhanceError(error, 'Failed to delete post'); }
   }
 
-  async restorePost(postId, userId) {
+  async restorePost(postId, _userId) {
     await this.ensureInitialized();
     try {
-      const { doc, updateDoc, serverTimestamp } = this.firestoreMethods;
+      const { doc, getDoc, updateDoc, serverTimestamp } = this.firestoreMethods;
       const postRef = doc(this.firestore, 'posts', postId);
+      // Restoring a scheduled post must not publish it early: the scheduled
+      // publisher is the only writer allowed to flip a due post to published.
+      const snap = await getDoc(postRef);
+      const scheduled = snap.exists() ? snap.data()?.scheduledTime : null;
+      const scheduledMs = scheduled?.toMillis?.() ?? (scheduled ? new Date(scheduled).getTime() : NaN);
+      const status = Number.isFinite(scheduledMs) && scheduledMs > Date.now() ? 'scheduled' : 'published';
       await updateDoc(postRef, {
         isDeleted: false, deletedAt: null, updatedAt: serverTimestamp(),
-        status: 'published', deletedBy: userId
+        status, deletedBy: null
       });
       this.cache.delete(postId);
       this.invalidateCachePattern(`user_posts_*`);
-      return { success: true };
+      return { success: true, status };
     } catch (error) { throw enhanceError(error, 'Failed to restore post'); }
   }
 
@@ -1240,7 +1452,7 @@ class EnterpriseFirestoreService {
 
   async getSavedPosts(userId, options = {}) {
     await this.ensureInitialized();
-    const { collection, doc, getDocs, query, where, documentId, limit } = this.firestoreMethods;
+    const { collection, doc } = this.firestoreMethods;
     const result = await this._readViewerListPages({
       collectionRef: collection(this.firestore, 'users', userId, 'saved_posts'),
       orderField: 'savedAt',
@@ -1260,44 +1472,9 @@ class EnterpriseFirestoreService {
       options,
     });
 
-    const missing = (result.posts || []).filter((post) => post._needsHydration);
-    if (missing.length > 0) {
-      const byId = new Map();
-      const ids = Array.from(new Set(missing.map((post) => post.id)));
-      for (let i = 0; i < ids.length; i += 30) {
-        const chunk = ids.slice(i, i + 30);
-        const snap = await getDocs(query(
-          collection(this.firestore, 'posts'),
-          where(documentId(), 'in', chunk),
-          limit(chunk.length)
-        )).catch(logIgnored('src/services/firestoreService.js:1132'));
-        snap?.forEach((postDoc) => byId.set(postDoc.id, postDoc.data()));
-      }
-      result.posts = result.posts
-        .map((post) => {
-          if (!post._needsHydration) return post;
-          const live = byId.get(post.id);
-          if (!live || live.isDeleted === true) return null;
-          const { _needsHydration, ...rest } = post;
-          return {
-            ...live,
-            ...rest,
-            id: post.id,
-            content: live.content,
-            type: live.type,
-            media: live.media,
-            authorId: live.authorId,
-            authorName: live.authorName,
-            authorPhoto: live.authorPhoto,
-            authorHandle: live.authorHandle || live.authorUsername || '',
-            authorUsername: live.authorUsername || live.authorHandle || '',
-            hashtags: Array.isArray(live.hashtags) ? live.hashtags : [],
-            caption: live.caption || '',
-          };
-        })
-        .filter(Boolean);
-    }
-    if (Array.isArray(result.posts) && result.posts.length > 0) {
+    const savedViewerId = options.viewerId || userId;
+    result.posts = await this._revalidateViewerListPosts(result.posts, savedViewerId);
+    if (result.posts.length > 0) {
       await countersManager.applyAll({
         items: result.posts,
         collection: 'posts',
@@ -1540,7 +1717,7 @@ class EnterpriseFirestoreService {
     if (!uid) {
       try {
         uid = this.auth?.currentUser?.uid || localStorage.getItem('arvdoul_uid') || localStorage.getItem('uid') || null;
-      } catch { /* ignore */ }
+      } catch (error) { logIgnored('src/services/firestoreService.js:1543')(error); /* ignore */ }
     }
     let warmPatched = false;
     try {
@@ -1591,7 +1768,7 @@ class EnterpriseFirestoreService {
         warmPatched = true;
       }
       window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail: { ...detail, _warmPatched: warmPatched } }));
-    } catch { /* ignore */ }
+    } catch (error) { logIgnored('src/services/firestoreService.js:1594')(error); /* ignore */ }
   }
 
   _hasLocalSharedPost(postId, userId) {
@@ -1609,7 +1786,7 @@ class EnterpriseFirestoreService {
           }
         }
       }
-    } catch { /* ignore */ }
+    } catch (error) { logIgnored('src/services/firestoreService.js:1612')(error); /* ignore */ }
     return false;
   }
 
@@ -1626,7 +1803,7 @@ class EnterpriseFirestoreService {
         const items = Array.from(set).slice(-300);
         localStorage.setItem(`arvdoul_shared_posts_${userId}`, JSON.stringify(items));
       }
-    } catch { /* ignore */ }
+    } catch (error) { logIgnored('src/services/firestoreService.js:1629')(error); /* ignore */ }
   }
 
   hasUserSharedPost(postId, userId) {
@@ -1713,7 +1890,9 @@ class EnterpriseFirestoreService {
       },
       options,
     });
-    if (Array.isArray(result.posts) && result.posts.length > 0) {
+    const likedViewerId = options.viewerId || userId;
+    result.posts = await this._revalidateViewerListPosts(result.posts, likedViewerId);
+    if (result.posts.length > 0) {
       await countersManager.applyAll({
         items: result.posts,
         collection: 'posts',
@@ -1845,6 +2024,13 @@ class EnterpriseFirestoreService {
         throw new Error('The original post no longer exists.');
       }
       const original = originalSnap.data();
+      if (original.authorId && original.authorId !== uid) {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const hidden = await getSocialGraphService().getHiddenAuthorIds(uid);
+        if (hidden.has(original.authorId)) {
+          throw new Error('You cannot repost content from a hidden account.');
+        }
+      }
 
       const repostId = `repost_${uid}_${postId}`;
       const repostRef = doc(this.firestore, 'posts', repostId);
@@ -1859,9 +2045,18 @@ class EnterpriseFirestoreService {
 
       // A repost copies the original's content, so reposting a private account's
       // post would publish that content to the reposter's (public) followers —
-      // the exact leak the post read gate prevents. Refuse it.
-      if (original.authorIsPrivate === true && original.authorId !== uid) {
+      // the exact leak the post read gate prevents. A legacy document without
+      // the flag is not provably public, so fail closed.
+      if (original.authorIsPrivate !== false && original.authorId !== uid) {
         throw new Error('You cannot repost content from a private account.');
+      }
+      if (original.status && original.status !== 'published') {
+        throw new Error('Only published posts can be reposted.');
+      }
+      // A repost publishes a copy under the reposter's audience. A
+      // followers/friends/community/only-me post must never be widened by it.
+      if ((original.visibility || 'public') !== 'public') {
+        throw new Error('Only public posts can be reposted.');
       }
       if (
         original.distributionSettings?.allowReposts === false ||
@@ -1892,7 +2087,10 @@ class EnterpriseFirestoreService {
         isDeleted: false,
         stats: {
           likes: 0, comments: 0, shares: 0, saves: 0, views: 0, gifts: 0, giftValue: 0,
-          reactions: Object.fromEntries(CONFIG.ALLOWED_REACTIONS.map(r => [r, 0])),
+          // Reactions start with no keys. The create rule forbids a seeded
+          // map; the first reaction inserts its key through the bounded update
+          // path, so a zero-filled map is rejected as fabricated engagement.
+          reactions: {},
           pollVotes: 0,
         },
         gifts: [],
@@ -2244,17 +2442,15 @@ class EnterpriseFirestoreService {
   // The composer used to publish `question` as a bare string; normalise the
   // shape so QuestionCard's `question.text`/`answers` reads resolve.
   _normaliseQuestion(raw, fallbackText) {
-    if (raw && typeof raw === 'object') {
-      return {
-        text: raw.text || raw.question || fallbackText || '',
-        bounty: Number(raw.bounty) || 0,
-        closed: raw.closed === true,
-        acceptedAnswerId: raw.acceptedAnswerId ?? null,
-        answers: Array.isArray(raw.answers) ? raw.answers : [],
-      };
-    }
+    // A new question starts unanswered. Bounty, closure and accepted answers
+    // are written by the answer/bounty callables after the post exists; seeding
+    // them from the composer payload rendered fabricated answers and a fake
+    // accepted answer on every viewer's card.
+    const text = raw && typeof raw === 'object'
+      ? (raw.text || raw.question || fallbackText || '')
+      : ((typeof raw === 'string' && raw) || fallbackText || '');
     return {
-      text: (typeof raw === 'string' && raw) || fallbackText || '',
+      text: String(text).slice(0, 500),
       bounty: 0,
       closed: false,
       acceptedAnswerId: null,

@@ -61,8 +61,8 @@ describe('functions/notifications.js block filter', () => {
     // blocked user could still push in-app notifications + push messages.
     const start = notifications.indexOf('exports.sendNotification');
     const body = notifications.slice(start, notifications.indexOf('exports.markNotificationRead'));
-    expect(body).toContain("db.collection('blocks').doc(`${senderId}_${recipientId}`).get()");
-    expect(body).toContain("db.collection('blocks').doc(`${recipientId}_${senderId}`).get()");
-    expect(body).toContain('if (outgoingBlock.exists || incomingBlock.exists)');
+    expect(body).toContain("db.collection('blocks').where('blockerId', '==', senderId).where('blockedId', '==', recipientId).limit(1).get()");
+    expect(body).toContain("db.collection('blocks').where('blockerId', '==', recipientId).where('blockedId', '==', senderId).limit(1).get()");
+    expect(body).toContain('if (!outgoingBlock.empty || !incomingBlock.empty)');
   });
 });

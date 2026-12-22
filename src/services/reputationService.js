@@ -25,10 +25,11 @@ class ReputationService {
    * dimension is absent the service reports it as unavailable (`null` score,
    * `available: false`) instead of inventing a plausible-but-false baseline.
    */
-  async getReputationProfile(userId, fallbackData = null) {
+  async getReputationProfile(userId, fallbackData = null, viewerId = null) {
     if (!userId) return this._getUnavailableProfile();
+    const cacheKey = `${viewerId || 'anon'}:${userId}`;
 
-    const cached = this._cache.get(userId);
+    const cached = this._cache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < this.TTL_MS) {
       return cached.profile;
     }
@@ -38,7 +39,7 @@ class ReputationService {
       if (!data) {
         // Route through the canonical profile read (one graph + privacy
         // decision) instead of a second direct `users/{uid}` read.
-        data = (await getUserService().getUserProfile(userId).catch(() => null)) || {};
+        data = (await getUserService().getUserProfile(userId, viewerId).catch(() => null)) || {};
       }
 
       const repScore = readStandingScore(data.reputationScore, data.reputation);
@@ -67,7 +68,9 @@ class ReputationService {
       if (data.policyStanding === 'good') {
         trustFactors.push({ id: 'standing', label: 'Good Policy Standing', icon: 'CheckCircle', positive: true });
       }
-      if ((data.commentsCount || 0) >= 10 || (data.postsCount || 0) >= 5) {
+      const commentsCount = Number(data.metrics?.commentsCount ?? data.commentsCount) || 0;
+      const postsCount = Number(data.metrics?.postsCount ?? data.postsCount ?? data.postCount) || 0;
+      if (commentsCount >= 10 || postsCount >= 5) {
         trustFactors.push({ id: 'community', label: 'Constructive Participation', icon: 'Users', positive: true });
       }
       if (data.isCreator) {
@@ -86,7 +89,7 @@ class ReputationService {
         level: Number(data.level) || null,
       };
 
-      this._cache.set(userId, { profile, timestamp: Date.now() });
+      this._cache.set(cacheKey, { profile, timestamp: Date.now() });
       return profile;
     } catch (err) {
       logger.warn('[ReputationService] Failed to load reputation profile:', { userId, error: err.message });
@@ -109,7 +112,10 @@ class ReputationService {
   }
 
   invalidate(userId) {
-    if (userId) this._cache.delete(userId);
+    if (!userId) return;
+    for (const key of this._cache.keys()) {
+      if (key.endsWith(`:${userId}`)) this._cache.delete(key);
+    }
   }
 }
 

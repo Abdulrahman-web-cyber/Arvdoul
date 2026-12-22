@@ -119,7 +119,15 @@ async function readAuthoritativePostCount(postId, field) {
     } else if (field === 'shares') {
       snap = await db.collection('shares').where('postId', '==', postId).count().get();
     } else if (field === 'views') {
-      snap = await db.collection('posts').doc(postId).collection('viewers').count().get();
+      // Views are counted once per viewer per day, so the authoritative total is
+      // the sum of the daily buckets — not the distinct-viewer count, which
+      // would reset a returning viewer's later views to zero.
+      if (typeof admin.firestore.AggregateField === 'undefined') return undefined;
+      snap = await db.collection('posts').doc(postId).collection('daily_stats')
+        .aggregate({ total: admin.firestore.AggregateField.sum('views') })
+        .get();
+      const total = snap?.data?.()?.total;
+      return typeof total === 'number' && Number.isFinite(total) ? Math.max(0, total) : undefined;
     }
     const count = snap?.data?.()?.count;
     return typeof count === 'number' && Number.isFinite(count) ? Math.max(0, count) : undefined;

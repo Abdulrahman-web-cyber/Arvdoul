@@ -56,7 +56,7 @@ export default function RecordVoiceModal({
       timerRef.current = null;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try { mediaRecorderRef.current.stop(); } catch { /* noop */ }
+      try { mediaRecorderRef.current.stop(); } catch (error) { logIgnored('src/screens/VideoEditor/components/RecordVoiceModal.jsx:59')(error); /* noop */ }
     }
     mediaRecorderRef.current = null;
     if (audioCtxRef.current) {

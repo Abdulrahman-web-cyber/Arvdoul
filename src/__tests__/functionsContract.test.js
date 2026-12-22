@@ -112,7 +112,7 @@ describe('Cloud Functions deploy contract', () => {
     // callableOptions.js / validation.js / ledgerMath.js are helper-only modules
     // (App Check options, payload bounds, pure ledger math) required by the
     // modules that use them and never deployed standalone.
-    const shared = new Set(['callableOptions.js', 'validation.js', 'ledgerMath.js', 'rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js', 'mediaCosts.js', 'concurrency.js']);
+    const shared = new Set(['callableOptions.js', 'validation.js', 'ledgerMath.js', 'rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js', 'mediaCosts.js', 'concurrency.js', 'postAccess.js', 'dmPolicy.js', 'turnCredentials.js']);
     const missing = modules.filter((m) => !required.has(m) && m !== 'index.js' && m !== 'userDelete.js' && !shared.has(m));
     expect(missing).toEqual([]);
     // rateLimit.js must be required by at least the money-path modules.
@@ -248,7 +248,7 @@ describe('Monetization server invariants (ledger + idempotency)', () => {
     // BEFORE the payout is created; otherwise real money leaves the platform
     // for coins the creator no longer holds. The finalize transaction re-checks
     // but runs after Stripe and cannot un-send the payout.
-    const payoutAt = settlement.indexOf('await stripe.payouts.create(');
+    const payoutAt = settlement.indexOf('await stripe.transfers.create(');
     const precheckAt = settlement.indexOf('Insufficient balance before payout.');
     expect(payoutAt).toBeGreaterThan(-1);
     expect(precheckAt).toBeGreaterThan(-1);

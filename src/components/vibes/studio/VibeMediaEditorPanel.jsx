@@ -6,6 +6,7 @@
 //   - Video editing: Duration cap <= 60s, Trim Start/End controls, Mute audio toggle,
 //     Cover frame selector
 
+import { logIgnored } from '../../../utils/logIgnored.js';
 import { RotateCw, Maximize2, Minimize2, VolumeX, Volume2, RotateCcw, X, Scissors } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
@@ -47,7 +48,7 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
       settled = true;
       clearTimeout(timer);
       if (tempObjectUrl) {
-        try { URL.revokeObjectURL(tempObjectUrl); } catch { /* noop */ }
+        try { URL.revokeObjectURL(tempObjectUrl); } catch (error) { logIgnored('src/components/vibes/studio/VibeMediaEditorPanel.jsx:50')(error); /* noop */ }
       }
       resolve(fileOut);
     };
@@ -161,7 +162,7 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
             fetchImg.src = tempObjectUrl;
             return;
           }
-        } catch { /* fall through */ }
+        } catch (error) { logIgnored('src/components/vibes/studio/VibeMediaEditorPanel.jsx:164')(error); /* fall through */ }
       }
       finish(sourceFile);
     };

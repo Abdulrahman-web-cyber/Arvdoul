@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 /**
  * Safely parses the stored user object from localStorage without throwing.
  * @returns {object|null}
@@ -39,7 +40,7 @@ export function getStoredUid() {
       if (cached && cached !== liveUid) return null;
       return liveUid;
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/security.js:42')(error);
     /* fall through to storage */
   }
   try {

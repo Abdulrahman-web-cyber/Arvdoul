@@ -144,7 +144,7 @@ function captureVideoFrame(url) {
       settled = true;
       if (timer) clearTimeout(timer);
       resolve(val);
-      try { video.removeAttribute('src'); video.load(); } catch { /* noop */ }
+      try { video.removeAttribute('src'); video.load(); } catch (error) { logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:147')(error); /* noop */ }
     };
     timer = setTimeout(() => done(''), 5000);
     const onMeta = () => {
@@ -188,7 +188,7 @@ function probeVideoDuration(url) {
       if (settled) return;
       settled = true;
       resolve(secs > 0 && Number.isFinite(secs) ? Number(secs.toFixed(2)) : 12);
-      try { video.removeAttribute('src'); video.load(); } catch { /* noop */ }
+      try { video.removeAttribute('src'); video.load(); } catch (error) { logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:191')(error); /* noop */ }
     };
     const timer = setTimeout(() => finish(12), 4000);
     video.addEventListener('loadedmetadata', () => {
@@ -216,7 +216,7 @@ function probeAudioDuration(url) {
       if (settled) return;
       settled = true;
       resolve(secs > 0 && Number.isFinite(secs) ? Number(secs.toFixed(2)) : 25);
-      try { audio.removeAttribute('src'); audio.load(); } catch { /* noop */ }
+      try { audio.removeAttribute('src'); audio.load(); } catch (error) { logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:219')(error); /* noop */ }
     };
     const timer = setTimeout(() => finish(25), 4000);
     audio.addEventListener('loadedmetadata', () => {

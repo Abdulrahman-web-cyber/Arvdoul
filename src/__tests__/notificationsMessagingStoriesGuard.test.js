@@ -27,7 +27,7 @@ describe('notification push routing (N653)', () => {
 
   test('the digest does not count its own rows nor mint an empty digest', () => {
     expect(fn).toMatch(/if \(type === 'digest'\) return;/);
-    expect(fn).toMatch(/if \(Object\.keys\(byType\)\.length === 0\) continue;/);
+    expect(fn).toMatch(/if \(Object\.keys\(byType\)\.length === 0\) return;/);
   });
 
   test('the Alerts badge listens to the event the inbox broadcasts', () => {
@@ -38,7 +38,7 @@ describe('notification push routing (N653)', () => {
 
   test('the per-user wildcard cannot re-grant writes on the notification inbox', () => {
     const rules = read('firestore.rules');
-    expect(rules).toMatch(/allow read, write: if isOwner\(userId\) && subcollection != 'notifications'(?:\s*&&\s*subcollection != 'feeds')?;/);
+    expect(rules).toMatch(/allow read, write: if isOwner\(userId\) &&[\s\S]{0,160}subcollection != 'notifications'[\s\S]{0,160}subcollection != 'feeds'[\s\S]{0,160}subcollection != 'profile_info';/);
   });
 
   test('a replayed gift does not write a second gift_received notification', () => {
@@ -122,7 +122,9 @@ describe('notification delivery (T19, T20)', () => {
   });
 
   test('dedupe runs for push-only recipients and the push id is deterministic (T20)', () => {
-    expect(fn).toMatch(/if \(deterministicId\) \{\n\s*const existing = await db\.collection\('users'\)/);
+    // Aggregatable types pass an aggregate id, non-aggregatable ones an event
+    // id; both short-circuit a replay before the push is queued.
+    expect(fn).toMatch(/if \(eventId\) \{[\s\S]{0,200}const existing = await db\.collection\('users'\)/);
     expect(fn).toContain('const pushId = deterministicId ? `push_${deterministicId}` : uuidv4();');
   });
 });

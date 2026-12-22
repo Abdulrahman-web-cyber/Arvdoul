@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
     if (route === '/health' && req.method === 'GET') {
       const env = getSupabaseEnv();
       const admin = getFirebaseAdminAvailability();
-      const hasTurn = Boolean(String(Deno.env.get('TURN_URLS') || Deno.env.get('VITE_TURN_URLS') || '').trim());
+      const hasTurn = Boolean(String(Deno.env.get('TURN_URLS') || '').trim());
       return jsonResponse({
         success: true,
         service: SERVICE_NAME,
@@ -173,7 +173,7 @@ Deno.serve(async (req: Request) => {
     // Calls lifecycle (contract-aligned with functions/calls.js & callService.js)
     // ------------------------------------------------------------------
     const getCallIceConfig = () => {
-      const turnUrlsRaw = String(Deno.env.get('TURN_URLS') || Deno.env.get('VITE_TURN_URLS') || '').trim();
+      const turnUrlsRaw = String(Deno.env.get('TURN_URLS') || '').trim();
       const turnUsername = String(Deno.env.get('TURN_USERNAME') || '').trim();
       const turnCredential = String(Deno.env.get('TURN_CREDENTIAL') || '').trim();
       const sfuEndpoint = String(Deno.env.get('SFU_ENDPOINT') || '').trim();
@@ -330,7 +330,7 @@ Deno.serve(async (req: Request) => {
       const nowIso = nowDate.toISOString();
       const expiresDate = new Date(nowMs + RING_TIMEOUT_MS);
       const expiresAtIso = expiresDate.toISOString();
-      const callerName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+      const callerName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
       const callerPhoto = typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null;
 
       const callFields = {
@@ -513,7 +513,7 @@ Deno.serve(async (req: Request) => {
       if (ownerId && ownerId !== caller.uid && await checkBlockedPairServer(caller.uid, ownerId, caller.token)) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot interact with this Vibe.');
       }
-      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
 
       if (rpc === 'replyToVibe') {
         const text = String(body.text || body.message || '').trim().slice(0, 500);
@@ -540,7 +540,7 @@ Deno.serve(async (req: Request) => {
             message: text.slice(0, 140),
             senderId: caller.uid,
             senderName,
-            actionUrl: `/vibes/${storyId}`,
+            actionUrl: `/stories?vibeId=${storyId}`,
             metadata: { storyId, replyId },
             idempotencyKey: `vibe_reply_${replyId}`,
           }).catch(() => null);
@@ -563,7 +563,7 @@ Deno.serve(async (req: Request) => {
             message: `Reacted ${emoji}`,
             senderId: caller.uid,
             senderName,
-            actionUrl: `/vibes/${storyId}`,
+            actionUrl: `/stories?vibeId=${storyId}`,
             metadata: { storyId, emoji },
             idempotencyKey: `vibe_react_${storyId}_${caller.uid}`,
           }).catch(() => null);

@@ -1,5 +1,6 @@
 // src/components/messaging/MessageInput.jsx
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { cn } from '../../lib/utils';
@@ -65,7 +66,7 @@ function readRecentEmojis(uid) {
     if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed.filter((e) => typeof e === 'string' && e.length > 0).slice(0, 8);
     }
-  } catch {
+  } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:68')(error);
     /* ignore */
   }
   return DEFAULT_RECENT_EMOJIS;
@@ -79,7 +80,7 @@ function recordRecentEmoji(uid, emoji) {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(getRecentEmojiStorageKey(uid), JSON.stringify(next));
     }
-  } catch {
+  } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:82')(error);
     /* ignore */
   }
   return next;
@@ -164,7 +165,7 @@ const MessageInput = React.memo(
       const syncEnterToSend = () => {
         try {
           setEnterToSend(settingsService.getCachedSettings(uid)?.messaging?.enterToSend !== false);
-        } catch { /* noop */ }
+        } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:167')(error); /* noop */ }
       };
       syncEnterToSend();
       if (typeof window === 'undefined') return undefined;
@@ -235,7 +236,7 @@ const MessageInput = React.memo(
             const caretPos = Math.min(next.length, start + emoji.length);
             if (!isTouchDevice) el.focus();
             el.setSelectionRange?.(caretPos, caretPos);
-          } catch {
+          } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:238')(error);
             /* noop */
           }
         });
@@ -270,7 +271,7 @@ const MessageInput = React.memo(
             if (!el) return;
             if (!isTouchDevice) el.focus();
             el.setSelectionRange?.(caretPos, caretPos);
-          } catch {
+          } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:273')(error);
             /* noop */
           }
         });
@@ -282,7 +283,7 @@ const MessageInput = React.memo(
         try {
           previewAudioRef.current.pause();
           previewAudioRef.current.currentTime = 0;
-        } catch { /* noop */ }
+        } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:285')(error); /* noop */ }
       }
       setIsPlayingPreview(false);
       setPreviewProgress(0);
@@ -376,7 +377,7 @@ const MessageInput = React.memo(
         clearInterval(recordingTimerRef.current);
         clearInterval(waveformTimerRef.current);
         if (audioAnalyserCtxRef.current) {
-          try { audioAnalyserCtxRef.current.close(); } catch { /* noop */ }
+          try { audioAnalyserCtxRef.current.close(); } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:379')(error); /* noop */ }
           audioAnalyserCtxRef.current = null;
         }
         if (mediaRecorderRef.current) {
@@ -385,7 +386,7 @@ const MessageInput = React.memo(
             if (mediaRecorderRef.current.state !== 'inactive') {
               mediaRecorderRef.current.stop();
             }
-          } catch {
+          } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:388')(error);
             /* noop */
           }
         }
@@ -581,7 +582,7 @@ const MessageInput = React.memo(
           clearInterval(waveformTimerRef.current);
           waveformTimerRef.current = null;
           if (audioAnalyserCtxRef.current) {
-            try { audioAnalyserCtxRef.current.close(); } catch { /* noop */ }
+            try { audioAnalyserCtxRef.current.close(); } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:584')(error); /* noop */ }
             audioAnalyserCtxRef.current = null;
           }
           setVoiceLevels(new Array(16).fill(18));
@@ -615,7 +616,7 @@ const MessageInput = React.memo(
                 setVoiceLevels(next);
               }, 110);
             }
-          } catch { /* ignore waveform errors */ }
+          } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:618')(error); /* ignore waveform errors */ }
 
           recordingTimerRef.current = setInterval(() => {
             if (recordingPausedRef.current) return;
@@ -698,7 +699,7 @@ const MessageInput = React.memo(
           if (rec.state === 'recording' && typeof rec.requestData === 'function') {
             rec.requestData();
           }
-        } catch {
+        } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:701')(error);
           /* ignore browsers that disallow requestData right before stop */
         }
         try {
@@ -717,7 +718,7 @@ const MessageInput = React.memo(
       clearInterval(recordingTimerRef.current);
       clearInterval(waveformTimerRef.current);
       if (audioAnalyserCtxRef.current) {
-        try { audioAnalyserCtxRef.current.close(); } catch { /* noop */ }
+        try { audioAnalyserCtxRef.current.close(); } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:720')(error); /* noop */ }
         audioAnalyserCtxRef.current = null;
       }
       if (mediaRecorderRef.current) {
@@ -1349,7 +1350,7 @@ const MessageInput = React.memo(
                         if (Array.isArray(suggestions) && suggestions.length > 0) {
                           setAiSuggestedReplies(suggestions);
                         }
-                      } catch {
+                      } catch (error) { logIgnored('src/components/messaging/MessageInput.jsx:1352')(error);
                         // Silent fallback — chip bar stays usable for draft polish
                       } finally {
                         setAiAssistBusy(false);

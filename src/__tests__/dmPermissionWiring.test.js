@@ -32,8 +32,12 @@ describe('DM permission wiring', () => {
 
   test('the scheduled-message push gate reads allowDMs, not a phantom field', () => {
     const src = read('functions/messaging.js');
-    expect(src).toContain("collection('users').doc(recipientId)");
-    expect(src).toContain('allowDMs');
+    expect(src).toContain("require('./dmPolicy')");
+    expect(src).toContain('canSendDirectMessage');
+    // The policy helper is the one reader of the recipient's DM scope.
+    const policy = read('functions/dmPolicy.js');
+    expect(policy).toContain("collection('users').doc(recipientId)");
+    expect(policy).toContain('allowDMs');
     // No code path reads the phantom field (the only remaining mention is a
     // comment describing what was removed).
     expect(src).not.toMatch(/data\(\)\.messagePermission/);

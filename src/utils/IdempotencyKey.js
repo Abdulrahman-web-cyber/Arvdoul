@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 /**
  * Client-side idempotency key generation and dedupe with TTL.
  * Primary correctness still lives in Firestore transactions / Cloud
@@ -17,7 +18,7 @@ function randomId() {
 function safeGetStorage() {
   try {
     if (typeof localStorage !== 'undefined') return localStorage;
-  } catch (err) { /* unavailable */ }
+  } catch (err) { logIgnored('src/utils/IdempotencyKey.js:20')(err); /* unavailable */ }
   return null;
 }
 
@@ -60,7 +61,7 @@ class IdempotencyStore {
         const stored = this._storage.getItem(`idem:${key}`);
         if (stored && Number(stored) > now) return false;
         this._storage.setItem(`idem:${key}`, String(now + ttlMs));
-      } catch (err) { /* ignore */ }
+      } catch (err) { logIgnored('src/utils/IdempotencyKey.js:63')(err); /* ignore */ }
     }
 
     this._memory.set(key, now + ttlMs);
@@ -77,7 +78,7 @@ class IdempotencyStore {
   release(key) {
     this._memory.delete(key);
     if (this._storage) {
-      try { this._storage.removeItem(`idem:${key}`); } catch (err) { /* ignore */ }
+      try { this._storage.removeItem(`idem:${key}`); } catch (err) { logIgnored('src/utils/IdempotencyKey.js:80')(err); /* ignore */ }
     }
   }
 

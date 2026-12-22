@@ -1422,6 +1422,128 @@ describe('firestore.rules adversarial checks (emulator)', () => {
     }
   });
 
+  test('the profile_info scope is not bypassed by the users subcollection catch-all', async () => {
+    if (!reachable) {
+      console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live profile_info check`);
+      return;
+    }
+    const { initializeTestEnvironment, assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+    const { doc, setDoc } = await import('firebase/firestore');
+    const env = await initializeTestEnvironment({
+      projectId: 'arvdoul-rules-test',
+      firestore: { rules, host: emulatorHost.split(':')[0], port: Number(emulatorHost.split(':')[1]) },
+    });
+    try {
+      await env.clearFirestore();
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      await assertSucceeds(setDoc(doc(alice, 'users/alice/profile_info/details'), { bio: 'x'.repeat(500) }));
+      await assertFails(setDoc(doc(alice, 'users/alice/profile_info/details'), { bio: 'x'.repeat(501) }));
+      await assertFails(setDoc(doc(alice, 'users/alice/profile_info/attacker'), { bio: 'x'.repeat(9000) }));
+    } finally {
+      await env.cleanup();
+    }
+  });
+
+  test('comment reaction totals are bounded to a one-step delta', async () => {
+    if (!reachable) {
+      console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live comment reaction check`);
+      return;
+    }
+    const { initializeTestEnvironment, assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+    const { doc, setDoc, updateDoc } = await import('firebase/firestore');
+    const env = await initializeTestEnvironment({
+      projectId: 'arvdoul-rules-test',
+      firestore: { rules, host: emulatorHost.split(':')[0], port: Number(emulatorHost.split(':')[1]) },
+    });
+    try {
+      await env.clearFirestore();
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'posts/p1'), {
+          authorId: 'alice', authorIsPrivate: false, visibility: 'public',
+          status: 'published', isDeleted: false, createdAt: 1,
+          stats: { likes: 0, views: 0, comments: 0, reactions: {}, pollVotes: 0 },
+          gifts: [],
+        });
+        await setDoc(doc(ctx.firestore(), 'comments/c1'), {
+          userId: 'alice', postId: 'p1', content: 'hello', likes: 0, dislikes: 0,
+          moderationStatus: 'pending', reactionCounts: {},
+          likesBy: [], dislikesBy: [],
+        });
+      });
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      await assertSucceeds(updateDoc(doc(bob, 'comments/c1'), {
+        reactionCounts: { '❤️': 1 }, updatedAt: 2,
+      }));
+      await assertFails(updateDoc(doc(bob, 'comments/c1'), {
+        reactionCounts: { '❤️': 999999 }, updatedAt: 3,
+      }));
+      await assertFails(updateDoc(doc(bob, 'comments/c1'), {
+        likesBy: Array.from({ length: 201 }, (_, i) => `u${i}`), updatedAt: 4,
+      }));
+    } finally {
+      await env.cleanup();
+    }
+  });
+
+  test('post comment/share controls are enforced on direct client writes', async () => {
+    if (!reachable) {
+      console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live post-control check`);
+      return;
+    }
+    const { initializeTestEnvironment, assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+    const { doc, setDoc } = await import('firebase/firestore');
+
+    const env = await initializeTestEnvironment({
+      projectId: 'arvdoul-rules-test',
+      firestore: { rules, host: emulatorHost.split(':')[0], port: Number(emulatorHost.split(':')[1]) },
+    });
+    try {
+      await env.clearFirestore();
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'posts/p1'), {
+          authorId: 'alice', authorIsPrivate: false, status: 'published', visibility: 'public',
+          isDeleted: false, content: 'hello', enableComments: false, enableShares: false,
+          engagementControls: { commentMode: 'everyone', enableComments: false, enableShares: false },
+          distributionSettings: { allowReposts: false },
+          stats: { likes: 0, comments: 0, shares: 0, saves: 0, views: 0, gifts: 0, giftValue: 0, reactions: {} },
+        });
+      });
+      const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
+      const bob = env.authenticatedContext('bob', { email_verified: true }).firestore();
+      const comment = {
+        userId: 'bob', postId: 'p1', targetId: 'p1', targetType: 'post', content: 'hi',
+        likes: 0, dislikes: 0, moderationStatus: 'pending', isHidden: false, isDeleted: false,
+        isSpam: false, likesBy: [], dislikesBy: [], reactionCounts: {},
+      };
+      await assertFails(setDoc(doc(bob, 'comments/c-off'), comment));
+      await assertFails(setDoc(doc(bob, 'shares/bob_p1'), { userId: 'bob', postId: 'p1' }));
+
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'posts/p1'), {
+          enableComments: true,
+          engagementControls: { commentMode: 'everyone', enableComments: true, enableShares: true },
+          enableShares: true,
+        }, { merge: true });
+      });
+      await assertSucceeds(setDoc(doc(bob, 'comments/c-on'), { ...comment, postId: 'p1' }));
+      await assertSucceeds(setDoc(doc(bob, 'shares/bob_p1'), { userId: 'bob', postId: 'p1' }));
+
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'posts/p1'), {
+          engagementControls: { commentMode: 'followers', enableComments: true, enableShares: true },
+        }, { merge: true });
+      });
+      await assertFails(setDoc(doc(bob, 'comments/c-followers'), { ...comment, postId: 'p1' }));
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'follows/bob_alice'), { followerId: 'bob', followingId: 'alice' });
+      });
+      await assertSucceeds(setDoc(doc(bob, 'comments/c-followers-ok'), { ...comment, postId: 'p1' }));
+      await assertSucceeds(setDoc(doc(alice, 'comments/c-author'), { ...comment, userId: 'alice' }));
+    } finally {
+      await env.cleanup();
+    }
+  });
+
   test('the rules never call startsWith/endsWith (absent in the rules runtime)', () => {
     expect(rules).not.toMatch(/\.startsWith\(/);
     expect(rules).not.toMatch(/\.endsWith\(/);

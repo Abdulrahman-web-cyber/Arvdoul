@@ -383,7 +383,7 @@ function uploadViaXhrOrFetch({
       };
 
       const onAbort = () => {
-        try { xhr.abort(); } catch { /* noop */ }
+        try { xhr.abort(); } catch (error) { logIgnored('src/services/supabaseMediaClient.js:386')(error); /* noop */ }
         finishReject(createStorageError('storage/canceled', 'Upload cancelled'));
       };
 
@@ -483,7 +483,7 @@ export async function uploadMediaToSupabase(file, storagePath, options = {}) {
   const emitState = (state, extra = {}) => {
     try {
       options.onStateChange?.({ state, path: storagePath, ...extra });
-    } catch {
+    } catch (error) { logIgnored('src/services/supabaseMediaClient.js:486')(error);
       // Never abort upload due to UI listener callback errors
     }
   };

@@ -1,6 +1,7 @@
 // src/screens/CreatePost.jsx
 
 import { logger as __log } from '../utils/Logger.js';
+import { lazyWithRetry } from '../utils/lazyWithRetry.js';
 import React, {
   useReducer,
   useEffect,
@@ -8,7 +9,6 @@ import React, {
   useRef,
   useState,
   useMemo,
-  lazy,
   Suspense,
 } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
@@ -103,19 +103,20 @@ const preloadEditor = (typeId) => {
 };
 
 // Lazy-loaded editors & secondary panels
-const CreateText = lazy(EDITOR_LOADERS.text);
-const CreateImage = lazy(EDITOR_LOADERS.image);
-const CreateVideo = lazy(EDITOR_LOADERS.video);
-const CreatePoll = lazy(EDITOR_LOADERS.poll);
-const CreateQuestion = lazy(EDITOR_LOADERS.question);
-const CreateLink = lazy(EDITOR_LOADERS.link);
-const CreateAudio = lazy(EDITOR_LOADERS.audio);
-const CreateEvent = lazy(EDITOR_LOADERS.event);
-const LazyVirtuoso = lazy(() =>
-  import('react-virtuoso').then((m) => ({ default: m.Virtuoso }))
+const CreateText = lazyWithRetry(EDITOR_LOADERS.text, 'CreateText');
+const CreateImage = lazyWithRetry(EDITOR_LOADERS.image, 'CreateImage');
+const CreateVideo = lazyWithRetry(EDITOR_LOADERS.video, 'CreateVideo');
+const CreatePoll = lazyWithRetry(EDITOR_LOADERS.poll, 'CreatePoll');
+const CreateQuestion = lazyWithRetry(EDITOR_LOADERS.question, 'CreateQuestion');
+const CreateLink = lazyWithRetry(EDITOR_LOADERS.link, 'CreateLink');
+const CreateAudio = lazyWithRetry(EDITOR_LOADERS.audio, 'CreateAudio');
+const CreateEvent = lazyWithRetry(EDITOR_LOADERS.event, 'CreateEvent');
+const LazyVirtuoso = lazyWithRetry(
+  () => import('react-virtuoso').then((m) => ({ default: m.Virtuoso })),
+  'LazyVirtuoso'
 );
-const CreatorInsightsDrawer = lazy(() => import('./CreatePost/CreatorInsightsDrawer.jsx'));
-const ComposerControlCenter = lazy(() => import('./CreatePost/sections/ComposerControlCenter.jsx'));
+const CreatorInsightsDrawer = lazyWithRetry(() => import('./CreatePost/CreatorInsightsDrawer.jsx'), 'CreatorInsightsDrawer');
+const ComposerControlCenter = lazyWithRetry(() => import('./CreatePost/sections/ComposerControlCenter.jsx'), 'ComposerControlCenter');
 
 function DelayedEditorFallback() {
   const [visible, setVisible] = useState(false);

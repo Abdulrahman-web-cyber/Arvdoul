@@ -14,7 +14,7 @@ describe('nationwide Vibes discovery', () => {
   test('public Vibes page with a cursor instead of a hard 20-row cap', () => {
     const svc = read('src/services/storyService.js');
     expect(svc).toContain('_fetchPublicVibesPage');
-    expect(svc).toMatch(/startAfter\(cursor\)/);
+    expect(svc).toMatch(/startAfter\(cursorSnap\)/);
     expect(svc).toMatch(/publicCursor/);
     expect(svc).toMatch(/publicPage\.hasMore/);
     expect(svc).toMatch(/publicCursor:\s*publicPage\.nextCursor/);

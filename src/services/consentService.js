@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/consentService.js
 //
 // Persistent privacy & Google AdSense/UMP web consent state manager.
@@ -78,7 +79,7 @@ function saveStoredState(payload) {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
+  } catch (error) { logIgnored('src/services/consentService.js:81')(error);
     // Ignore restricted storage errors
   }
 }
@@ -108,7 +109,7 @@ class ConsentService {
     for (const listener of Array.from(this._listeners)) {
       try {
         listener(decision);
-      } catch {
+      } catch (error) { logIgnored('src/services/consentService.js:111')(error);
         // Isolate subscriber errors
       }
     }
@@ -118,7 +119,7 @@ class ConsentService {
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
         window.localStorage.removeItem(CONSENT_STORAGE_KEY);
-      } catch {
+      } catch (error) { logIgnored('src/services/consentService.js:121')(error);
         // Ignore storage errors in test teardown
       }
     }

@@ -10,8 +10,11 @@ admin.initializeApp();
 
 const db = admin.firestore();
 const dns = require('node:dns');
+const http = require('node:http');
+const https = require('node:https');
 const { checkRateLimit } = require('./rateLimit');
 const { assertAdmin, checkIsAdmin, getUserIdFromContext, getUserEmail, getRuntimeConfig } = require('./auth');
+const { callableOptions } = require('./callableOptions');
 
 // ==================== FEATURE MODULES ====================
 // Each module self-registers its https.onCall / trigger exports with
@@ -122,6 +125,10 @@ merge(require('./financialEngine.js'));
 // future `scheduledTime`; this scheduled job is the only writer that flips a
 // due post to `published` (otherwise a scheduled post never surfaces anywhere).
 merge(require('./scheduledPosts.js'));
+// Archive posts whose composer expiration date has passed. The client
+// gates expiry on read, but the stored document and its counters must also stop
+// being served from server-side feed queries.
+merge(require('./postLifecycle.js'));
 // Sharded-counter reader + mirror (N431). The scheduled job writes the summed
 // follower/following shards back onto `users/{uid}` so every reader that trusts
 // the raw field (search index, profile hydration, ranking) sees a real number.
@@ -178,24 +185,50 @@ function isPrivateIp(ip) {
   return false;
 }
 
-async function assertPublicUrl(parsed) {
-  const host = parsed.hostname;
-  if (BLOCKED_HOST_RE.test(host) || isPrivateIp(host)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Blocked host');
-  }
-  let addrs;
-  try {
-    addrs = await dns.promises.lookup(host, { all: true });
-  } catch (_) {
-    throw new functions.https.HttpsError('invalid-argument', 'Unresolvable host');
-  }
-  if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) {
-    throw new functions.https.HttpsError('invalid-argument', 'Blocked host');
-  }
+// Follow redirects by hand so every hop is re-validated. The connection is
+// pinned to the address that was validated: a second DNS lookup inside fetch
+// left a rebinding window where the public name resolved to 169.254.169.254
+// after the check (N992).
+async function fetchPinned(parsed, address, family, maxBytes) {
+  const transport = parsed.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = transport.request({
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+      path: `${parsed.pathname}${parsed.search}`,
+      method: 'GET',
+      headers: {
+        host: parsed.host,
+        'user-agent': 'ArvdoulBot/1.0 (+https://arvdoul.web.app)',
+        accept: 'text/html,application/xhtml+xml',
+      },
+      lookup: (_hostname, _options, callback) => callback(null, address, family),
+      servername: parsed.hostname,
+      timeout: 5000,
+    }, (res) => {
+      const chunks = [];
+      let received = 0;
+      res.on('data', (chunk) => {
+        if (received >= maxBytes) return;
+        const remaining = maxBytes - received;
+        chunks.push(chunk.subarray(0, remaining));
+        received += Math.min(chunk.length, remaining);
+        if (received >= maxBytes) res.destroy();
+      });
+      res.on('end', () => resolve({
+        status: res.statusCode || 0,
+        location: res.headers.location || null,
+        text: Buffer.concat(chunks).toString('utf8'),
+      }));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('link preview timed out')));
+    req.on('error', reject);
+    req.end();
+  });
 }
 
-// Follow redirects by hand so every hop is re-validated; `redirect: 'follow'`
-// would let a public URL bounce to 169.254.169.254.
 async function safeFetch(startUrl) {
   let current = startUrl;
   for (let hop = 0; hop <= 3; hop++) {
@@ -203,44 +236,28 @@ async function safeFetch(startUrl) {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new functions.https.HttpsError('invalid-argument', 'unsupported protocol');
     }
-    await assertPublicUrl(parsed);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    let res;
-    try {
-      res = await fetch(current, {
-        signal: controller.signal,
-        redirect: 'manual',
-        headers: { 'user-agent': 'ArvdoulBot/1.0 (+https://arvdoul.web.app)' },
-      });
-    } finally {
-      clearTimeout(timeout);
+    if (BLOCKED_HOST_RE.test(parsed.hostname) || isPrivateIp(parsed.hostname)) {
+      throw new functions.https.HttpsError('invalid-argument', 'Blocked host');
     }
-    const location = res.headers.get('location');
-    if (res.status >= 300 && res.status < 400 && location) {
-      current = new URL(location, current).href;
+    const addrs = await dns.promises.lookup(parsed.hostname, { all: true }).catch(() => {
+      throw new functions.https.HttpsError('invalid-argument', 'Unresolvable host');
+    });
+    if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) {
+      throw new functions.https.HttpsError('invalid-argument', 'Blocked host');
+    }
+    const chosen = addrs[0];
+    const res = await fetchPinned(parsed, chosen.address, chosen.family, 512 * 1024);
+    if (res.status >= 300 && res.status < 400 && res.location) {
+      current = new URL(res.location, current).href;
       continue;
     }
-    return res;
+    return {
+      ok: res.status >= 200 && res.status < 300,
+      status: res.status,
+      text: async () => res.text,
+    };
   }
   throw new functions.https.HttpsError('unavailable', 'Too many redirects');
-}
-
-async function readCapped(res, maxBytes) {
-  if (!res.body || typeof res.body.getReader !== 'function') {
-    return (await res.text()).slice(0, maxBytes);
-  }
-  const reader = res.body.getReader();
-  const chunks = [];
-  let received = 0;
-  while (received < maxBytes) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    received += value.length;
-    chunks.push(value);
-  }
-  try { await reader.cancel(); } catch (_) { /* already closed */ }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8').slice(0, maxBytes);
 }
 
 function extractMeta(html, prop) {
@@ -289,7 +306,7 @@ function parseHttpUrl(url) {
   return parsed;
 }
 
-exports.scrapeLink = functions.https.onCall(async (data, context) => {
+exports.scrapeLink = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'scrapeLink', 30, 60000);
 
@@ -304,7 +321,7 @@ exports.scrapeLink = functions.https.onCall(async (data, context) => {
     if (!res.ok) {
       throw new functions.https.HttpsError('unavailable', 'Could not fetch link preview');
     }
-    return buildLinkPreview(await readCapped(res, 512 * 1024), parsed);
+    return buildLinkPreview(await res.text(), parsed);
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
     throw new functions.https.HttpsError('unavailable', 'Could not fetch link preview');
@@ -340,7 +357,7 @@ const OWNER_SIGNED_URL_NAMESPACES = [
   'temp',
 ];
 
-exports.generateSignedUrl = functions.https.onCall(async (data, context) => {
+exports.generateSignedUrl = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'generateSignedUrl', 30, 60000);
 
@@ -384,7 +401,7 @@ exports.generateSignedUrl = functions.https.onCall(async (data, context) => {
 
 // ==================== PUSH & EMAIL NOTIFICATIONS ====================
 
-exports.sendEmailNotification = functions.https.onCall(async (data, context) => {
+exports.sendEmailNotification = functions.https.onCall(callableOptions(), async (data, context) => {
   // Admin-only: this is a server-side transactional-email primitive. An
   // authenticated-but-unprivileged caller could otherwise use it as an open
   // relay to send arbitrary HTML to any address from the Arvdoul domain.
@@ -445,16 +462,6 @@ exports.sendEmailNotification = functions.https.onCall(async (data, context) => 
 // faucet. Coins are only ever minted through the double-entry ledger in
 // functions/monetization.js. Reading notifications now just records the
 // read state (client-driven via markNotificationRead).
-exports.awardCoinsOnNotificationRead = functions.firestore
-  .document('notifications/{notificationId}')
-  .onUpdate(async (change) => {
-    const before = change.before.data();
-    const after = change.after.data();
-    if (!before.isRead && after.isRead && !after.coinsAwarded) {
-      await change.after.ref.update({ coinsAwarded: false });
-    }
-    return null;
-  });
 
 // Cleanup expired stories (every hour)
 // Storage-finalize hook: HONEST processing state. Real transcoding happens
@@ -548,10 +555,14 @@ exports.cleanupRateLimits = functions.pubsub.schedule('every 24 hours').onRun(as
     for (;;) {
       const expired = await rateLimitsRef.where(field, '<', now).limit(400).get();
       if (expired.empty) break;
-      const batch = db.batch();
-      expired.forEach(doc => batch.delete(doc.ref));
-      await batch.commit();
-      deleted += expired.size;
+      for (const doc of expired.docs) {
+        const shards = await doc.ref.collection('shards').limit(25).get();
+        const batch = db.batch();
+        shards.forEach((shard) => batch.delete(shard.ref));
+        batch.delete(doc.ref);
+        await batch.commit();
+        deleted += 1 + shards.size;
+      }
       if (expired.size < 400) break;
     }
   }
@@ -591,4 +602,6 @@ merge(require('./observability.js'));
 // manual console step (push_queue, notification_dedupe, system_load_shards).
 // See functions/retention.js — evidence collections are never listed there.
 merge(require('./retention.js'));
+// Account-deletion media purge (Firebase Storage now, Supabase queue later).
+merge(require('./storageCleanup.js'));
 merge(require('./ledgerReconciliation.js'));

@@ -158,7 +158,7 @@ const VideoCard = memo(({
         const { getVideoService } = await import('../../services/videoService.js');
         const info = await getVideoService().getVideoPaywallInfo(canonicalId);
         if (!cancelled && info) setPaywallInfo(info);
-      } catch {
+      } catch (error) { logIgnored('src/components/Videos/VideoCard.jsx:161')(error);
         /* fallback price from video.monetization still available */
       }
     })();
@@ -290,7 +290,7 @@ const VideoCard = memo(({
         el.muted = false;
         el.volume = volume > 0 ? volume : 0.8;
         if (el.paused) {
-          el.play().then(() => setIsPlaying(true)).catch(() => {});
+          el.play().then(() => setIsPlaying(true)).catch(logIgnored('VideoCard:play'));
         }
       }
       return;

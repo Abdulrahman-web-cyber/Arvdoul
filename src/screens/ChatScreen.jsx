@@ -232,6 +232,7 @@ export default function ChatScreen() {
   const [showInfoPanel, setShowInfoPanel] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState(null);
+  const [searchMeta, setSearchMeta] = useState(null);
   const [searching, setSearching] = useState(false);
   const [showInlineSearch, setShowInlineSearch] = useState(false);
   const [inlineSearchQuery, setInlineSearchQuery] = useState('');
@@ -450,8 +451,8 @@ export default function ChatScreen() {
     // Hydrate warm thread or route seed synchronously if present for this conversationId
     const warm = uid && conversationId ? readWarmThread(uid, conversationId) : null;
     const seedForRoute =
-      routeIntent?.seedConversation && routeIntent.seedConversation.id === conversationId
-        ? routeIntent.seedConversation
+      seededConversation && seededConversation.id === conversationId
+        ? seededConversation
         : null;
     const instantConv = warm?.conversation ?? seedForRoute ?? null;
     setLoading(!instantConv);
@@ -511,7 +512,7 @@ export default function ChatScreen() {
     if (uploadTaskRef.current?.cancel) {
       try {
         uploadTaskRef.current.cancel();
-      } catch {
+      } catch (error) { logIgnored('src/screens/ChatScreen.jsx:514')(error);
         /* noop */
       }
       uploadTaskRef.current = null;
@@ -625,11 +626,11 @@ export default function ChatScreen() {
       cancelled = true;
       try {
         unsubscribe();
-      } catch {
+      } catch (error) { logIgnored('src/screens/ChatScreen.jsx:628')(error);
         /* noop */
       }
     };
-  }, [conversationId, uid, loadMessages, streamNonce]);
+  }, [conversationId, uid, loadMessages, streamNonce, seededConversation]);
 
   // Listen to OfflineMessageQueue transitions so queued ("Waiting for internet")
   // messages automatically promote to Sent without manual retry prompts.
@@ -725,7 +726,7 @@ export default function ChatScreen() {
         block: 'end',
       });
       initialScrollDoneRef.current = true;
-    } catch {
+    } catch (error) { logIgnored('src/screens/ChatScreen.jsx:728')(error);
       /* noop */
     }
     setNewSinceScroll(0);
@@ -756,7 +757,7 @@ export default function ChatScreen() {
           if (atBottomRef.current) {
             try {
               messagesEndRef.current?.scrollIntoView?.({ behavior: 'auto', block: 'end' });
-            } catch { /* noop */ }
+            } catch (error) { logIgnored('src/screens/ChatScreen.jsx:759')(error); /* noop */ }
           }
         } else {
           container.style.removeProperty('--chat-vvh');
@@ -916,7 +917,7 @@ export default function ChatScreen() {
           });
           return changed ? next : prev;
         });
-      } catch {
+      } catch (error) { logIgnored('src/screens/ChatScreen.jsx:919')(error);
         /* best-effort visible-tab reaction sync */
       }
     };
@@ -1485,7 +1486,7 @@ export default function ChatScreen() {
     if (uploadTaskRef.current?.cancel) {
       try {
         uploadTaskRef.current.cancel();
-      } catch {
+      } catch (error) { logIgnored('src/screens/ChatScreen.jsx:1488')(error);
         /* noop */
       }
     }
@@ -1576,7 +1577,7 @@ export default function ChatScreen() {
         await getMessagingService().viewOnceMessage?.(msg.id, conversationId, uid, {
           createdAt: msg.createdAt,
         });
-      } catch {
+      } catch (error) { logIgnored('src/screens/ChatScreen.jsx:1579')(error);
         /* local opened state remains authoritative for this view session */
       }
     },
@@ -1811,7 +1812,7 @@ export default function ChatScreen() {
     })();
     return () => {
       cancelled = true;
-      try { unsubPresence(); } catch { /* noop */ }
+      try { unsubPresence(); } catch (error) { logIgnored('src/screens/ChatScreen.jsx:1814')(error); /* noop */ }
     };
   }, [otherParticipants, uid]);
 
@@ -1954,7 +1955,7 @@ export default function ChatScreen() {
           try {
             const fetched = await svc._getMessage?.(conversationId, pid);
             if (fetched) return fetched;
-          } catch {
+          } catch (error) { logIgnored('src/screens/ChatScreen.jsx:1957')(error);
             /* noop */
           }
           return { id: pid };
@@ -1995,7 +1996,7 @@ export default function ChatScreen() {
       if (tab === 'files') setSharedFiles(list);
       else if (tab === 'links') setSharedLinks(list);
       else if (tab === 'shared') setSharedContentItems(list);
-    } catch {
+    } catch (error) { logIgnored('src/screens/ChatScreen.jsx:1998')(error);
       /* keep prior state cleanly */
     } finally {
       setLoadingSharedTab(false);
@@ -2081,8 +2082,10 @@ export default function ChatScreen() {
     try {
       const res = await getMessagingService().searchMessagesAlgolia(conversationId, q, { limit: 20, userId: uid });
       setSearchResults(res?.results || []);
+      setSearchMeta({ truncated: Boolean(res?.truncated), scanned: res?.scanned ?? null, indexed: Boolean(res?.indexed) });
     } catch (err) {
       setSearchResults(null);
+      setSearchMeta(null);
       toastError(err?.message || 'Search failed');
     } finally {
       setSearching(false);
@@ -3385,7 +3388,7 @@ export default function ChatScreen() {
               onClick={() => {
                 try {
                   messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-                } catch { /* noop */ }
+                } catch (error) { logIgnored('src/screens/ChatScreen.jsx:3388')(error); /* noop */ }
                 bottomCountRef.current = messagesRef.current?.length || 0;
                 setNewSinceScroll(0);
                 setAtBottom(true);
@@ -4051,22 +4054,29 @@ export default function ChatScreen() {
                   <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">No saved messages yet — long-press a message and choose Save</p>
                 ) : (
                   <div className="space-y-2">
-                    {savedMessages.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => jumpToMessage(m.id)}
-                        className={cn(
-                          'w-full text-left p-3 rounded-xl text-xs border',
-                          isDark ? 'bg-white/5 border-white/10 hover:border-purple-500/50' : 'bg-gray-50 border-gray-200'
-                        )}
-                      >
-                        <span className="text-gray-500 dark:text-gray-400 block mb-0.5">
-                          {resolveSenderLabel(m, m.senderId === uid)} · {m.createdAt?.toDate ? format(m.createdAt.toDate(), 'p') : ''}
-                        </span>
-                        <span className="line-clamp-2">{m.content || '(media message)'}</span>
-                      </button>
-                    ))}
+                    {savedMessages.map((m) => {
+                      const unavailable = m.unavailable === true;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={unavailable ? undefined : () => jumpToMessage(m.id)}
+                          disabled={unavailable}
+                          className={cn(
+                            'w-full text-left p-3 rounded-xl text-xs border',
+                            unavailable && 'opacity-60 cursor-not-allowed',
+                            isDark ? 'bg-white/5 border-white/10 hover:border-purple-500/50' : 'bg-gray-50 border-gray-200'
+                          )}
+                        >
+                          <span className="text-gray-500 dark:text-gray-400 block mb-0.5">
+                            {resolveSenderLabel(m, m.senderId === uid)} · {m.createdAt?.toDate ? format(m.createdAt.toDate(), 'p') : ''}
+                          </span>
+                          <span className="line-clamp-2">
+                            {unavailable ? 'Message no longer available' : (m.content || (m.media ? 'Media message' : 'Message'))}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -4100,7 +4110,11 @@ export default function ChatScreen() {
                 {searchResults && (
                   <div className="space-y-2">
                     {searchResults.length === 0 ? (
-                      <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">No results</p>
+                      <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
+                        {searchMeta?.truncated
+                          ? `No matches in the most recent ${searchMeta.scanned ?? 100} messages. Older messages were not searched.`
+                          : 'No results'}
+                      </p>
                     ) : (
                       searchResults.map((r) => (
                         <button
@@ -4118,6 +4132,11 @@ export default function ChatScreen() {
                           <span className="line-clamp-2">{r.content || '(media message)'}</span>
                         </button>
                       ))
+                    )}
+                    {searchResults.length > 0 && searchMeta?.truncated && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400 text-center">
+                        Search covered the most recent {searchMeta.scanned ?? 100} messages only.
+                      </p>
                     )}
                   </div>
                 )}

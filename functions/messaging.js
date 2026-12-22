@@ -38,6 +38,7 @@ if (USE_ALGOLIA) {
 
 const { enqueuePush } = require('./pushQueue');
 const { checkRateLimit } = require('./rateLimit');
+const { canSendDirectMessage } = require('./dmPolicy');
 const {
   GROUP_MAX_PARTICIPANTS,
   GROUP_INVITE_BATCH_MAX,
@@ -101,9 +102,9 @@ async function runTransactionWithRetry(updateFn, maxRetries = 5) {
 // ----------------------------------------------------------------------
 async function getUserDisplayInfo(userId) {
   const userDoc = await db.collection('users').doc(userId).get();
-  if (!userDoc.exists) return { displayName: 'Unknown', photoURL: null };
+  if (!userDoc.exists) return { displayName: `user ${String(userId || '').slice(0, 6)}`, photoURL: null };
   const u = userDoc.data();
-  return { displayName: u.displayName || u.username || userId, photoURL: u.photoURL || null };
+  return { displayName: u.displayName || u.username || `user ${String(userId || '').slice(0, 6)}`, photoURL: u.photoURL || null };
 }
 
 /**
@@ -111,31 +112,9 @@ async function getUserDisplayInfo(userId) {
  * Reads the recipient's message permission from `user_settings/{recipientId}`.
  */
 async function canSendPushToRecipient(senderId, recipientId) {
-  const [block1, block2] = await Promise.all([
-    db.collection('blocks').doc(`${senderId}_${recipientId}`).get(),
-    db.collection('blocks').doc(`${recipientId}_${senderId}`).get(),
-  ]);
-  if (block1.exists || block2.exists) return false;
-
-  // Read the recipient's DM preference from `users/{uid}.settings.privacy.allowDMs`
-  // — the document the Settings screen writes and `firestore.rules` `dmAllowedTo()`
-  // enforces. It was previously read from a `messagePermission` field that
-  // nothing ever wrote, so this check silently allowed everyone.
-  const settingsDoc = await db.collection('users').doc(recipientId).get();
-  const allowDMs = settingsDoc.exists
-    ? (settingsDoc.data()?.settings?.privacy?.allowDMs || 'everyone')
-    : 'everyone';
-
-  if (allowDMs === 'none') return false;
-  if (allowDMs === 'everyone') return true;
-  if (allowDMs === 'friends') {
-    const [forward, backward] = await Promise.all([
-      db.collection('follows').doc(`${senderId}_${recipientId}`).get(),
-      db.collection('follows').doc(`${recipientId}_${senderId}`).get(),
-    ]);
-    return forward.exists && backward.exists;
-  }
-  return true;
+  // One policy implementation for blocks + `settings.privacy.allowDMs`
+  // (shared with server paths that create a direct conversation).
+  return canSendDirectMessage(senderId, recipientId);
 }
 
 // ======================================================================
@@ -251,7 +230,13 @@ exports.searchMessages = functions.https.onCall(async (data, context) => {
         filters: `conversationId:${conversationId}`,
         hitsPerPage: Math.min(limit, 100),
       });
-      return { success: true, results: results.hits };
+      // Per-user deletion is not an index filter; a message the caller deleted
+      // for themselves must not come back through the search path.
+      const visibleHits = (results.hits || []).filter((hit) => (
+        hit && hit.isDeleted !== true
+        && !(Array.isArray(hit.deletedFor) && hit.deletedFor.includes(userId))
+      ));
+      return { success: true, results: visibleHits };
     } catch (err) {
       log('WARN', 'Algolia search failed, falling back to Firestore', { error: err.message });
     }
@@ -275,6 +260,7 @@ exports.searchMessages = functions.https.onCall(async (data, context) => {
     for (const docSnap of snapshot.docs) {
       const data = docSnap.data() || {};
       if (data.isDeleted) continue;
+      if (Array.isArray(data.deletedFor) && data.deletedFor.includes(userId)) continue;
       const haystack = [
         data.content,
         data.senderName,
@@ -324,12 +310,31 @@ async function processScheduledMessage(docRef) {
       return null;
     }
     const conv = convSnap.data();
+    const scheduledParticipants = Array.isArray(conv.participants) ? conv.participants : [];
 
+    // A scheduled send must re-check the same gates as a live send: the sender
+    // may have left or been removed, been silenced, or one of the two parties
+    // may have blocked the other since the message was queued.
+    if (!scheduledParticipants.includes(senderId)) {
+      t.update(docRef, { status: 'failed', error: 'Sender is no longer a participant', updatedAt: FieldValue.serverTimestamp() });
+      return null;
+    }
+    if (Array.isArray(conv.silencedBy) && conv.silencedBy.includes(senderId)) {
+      t.update(docRef, { status: 'failed', error: 'Sender is muted in this conversation', updatedAt: FieldValue.serverTimestamp() });
+      return null;
+    }
     if (conv.type === 'channel') {
       const isAdmin = (conv.admins || []).includes(senderId);
       const isMod = (conv.moderators || []).includes(senderId);
       if (!isAdmin && !isMod) {
         t.update(docRef, { status: 'failed', error: 'Channel posting denied', updatedAt: FieldValue.serverTimestamp() });
+        return null;
+      }
+    }
+    if (conv.type === 'direct') {
+      const otherId = scheduledParticipants.find((id) => id !== senderId);
+      if (otherId && await isPairBlocked(senderId, otherId, t)) {
+        t.update(docRef, { status: 'failed', error: 'Blocked recipient', updatedAt: FieldValue.serverTimestamp() });
         return null;
       }
     }
@@ -729,7 +734,11 @@ async function incrementUnreadForMessage(conversationId, senderId, messageId, cr
       }, { merge: true });
 
       ops += 2;
-      if (ops >= 400) break; // safety cap: 200 participants × 2
+      // Firestore's hard batch limit is 500 writes. The group cap is 250
+      // participants, so 249 recipients × 2 counter writes + the optional
+      // unhide update fits; a 400 cap silently left the last members without
+      // an unread badge.
+      if (ops >= 500) break;
     }
     if (ops > 0) await batch.commit();
     log('INFO', 'Unread counters incremented', { conversationId, senderId, messageId, recipients: participants.length - 1, unhidden: recipientsToUnhide.length });
@@ -799,7 +808,9 @@ async function decrementUnreadForDeletedMessage(conversationId, messageData, mes
       }, { merge: true });
 
       ops += 2;
-      if (ops >= 400) break;
+      // Same 500-write batch ceiling as the increment path; a 250-member group
+      // needs 498 decrements.
+      if (ops >= 500) break;
     }
     if (ops > 0) await batch.commit();
     log('INFO', 'Unread counters decremented on deleteForEveryone', { conversationId, messageId, ops });
@@ -814,6 +825,8 @@ exports.onMessageDeletedForEveryone = functions.firestore
     const before = change.before.data() || {};
     const after = change.after.data() || {};
     if (before.isDeleted === true || after.isDeleted !== true) return;
+    // A migrated shard copy never incremented the unread counters.
+    if (after._migratedFromShard === true) return;
     await decrementUnreadForDeletedMessage(context.params.conversationId, after, context.params.messageId);
   });
 
@@ -871,11 +884,7 @@ exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
 
     const ownerUid = conv.ownerId || conv.createdBy;
     if (ownerUid && ownerUid !== uid) {
-      const [b1, b2] = await Promise.all([
-        transaction.get(db.collection('blocks').doc(`${uid}_${ownerUid}`)),
-        transaction.get(db.collection('blocks').doc(`${ownerUid}_${uid}`)),
-      ]);
-      if (b1.exists || b2.exists) {
+      if (await isPairBlocked(uid, ownerUid, transaction)) {
         throw new functions.https.HttpsError('permission-denied', 'Cannot join a group hosted by a blocked account.');
       }
     }
@@ -895,6 +904,9 @@ exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
     }
 
     if (conv.settings?.approvalRequired === true) {
+      if (conv.joinRequests?.[uid]?.status === 'pending') {
+        return { conversationId, alreadyMember: false, pendingApproval: true, alreadyRequested: true };
+      }
       if (Object.keys(conv.joinRequests || {}).length >= MAX_PENDING_JOIN_REQUESTS) {
         throw new functions.https.HttpsError('resource-exhausted', 'The join-request queue for this group is full.');
       }
@@ -907,11 +919,15 @@ exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
         },
         updatedAt: FieldValue.serverTimestamp(),
       });
-      return { conversationId, alreadyMember: false, pendingApproval: true };
+      // Consume the invite on the request, not on approval: otherwise a
+      // single-use link could be used to queue unlimited pending requests.
+      transaction.update(inviteRef, { uses: FieldValue.increment(1) });
+      return { conversationId, alreadyMember: false, pendingApproval: true, alreadyRequested: false };
     }
 
     transaction.update(convRef, {
       participants: FieldValue.arrayUnion(uid),
+      hiddenFor: FieldValue.arrayRemove(uid),
       [`roles.${uid}`]: 'member',
       participantCount: FieldValue.increment(1),
       updatedAt: FieldValue.serverTimestamp(),
@@ -933,6 +949,54 @@ exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
 
     return { conversationId, alreadyMember: false, pendingApproval: false };
   });
+
+  // An invite can land in the approval queue just like a direct request; the
+  // reviewers must be told, or the request sits invisible until someone opens
+  // group settings.
+  if (outcome?.pendingApproval && !outcome.alreadyRequested) {
+    try {
+      const convSnap = await db.collection('conversations').doc(outcome.conversationId).get();
+      const conv = convSnap.exists ? (convSnap.data() || {}) : {};
+      const roleReviewers = Object.entries(conv.roles || {})
+        .filter(([, role]) => role === 'admin' || role === 'moderator')
+        .map(([id]) => id);
+      const reviewers = [...new Set([
+        ...(conv.ownerId ? [conv.ownerId] : []),
+        ...(conv.createdBy ? [conv.createdBy] : []),
+        ...(Array.isArray(conv.admins) ? conv.admins : []),
+        ...(Array.isArray(conv.moderators) ? conv.moderators : []),
+        ...roleReviewers,
+      ])].filter((id) => id && id !== uid);
+      let senderName = `user ${String(uid).slice(0, 6)}`;
+      const profile = await db.collection('users').doc(uid).get().catch(() => null);
+      if (profile?.exists) {
+        senderName = profile.data()?.displayName || profile.data()?.username || senderName;
+      }
+      const actionUrl = `/messages/${outcome.conversationId}/info`;
+      await Promise.all(reviewers.map(async (reviewerId) => {
+        await writeNotification(reviewerId, {
+          type: 'group_join_request',
+          title: 'New request to join a group',
+          message: `${senderName} wants to join the group`,
+          senderId: uid,
+          senderName,
+          actionUrl,
+          metadata: { conversationId: outcome.conversationId, event: 'join_request', inviteId },
+        }).catch((err) => log('WARN', 'invite join request notification failed', { reviewerId, error: err.message }));
+        await enqueuePush(reviewerId, {
+          type: 'group_join_request',
+          senderId: uid,
+          title: 'New request to join a group',
+          body: `${senderName} wants to join the group`,
+          conversationId: outcome.conversationId,
+          clickAction: actionUrl,
+          data: { conversationId: outcome.conversationId, senderId: uid },
+        }).catch((err) => log('WARN', 'invite join request push failed', { reviewerId, error: err.message }));
+      }));
+    } catch (err) {
+      log('WARN', 'invite join request reviewer notification failed', { inviteId, error: err.message });
+    }
+  }
 
   log('INFO', 'Group invite processed', { uid, inviteId, ...outcome });
   return { success: true, ...outcome };
@@ -958,13 +1022,17 @@ function resolveGroupRole(conv, uid) {
   return 'member';
 }
 
-async function isPairBlocked(a, b) {
+async function isPairBlocked(a, b, transaction = null) {
   if (!a || !b || a === b) return false;
+  // Actor-field queries, not canonical ids: legacy block rows can carry an
+  // arbitrary document id (N842), and a missed block would let a blocked pair
+  // keep messaging / push-notifying each other.
+  const read = (q) => (transaction ? transaction.get(q) : q.get());
   const [ab, ba] = await Promise.all([
-    db.collection('blocks').doc(`${a}_${b}`).get(),
-    db.collection('blocks').doc(`${b}_${a}`).get(),
+    read(db.collection('blocks').where('blockerId', '==', a).where('blockedId', '==', b).limit(1)),
+    read(db.collection('blocks').where('blockerId', '==', b).where('blockedId', '==', a).limit(1)),
   ]);
-  return ab.exists || ba.exists;
+  return !ab.empty || !ba.empty;
 }
 
 async function canAddTargetToGroup(actorUid, targetUid) {
@@ -978,14 +1046,18 @@ async function canAddTargetToGroup(actorUid, targetUid) {
   if (scope === 'everyone') return true;
   if (scope === 'friends') {
     const [f1, f2] = await Promise.all([
-      db.collection('follows').doc(`${actorUid}_${targetUid}`).get(),
-      db.collection('follows').doc(`${targetUid}_${actorUid}`).get(),
+      db.collection('follows').where('followerId', '==', actorUid).where('followingId', '==', targetUid).limit(1).get(),
+      db.collection('follows').where('followerId', '==', targetUid).where('followingId', '==', actorUid).limit(1).get(),
     ]);
-    return f1.exists && f2.exists;
+    return !f1.empty && !f2.empty;
   }
   if (scope === 'followers') {
-    const f = await db.collection('follows').doc(`${targetUid}_${actorUid}`).get();
-    return f.exists;
+    const f = await db.collection('follows')
+      .where('followerId', '==', targetUid)
+      .where('followingId', '==', actorUid)
+      .limit(1)
+      .get();
+    return !f.empty;
   }
   return true;
 }
@@ -1464,11 +1536,7 @@ exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
 
     const ownerUid = conv.ownerId || conv.createdBy;
     if (ownerUid && ownerUid !== uid) {
-      const [b1, b2] = await Promise.all([
-        tx.get(db.collection('blocks').doc(`${uid}_${ownerUid}`)),
-        tx.get(db.collection('blocks').doc(`${ownerUid}_${uid}`)),
-      ]);
-      if (b1.exists || b2.exists) {
+      if (await isPairBlocked(uid, ownerUid, tx)) {
         throw new functions.https.HttpsError('permission-denied', 'Cannot join a group hosted by a blocked account.');
       }
     }
@@ -1482,9 +1550,15 @@ exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
         [`joinRequests.${uid}`]: { userId: uid, status: 'pending', requestedAt: now },
         updatedAt: now,
       });
+      const roleReviewers = Object.entries(conv.roles || {})
+        .filter(([, role]) => role === 'admin' || role === 'moderator')
+        .map(([id]) => id);
       reviewers = [...new Set([
+        ...(conv.ownerId ? [conv.ownerId] : []),
+        ...(conv.createdBy ? [conv.createdBy] : []),
         ...(Array.isArray(conv.admins) ? conv.admins : []),
         ...(Array.isArray(conv.moderators) ? conv.moderators : []),
+        ...roleReviewers,
       ])].filter((id) => id && id !== uid);
       outcome = { alreadyMember: false, pendingApproval: true, alreadyRequested: false };
       return;
@@ -1492,6 +1566,7 @@ exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
 
     tx.update(convRef, {
       participants: FieldValue.arrayUnion(uid),
+      hiddenFor: FieldValue.arrayRemove(uid),
       [`roles.${uid}`]: 'member',
       participantCount: FieldValue.increment(1),
       updatedAt: now,
@@ -1500,22 +1575,35 @@ exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
   });
 
   if (outcome?.pendingApproval && !outcome.alreadyRequested && reviewers.length) {
-    let senderName = 'A member';
+    let senderName = `user ${String(uid).slice(0, 6)}`;
     try {
       const profile = await db.collection('users').doc(uid).get();
       senderName = profile.data()?.displayName || profile.data()?.username || senderName;
     } catch (err) {
       log('WARN', 'requestGroupJoin sender name lookup failed', { error: err.message });
     }
-    await Promise.all(reviewers.map((reviewerId) => writeNotification(reviewerId, {
-      type: 'group_join_request',
-      title: 'New request to join a group',
-      message: `${senderName} wants to join the group`,
-      senderId: uid,
-      senderName,
-      actionUrl: `/messages/${conversationId}`,
-      metadata: { conversationId, event: 'join_request' },
-    }).catch((err) => log('WARN', 'join request notification failed', { reviewerId, error: err.message }))));
+    await Promise.all(reviewers.map(async (reviewerId) => {
+      const actionUrl = `/messages/${conversationId}/info`;
+      await writeNotification(reviewerId, {
+        type: 'group_join_request',
+        title: 'New request to join a group',
+        message: `${senderName} wants to join the group`,
+        senderId: uid,
+        senderName,
+        // Reviewers act from GroupInfoScreen, not the chat thread.
+        actionUrl,
+        metadata: { conversationId, event: 'join_request' },
+      }).catch((err) => log('WARN', 'join request notification failed', { reviewerId, error: err.message }));
+      await enqueuePush(reviewerId, {
+        type: 'group_join_request',
+        senderId: uid,
+        title: 'New request to join a group',
+        body: `${senderName} wants to join the group`,
+        conversationId,
+        clickAction: actionUrl,
+        data: { conversationId, senderId: uid },
+      }).catch((err) => log('WARN', 'join request push failed', { reviewerId, error: err.message }));
+    }));
   }
 
   return { success: true, conversationId, ...outcome };
@@ -1540,6 +1628,11 @@ exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) =
       throw new functions.https.HttpsError('permission-denied', 'Moderator or admin permission required to review join requests.');
     }
 
+    const pending = conv.joinRequests?.[requesterId];
+    if (!pending || pending.status !== 'pending') {
+      throw new functions.https.HttpsError('failed-precondition', 'No pending join request for this user.');
+    }
+
     const patch = {
       [`joinRequests.${requesterId}`]: FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp(),
@@ -1550,6 +1643,7 @@ exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) =
         throw new functions.https.HttpsError('resource-exhausted', 'This group is full.');
       }
       patch.participants = FieldValue.arrayUnion(requesterId);
+      patch.hiddenFor = FieldValue.arrayRemove(requesterId);
       patch[`roles.${requesterId}`] = 'member';
       patch.participantCount = FieldValue.increment(1);
     }
@@ -1557,17 +1651,24 @@ exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) =
     tx.update(convRef, patch);
   });
 
-  if (decision === 'approve') {
-    await writeNotification(requesterId, {
-      type: 'group_message',
-      title: 'Join request approved',
-      message: 'Your request to join the group has been approved.',
-      senderId: uid,
-      senderName: 'Group Admin',
-      actionUrl: `/messages/${conversationId}`,
-      metadata: { conversationId },
-    }).catch((err) => log('WARN', 'Join approval notification failed', { requesterId, error: err.message }));
+  let reviewerName = null;
+  try {
+    const reviewerSnap = await db.collection('users').doc(uid).get();
+    reviewerName = reviewerSnap.data()?.displayName || reviewerSnap.data()?.username || null;
+  } catch (err) {
+    log('WARN', 'Join reviewer name lookup failed', { reviewerId: uid, error: err.message });
   }
+  await writeNotification(requesterId, {
+    type: 'group_message',
+    title: decision === 'approve' ? 'Join request approved' : 'Join request declined',
+    message: decision === 'approve'
+      ? 'Your request to join the group has been approved.'
+      : 'Your request to join the group was declined.',
+    senderId: uid,
+    senderName: reviewerName,
+    actionUrl: `/messages/${conversationId}`,
+    metadata: { conversationId },
+  }).catch((err) => log('WARN', 'Join decision notification failed', { requesterId, error: err.message }));
 
   return { success: true, conversationId, requesterId, decision };
 });
@@ -1576,8 +1677,8 @@ exports.sendMentionNotifications = functions.https.onCall(async (data, context) 
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'sendMentionNotifications', 30, 60000);
 
-  const { conversationId, messageId, mentionedUserIds = [], snippet = '' } = data || {};
-  if (!conversationId || !Array.isArray(mentionedUserIds) || mentionedUserIds.length === 0) {
+  const { conversationId, messageId, mentionedUserIds = [] } = data || {};
+  if (!conversationId || !messageId || !Array.isArray(mentionedUserIds) || mentionedUserIds.length === 0) {
     return { success: true, notified: 0 };
   }
 
@@ -1589,9 +1690,25 @@ exports.sendMentionNotifications = functions.https.onCall(async (data, context) 
     throw new functions.https.HttpsError('permission-denied', 'Not a participant in this conversation.');
   }
 
+  // The caller names the recipients. Verify the message is real, was sent by
+  // the caller, and actually carries the mentions before notifying anyone —
+  // otherwise any participant could push-notify 15 members at will.
+  const messageSnap = await db.collection('conversations').doc(conversationId)
+    .collection('messages').doc(String(messageId)).get();
+  if (!messageSnap.exists) throw new functions.https.HttpsError('not-found', 'Message not found.');
+  const messageData = messageSnap.data() || {};
+  if (messageData.senderId !== uid) {
+    throw new functions.https.HttpsError('permission-denied', 'Only the sender can notify mentions.');
+  }
+  if (messageData.isDeleted === true) {
+    throw new functions.https.HttpsError('failed-precondition', 'Message has been deleted.');
+  }
+  const messageMentions = Array.isArray(messageData.mentions) ? messageData.mentions : [];
+
   const senderInfo = await getUserDisplayInfo(uid);
   const mutedBy = Array.isArray(conv.mutedBy) ? conv.mutedBy : [];
   const targets = [...new Set(mentionedUserIds)]
+    .filter((id) => messageMentions.includes(id))
     .filter((id) => id !== uid && participants.includes(id) && !mutedBy.includes(id))
     .slice(0, 15);
 
@@ -1603,15 +1720,32 @@ exports.sendMentionNotifications = functions.https.onCall(async (data, context) 
       const prefs = settingsSnap.exists ? settingsSnap.data()?.notificationPreferences : null;
       if (prefs?.mentions === false) return;
 
+      // Preview text comes from the stored message, never the caller's
+      // `snippet`: a sender could otherwise push arbitrary text under the
+      // platform's mention template.
+      const storedText = String(messageData.text || messageData.content || '').trim();
+      const mentionMessage = (storedText || 'Mentioned you in a group chat').slice(0, 120);
       await writeNotification(targetId, {
         type: 'mention',
         title: `${senderInfo.displayName} mentioned you`,
-        message: String(snippet || 'Mentioned you in a group chat').slice(0, 120),
+        message: mentionMessage,
         senderId: uid,
         senderName: senderInfo.displayName,
         actionUrl: `/messages/${conversationId}`,
         metadata: { conversationId, messageId: messageId || null },
       });
+      // Mention targets are deliberately excluded from the normal message push,
+      // so the mention itself must enqueue one or a quiet group leaves the
+      // mentioned member with only an in-app row.
+      await enqueuePush(targetId, {
+        type: 'mention',
+        senderId: uid,
+        title: `${senderInfo.displayName} mentioned you`,
+        body: mentionMessage,
+        conversationId,
+        clickAction: `/messages/${conversationId}`,
+        data: { conversationId, messageId: messageId || null, senderId: uid },
+      }).catch((err) => logger.warn('mention push enqueue failed', { targetId, error: err.message }));
       notified += 1;
     })
   );

@@ -14,6 +14,7 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getUserIdFromContext } = require('./auth');
+const { createPostAccess } = require('./postAccess');
 const { checkRateLimit } = require('./rateLimit');
 
 const db = admin.firestore();
@@ -61,19 +62,27 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
   await checkRateLimit(viewerId, 'trackProfileView', MAX_VIEWS_PER_MINUTE, 60000);
 
   // A block is mutual and absolute: a blocked viewer's visit is not analytics.
+  // Resolve by actor fields: legacy edges can have an arbitrary id (N842).
   const [blockedOutgoing, blockedIncoming] = await Promise.all([
-    db.doc(`blocks/${viewerId}_${profileOwnerId}`).get(),
-    db.doc(`blocks/${profileOwnerId}_${viewerId}`).get(),
+    db.collection('blocks').where('blockerId', '==', viewerId).where('blockedId', '==', profileOwnerId).limit(1).get(),
+    db.collection('blocks').where('blockerId', '==', profileOwnerId).where('blockedId', '==', viewerId).limit(1).get(),
   ]);
-  if (blockedOutgoing.exists || blockedIncoming.exists) return { success: true, counted: false };
+  if (!blockedOutgoing.empty || !blockedIncoming.empty) return { success: true, counted: false };
 
   const today = new Date().toISOString().slice(0, 10);
   const viewId = `${viewerId}_${profileOwnerId}_${today}`;
   const viewRef = db.collection('profile_views').doc(viewId);
+  // Reach is distinct viewers, views are per viewer per day. Without this claim
+  // document a returning viewer incremented `totalReach` every day, so "reach"
+  // was just another view counter.
+  const reachRef = db.collection('profile_viewers').doc(`${viewerId}_${profileOwnerId}`);
   const analyticsRef = db.collection('profile_analytics').doc(profileOwnerId);
 
   const counted = await db.runTransaction(async (transaction) => {
-    const viewSnap = await transaction.get(viewRef);
+    const [viewSnap, reachSnap] = await Promise.all([
+      transaction.get(viewRef),
+      transaction.get(reachRef),
+    ]);
     if (viewSnap.exists) return false;
 
     // Firestore requires every read before the first write; the previous order
@@ -81,6 +90,7 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
     // ("transactions require all reads before all writes") and profile views
     // were never counted.
     const analyticsSnap = await transaction.get(analyticsRef);
+    const isNewReach = !reachSnap.exists;
 
     transaction.set(viewRef, {
       viewerId,
@@ -88,10 +98,17 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
       date: today,
       viewedAt: FieldValue.serverTimestamp(),
     });
+    if (isNewReach) {
+      transaction.set(reachRef, {
+        viewerId,
+        profileOwnerId,
+        firstViewedAt: FieldValue.serverTimestamp(),
+      });
+    }
 
     if (!analyticsSnap.exists) {
       transaction.set(analyticsRef, {
-        dailyStats: { [today]: { views: 1, reach: 1 } },
+        dailyStats: { [today]: { views: 1, reach: isNewReach ? 1 : 0 } },
         topPosts: [],
         demographics: { ageGroups: {}, gender: {}, locations: {}, interests: {} },
         lastUpdated: FieldValue.serverTimestamp(),
@@ -103,7 +120,7 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
       transaction.update(analyticsRef, {
         [`dailyStats.${today}`]: {
           views: (todayStats.views || 0) + 1,
-          reach: (todayStats.reach || 0) + 1,
+          reach: (todayStats.reach || 0) + (isNewReach ? 1 : 0),
         },
         lastUpdated: FieldValue.serverTimestamp(),
       });
@@ -111,7 +128,9 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
 
     const docPath = `profile_analytics/${profileOwnerId}`;
     await incrementShardedCounter(docPath, 'totalViews', 1, transaction);
-    await incrementShardedCounter(docPath, 'totalReach', 1, transaction);
+    if (isNewReach) {
+      await incrementShardedCounter(docPath, 'totalReach', 1, transaction);
+    }
     return true;
   });
 
@@ -146,17 +165,35 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
     const postSnap = await postRef.get();
     if (!postSnap.exists) return { success: true, counted: false };
 
-    const authorId = postSnap.data().authorId;
+    const postData = postSnap.data();
+    const authorId = postData.authorId;
     // Self-views are never counted.
     if (authorId && authorId === viewerId) return { success: true, counted: false };
 
     // A block is mutual and absolute: a blocked viewer's visit is not analytics.
     if (authorId) {
       const [blockedOutgoing, blockedIncoming] = await Promise.all([
-        db.doc(`blocks/${viewerId}_${authorId}`).get(),
-        db.doc(`blocks/${authorId}_${viewerId}`).get(),
+        db.collection('blocks').where('blockerId', '==', viewerId).where('blockedId', '==', authorId).limit(1).get(),
+        db.collection('blocks').where('blockerId', '==', authorId).where('blockedId', '==', viewerId).limit(1).get(),
       ]);
-      if (blockedOutgoing.exists || blockedIncoming.exists) return { success: true, counted: false };
+      if (!blockedOutgoing.empty || !blockedIncoming.empty) return { success: true, counted: false };
+    }
+
+    // A view of a post the viewer may not read is not analytics either: a
+    // private/followers/friends/community/deleted post must not be inflated by
+    // anyone who merely knows its id. Blocks were already checked above.
+    try {
+      await createPostAccess({ db }).assertVisible(
+        { get: (ref) => ref.get() },
+        postData,
+        viewerId,
+        { skipBlocks: true }
+      );
+    } catch (err) {
+      if (err?.code === 'permission-denied' || err?.code === 'not-found') {
+        return { success: true, counted: false };
+      }
+      throw err;
     }
 
     const today = new Date().toISOString().slice(0, 10);
@@ -165,14 +202,21 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
 
     const counted = await db.runTransaction(async (transaction) => {
       const viewerSnap = await transaction.get(viewerRef);
-      if (viewerSnap.exists) return false;
+      // One view per viewer per day. The old check was `viewerSnap.exists`, so a
+      // returning viewer was never counted again and `daily_stats` only ever
+      // recorded the first visit.
+      if (viewerSnap.exists && viewerSnap.data()?.lastViewedDate === today) return false;
 
       // All reads before all writes (see trackProfileView above): the daily-stat
       // read must precede the `viewerRef` set or the SDK throws and post views
       // are never counted.
       const dailySnap = await transaction.get(dailyStatRef);
 
-      transaction.set(viewerRef, { userId: viewerId, viewedAt: FieldValue.serverTimestamp() });
+      transaction.set(viewerRef, {
+        userId: viewerId,
+        lastViewedDate: today,
+        viewedAt: FieldValue.serverTimestamp(),
+      });
 
       if (!dailySnap.exists) {
         transaction.set(dailyStatRef, {
@@ -256,20 +300,25 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
       .filter((e) => e.postId === postId);
 
     const { readPostCounterShards } = require('./postCounters');
-    const liveShards = await readPostCounterShards(postId).catch(() => ({}));
+    // Gift counts/values are sharded too (`sendGift` never writes the numeric
+    // `stats` fields), so they must be read from the shards like every other
+    // post counter instead of the seeded `stats.gifts`/`stats.giftValue` zero.
+    const liveShards = await readPostCounterShards(postId, [
+      'likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue',
+    ]).catch(() => ({}));
     const resolveMetric = (field) => {
       if (liveShards?.[field]?.found > 0) return liveShards[field].value;
       return typeof post.stats?.[field] === 'number' ? post.stats[field] : 0;
     };
 
-    const giftCoins = Number(post.stats?.giftValue || 0);
+    const giftCoins = resolveMetric('giftValue');
     const organicStats = {
       views: resolveMetric('views'),
       likes: resolveMetric('likes'),
       comments: resolveMetric('comments'),
       shares: resolveMetric('shares'),
       saves: resolveMetric('saves'),
-      gifts: typeof post.stats?.gifts === 'number' ? post.stats.gifts : 0,
+      gifts: resolveMetric('gifts'),
       giftValueCoins: giftCoins,
     };
 

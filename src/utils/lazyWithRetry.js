@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 import { Component, lazy } from 'react';
 import { logger } from './Logger.js';
 
@@ -94,7 +95,7 @@ export function lazyWithRetry(loader, chunkKey, devModulePath = null) {
           window.location.reload();
           return new Promise(() => {});
         }
-      } catch {
+      } catch (error) { logIgnored('src/utils/lazyWithRetry.js:97')(error);
         // sessionStorage may be restricted in hardened webviews
       }
     }

@@ -10,6 +10,7 @@ import { rateLimiter } from '../utils/RateLimiter.js';
 import { firestoreService } from './firestoreService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
+import { isPostExpired } from '../utils/postLifecycle.js';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 export { raceWithTimeout };
@@ -401,7 +402,7 @@ class UltimateFeedService {
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.vector === 'object') return parsed;
-    } catch {
+    } catch (error) { logIgnored('src/services/feedService.js:404')(error);
       // ignore storage quota / parse failures
     }
     return null;
@@ -414,7 +415,7 @@ class UltimateFeedService {
         `arvdoul_iv_${userId}`,
         JSON.stringify({ vector, ts: decayTs })
       );
-    } catch {
+    } catch (error) { logIgnored('src/services/feedService.js:417')(error);
       // ignore storage quota errors
     }
   }
@@ -711,6 +712,7 @@ class UltimateFeedService {
   _isPostVisibleForViewer(data, userId, hiddenAuthors, allowedAuthorIds = null) {
     if (!data || typeof data !== 'object') return false;
     if (data.isDeleted === true) return false;
+    if (isPostExpired(data)) return false;
     if (data.status && data.status !== 'published') return false;
     const authorId = data.authorId || data.userId;
     if (hiddenAuthors?.has?.(authorId)) return false;
@@ -1103,7 +1105,7 @@ class UltimateFeedService {
         rawCount += 1;
         if (excludedIds.has(doc.id)) return;
         const data = doc.data();
-        if (data.isDeleted === true || hiddenAuthors.has(data.authorId)) return;
+        if (data.isDeleted === true || isPostExpired(data) || hiddenAuthors.has(data.authorId || data.userId)) return;
         posts.push({
           id: doc.id,
           ...data,
@@ -1120,7 +1122,8 @@ class UltimateFeedService {
             if (Array.isArray(localPosts) && localPosts.length > 0) {
               const existingIds = new Set(posts.map(p => p.id));
               for (const lp of localPosts) {
-                if (lp && lp.id && lp.visibility !== 'community' && !existingIds.has(lp.id) && !hiddenAuthors.has(lp.authorId)) {
+                if (lp && lp.id && lp.authorId === userId && lp.visibility !== 'community'
+                  && !existingIds.has(lp.id) && this._isPostVisibleForViewer(lp, userId, hiddenAuthors)) {
                   posts.unshift({
                     ...lp,
                     _source: 'local_storage',
@@ -1567,10 +1570,11 @@ class UltimateFeedService {
         if (!postSnap.exists()) continue;
         const data = postSnap.data();
         if (data.isDeleted === true) continue;
+        if (isPostExpired(data)) continue;
         if (data.status && data.status !== 'published') continue;
-        if (data.authorIsPrivate === true) continue;
+        if (data.authorIsPrivate !== false) continue;
         if (data.visibility && data.visibility !== 'public') continue;
-        if (hiddenAuthors.has(data.authorId)) continue;
+        if (hiddenAuthors.has(data.authorId || data.userId)) continue;
         const boost = boostByPostId.get(postSnap.id);
         posts.push({
           id: postSnap.id,
@@ -1597,7 +1601,10 @@ class UltimateFeedService {
       if (!forceRefresh) {
         const cached = this.cache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) {
-          return { ...cached.data, cached: true };
+          const liveFeed = Array.isArray(cached.data?.feed)
+            ? cached.data.feed.filter((post) => post?.isAd || !isPostExpired(post))
+            : cached.data?.feed;
+          return { ...cached.data, feed: liveFeed, cached: true };
         }
       }
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
@@ -1679,7 +1686,10 @@ class UltimateFeedService {
     const cacheKey = `ml_${userId}_${options.limit}_${this._serializeCursorKey(lastPostId)}`;
     const cached = this.mlCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < FEED_CONFIG.ALGORITHM.ML_CACHE_TTL) {
-      return cached.data;
+      const liveFeed = Array.isArray(cached.data?.feed)
+        ? cached.data.feed.filter((post) => post?.isAd || !isPostExpired(post))
+        : cached.data?.feed;
+      return { ...cached.data, feed: liveFeed };
     }
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
@@ -2065,6 +2075,9 @@ class UltimateFeedService {
       }
       const monetisedFeed = await this._insertMonetizationOptimized(diversified, userId, options);
       const finalFeed = this._finalizeFeedOptimized(monetisedFeed, userId, options);
+      // Ranking reads the server-mirrored `stats`; only the page that ships is
+      // overlaid from shards, so discarded candidates cost no counter reads.
+      await this._overlayFeedCounters({ final: finalFeed });
       finalFeed.forEach((p) => { if (p?.id && !p.isAd) scrollSeenIds.add(p.id); });
 
       explainedFeed = finalFeed.map(p => ({
@@ -2237,12 +2250,11 @@ class UltimateFeedService {
     if (!hasPrimaryPosts && isFirstPage && feedType !== 'following' && feedType !== 'friends' && feedType !== 'media') {
       try {
         sources.fallback = await this._getFallbackSimpleFeed(userId, { limit: pageLimit }, feedType || 'for_you');
-      } catch {
+      } catch (error) { logIgnored('src/services/feedService.js:2240')(error);
         // fallback best-effort
       }
     }
 
-    await this._overlayFeedCounters(sources);
     return sources;
   }
 
@@ -2264,7 +2276,7 @@ class UltimateFeedService {
     Object.values(sources).forEach((posts) => {
       if (Array.isArray(posts)) {
         posts.forEach((p) => {
-          if (p && p.id) {
+          if (p && p.id && !p.isAd) {
             allRefs.push(p);
             if (!uniqueById.has(p.id)) uniqueById.set(p.id, p);
           }
@@ -2316,6 +2328,7 @@ class UltimateFeedService {
       const weight = dynamicWeights[source] ?? 0.1;
         posts.forEach(p => {
           if (!p || !p.id || hiddenPosts.has(p.id) || excludeIds?.has?.(p.id) || !isSafeFeedItem(p)) return;
+          if (!p.isAd && isPostExpired(p)) return;
           const existing = rawPostsMap.get(p.id);
           if (existing) {
             // Deterministic: the strongest source wins regardless of which
@@ -2773,13 +2786,9 @@ class UltimateFeedService {
   }
 
   invalidateBlockCache(userId) {
-    // `_getHiddenAuthorsCached` writes `hidden_${userId}`; deleting any other
-    // key is a no-op that leaves a blocked author in the cached hidden set for
-    // the whole TTL.
-    this.blockCache.delete(`hidden_${userId}`);
-    // The page cache would keep serving the blocked author's posts until its
-    // TTL, so the viewer sees content they just blocked.
-    this._dropUserPages(userId);
+    // Kept as the historical entry point; delegate so the block path can never
+    // clear less than a follow/unfollow does.
+    this.invalidateViewerFeed(userId);
   }
 
   /** Drop this viewer's cached pages and affinity, keeping seen-history. */
@@ -2787,9 +2796,18 @@ class UltimateFeedService {
     if (!userId) return;
     this.blockCache.delete(`hidden_${userId}`);
     this._dropUserPages(userId);
+    this._dropSourceBuffers(userId);
     this.interestVectorCache.delete(userId);
-    this.mlCache.delete(`ml_${userId}_20`);
-    this.mlCache.delete(`ml_${userId}_10`);
+    for (const key of [...this.mlCache.keys()]) {
+      if (key.startsWith(`ml_${userId}_`)) this.mlCache.delete(key);
+    }
+  }
+
+  /** Buffered leftovers were already filtered with the old hidden set. */
+  _dropSourceBuffers(userId) {
+    for (const key of this._sourceBuffers.keys()) {
+      if (key.endsWith(`:${userId}`)) this._sourceBuffers.delete(key);
+    }
   }
 
   _dropUserPages(userId) {
@@ -2920,15 +2938,18 @@ class UltimateFeedService {
     const key = `feed_page_${userId}_${feedType}_${limit}_${cursorKey}`;
     const cached = this.cache.get(key);
     if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) {
-      if (Array.isArray(cached.data?.feed)) {
+      const liveFeed = Array.isArray(cached.data?.feed)
+        ? cached.data.feed.filter((post) => post?.isAd || !isPostExpired(post))
+        : cached.data?.feed;
+      if (Array.isArray(liveFeed)) {
         countersManager.hydrateFromCache({
-          items: cached.data.feed,
+          items: liveFeed,
           collection: 'posts',
           fields: ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views'],
           scope: 'stats',
         });
       }
-      return cached.data;
+      return liveFeed === cached.data?.feed ? cached.data : { ...cached.data, feed: liveFeed };
     }
     return null;
   }
@@ -2995,6 +3016,7 @@ class UltimateFeedService {
     const seen = new Set();
     const safePosts = posts.filter((p) => {
       if (!isSafeFeedItem(p) || !p.id || seen.has(p.id)) return false;
+      if (!p.isAd && isPostExpired(p)) return false;
       seen.add(p.id);
       return true;
     });
@@ -3182,7 +3204,12 @@ class UltimateFeedService {
     for (const key of this._activeScrollSeen.keys()) if (key.startsWith(`${userId}:`)) this._activeScrollSeen.delete(key);
     for (const key of this._sourceBuffers.keys()) if (key.endsWith(`:${userId}`)) this._sourceBuffers.delete(key);
     this.sessionStateCache.delete(userId);
-    this.userPreferences.delete(userId);
+    // Preference entries are namespaced (`user_prefs_<uid>`,
+    // `feed_weights_user_<uid>`); deleting the bare uid left the previous
+    // account's feed weights alive for the next session on a shared device.
+    for (const key of this.userPreferences.keys()) {
+      if (key.includes(`_${userId}`)) this.userPreferences.delete(key);
+    }
     this.userFeedState.delete(userId);
     this.feedHistory.delete(userId);
     this.blockCache.delete(`hidden_${userId}`);
@@ -3190,8 +3217,9 @@ class UltimateFeedService {
     this.sessionBoosts.delete(userId);
     this.lastBoostTimes.delete(userId);
     this.boostCounters.delete(userId);
-    this.mlCache.delete(`ml_${userId}_20`);
-    this.mlCache.delete(`ml_${userId}_10`);
+    for (const key of [...this.mlCache.keys()]) {
+      if (key.startsWith(`ml_${userId}_`)) this.mlCache.delete(key);
+    }
     this.interestVectorCache.delete(userId);
   }
 

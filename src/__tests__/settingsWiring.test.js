@@ -31,12 +31,14 @@ describe('settings wiring', () => {
     expect(auth).toMatch(/useUserSettings\(user\?\.uid\)/);
   });
 
-  test('the settings screen mirrors push/email opt-outs to the server document', () => {
+  test('the settings screen mirrors the push opt-out to the server document', () => {
     const src = read('src/screens/SettingsScreen.jsx');
     expect(src).toContain('handleNotificationChannel');
     expect(src).toContain('updateUserNotificationPreferences');
     expect(src).toMatch(/handleNotificationChannel\('notifications\.push'/);
-    expect(src).toMatch(/handleNotificationChannel\('notifications\.email'/);
+    // `notifications.email` has no reader (no email-notification sender), so it
+    // is not a setting the screen may expose.
+    expect(src).not.toMatch(/notifications\.email/);
   });
 
   test('the server honours the push/inApp channel opt-outs', () => {

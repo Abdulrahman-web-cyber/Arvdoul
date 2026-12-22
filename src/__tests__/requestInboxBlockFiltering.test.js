@@ -77,11 +77,20 @@ jest.unstable_mockModule('../utils/OfflineQueue.js', () => ({
 
 // Block edges: `blocked` = viewer -> other, `blocked_by` = other -> viewer.
 const listEdges = jest.fn(async (_uid, kind) => ({ ids: globalThis.__edges?.[kind] || [] }));
+const getBlockedPairIds = jest.fn(async () => new Set([
+  ...(globalThis.__edges?.blocked || []),
+  ...(globalThis.__edges?.blocked_by || []),
+]));
+const getHiddenAuthorIds = jest.fn(async () => new Set([
+  ...(globalThis.__edges?.blocked || []),
+  ...(globalThis.__edges?.blocked_by || []),
+  ...(globalThis.__edges?.muted || []),
+]));
 let relationship = { isBlocking: false, isBlockedBy: false };
 const getRelationship = jest.fn(async () => relationship);
 jest.unstable_mockModule('../services/socialGraphService.js', () => ({
-  getSocialGraphService: () => ({ listEdges, getRelationship, invalidate: () => {} }),
-  socialGraphService: { listEdges, getRelationship },
+  getSocialGraphService: () => ({ listEdges, getBlockedPairIds, getHiddenAuthorIds, getRelationship, invalidate: () => {} }),
+  socialGraphService: { listEdges, getBlockedPairIds, getHiddenAuthorIds, getRelationship },
 }));
 
 // Force the local tokenized fallback: the primary (Algolia) path is exercised
@@ -106,6 +115,17 @@ beforeEach(() => {
   globalThis.__txDoc = {};
   listEdges.mockClear();
   listEdges.mockImplementation(async (_uid, kind) => ({ ids: globalThis.__edges?.[kind] || [] }));
+  getBlockedPairIds.mockReset();
+  getBlockedPairIds.mockImplementation(async () => new Set([
+    ...(globalThis.__edges?.blocked || []),
+    ...(globalThis.__edges?.blocked_by || []),
+  ]));
+  getHiddenAuthorIds.mockReset();
+  getHiddenAuthorIds.mockImplementation(async () => new Set([
+    ...(globalThis.__edges?.blocked || []),
+    ...(globalThis.__edges?.blocked_by || []),
+    ...(globalThis.__edges?.muted || []),
+  ]));
   getRelationship.mockReset();
   getRelationship.mockImplementation(async () => relationship);
   relationship = { isBlocking: false, isBlockedBy: false };
@@ -152,7 +172,7 @@ describe('request inboxes hide blocked parties', () => {
 
   test('withholds the request inbox when the graph read throws', async () => {
     globalThis.__docs = { r1: { fromUserId: 'x', toUserId: 'owner', status: 'pending' } };
-    listEdges.mockRejectedValue(new Error('graph offline'));
+    getBlockedPairIds.mockRejectedValueOnce(new Error('graph offline'));
     const svc = primeService(getUserService());
 
     await expect(svc.getFollowRequests('owner')).rejects.toThrow('graph offline');

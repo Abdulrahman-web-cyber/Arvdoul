@@ -414,7 +414,7 @@ class OfflineMessageQueue {
 
   /** Listen for per-message queue results: cb({ messageId, status: 'queued'|'sending'|'sent'|'failed'|'cancelled', conversationId, error }) */
   onStatus(cb) { this.statusListeners.add(cb); return () => this.statusListeners.delete(cb); }
-  _emitStatus(status) { this.statusListeners.forEach((cb) => { try { cb(status); } catch { /* noop */ } }); }
+  _emitStatus(status) { this.statusListeners.forEach((cb) => { try { cb(status); } catch (error) { logIgnored('src/services/messagesService.js:417')(error); /* noop */ } }); }
 
   async add(message) {
     const db = await this.dbPromise;
@@ -720,7 +720,7 @@ class UltimateMessagingService {
     // Remove any stale settings listeners before registering the current account listener
     for (const [key, prevUnsub] of this.firestoreListeners.entries()) {
       if (key.startsWith('user_settings_')) {
-        try { prevUnsub?.(); } catch { /* noop */ }
+        try { prevUnsub?.(); } catch (error) { logIgnored('src/services/messagesService.js:723')(error); /* noop */ }
         this.firestoreListeners.delete(key);
       }
     }
@@ -1124,7 +1124,7 @@ class UltimateMessagingService {
       try {
         const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'message_requests', reqId));
         if (snap.exists() && snap.data()?.status === 'accepted') return true;
-      } catch {
+      } catch (error) { logIgnored('src/services/messagesService.js:1127')(error);
         // Ignore read error and continue
       }
     }
@@ -1141,7 +1141,10 @@ class UltimateMessagingService {
     const permission = settings.messagePermission || MESSAGING_CONFIG.PRIVACY.DEFAULT_MESSAGE_SETTING;
     if (permission === MESSAGING_CONFIG.PRIVACY.MESSAGE_PERMISSIONS.NOBODY) {
       if (await this._hasAcceptedMessageRequest(senderId, recipientId)) return true;
-      const err = new Error('This user does not accept messages'); err.code = 'messaging/privacy'; throw err;
+      const err = new Error('This user does not accept messages');
+      err.code = 'messaging/privacy';
+      err.privacyReason = 'none';
+      throw err;
     }
     if (permission === MESSAGING_CONFIG.PRIVACY.MESSAGE_PERMISSIONS.FRIENDS_ONLY) {
       const userService = await this._getUserService();
@@ -1149,7 +1152,10 @@ class UltimateMessagingService {
       const reverseFollow = await userService.getFollowStatus(recipientId, senderId);
       if (!followStatus.isFollowing || !reverseFollow.isFollowing) {
         if (await this._hasAcceptedMessageRequest(senderId, recipientId)) return true;
-        const err = new Error('This user only accepts messages from friends'); err.code = 'messaging/privacy'; throw err;
+        const err = new Error('This user only accepts messages from friends');
+        err.code = 'messaging/privacy';
+        err.privacyReason = 'friends';
+        throw err;
       }
     }
     return true;
@@ -1163,61 +1169,35 @@ class UltimateMessagingService {
 
   /** Uids in a block relationship with `userId` in EITHER direction (viewer
    *  blocked them, or they blocked the viewer). Bounded, rules-provable edge
-   *  lists; fails open (empty set) so a graph hiccup cannot blank the inbox. */
+   *  lists. A graph failure is reported as incomplete so the inbox is withheld,
+   *  with the both-direction warm snapshot as the only fallback. */
   async _getBlockedPairs(userId) {
     if (!userId) return { ids: new Set(), complete: true, failure: null };
-    const blockedIds = new Set();
-    let blockedOk = false;
-    let blockedByOk = false;
-    let failure = null;
     try {
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      const graph = getSocialGraphService();
-      const [blockedRes, blockedByRes] = await Promise.allSettled([
-        graph.listEdges(userId, 'blocked', { limit: 100 }),
-        graph.listEdges(userId, 'blocked_by', { limit: 100 }),
-      ]);
-      if (blockedRes.status === 'fulfilled') {
-        blockedOk = true;
-        (blockedRes.value?.ids || []).forEach((id) => blockedIds.add(id));
-      } else {
-        failure = blockedRes.reason || new Error('messaging/block-filter-unavailable');
-        logger.warn('[messagesService] blocked-out list unavailable for inbox filter', {
-          error: blockedRes.reason?.message,
-        });
-      }
-      if (blockedByRes.status === 'fulfilled') {
-        blockedByOk = true;
-        (blockedByRes.value?.ids || []).forEach((id) => blockedIds.add(id));
-      } else {
-        failure = failure || blockedByRes.reason || new Error('messaging/block-filter-unavailable');
-        logger.warn('[messagesService] blocked-by list unavailable for inbox filter', {
-          error: blockedByRes.reason?.message,
-        });
-      }
+      const ids = await getSocialGraphService().getBlockedPairIds(userId);
+      return { ids, complete: true, failure: null };
     } catch (err) {
-      failure = err;
-      logger.warn('[messagesService] blocked-pair graph lookup unavailable; using warm fallback', {
-        error: err?.message,
-      });
-    }
-    if (!blockedOk || !blockedByOk) {
+      // A safety read must fail closed; the warm snapshot is only accepted when
+      // it carries BOTH directions, otherwise a blocked thread could reappear.
       try {
         const { readWarmSafetyGraph } = await import('../utils/localContentCache.js');
         const warm = readWarmSafetyGraph(userId);
-        if (!blockedOk && Array.isArray(warm?.blockedIds)) {
-          warm.blockedIds.forEach((id) => blockedIds.add(id));
-          blockedOk = true;
-        }
-        if (!blockedByOk && Array.isArray(warm?.blockedByIds)) {
-          warm.blockedByIds.forEach((id) => blockedIds.add(id));
-          blockedByOk = true;
+        if (Array.isArray(warm?.blockedIds) && Array.isArray(warm?.blockedByIds)) {
+          return {
+            ids: new Set([...warm.blockedIds, ...warm.blockedByIds]),
+            complete: true,
+            failure: null,
+          };
         }
       } catch (warmErr) {
         logIgnored('src/services/messagesService.js:warm-safety-graph')(warmErr);
       }
+      logger.warn('[messagesService] blocked-pair graph lookup unavailable; withholding inbox', {
+        error: err?.message,
+      });
+      return { ids: new Set(), complete: false, failure: err };
     }
-    return { ids: blockedIds, complete: blockedOk && blockedByOk, failure };
   }
 
   /** True when a 1:1 conversation is between a blocked pair (either direction).
@@ -1284,7 +1264,7 @@ class UltimateMessagingService {
           if (typeof getDocFromCache === 'function') {
             return await getDocFromCache(docRef);
           }
-        } catch {
+        } catch (error) { logIgnored('src/services/messagesService.js:1287')(error);
           // Cache miss while offline; fall through to original error
         }
       }
@@ -1733,6 +1713,9 @@ class UltimateMessagingService {
       throw convErr;
     }
     if (!conv.success) throw new Error(conv.error || 'Conversation not found');
+    if (conv.conversation.isActive === false) {
+      throw new Error('This conversation is no longer active');
+    }
     if (conv.conversation.silencedBy?.includes(currentUser.uid)) {
       throw new Error('You have been muted in this conversation by a moderator');
     }
@@ -1759,7 +1742,9 @@ class UltimateMessagingService {
           // (spec §35). The request is idempotent. A BLOCK is terminal and must
           // NOT be downgraded to a request — doing so let a blocked sender still
           // reach their blocker through the request inbox, defeating the block.
-          if (err.code === 'messaging/privacy') {
+          // "Nobody" is terminal: a message request must not become the
+          // loophole that still reaches someone who disabled DMs.
+          if (err.code === 'messaging/privacy' && err.privacyReason !== 'none') {
             const req = await this.sendMessageRequest(other, currentUser.uid).catch(() => null);
             if (req?.success) {
               const reqErr = new Error('Message request sent — they will be notified.');
@@ -1785,7 +1770,7 @@ class UltimateMessagingService {
         if (existingSnap.exists()) {
           return { success: true, messageId: idempotencyKey, message: { id: idempotencyKey, ...existingSnap.data() }, duplicate: true };
         }
-      } catch { /* fall through to a normal send if the read fails */ }
+      } catch (error) { logIgnored('src/services/messagesService.js:1788')(error); /* fall through to a normal send if the read fails */ }
     }
 
     // Resolve @mentions
@@ -2282,60 +2267,28 @@ class UltimateMessagingService {
       await this.ensureInitialized();
       const ids = messages.map((m) => m?.id).filter(Boolean);
       const checkedIds = [];
-      let useSubcollectionFallback = Boolean(this._useReactionSubcollectionFallback);
-      if (!useSubcollectionFallback) {
-        try {
-          for (let i = 0; i < ids.length; i += 30) {
-            const chunk = ids.slice(i, i + 30);
-            checkedIds.push(...chunk);
-            const rSnap = await this.fs.getDocs(
-              this.fs.query(
-                this.fs.collectionGroup(this.firestore, 'reactions'),
-                this.fs.where('conversationId', '==', conversationId),
-                this.fs.where('messageId', 'in', chunk),
-                this.fs.limit(300)
-              )
-            );
-            this._trackRead('loadMessageReactions', 1);
-            rSnap.forEach((d) => {
-              const data = d.data() || {};
-              if (!reactionsMap.has(data.messageId)) reactionsMap.set(data.messageId, {});
-              reactionsMap.get(data.messageId)[d.id] = data.emoji;
-            });
-          }
-        } catch (groupErr) {
-          const gCode = String(groupErr?.code || '').toLowerCase();
-          const gMsg = String(groupErr?.message || '').toLowerCase();
-          if (gCode.includes('failed-precondition') || gMsg.includes('index')) {
-            this._useReactionSubcollectionFallback = true;
-            useSubcollectionFallback = true;
-          } else {
-            throw groupErr;
-          }
-        }
-      }
-      if (useSubcollectionFallback) {
-        const subPath = this._getMessageSubcollectionPath(conversationId);
-        const targetIds = ids.slice(-30);
-        checkedIds.push(...targetIds);
-        await Promise.allSettled(
-          targetIds.map(async (mid) => {
-            const rSnap = await this.fs.getDocs(
-              this.fs.query(
-                this.fs.collection(this.firestore, ...subPath.split('/'), mid, 'reactions'),
-                this.fs.limit(50)
-              )
-            );
-            if (!rSnap.empty) {
-              const mapObj = {};
-              rSnap.forEach((d) => {
-                const emoji = d.data()?.emoji;
-                if (emoji) mapObj[d.id] = emoji;
-              });
-              if (Object.keys(mapObj).length > 0) reactionsMap.set(mid, mapObj);
-            }
-          })
+      // One index-backed collection-group query. The previous per-message
+      // subcollection fallback issued up to 30 extra reads on every 15 s poll
+      // whenever the composite index was not deployed (N1004); the index is
+      // declared in firestore.indexes.json, so a missing index is an
+      // operational error, not a reason to multiply reads.
+      for (let i = 0; i < ids.length; i += 30) {
+        const chunk = ids.slice(i, i + 30);
+        checkedIds.push(...chunk);
+        const rSnap = await this.fs.getDocs(
+          this.fs.query(
+            this.fs.collectionGroup(this.firestore, 'reactions'),
+            this.fs.where('conversationId', '==', conversationId),
+            this.fs.where('messageId', 'in', chunk),
+            this.fs.limit(300)
+          )
         );
+        this._trackRead('loadMessageReactions', 1);
+        rSnap.forEach((d) => {
+          const data = d.data() || {};
+          if (!reactionsMap.has(data.messageId)) reactionsMap.set(data.messageId, {});
+          reactionsMap.get(data.messageId)[d.id] = data.emoji;
+        });
       }
       checkedIds.forEach((mid) => {
         if (!reactionsMap.has(mid)) reactionsMap.set(mid, {});
@@ -2356,9 +2309,9 @@ class UltimateMessagingService {
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw new Error('Auth required');
 
-    const conv = options.conversation
-      ? { success: true, conversation: options.conversation }
-      : await this.getConversation(conversationId, { cacheFirst: true });
+    // Never trust a caller-supplied conversation object: it would bypass the
+    // participant check and the direct-thread block gate in getConversation.
+    const conv = await this.getConversation(conversationId, { cacheFirst: true });
     if (!conv.success) throw new Error('Access denied');
 
     const cacheKey = `msgs_${conversationId}_${options.limit || 50}_${options.startAfter || '0'}_${options.threadId || 'main'}`;
@@ -2650,9 +2603,9 @@ class UltimateMessagingService {
     const cleanup = () => {
       tornDown = true;
       clearTimeout(monthlyRebindTimer);
-      try { unsubscribeMessages?.(); } catch { /* noop */ }
-      try { unsubscribeConversation?.(); } catch { /* noop */ }
-      try { unsubscribeTyping?.(); } catch { /* noop */ }
+      try { unsubscribeMessages?.(); } catch (error) { logIgnored('src/services/messagesService.js:2653')(error); /* noop */ }
+      try { unsubscribeConversation?.(); } catch (error) { logIgnored('src/services/messagesService.js:2654')(error); /* noop */ }
+      try { unsubscribeTyping?.(); } catch (error) { logIgnored('src/services/messagesService.js:2655')(error); /* noop */ }
       this.activeStreamUnsubs?.delete(cleanup);
     };
     this.activeStreamUnsubs?.add(cleanup);
@@ -2660,9 +2613,7 @@ class UltimateMessagingService {
     emitState('connecting');
 
     this.ensureInitialized().then(async () => {
-      const conv = options.conversation
-        ? { success: true, conversation: options.conversation }
-        : await this.getConversation(conversationId, { cacheFirst: true });
+      const conv = await this.getConversation(conversationId, { cacheFirst: true });
       if (!conv.success) {
         const errMsg = conv.error || 'Access denied';
         emitState('error', errMsg);
@@ -2684,7 +2635,7 @@ class UltimateMessagingService {
             if (!isFallback && !tornDown && messagesRefForFallback && (code.includes('failed-precondition') || rawMsg.toLowerCase().includes('index'))) {
               this._useUnfilteredMessageQuery = true;
               logger.warn('[messagesService] live message stream falling back without composite index', { conversationId, error: rawMsg });
-              try { unsubscribeMessages?.(); } catch { /* noop */ }
+              try { unsubscribeMessages?.(); } catch (error) { logIgnored('src/services/messagesService.js:2687')(error); /* noop */ }
               const fallbackQ = this.fs.query(
                 messagesRefForFallback,
                 this.fs.orderBy('createdAt', 'desc'),
@@ -2854,7 +2805,7 @@ class UltimateMessagingService {
     const cleanup = () => {
       tornDown = true;
       if (typeof unsubscribe === 'function') {
-        try { unsubscribe(); } catch { /* noop */ }
+        try { unsubscribe(); } catch (error) { logIgnored('src/services/messagesService.js:2857')(error); /* noop */ }
       }
       this.activeStreamUnsubs?.delete(cleanup);
     };
@@ -2991,7 +2942,7 @@ class UltimateMessagingService {
               this._useSimpleInboxQuery = true;
               logger.warn('[messagesService] inbox index missing, switching to client-sorted fallback');
               if (typeof unsubscribe === 'function') {
-                try { unsubscribe(); } catch { /* noop */ }
+                try { unsubscribe(); } catch (error) { logIgnored('src/services/messagesService.js:2994')(error); /* noop */ }
               }
               const simpleQ = this.fs.query(
                 convsRef,
@@ -3011,7 +2962,7 @@ class UltimateMessagingService {
                 await currentAuthUser.getIdToken(true);
                 if (tornDown) return;
                 if (typeof unsubscribe === 'function') {
-                  try { unsubscribe(); } catch { /* noop */ }
+                  try { unsubscribe(); } catch (error) { logIgnored('src/services/messagesService.js:3014')(error); /* noop */ }
                 }
                 unsubscribe = attachInboxListener(targetQuery, isFallback);
                 return;
@@ -3822,6 +3773,8 @@ class UltimateMessagingService {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
     const res = await callFunction(FUNCTIONS.REQUEST_GROUP_JOIN, { conversationId });
     this.conversationsCache.delete(conversationId);
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (uid) this._invalidateUserConversationsCache?.(uid);
     return {
       success: true,
       alreadyMember: Boolean(res?.alreadyMember),
@@ -3980,6 +3933,7 @@ class UltimateMessagingService {
     if (conversationId) {
       this.conversationsCache.delete(conversationId);
     }
+    if (userId) this._invalidateUserConversationsCache?.(userId);
     cacheManager.invalidateUser(userId);
     auditLogger.log('messaging.group_joined', { userId, meta: { inviteId } });
     return {
@@ -4101,6 +4055,11 @@ class UltimateMessagingService {
   }
 
   async searchMessagesAlgolia(conversationId, queryText, options = {}) {
+    await this.ensureInitialized();
+    // The callable searches by conversation id and does not know about a
+    // client-side block; gate the thread before exposing any hit.
+    const conv = await this.getConversation(conversationId, { cacheFirst: true });
+    if (!conv.success) return { success: false, results: [] };
     if (MESSAGING_CONFIG.SEARCH_INDEXING.ENABLED) {
       try {
         const { callFunction, FUNCTIONS } = await import('./callableService.js');
@@ -4108,7 +4067,11 @@ class UltimateMessagingService {
           conversationId, query: queryText, limit: options.limit || 20,
         });
         if (Array.isArray(results) && results.length > 0) {
-          return { success: true, results };
+          const activeUid = options.userId || this.auth?.currentUser?.uid || null;
+          const visible = results.filter((m) => m
+            && m.isDeleted !== true
+            && !(activeUid && Array.isArray(m.deletedFor) && m.deletedFor.includes(activeUid)));
+          return { success: true, results: visible, indexed: true, truncated: false };
         }
       } catch (e) {
         logger.debug('Callable search unavailable, using bounded conversation search', { error: e?.message });
@@ -4182,7 +4145,15 @@ class UltimateMessagingService {
         .toLowerCase();
       if (hay.includes(cleanQuery)) matches.push(msg);
     }
-    return { success: true, results: matches.slice(0, options.limit || 25) };
+    return {
+      success: true,
+      results: matches.slice(0, options.limit || 25),
+      indexed: false,
+      // The scan is the most recent `scanCap` messages, not the whole thread.
+      // A caller must say so instead of rendering "No results" as a total.
+      truncated: snap.size >= scanCap,
+      scanned: candidates.length,
+    };
   }
 
   async generateInviteQRCode(inviteId, _adminId) {
@@ -4369,11 +4340,67 @@ class UltimateMessagingService {
             ? 'events'
             : 'posts';
     try {
-      const snap = await this.fs.getDoc(this.fs.doc(this.firestore, collectionName, sharedContent.contentId));
+      let snap = await this.fs.getDoc(this.fs.doc(this.firestore, collectionName, sharedContent.contentId));
+      // New Sparks are canonical `posts/{id}` documents; `videos/{id}` is the
+      // legacy media mirror. A shared Spark must resolve from either.
+      if (!snap.exists() && sharedContent.contentType === 'spark') {
+        snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'posts', sharedContent.contentId));
+      }
       if (!snap.exists()) return { available: false, reason: 'Content unavailable or private' };
       const data = snap.data() || {};
       if (data.isDeleted || data.status === 'deleted') {
         return { available: false, reason: 'Content unavailable or private' };
+      }
+      // A shared-content card is a direct detail read. A block/mute is not
+      // enforced by a point read, so resolve the viewer's hidden set before
+      // returning the payload (the same rule every feed/comment surface uses).
+      const viewerId = this.auth?.currentUser?.uid || null;
+      const authorId = data.authorId || data.userId || data.ownerId || data.hostId || data.organizerId || null;
+      if (viewerId && authorId && authorId !== viewerId) {
+        try {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          const graph = getSocialGraphService();
+          const [hidden, edge] = await Promise.all([
+            graph.getHiddenAuthorIds(viewerId),
+            graph.getRelationship(viewerId, authorId),
+          ]);
+          if (hidden.has(authorId)) {
+            return { available: false, reason: 'Content unavailable or private' };
+          }
+          // A shared card must honour the same audience as a direct detail
+          // read: a private author's post is not public because it was forwarded.
+          // The owner always sees their own content.
+          const isOwner = authorId === viewerId;
+          const postLike = sharedContent.contentType === 'post' || sharedContent.contentType === 'spark';
+          const authorPrivate = postLike ? data.authorIsPrivate !== false : data.isPrivate === true;
+          if (!isOwner && authorPrivate) {
+            if (!edge?.isFollowing && !edge?.isMutualFriend) {
+              return { available: false, reason: 'Content unavailable or private' };
+            }
+          }
+          const visibility = data.visibility || 'public';
+          if (!isOwner && visibility === 'private') {
+            return { available: false, reason: 'Content unavailable or private' };
+          }
+          if (!isOwner && visibility === 'followers' && !edge?.isFollowing) {
+            return { available: false, reason: 'Content unavailable or private' };
+          }
+          if (!isOwner && (visibility === 'friends' || visibility === 'connections')) {
+            if (!(edge?.isMutualFriend || (edge?.isFollowing && edge?.isFollower))) {
+              return { available: false, reason: 'Content unavailable or private' };
+            }
+          }
+          if (!isOwner && visibility === 'selected' && !(Array.isArray(data.selectedUserIds) && data.selectedUserIds.includes(viewerId))) {
+            return { available: false, reason: 'Content unavailable or private' };
+          }
+        } catch (error) {
+          logger.warn('Shared-content hidden-author check failed; withholding item', {
+            contentType: sharedContent.contentType,
+            contentId: sharedContent.contentId,
+            error: error?.message,
+          });
+          return { available: false, reason: 'Content unavailable or private' };
+        }
       }
       return { available: true, item: { id: snap.id, ...data } };
     } catch {
@@ -4406,6 +4433,10 @@ class UltimateMessagingService {
     // status instead of a phantom "pending" request).
     if ((await this.isBlocked(senderId, recipientId)) || (await this.isBlocked(recipientId, senderId))) {
       return { success: false, blocked: true };
+    }
+    const recipientPrivacy = await this.getUserPrivacySettings(recipientId);
+    if (recipientPrivacy.messagePermission === MESSAGING_CONFIG.PRIVACY.MESSAGE_PERMISSIONS.NOBODY) {
+      return { success: false, disabled: true };
     }
     // Idempotent: an existing pending/blocked request is not re-created.
     const ref = this.fs.doc(this.firestore, 'message_requests', `${recipientId}_${senderId}`);
@@ -4445,6 +4476,7 @@ class UltimateMessagingService {
           senderName: actorLabel,
           title: 'New message request',
           message: `${actorLabel} sent you a message request`,
+          actionUrl: '/messages?tab=requests',
           metadata: { senderId, requestId: `${recipientId}_${senderId}` },
           priority: 'normal',
         }))
@@ -4463,6 +4495,12 @@ class UltimateMessagingService {
   async startDirectConversation(recipientId, senderId, options = {}) {
     await this.ensureInitialized();
     if (!recipientId || !senderId || recipientId === senderId) throw new Error('Invalid request');
+
+    // A block is terminal even when a direct conversation already exists: the
+    // inbox hides the thread, but opening it from a profile must not revive it.
+    const blocked = await this._getBlockedPairs(senderId);
+    if (!blocked.complete) throw blocked.failure || new Error('messaging/block-filter-unavailable');
+    if (blocked.ids.has(recipientId)) return { status: 'blocked' };
 
     const directId = `direct_${[senderId, recipientId].sort().join('_')}`;
     try {
@@ -4527,6 +4565,7 @@ class UltimateMessagingService {
 
     const req = await this.sendMessageRequest(recipientId, senderId);
     if (req?.blocked) return { status: 'blocked' };
+    if (req?.disabled) return { status: 'disabled', reason: 'dm_disabled' };
     return { status: 'request', requestStatus: req?.status || 'pending' };
   }
 
@@ -4589,6 +4628,14 @@ class UltimateMessagingService {
     const data = snap.data();
     if (data.recipientId !== recipientId) throw new Error('Not your request');
     if (data.status !== 'pending') throw new Error('Request already handled');
+    // The inbox hides a blocked sender's request, but a direct call with the
+    // request id must not bypass that: accepting would create the thread the
+    // block is meant to prevent.
+    const blocked = await this._getBlockedPairs(recipientId);
+    if (!blocked.complete) throw blocked.failure || new Error('messaging/block-filter-unavailable');
+    if (data.senderId && blocked.ids.has(data.senderId)) {
+      throw new Error('Request unavailable');
+    }
 
     if (accept) {
       // Create the conversation while the request is still `pending`: the
@@ -4650,7 +4697,7 @@ class UltimateMessagingService {
     const colRef = this.fs.collection(this.firestore, 'users', userId, 'saved_messages');
     const q = this.fs.query(colRef, this.fs.orderBy('savedAt', 'desc'), this.fs.limit(options.limit || 50));
     const snap = await this.fs.getDocs(q);
-    const items = [];
+    let items = [];
     snap.forEach((d) => {
       const data = d.data() || {};
       items.push({
@@ -4661,6 +4708,44 @@ class UltimateMessagingService {
         ...(data.snapshot || {}),
       });
     });
+    let hiddenSenders = new Set();
+    if (userId && items.length > 0) {
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      hiddenSenders = await getSocialGraphService().getHiddenAuthorIds(userId);
+    }
+    // A saved row is a snapshot, not proof the message still exists. Re-resolve
+    // the live message so a deleted/removed message cannot keep rendering its
+    // old content; a missing or unreadable message becomes an explicit
+    // "no longer available" row instead of a stale copy.
+    items = await Promise.all(items.map(async (item) => {
+      if (!item?.conversationId || !item?.messageId) {
+        return { ...item, unavailable: true, content: null, media: null };
+      }
+      const snap = await this.fs
+        .getDoc(this.fs.doc(this.firestore, 'conversations', item.conversationId, 'messages', item.messageId))
+        .catch(() => null);
+      if (!snap?.exists?.()) {
+        return { ...item, unavailable: true, content: null, media: null };
+      }
+      const live = snap.data() || {};
+      if (live.isDeleted === true) {
+        return { ...item, unavailable: true, content: null, media: null };
+      }
+      return {
+        ...item,
+        ...live,
+        id: item.id,
+        messageId: item.messageId,
+        conversationId: item.conversationId,
+        savedAt: item.savedAt,
+        unavailable: false,
+      };
+    }));
+    // Filter after the live merge: a legacy snapshot may lack `senderId`, and
+    // the live row is the authoritative author.
+    if (hiddenSenders.size > 0) {
+      items = items.filter((item) => !item?.senderId || !hiddenSenders.has(item.senderId));
+    }
     return { success: true, messages: items };
   }
 
@@ -4752,7 +4837,7 @@ class UltimateMessagingService {
           ids.forEach((cid) => map.set(cid, 0));
           return map;
         }
-      } catch {
+      } catch (error) { logIgnored('src/services/messagesService.js:4755')(error);
         // Fall through to per-conversation read if total read is unavailable
       }
     }
@@ -5145,7 +5230,7 @@ class UltimateMessagingService {
       const finish = (out) => {
         if (settled) return;
         settled = true;
-        try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
+        try { URL.revokeObjectURL(objectUrl); } catch (error) { logIgnored('src/services/messagesService.js:5148')(error); /* noop */ }
         resolve(out);
       };
       const timer = setTimeout(() => finish(file), 8000);
@@ -5606,7 +5691,7 @@ class UltimateMessagingService {
           limit: 3,
           allowLegacyFallback: false,
         });
-      } catch { /* fall back to monetizationService */ }
+      } catch (error) { logIgnored('src/services/messagesService.js:5609')(error); /* fall back to monetizationService */ }
 
       if (campaignAd) {
         const adName = campaignAd.title || campaignAd.headline || campaignAd.advertiserName || 'Sponsored';
@@ -5727,16 +5812,16 @@ class UltimateMessagingService {
   resetSession() {
     if (this.activeStreamUnsubs) {
       Array.from(this.activeStreamUnsubs).forEach((unsub) => {
-        try { unsub?.(); } catch { /* noop */ }
+        try { unsub?.(); } catch (error) { logIgnored('src/services/messagesService.js:5730')(error); /* noop */ }
       });
       this.activeStreamUnsubs.clear();
     }
     this.rtdbListeners.forEach((unsub) => {
-      try { unsub?.(); } catch { /* noop */ }
+      try { unsub?.(); } catch (error) { logIgnored('src/services/messagesService.js:5735')(error); /* noop */ }
     });
     this.rtdbListeners.clear();
     this.firestoreListeners.forEach((unsub) => {
-      try { unsub?.(); } catch { /* noop */ }
+      try { unsub?.(); } catch (error) { logIgnored('src/services/messagesService.js:5739')(error); /* noop */ }
     });
     this.firestoreListeners.clear();
     this.typingTimers.forEach((timer) => clearTimeout(timer));

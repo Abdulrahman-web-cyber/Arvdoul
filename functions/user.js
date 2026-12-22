@@ -17,6 +17,8 @@ const { checkRateLimit } = require('./rateLimit');
 const { writeNotification } = require('./notificationWriter');
 const { writeAudit } = require('./admin');
 const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
+const { incrementShardedCounter } = require('./analytics');
+const { purgeFirebaseStorageForUser, enqueueSupabaseMediaPurge, collectSupabaseMediaRefs, enqueueSupabaseMediaPaths } = require('./storageCleanup');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -26,6 +28,7 @@ const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
 
 const { CloudTasksClient } = require('@google-cloud/tasks');
+const { callableOptions } = require('./callableOptions');
 const tasksClient = new CloudTasksClient();
 
 const projectId = process.env.GCLOUD_PROJECT;
@@ -38,25 +41,37 @@ const deletionWorkerUrl = process.env.DELETION_WORKER_URL || '';
 // ----------------------------------------------------------------------
 
 const SUBCOLLECTIONS_TO_CLEAN = {
-  comments: ['history', 'reactions'],
-  posts: ['gift_details', 'like_shards', 'view_shards'],
-  stories: ['viewers', 'reactions', 'reaction_shards'],
+  comments: ['history', 'reactions', 'likes', 'dislikes', 'voice'],
+  posts: ['gift_details', 'like_shards', 'view_shards', 'likes', 'saves', 'poll_votes', 'answer_votes'],
+  stories: ['viewers', 'reactions', 'reaction_shards', 'analytics_shards', 'view_shards'],
 };
+
+// Subcollections under `users/{uid}` that belong to the account. The root
+// document delete does not remove them; leaving them behind keeps the deleted
+// user's notifications, saved items, messages and profile identity readable.
+const USER_SUBCOLLECTIONS = [
+  'notifications', 'feeds', 'liked_posts', 'saved_posts', 'saved_videos',
+  'saved_messages', 'shared_posts', 'close_circle', 'chat_wallpapers',
+  'chat_themes', 'story_templates', 'storySeen', 'profile_info',
+];
 
 async function deleteSubcollectionsSequentially(docRef, subNames) {
   for (const sub of subNames) {
     const subRef = docRef.collection(sub);
-    let safety = 0;
-    while (true) {
-      const snap = await subRef.limit(500).get();
+    let last = null;
+    // Page by cursor rather than re-reading the same head page. A fixed
+    // 100-page safety cap left every document past 50,000 behind while the
+    // caller still reported the account completely deleted.
+    for (;;) {
+      let pageQuery = subRef.limit(500);
+      if (last) pageQuery = pageQuery.startAfter(last);
+      const snap = await pageQuery.get();
       if (snap.empty) break;
       const batch = db.batch();
       snap.docs.forEach(d => batch.delete(d.ref));
       await batch.commit();
-      if (++safety > 100) {
-        log('WARN', `Subcollection ${sub} cleanup hit safety limit`, { docId: docRef.id });
-        break;
-      }
+      if (snap.size < 500) break;
+      last = snap.docs[snap.docs.length - 1];
     }
   }
 }
@@ -132,6 +147,9 @@ const deleteUserDataHandler = async (data, context) => {
   let totalDeleted = 0;
   const remaining = [];
   const cursors = {};
+  const recordCleanupFailure = (name) => {
+    if (!remaining.includes(name)) remaining.push(name);
+  };
 
   // Edge collections are keyed by one of two actor fields. The old code read at
   // most 1000 rows per direction, so an account with more edges left orphaned
@@ -147,8 +165,29 @@ const deleteUserDataHandler = async (data, context) => {
             .get();
           if (snap.empty) break;
           const wb = db.batch();
-          snap.docs.forEach((docSnap) => wb.delete(docSnap.ref));
+          const followEdges = [];
+          snap.docs.forEach((docSnap) => {
+            if (spec.coll === 'follows') {
+              const edge = docSnap.data() || {};
+              if (edge.followerId && edge.followingId) {
+                followEdges.push({ followerId: edge.followerId, followingId: edge.followingId });
+              }
+            }
+            wb.delete(docSnap.ref);
+          });
           await wb.commit();
+          // Deleting a follow document does not move the sharded counters.
+          // Without this the other party kept a follower they no longer have
+          // (and the deleted account's own counts were only dropped with its
+          // document). Skip the side that is being deleted.
+          for (const edge of followEdges) {
+            if (edge.followerId !== userId) {
+              await incrementShardedCounter(`users/${edge.followerId}`, 'followingCount', -1);
+            }
+            if (edge.followingId !== userId) {
+              await incrementShardedCounter(`users/${edge.followingId}`, 'followerCount', -1);
+            }
+          }
           totalDeleted += snap.size;
           if (totalDeleted >= MAX_DIRECT_DELETIONS) return false;
         }
@@ -239,6 +278,123 @@ const deleteUserDataHandler = async (data, context) => {
       }
     } catch (err) {
       log('warn', 'friend_pairs cleanup failed during account deletion', { userId, error: err.message });
+      recordCleanupFailure('friend_pairs');
+    }
+
+    // Analytics and presence rows name the account outside its own document
+    // tree. They are not edge collections, so the loop above never saw them:
+    // a deleted account stayed visible in other users' view counts, kept its own
+    // profile analytics (including demographics), and could still show as
+    // online. Delete both directions and fail the cleanup honestly if the
+    // direct-deletion budget is exhausted.
+    const deleteByField = async (coll, field) => {
+      for (;;) {
+        const snap = await db.collection(coll).where(field, '==', userId).limit(400).get();
+        if (snap.empty) return true;
+        const wb = db.batch();
+        snap.docs.forEach((docSnap) => wb.delete(docSnap.ref));
+        await wb.commit();
+        totalDeleted += snap.size;
+        if (totalDeleted >= MAX_DIRECT_DELETIONS) return false;
+      }
+    };
+    const deleteCollectionGroupByField = async (group, field, onDocs = null) => {
+      for (;;) {
+        const snap = await db.collectionGroup(group).where(field, '==', userId).limit(400).get();
+        if (snap.empty) return true;
+        if (onDocs) await onDocs(snap.docs);
+        const wb = db.batch();
+        snap.docs.forEach((docSnap) => wb.delete(docSnap.ref));
+        await wb.commit();
+        totalDeleted += snap.size;
+        if (totalDeleted >= MAX_DIRECT_DELETIONS) return false;
+      }
+    };
+    const analyticsSpecs = [
+      { coll: 'profile_views', fields: ['viewerId', 'profileOwnerId'] },
+      { coll: 'profile_viewers', fields: ['viewerId', 'profileOwnerId'] },
+      { coll: 'push_queue', fields: ['userId'] },
+      { coll: 'scheduled_messages', fields: ['senderId'] },
+      { coll: 'story_replies', fields: ['userId'] },
+    ];
+    for (const spec of analyticsSpecs) {
+      for (const field of spec.fields) {
+        if (!(await deleteByField(spec.coll, field))) {
+          remaining.push(spec.coll);
+          await enqueueDeletionTask(userId, remaining, cursors);
+          return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
+        }
+      }
+    }
+    try {
+      const analyticsRef = db.collection('profile_analytics').doc(userId);
+      await deleteSubcollectionsSequentially(analyticsRef, ['daily']);
+      await analyticsRef.delete();
+      await db.collection('user_presence').doc(userId).delete();
+      const counterBatch = db.batch();
+      for (let i = 0; i < 10; i++) {
+        counterBatch.delete(db.collection('notification_counters').doc(`${userId}_shard_${i}`));
+      }
+      await counterBatch.commit();
+    } catch (err) {
+      log('warn', 'analytics/presence cleanup failed during account deletion', { userId, error: err.message });
+      recordCleanupFailure('profile_analytics');
+    }
+
+    // Outgoing likes/saves are viewer-scoped rows on OTHER users' content. They
+    // are keyed by this uid, so the author-side post cleanup never sees them: a
+    // deleted account stayed in every liked post's `likes`/`saves` subcollection
+    // (and its aggregate counter). Walk the viewer's own index, remove the
+    // matching row and decrement the shard exactly once.
+    const viewerRelationSpecs = [
+      { sub: 'liked_posts', target: 'posts', child: 'likes', counter: 'likes' },
+      { sub: 'saved_posts', target: 'posts', child: 'saves', counter: 'saves' },
+      { sub: 'saved_videos', target: 'posts', child: 'saved_by', counter: 'saves', idField: 'postId' },
+    ];
+    for (const spec of viewerRelationSpecs) {
+      const subRef = db.collection('users').doc(userId).collection(spec.sub);
+      for (;;) {
+        const snap = await subRef.limit(200).get();
+        if (snap.empty) break;
+        for (const docSnap of snap.docs) {
+          const row = docSnap.data() || {};
+          const targetId = (spec.idField && row[spec.idField]) || docSnap.id;
+          if (targetId) {
+            const childRef = db.collection(spec.target).doc(targetId).collection(spec.child).doc(userId);
+            const childSnap = await childRef.get();
+            if (childSnap.exists) {
+              await childRef.delete();
+              await incrementShardedCounter(`posts/${targetId}`, spec.counter, -1);
+            }
+          }
+          await docSnap.ref.delete();
+          totalDeleted += 1;
+          if (totalDeleted >= MAX_DIRECT_DELETIONS) {
+            remaining.push('viewer_relations');
+            await enqueueDeletionTask(userId, remaining, cursors);
+            return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
+          }
+        }
+      }
+    }
+
+    // Shares are counted per post but stored in the top-level `shares`
+    // collection, so they survived deletion while still inflating the post's
+    // share counter.
+    for (;;) {
+      const shareSnap = await db.collection('shares').where('userId', '==', userId).limit(200).get();
+      if (shareSnap.empty) break;
+      for (const shareDoc of shareSnap.docs) {
+        const postId = shareDoc.data()?.postId;
+        await shareDoc.ref.delete();
+        if (postId) await incrementShardedCounter(`posts/${postId}`, 'shares', -1);
+        totalDeleted += 1;
+        if (totalDeleted >= MAX_DIRECT_DELETIONS) {
+          remaining.push('shares');
+          await enqueueDeletionTask(userId, remaining, cursors);
+          return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
+        }
+      }
     }
 
     // Posts, Comments, Stories (with subcollection cleanup)
@@ -260,6 +416,27 @@ const deleteUserDataHandler = async (data, context) => {
       return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
     }
 
+    // Chat messages are a collection group under conversations/{id}/messages.
+    // Deleting the profile left every sent message (and its sender name/photo)
+    // in the recipients' threads forever.
+    try {
+      const messageMedia = [];
+      const collectMessageMedia = async (docs) => {
+        docs.forEach((docSnap) => collectSupabaseMediaRefs(docSnap.data() || {}, messageMedia));
+        if (messageMedia.length > 0) {
+          await enqueueSupabaseMediaPaths(userId, messageMedia.splice(0, messageMedia.length));
+        }
+      };
+      if (!(await deleteCollectionGroupByField('messages', 'senderId', collectMessageMedia))) {
+        remaining.push('messages');
+        await enqueueDeletionTask(userId, remaining, cursors);
+        return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
+      }
+    } catch (err) {
+      log('warn', 'message cleanup failed during account deletion', { userId, error: err.message });
+      recordCleanupFailure('messages');
+    }
+
     // Push tokens
     try {
       const pushRef = db.collection('push_tokens').doc(userId);
@@ -267,6 +444,7 @@ const deleteUserDataHandler = async (data, context) => {
       await pushRef.delete();
     } catch (err) {
       log('warn', 'push token cleanup failed during account deletion', { userId, error: err.message });
+      recordCleanupFailure('push_tokens');
     }
 
     // User feeds subcollection
@@ -296,17 +474,25 @@ const deleteUserDataHandler = async (data, context) => {
       await devicesRef.delete();
     } catch (err) {
       log('warn', 'device sessions cleanup failed during account deletion', { userId, error: err.message });
+      recordCleanupFailure('user_devices');
     }
 
     // Core profile documents
     await db.collection('user_settings').doc(userId).delete().catch((err) => {
       log('warn', 'user_settings cleanup failed during deletion', { userId, error: err.message });
+      recordCleanupFailure('user_settings');
     });
     await db.collection('user_preferences').doc(userId).delete().catch((err) => {
       log('warn', 'user_preferences cleanup failed during deletion', { userId, error: err.message });
+      recordCleanupFailure('user_preferences');
     });
     await privateDocRef.delete().catch((err) => {
       log('warn', 'users_private cleanup failed during deletion', { userId, error: err.message });
+      recordCleanupFailure('users_private');
+    });
+    await deleteSubcollectionsSequentially(userDocRef, USER_SUBCOLLECTIONS).catch((err) => {
+      log('warn', 'user subcollection cleanup failed during deletion', { userId, error: err.message });
+      recordCleanupFailure('users_subcollections');
     });
     await userDocRef.delete();
 
@@ -316,9 +502,11 @@ const deleteUserDataHandler = async (data, context) => {
       await deleteSubcollectionsSequentially(ownRecsRef, ['users']);
       await ownRecsRef.delete().catch((err) => {
         log('WARN', 'Could not delete own recommendations document', { userId, error: err.message });
+        recordCleanupFailure('user_recommendations');
       });
     } catch (err) {
       log('WARN', 'Could not delete own user_recommendations tree', { userId, error: err.message });
+      recordCleanupFailure('user_recommendations');
     }
 
     // Remove from user recommendations (collection group). Bounded pages: the
@@ -339,33 +527,69 @@ const deleteUserDataHandler = async (data, context) => {
       }
     } catch (err) {
       log('WARN', 'Could not remove user from recommendations', { error: err.message });
+      recordCleanupFailure('recommendation_references');
     }
 
-    // Optional auth deletion
-    if (process.env.DELETE_AUTH_USER === 'true') {
-      try { await admin.auth().deleteUser(userId); }
-      catch (e) { log('WARN', 'Auth user deletion failed', { userId, error: e.message }); }
+    // Firestore deletion alone is not erasure: avatars, post media and story
+    // media live in Storage under the owner uid. Purge Firebase Storage now and
+    // durably queue the Supabase namespaces; a missing Supabase key leaves the
+    // queue pending instead of reporting a complete deletion.
+    const firebaseStorage = await purgeFirebaseStorageForUser(userId);
+    if (firebaseStorage.failures.length > 0) recordCleanupFailure('firebase_storage');
+    if (!(await enqueueSupabaseMediaPurge(userId, { reason: 'account_deletion' }))) {
+      recordCleanupFailure('supabase_media_queue');
     }
+
+    // Deleting the data but keeping the Firebase Auth credential is not a
+    // deletion: the same uid can sign in again and recreate its profile.
+    // PRESERVE_AUTH_USER is an explicit test-only opt-out.
+    const preserveAuthUser = process.env.PRESERVE_AUTH_USER === 'true';
+    let authUserDeleted = preserveAuthUser;
+    if (!preserveAuthUser) {
+      try {
+        await admin.auth().deleteUser(userId);
+        authUserDeleted = true;
+      } catch (e) {
+        if (e?.code === 'auth/user-not-found') authUserDeleted = true;
+        else {
+          log('ERROR', 'Auth user deletion failed', { userId, error: e.message });
+          recordCleanupFailure('auth_user');
+        }
+      }
+    }
+
+    // A partial cleanup must leave a durable task; otherwise the marker is
+    // reported to the client but nothing ever retries it.
+    if (remaining.length > 0) await enqueueDeletionTask(userId, remaining, cursors);
+
+    const status = remaining.length > 0
+      ? 'partial_with_offload'
+      : preserveAuthUser
+        ? 'data_deleted_auth_preserved'
+        : authUserDeleted
+          ? 'completely_deleted'
+          : 'data_deleted_auth_pending';
 
     // Audit record
     await db.collection('deletion_audit').doc(userId).set({
       userId,
       deletedAt: FieldValue.serverTimestamp(),
-      status: 'success',
+      status,
       totalDeleted,
+      authUserDeleted,
       partial: remaining.length > 0,
       remaining,
     });
 
-    log('INFO', 'User fully deleted', { userId, totalDeleted });
-    return { success: true, status: remaining.length > 0 ? 'partial_with_offload' : 'completely_deleted', totalDeleted };
+    log('INFO', 'Account deletion finished', { userId, totalDeleted, status });
+    return { success: status === 'completely_deleted', status, totalDeleted };
   } catch (error) {
     log('ERROR', 'deleteUserData failed', { userId, error: error.message });
     throw new functions.https.HttpsError('internal', error.message);
   }
 };
 
-exports.deleteUserData = functions.https.onCall(deleteUserDataHandler);
+exports.deleteUserData = functions.https.onCall(callableOptions(), deleteUserDataHandler);
 
 // Resumes offloaded deletions. The 2,000-document direct cap pushes the rest
 // into `deletion_tasks`, and until this job existed nothing ever drained that
@@ -423,7 +647,7 @@ exports.processDeletionTasks = functions.pubsub
 // ----------------------------------------------------------------------
 //  2. getMutualFriends (callable) – O(2) queries, capped at 200 follows
 // ----------------------------------------------------------------------
-exports.getMutualFriends = functions.https.onCall(async (data, context) => {
+exports.getMutualFriends = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getMutualFriends', 60, 60000);
   const { otherUserId } = data || {};
@@ -432,21 +656,32 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
   }
 
   try {
-    const [targetSnap, viewerFollowsTarget, targetFollowsViewer, blockOut, blockIn] = await Promise.all([
+    // Follow/block edges are resolved by actor fields, not the canonical
+    // `{a}_{b}` id: legacy rows can carry an arbitrary document id (N842), and
+    // a deterministic-id-only read reported a real follow as absent (denying a
+    // private profile's friends list) and a real block as absent.
+    const [targetSnap, viewerEdge, targetEdge, blockIds] = await Promise.all([
       db.collection('users').doc(otherUserId).get(),
-      db.collection('follows').doc(`${uid}_${otherUserId}`).get(),
-      db.collection('follows').doc(`${otherUserId}_${uid}`).get(),
-      db.collection('blocks').doc(`${uid}_${otherUserId}`).get(),
-      db.collection('blocks').doc(`${otherUserId}_${uid}`).get(),
+      db.collection('follows')
+        .where('followerId', '==', uid)
+        .where('followingId', '==', otherUserId)
+        .limit(1)
+        .get(),
+      db.collection('follows')
+        .where('followerId', '==', otherUserId)
+        .where('followingId', '==', uid)
+        .limit(1)
+        .get(),
+      readMutualBlockIds(uid),
     ]);
     if (!targetSnap.exists) throw new functions.https.HttpsError('not-found', 'Profile not found.');
-    if (blockOut.exists || blockIn.exists) {
+    if (blockIds.has(otherUserId)) {
       throw new functions.https.HttpsError('permission-denied', 'Mutual connections are unavailable for this relationship.');
     }
 
     const target = targetSnap.data() || {};
-    const viewerFollows = viewerFollowsTarget.exists;
-    const targetFollows = targetFollowsViewer.exists;
+    const viewerFollows = !viewerEdge.empty;
+    const targetFollows = !targetEdge.empty;
     const isConnection = viewerFollows && targetFollows;
     const relation = isConnection ? 'CONNECTION' : (viewerFollows ? 'FOLLOWER' : 'PUBLIC');
     const privacy = target.privacy || {};
@@ -465,10 +700,9 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('permission-denied', 'This profile does not share its friends list with you.');
     }
 
-    const [myFollowsSnap, otherFollowsSnap, blockIds, mutedIds] = await Promise.all([
+    const [myFollowsSnap, otherFollowsSnap, mutedIds] = await Promise.all([
       db.collection('follows').where('followerId', '==', uid).limit(200).get(),
       db.collection('follows').where('followerId', '==', otherUserId).limit(200).get(),
-      readMutualBlockIds(uid),
       readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
     ]);
 
@@ -531,7 +765,7 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  3. generateFriendRecommendations (callable – self or admin)
 // ----------------------------------------------------------------------
-exports.generateFriendRecommendations = functions.https.onCall(async (data, context) => {
+exports.generateFriendRecommendations = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'friendRecommendations', 10, 60000);
 
@@ -753,7 +987,7 @@ const MAX_DEVICE_SESSIONS = 20;
 // ----------------------------------------------------------------------
 //  4. Multi-device session registry (user_devices/{uid}/sessions/{deviceId})
 // ----------------------------------------------------------------------
-exports.registerDeviceSession = functions.https.onCall(async (data, context) => {
+exports.registerDeviceSession = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'registerDeviceSession', 20, 60000);
 
@@ -816,7 +1050,7 @@ exports.registerDeviceSession = functions.https.onCall(async (data, context) => 
   return { success: true, deviceId: cleanId, isNew: isNewDevice };
 });
 
-exports.listDeviceSessions = functions.https.onCall(async (data, context) => {
+exports.listDeviceSessions = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'listDeviceSessions', 30, 60000);
 
@@ -834,7 +1068,7 @@ exports.listDeviceSessions = functions.https.onCall(async (data, context) => {
   return { success: true, sessions };
 });
 
-exports.revokeDeviceSession = functions.https.onCall(async (data, context) => {
+exports.revokeDeviceSession = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'revokeDeviceSession', 20, 60000);
 
@@ -862,7 +1096,7 @@ exports.revokeDeviceSession = functions.https.onCall(async (data, context) => {
 // "sign out everywhere" control. It invalidates every refresh token for the
 // account (existing ID tokens die within their one-hour lifetime) and marks the
 // registry so the settings list does not keep claiming those sessions are live.
-exports.revokeAllSessions = functions.https.onCall(async (data, context) => {
+exports.revokeAllSessions = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'revokeAllSessions', 10, 60000);
 

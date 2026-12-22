@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -705,7 +706,7 @@ const NavigationHandle = memo(function NavigationHandle({
       state.longPressed = false;
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
+      } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:708')(error);
         /* pointer capture is best-effort; the press still works */
       }
       longPressTimerRef.current = window.setTimeout(() => {
@@ -743,7 +744,7 @@ const NavigationHandle = memo(function NavigationHandle({
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
-      } catch {
+      } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:746')(error);
         /* release is best-effort */
       }
       resetPointer();
@@ -961,7 +962,7 @@ function BottomNav() {
   const openQuickAccess = useCallback(() => {
     setQuickAccessOpen(true);
     // Nav will hide automatically due to effect
-    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch {
+    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:964')(error);
       /* telemetry is best-effort */
     }
   }, [trackEvent]);
@@ -977,7 +978,7 @@ function BottomNav() {
       navigationLockRef.current = false;
     }, NAVIGATION_LOCK_MS);
 
-    try { trackEvent?.("bottom_nav_create_open", { destination: NAVIGATION_PATHS.createPost, source: "bottom_navigation" }); } catch {
+    try { trackEvent?.("bottom_nav_create_open", { destination: NAVIGATION_PATHS.createPost, source: "bottom_navigation" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:980')(error);
       /* telemetry is best-effort */
     }
 
@@ -993,7 +994,7 @@ function BottomNav() {
         navigationLockRef.current = false;
       }, NAVIGATION_LOCK_MS);
 
-      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch {
+      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:996')(error);
         /* telemetry is best-effort */
       }
 
@@ -1010,7 +1011,7 @@ function BottomNav() {
 
   const navigateToWithLoading = useCallback(
     (path) => {
-      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch {
+      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:1013')(error);
         /* telemetry is best-effort */
       }
 

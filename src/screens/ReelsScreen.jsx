@@ -401,7 +401,7 @@ export default function ReelsScreen() {
       setIsMuted(false);
       if (el) {
         el.muted = false;
-        if (el.paused) el.play().then(() => setIsPlaying(true)).catch(() => {});
+        if (el.paused) el.play().then(() => setIsPlaying(true)).catch(logIgnored('Reels:play'));
       }
       return;
     }

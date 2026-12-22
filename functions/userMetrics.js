@@ -73,11 +73,15 @@ async function safeFriendsCount(uid) {
       if (typeof tid === 'string' && tid && tid !== uid) targetIds.push(tid);
     }
     if (targetIds.length === 0) return 0;
-    const reverseRefs = targetIds.map((tid) => db().doc(`follows/${tid}_${uid}`));
-    const reverseSnaps = await db().getAll(...reverseRefs);
+    // Actor-field reads: legacy follow rows can carry an arbitrary id (N842).
     let mutual = 0;
-    for (const s of reverseSnaps) {
-      if (s.exists) mutual += 1;
+    for (let i = 0; i < targetIds.length; i += 30) {
+      const chunk = targetIds.slice(i, i + 30);
+      const revSnap = await db().collection('follows')
+        .where('followingId', '==', uid)
+        .where('followerId', 'in', chunk)
+        .get();
+      mutual += revSnap.size;
     }
     return mutual;
   } catch (err) {
@@ -96,7 +100,8 @@ async function computeUserMetrics(uid) {
 
   const [
     commentsCount,
-    pollVotesCount,
+    standalonePollVotesCount,
+    postPollVotesCount,
     profilesVisitedCount,
     giftsSentCount,
     postsCount,
@@ -112,6 +117,9 @@ async function computeUserMetrics(uid) {
   ] = await Promise.all([
     safeCount(db().collection('comments').where('userId', '==', uid)),
     safeCount(db().collection('poll_votes').where('userId', '==', uid)),
+    // Post-embedded polls record one marker per voted post (multi-choice polls
+    // store several option votes but are still one poll).
+    safeCount(db().collection('users').doc(uid).collection('post_poll_votes')),
     safeCount(db().collection('profile_views').where('viewerId', '==', uid)),
     safeCount(db().collection('gift_transactions').where('senderId', '==', uid)),
     safeCount(db().collection('posts').where('authorId', '==', uid)),
@@ -130,7 +138,9 @@ async function computeUserMetrics(uid) {
   ]);
 
   if (commentsCount !== undefined) metrics.commentsCount = commentsCount;
-  if (pollVotesCount !== undefined) metrics.pollVotesCount = pollVotesCount;
+  if (standalonePollVotesCount !== undefined || postPollVotesCount !== undefined) {
+    metrics.pollVotesCount = (standalonePollVotesCount || 0) + (postPollVotesCount || 0);
+  }
   if (profilesVisitedCount !== undefined) metrics.profilesVisitedCount = profilesVisitedCount;
   if (giftsSentCount !== undefined) metrics.giftsSentCount = giftsSentCount;
   if (postsCount !== undefined) metrics.postsCount = postsCount;

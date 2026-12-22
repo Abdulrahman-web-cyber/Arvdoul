@@ -21,6 +21,7 @@ import {
   dispatchAuthoritativeNotification,
   drainNotificationPushQueue,
 } from '../_shared/notificationPipeline.ts';
+import { releaseDueCreatorEarnings } from '../_shared/creatorEarningsRelease.ts';
 
 const MAX_BATCH_SIZE = 25;
 const DELETE_PAGE_SIZE = 100;
@@ -398,9 +399,9 @@ Deno.serve(async (req: Request) => {
                 recipientId: calleeId,
                 type: 'missed_call',
                 title: 'Missed call',
-                message: `You missed a ${callDoc.callType === 'video' ? 'video' : 'voice'} call from ${String(callDoc.callerName || 'Someone')}`,
+                message: `You missed a ${callDoc.callType === 'video' ? 'video' : 'voice'} call from ${String(callDoc.callerName || 'A member')}`,
                 senderId: typeof callDoc.callerId === 'string' ? callDoc.callerId : null,
-                senderName: String(callDoc.callerName || 'Someone'),
+                senderName: String(callDoc.callerName || 'A member'),
                 actionUrl: `/messages/${String(callDoc.conversationId || callId)}`,
                 metadata: { callId, conversationId: String(callDoc.conversationId || callId), callType: String(callDoc.callType || 'audio') },
                 priority: 'high',
@@ -622,6 +623,11 @@ Deno.serve(async (req: Request) => {
     if (rlErr) warnings.push(`api_rate_limits prune skipped: ${rlErr.message}`);
   });
 
+  const creatorEarningsRelease = await releaseDueCreatorEarnings().catch((err) => {
+    warnings.push(`creator earnings release failed: ${err instanceof Error ? err.message : String(err)}`);
+    return { released: 0, skipped: 0, failed: 0 };
+  });
+
   const durationMs = Math.max(0, Date.now() - runStartedMs);
   const summaryPayload = {
     success: true,
@@ -637,6 +643,7 @@ Deno.serve(async (req: Request) => {
     lifecycleJobsPartial,
     lifecycleJobsFailed,
     notificationsPruned,
+    creatorEarningsRelease,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,

@@ -17,7 +17,7 @@
  * in-app SWUpdateBanner posts SKIP_WAITING, so "Update available" is reachable.
  */
 
-const CACHE_NAME = 'arvdoul-v4';
+const CACHE_NAME = 'arvdoul-v5';
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/icons/icon.png', '/logo/logo-light.png', '/logo/logo-dark.png', '/assets/default-profile.png'];
 
 /** Only a same-origin path may become a notification target. */
@@ -80,6 +80,27 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// Background Sync: the page registers `arvdoul-sync` / `message-queue`, but a
+// service worker cannot touch the app's IndexedDB queue directly. Wake every
+// controlled window and let the page drain the canonical offline queue.
+self.addEventListener('sync', (event) => {
+  event.waitUntil((async () => {
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (clientList.length === 0) throw new Error('no client available to drain the offline queue');
+    await Promise.all(clientList.map((client) => new Promise((resolve) => {
+      const channel = new MessageChannel();
+      // A page that never acknowledges (backgrounded/closed) must not keep the
+      // sync event alive forever; the queue drains on the next wake-up instead.
+      const timer = setTimeout(() => resolve(), 15000);
+      channel.port1.onmessage = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      client.postMessage({ type: 'ARVDOUL_BACKGROUND_SYNC', tag: event.tag }, [channel.port2]);
+    })));
+  })());
 });
 
 self.addEventListener('fetch', (event) => {

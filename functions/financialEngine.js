@@ -20,6 +20,7 @@ const {
   evaluateReconciliationFindings,
 } = require('./financialMath.cjs');
 const { DEFAULT_FLAGS } = require('./featureFlagRegistry.cjs');
+const { callableOptions } = require('./callableOptions');
 
 const db = admin.firestore();
 const { FieldValue } = admin.firestore;
@@ -149,6 +150,20 @@ async function advanceHistoricalPnlRollup({ maxPages = 4, pageSize = 250 } = {})
   };
 }
 
+async function readAllProcessingPayouts() {
+  const docs = [];
+  let cursor = null;
+  for (;;) {
+    let query = db.collection('creator_payouts').where('status', '==', 'processing').limit(500);
+    if (cursor) query = query.startAfter(cursor);
+    const snap = await query.get();
+    snap.docs.forEach((d) => docs.push(d));
+    if (snap.size < 500) break;
+    cursor = snap.docs[snap.docs.length - 1];
+  }
+  return { docs };
+}
+
 async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', adminUid = null } = {}) {
   const canAgg = typeof admin.firestore.AggregateField !== 'undefined';
 
@@ -173,15 +188,25 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
           minor: admin.firestore.AggregateField.sum('remainingValueMinor'),
         }).get().catch(() => null)
       : null,
-    db.collection('users_private').where('coins', '<', 0).limit(20).get().catch(() => ({ size: 0, docs: [] })),
-    db.collection('ad_accounts').where('balanceCents', '<', 0).limit(20).get().catch(() => ({ size: 0, docs: [] })),
+    canAgg
+      ? db.collection('users_private').where('coins', '<', 0).count().get().catch(() => null)
+      : db.collection('users_private').where('coins', '<', 0).limit(20).get().catch(() => ({ size: 0, docs: [] })),
+    canAgg
+      ? db.collection('ad_accounts').where('balanceCents', '<', 0).count().get().catch(() => null)
+      : db.collection('ad_accounts').where('balanceCents', '<', 0).limit(20).get().catch(() => ({ size: 0, docs: [] })),
     scanCollectionBounded('creator_balances', { pageSize: 500, maxPages: 20 }).catch(() => ({ docs: [], truncated: true })),
     scanCollectionBounded('ad_accounts', { pageSize: 500, maxPages: 20 }).catch(() => ({ docs: [], truncated: true })),
-    db.collection('payment_reconciliation')
-      .where('status', 'in', ['refund_failed', 'rollback_failed', 'unsettled_payment', 'refund_pending'])
-      .limit(100)
-      .get()
-      .catch(() => ({ size: 0, docs: [] })),
+    canAgg
+      ? db.collection('payment_reconciliation')
+        .where('status', 'in', ['refund_failed', 'rollback_failed', 'unsettled_payment', 'refund_pending'])
+        .count()
+        .get()
+        .catch(() => null)
+      : db.collection('payment_reconciliation')
+        .where('status', 'in', ['refund_failed', 'rollback_failed', 'unsettled_payment', 'refund_pending'])
+        .limit(100)
+        .get()
+        .catch(() => ({ size: 0, docs: [] })),
     db.collection('platform_revenue').orderBy('createdAt', 'desc').limit(1000).get().catch(() => ({ docs: [] })),
     db.collection('users_private')
       .where('payoutHold', '==', true)
@@ -191,12 +216,19 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
         logger.warn('payoutHold count query failed during reconciliation', { error: err?.message });
         return null;
       }),
-    db.collection('creator_payouts')
-      .where('status', '==', 'processing')
-      .limit(50)
-      .get()
-      .catch(() => ({ docs: [] })),
+    readAllProcessingPayouts().catch(() => ({ docs: [], truncated: true })),
   ]);
+
+  // A failed aggregate is not a healthy zero. The old fallback compared the
+  // system supply with itself and reported "no drift", and treated every
+  // allocation as promotional. Refuse to publish a health verdict we could not
+  // actually measure.
+  if (canAgg && (!walletAgg || !allocAgg)) {
+    throw new functions.https.HttpsError(
+      'unavailable',
+      'Wallet/allocation aggregates are unavailable; reconciliation was not evaluated.'
+    );
+  }
 
   const supplyData = supplySnap.exists ? (supplySnap.data() || {}) : {};
   const systemCoinSupplyCoins = asInt(supplyData.totalCoins || 0);
@@ -204,6 +236,11 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
   const totalAllocatedCoins = allocAgg ? asInt(allocAgg.data()?.coins || 0) : 0;
   const totalAllocatedRemainingMinor = allocAgg ? asInt(allocAgg.data()?.minor || 0) : 0;
   const payoutHoldsCount = payoutHoldsAgg ? asInt(payoutHoldsAgg.data()?.count || 0) : 0;
+  const negativeUsersCount = negUsersSnap?.data ? asInt(negUsersSnap.data()?.count || 0) : (negUsersSnap?.size || 0);
+  const negativeAdsCount = negAdsSnap?.data ? asInt(negAdsSnap.data()?.count || 0) : (negAdsSnap?.size || 0);
+  const openPaymentReconciliationCount = payReconSnap?.data
+    ? asInt(payReconSnap.data()?.count || 0)
+    : (payReconSnap?.size || 0);
 
   let negCreatorBal = 0;
   for (const d of creatorBalSnap.docs || []) {
@@ -212,7 +249,7 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
       negCreatorBal += 1;
     }
   }
-  const negativeBalanceCount = (negUsersSnap.size || 0) + (negAdsSnap.size || 0) + negCreatorBal;
+  const negativeBalanceCount = negativeUsersCount + negativeAdsCount + negCreatorBal;
 
   // Bounded cursor-paged ad account sanity check: no negative spend/refunded fields & reservation bounds
   let adAccountLedgerMismatchCount = 0;
@@ -250,7 +287,7 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
     totalAllocatedCoins,
     totalAllocatedRemainingMinor,
     negativeBalanceCount,
-    openPaymentReconciliationCount: payReconSnap.size || 0,
+    openPaymentReconciliationCount,
     negativeMarginRowCount: pnl.negativeMarginRowCount,
     adAccountLedgerMismatchCount,
     adReservationMismatchCount,
@@ -272,6 +309,12 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
       creatorBalancesTruncated: Boolean(creatorBalSnap.truncated),
       adAccountsScanned: (adAccountsSnap.docs || []).length,
       adAccountsTruncated: Boolean(adAccountsSnap.truncated),
+      processingPayoutsScanned: (processingPayoutsSnap.docs || []).length,
+      processingPayoutsTruncated: Boolean(processingPayoutsSnap.truncated),
+      negativeUserBalancesTruncated: !negUsersSnap?.data,
+      negativeAdBalancesTruncated: !negAdsSnap?.data,
+      paymentReconciliationTruncated: !payReconSnap?.data,
+      payoutHoldsUnavailable: canAgg && !payoutHoldsAgg,
     },
     pnlWindowRows: revDocs.length,
     pnlWindowTruncated: revDocs.length >= 1000,
@@ -341,7 +384,7 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
   };
 }
 
-exports.getFinancialHealthReport = functions.https.onCall(async (data, context) => {
+exports.getFinancialHealthReport = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid, roles: callerRoles } = await assertAdminRole(context, [
     'finance_viewer',
     'payout_reviewer',
@@ -394,11 +437,17 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
           lifetimeEarnedMinor: admin.firestore.AggregateField.sum('lifetimeEarnedMinor'),
         }).get().catch(() => null)
       : null,
-    db.collection('payment_reconciliation')
-      .where('status', 'in', ['refund_failed', 'rollback_failed', 'unsettled_payment', 'refund_pending'])
-      .limit(50)
-      .get()
-      .catch(() => ({ size: 0, docs: [] })),
+    canAgg
+      ? db.collection('payment_reconciliation')
+        .where('status', 'in', ['refund_failed', 'rollback_failed', 'unsettled_payment', 'refund_pending'])
+        .count()
+        .get()
+        .catch(() => null)
+      : db.collection('payment_reconciliation')
+        .where('status', 'in', ['refund_failed', 'rollback_failed', 'unsettled_payment', 'refund_pending'])
+        .limit(50)
+        .get()
+        .catch(() => null),
     db.collection('fraud_flags').orderBy('createdAt', 'desc').limit(25).get().catch(() => ({ size: 0, docs: [] })),
     db.collection('feature_flags').limit(50).get().catch(() => ({ docs: [] })),
     db.collection('financial_reconciliations').orderBy('createdAt', 'desc').limit(1).get().catch(() => ({ docs: [] })),
@@ -508,6 +557,13 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
     };
   });
 
+  const openPaymentExceptions = payReconSnap
+    ? (typeof payReconSnap.data === 'function'
+        ? Number(payReconSnap.data()?.count)
+        : Number(payReconSnap.size))
+    : null;
+  const openPaymentExceptionsTruncated = !canAgg && Number(payReconSnap?.size) >= 50;
+
   return {
     success: true,
     callerRoles,
@@ -536,7 +592,8 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
       creatorLifetimeEarnedMinor: asInt(cbData.lifetimeEarnedMinor || 0),
     },
     risk: {
-      openPaymentExceptions: payReconSnap.size || 0,
+      openPaymentExceptions: Number.isFinite(openPaymentExceptions) ? openPaymentExceptions : null,
+      openPaymentExceptionsTruncated,
       payoutHoldsCount,
       recentFraudFlags: (fraudSnap.docs || []).map((d) => ({
         id: d.id,
@@ -554,7 +611,7 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
   };
 });
 
-exports.adminAdvanceHistoricalPnlRollup = functions.https.onCall(async (data, context) => {
+exports.adminAdvanceHistoricalPnlRollup = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   await checkRateLimit(adminUid, 'adminAdvanceHistoricalPnlRollup', 12, 60000);
 
@@ -576,7 +633,7 @@ exports.adminAdvanceHistoricalPnlRollup = functions.https.onCall(async (data, co
   return { success: true, rollup };
 });
 
-exports.adminRunFinancialReconciliation = functions.https.onCall(async (data, context) => {
+exports.adminRunFinancialReconciliation = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   await checkRateLimit(adminUid, 'adminRunFinancialReconciliation', 10, 60000);
 
@@ -596,7 +653,7 @@ exports.adminRunFinancialReconciliation = functions.https.onCall(async (data, co
   return { success: true, report };
 });
 
-exports.adminListFinancialReconciliations = functions.https.onCall(async (data, context) => {
+exports.adminListFinancialReconciliations = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, [
     'finance_viewer',
     'payout_reviewer',
@@ -622,7 +679,7 @@ exports.adminListFinancialReconciliations = functions.https.onCall(async (data, 
   };
 });
 
-exports.adminUpdateReconciliationFinding = functions.https.onCall(async (data, context) => {
+exports.adminUpdateReconciliationFinding = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   await checkRateLimit(adminUid, 'adminUpdateReconciliationFinding', 30, 60000);
 
@@ -667,7 +724,7 @@ exports.adminUpdateReconciliationFinding = functions.https.onCall(async (data, c
   };
 });
 
-exports.adminInspectUserFinance = functions.https.onCall(async (data, context) => {
+exports.adminInspectUserFinance = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, [
     'finance_viewer',
     'payout_reviewer',
@@ -701,7 +758,19 @@ exports.adminInspectUserFinance = functions.https.onCall(async (data, context) =
     db.collection('payout_settings').doc(targetUid).get(),
     db.collection('creator_tax_profiles').doc(targetUid).get(),
     db.collection('subscriptions').doc(targetUid).get(),
-    db.collection('coin_allocations').where('uid', '==', targetUid).limit(50).get().catch(() => ({ docs: [] })),
+    (async () => {
+      const rows = [];
+      let cursor = null;
+      for (;;) {
+        let query = db.collection('coin_allocations').where('uid', '==', targetUid).limit(500);
+        if (cursor) query = query.startAfter(cursor);
+        const snap = await query.get();
+        snap.docs.forEach((d) => rows.push(d));
+        if (snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      return { docs: rows };
+    })(),
     db.collection('payment_orders').where('uid', '==', targetUid).orderBy('createdAt', 'desc').limit(20).get()
       .catch(() => db.collection('payment_orders').where('uid', '==', targetUid).limit(20).get()),
     db.collection('coin_transactions').where('userId', '==', targetUid).orderBy('createdAt', 'desc').limit(20).get()
@@ -824,7 +893,7 @@ exports.adminInspectUserFinance = functions.https.onCall(async (data, context) =
   };
 });
 
-exports.adminAdjustCoinBalance = functions.https.onCall(async (data, context) => {
+exports.adminAdjustCoinBalance = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, ['financial_admin', 'super_admin']);
   await checkRateLimit(adminUid, 'adminAdjustCoinBalance', 20, 60000);
 
@@ -962,7 +1031,7 @@ const ALLOWED_LEDGER_COLLECTIONS = new Set([
   'payment_orders',
 ]);
 
-exports.adminQueryFinancialLedger = functions.https.onCall(async (data, context) => {
+exports.adminQueryFinancialLedger = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, [
     'finance_viewer',
     'payout_reviewer',

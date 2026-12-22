@@ -127,14 +127,14 @@ const VideoEditor = memo(({
         __log.warn('[VideoEditor] Failed to extract cover frames:', err?.message || err);
         if (!cancelled) setCoverFrames([]);
       } finally {
-        try { probe.removeAttribute('src'); probe.load(); } catch { /* noop */ }
+        try { probe.removeAttribute('src'); probe.load(); } catch (error) { logIgnored('src/components/Videos/VideoEditor.jsx:130')(error); /* noop */ }
       }
     };
 
     void extract();
     return () => {
       cancelled = true;
-      try { probe.removeAttribute('src'); probe.load(); } catch { /* noop */ }
+      try { probe.removeAttribute('src'); probe.load(); } catch (error) { logIgnored('src/components/Videos/VideoEditor.jsx:137')(error); /* noop */ }
     };
   }, [videoUrl]);
 

@@ -1156,6 +1156,7 @@ export default function SetupProfile() {
         phoneNumber: user?.phoneNumber || "",
         phoneVerified: Boolean(user?.phoneNumber),
         isProfileComplete: true,
+        allowUsernameChange: true,
         authProvider: authProvider || "email",
       });
 
@@ -1238,6 +1239,7 @@ export default function SetupProfile() {
         phoneNumber: user?.phoneNumber || "",
         phoneVerified: Boolean(user?.phoneNumber),
         isProfileComplete: true,
+        allowUsernameChange: true,
         authProvider: authProvider || "email",
       });
       if (!result.success) throw new Error(result.error || "Profile creation failed");

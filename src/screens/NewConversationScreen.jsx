@@ -1,6 +1,7 @@
 // src/screens/NewConversationScreen.jsx
 
 import { logger as __log } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -261,7 +262,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
         photoURL: knownConv.avatar || knownConv.photoURL,
         verified: knownConv.verified,
       });
-      void messagingService.startDirectConversation(toUserId, user.uid).catch(() => {});
+      void messagingService.startDirectConversation(toUserId, user.uid).catch(logIgnored('NewConversation:start'));
       void loadConversations(user.uid, { force: true });
       navigate(`/messages/${directId}`, { replace: true, state: { seedConversation } });
       return undefined;
@@ -504,7 +505,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
       if (knownConv && !sharePostId && !shareProfileId) {
         void messagingService.startDirectConversation(targetUid, user.uid, {
           participantDetails: seedConversation?.participantDetails,
-        }).catch(() => {});
+        }).catch(logIgnored('NewConversation:start'));
         void loadConversations(user.uid, { force: true });
         navigate(`/messages/${directId}`, { state: { seedConversation } });
         return;

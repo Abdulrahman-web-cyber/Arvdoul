@@ -316,12 +316,12 @@ export default function ExportModal({
     const cleanupResources = () => {
       try {
         if (stream) stream.getTracks().forEach((tr) => tr.stop());
-      } catch { /* noop */ }
+      } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:319')(error); /* noop */ }
       Object.values(clipEls).forEach((v) => {
-        try { v.pause(); v.removeAttribute('src'); v.load(); } catch { /* noop */ }
+        try { v.pause(); v.removeAttribute('src'); v.load(); } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:321')(error); /* noop */ }
       });
       audioEntries.forEach(({ el }) => {
-        try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* noop */ }
+        try { el.pause(); el.removeAttribute('src'); el.load(); } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:324')(error); /* noop */ }
       });
       if (audioCtx) audioCtx.close().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:422'));
     };
@@ -375,7 +375,7 @@ export default function ExportModal({
           )),
           sleep(8000),
         ]);
-      } catch { /* fallback if clip fails metadata */ }
+      } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:378')(error); /* fallback if clip fails metadata */ }
 
       const totalFrames = Math.max(1, Math.round(total * fps));
       const step = 1 / fps;
@@ -398,7 +398,7 @@ export default function ExportModal({
             entry.gain.gain.setValueAtTime(clipGain, audioCtx.currentTime);
             const targetAudioTime = Math.max(0, (t - (c.startTime || 0)) * speed + (c.trimStart || 0));
             if (Math.abs(entry.el.currentTime - targetAudioTime) > 0.25) {
-              try { entry.el.currentTime = targetAudioTime; } catch { /* noop */ }
+              try { entry.el.currentTime = targetAudioTime; } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:401')(error); /* noop */ }
             }
             if (entry.el.paused) entry.el.play().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:375'));
           } else {
@@ -428,7 +428,7 @@ export default function ExportModal({
                   setTimeout(res, 400);
                 });
               }
-            } catch { /* frame skipped */ }
+            } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:431')(error); /* frame skipped */ }
           }
         }
 
@@ -459,7 +459,7 @@ export default function ExportModal({
     } catch (err) {
       try {
         if (recorder && recorder.state !== 'inactive') recorder.stop();
-      } catch { /* noop */ }
+      } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:462')(error); /* noop */ }
       setIsExporting(false);
       setExportError(
         err?.name === 'SecurityError'

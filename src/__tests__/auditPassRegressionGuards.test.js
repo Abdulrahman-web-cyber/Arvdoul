@@ -66,7 +66,7 @@ describe('call document shape has one contract', () => {
 
   it('the ring watcher resolves calleeIds, never the singular legacy field alone', () => {
     const start = callService.indexOf('async watchIncomingCalls');
-    const body = callService.slice(start, start + 2500);
+    const body = callService.slice(start, start + 4500);
     expect(body).toMatch(/Array\.isArray\(data\.calleeIds\)/);
     expect(body).toMatch(/callees\.includes\(selfUid\)/);
     expect(body).not.toMatch(/if \(data\.calleeId !== selfUid\) return;/);
@@ -155,10 +155,10 @@ describe('notification delivery honours the recipient', () => {
 
   it('one gate serves every producer, and a transactional type is never silenced', () => {
     expect(writer).toMatch(/async function shouldDeliver\(/);
-    expect(writer).toMatch(/const gate = await shouldDeliver\(recipientId, notificationDoc\.type/);
+    expect(writer).toMatch(/const gate = await shouldDeliver\(recipientId, type/);
     expect(writer).toMatch(/if \(!gate\.deliver\) return null;/);
-    expect(writer).toMatch(/if \(!prefKey\) return \{ deliver: true \};/);
-    expect(writer).toMatch(/if \(prefs\[prefKey\] === false\) return \{ deliver: false/);
+    expect(writer).toMatch(/if \(prefKey && prefs\[prefKey\] === false\)/);
+    expect(writer).toMatch(/return \{ deliver: false, reason: `category_\$\{prefKey\}_disabled` \}/);
   });
 
   it('the category map has a single definition', () => {

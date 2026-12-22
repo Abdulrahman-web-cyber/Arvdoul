@@ -9,6 +9,7 @@
  * flag is missing, a snapshot raced, or an auto-generated username looks "empty".
  */
 
+import { logIgnored } from './logIgnored.js';
 import { hasStoredAuthSession } from './security.js';
 
 export const ONBOARDING_SESSION_KEY = 'arvdoul_onboarding';
@@ -59,7 +60,7 @@ export function markOnboardingRequired(uid, meta = {}) {
         ...meta,
       })
     );
-  } catch {
+  } catch (error) { logIgnored('src/utils/profileCompletion.js:62')(error);
     /* private mode / quota — onboarding still works via isSignupInProgress */
   }
 }
@@ -68,7 +69,7 @@ export function clearOnboardingRequired() {
   if (!canUseSessionStorage()) return;
   try {
     sessionStorage.removeItem(ONBOARDING_SESSION_KEY);
-  } catch {
+  } catch (error) { logIgnored('src/utils/profileCompletion.js:71')(error);
     /* ignore */
   }
 }

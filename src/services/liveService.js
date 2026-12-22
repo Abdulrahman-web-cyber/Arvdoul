@@ -13,6 +13,7 @@
  * @version 5.0.0
  */
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { offlineQueue } from '../utils/OfflineQueue.js';
@@ -624,6 +625,15 @@ class UltimateLiveService {
       if (viewerId && stream.userId && stream.userId !== viewerId) {
         const hidden = await this._getHiddenAuthors(viewerId);
         if (hidden.has(stream.userId)) return null;
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const edge = await getSocialGraphService().getRelationship(viewerId, stream.userId);
+        const visibility = stream.visibility || 'public';
+        if (visibility === 'private') return null;
+        if (visibility === 'followers' && !edge?.isFollowing) return null;
+        const ownerSnap = await import('firebase/firestore')
+          .then(({ doc, getDoc }) => getDoc(doc(this.firestore, 'users', stream.userId)))
+          .catch(() => null);
+        if (ownerSnap?.exists?.() && ownerSnap.data()?.isPrivate === true && !edge?.isFollowing) return null;
       }
       await countersManager.apply({ data: stream, docPath: `live_streams/${streamId}`, fields: ['viewerCount'], scope: 'top' });
       // `stats.totalViewers` is the cumulative distinct-viewer total, written by
@@ -682,6 +692,25 @@ class UltimateLiveService {
         const hidden = await this._getHiddenAuthors(options.viewerId);
         if (hidden.size > 0) streams = streams.filter((s) => !hidden.has(s.userId));
       }
+      // A private author's stream is follower-only even if the document says
+      // public (legacy rows / an owner changing privacy after going live).
+      const hostIds = [...new Set(streams.map((s) => s.userId).filter(Boolean))];
+      if (hostIds.length > 0) {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const graph = getSocialGraphService();
+        const [profiles, edges] = await Promise.all([
+          graph.hydrateProfiles(hostIds).catch(() => []),
+          options.viewerId ? graph.getEdgeSet(options.viewerId, hostIds).catch(() => new Map()) : Promise.resolve(new Map()),
+        ]);
+        const profileById = new Map(
+          (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
+        );
+        streams = streams.filter((s) => {
+          const profile = profileById.get(s.userId);
+          if (!profile || profile.isPrivate !== true) return true;
+          return Boolean(edges?.get?.(s.userId)?.isFollowing);
+        });
+      }
       // Batch-hydrate host profile metadata for streams missing denormalized host identity.
       const missingHostIds = Array.from(new Set(
         streams.filter((s) => s.userId && (!s.streamerName || !s.streamerAvatar)).map((s) => s.userId)
@@ -690,8 +719,11 @@ class UltimateLiveService {
         try {
           const { getSocialGraphService } = await import('./socialGraphService.js');
           const profiles = await getSocialGraphService().hydrateProfiles(missingHostIds);
+          const profileById = new Map(
+            (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
+          );
           streams = streams.map((s) => {
-            const p = profiles?.get?.(s.userId) || profiles?.[s.userId];
+            const p = profileById.get(s.userId);
             if (!p) return s;
             return {
               ...s,
@@ -701,7 +733,7 @@ class UltimateLiveService {
               streamerVerified: Boolean(s.streamerVerified || p.isVerified),
             };
           });
-        } catch {
+        } catch (error) { logIgnored('src/services/liveService.js:704')(error);
           /* non-fatal: cards still render uid fallback if hydration fails */
         }
       }
@@ -765,7 +797,23 @@ class UltimateLiveService {
       if (!streamSnap.exists() || streamSnap.data().status !== 'live') {
         throw new Error('Stream is not available');
       }
-      
+      const hostId = streamSnap.data().userId;
+      if (viewerId && hostId && hostId !== viewerId) {
+        const hidden = await this._getHiddenAuthors(viewerId);
+        if (hidden.has(hostId)) throw new Error('Stream is not available');
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const edge = await getSocialGraphService().getRelationship(viewerId, hostId);
+        const visibility = streamSnap.data().visibility || 'public';
+        if (visibility === 'private') throw new Error('Stream is not available');
+        if (visibility === 'followers' && !edge?.isFollowing) throw new Error('Stream is not available');
+        const ownerSnap = await import('firebase/firestore')
+          .then(({ doc, getDoc }) => getDoc(doc(this.firestore, 'users', hostId)))
+          .catch(() => null);
+        if (ownerSnap?.exists?.() && ownerSnap.data()?.isPrivate === true && !edge?.isFollowing) {
+          throw new Error('Stream is not available');
+        }
+      }
+
       const viewerRef = doc(this.firestore, 'live_viewers', `${streamId}_${viewerId}`);
       
       await runTransaction(this.firestore, async (transaction) => {
@@ -915,8 +963,11 @@ class UltimateLiveService {
         try {
           const { getSocialGraphService } = await import('./socialGraphService.js');
           const profiles = await getSocialGraphService().hydrateProfiles(viewers.map((v) => v.userId));
+          const profileById = new Map(
+            (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
+          );
           viewers = viewers.map((v) => {
-            const p = profiles?.get?.(v.userId) || profiles?.[v.userId];
+            const p = profileById.get(v.userId);
             if (!p) return v;
             return {
               ...v,
@@ -926,7 +977,7 @@ class UltimateLiveService {
               isVerified: Boolean(p.isVerified),
             };
           });
-        } catch {
+        } catch (error) { logIgnored('src/services/liveService.js:929')(error);
           /* fail open on roster hydration */
         }
       }
@@ -956,7 +1007,7 @@ class UltimateLiveService {
         // render site resolves a real uid prefix), not a fake "Anonymous".
         displayName: userData.displayName || userData.username || null,
         avatar: userData.photoURL || null,
-        content: comment.trim(),
+        content: String(comment || '').trim().slice(0, 500),
         createdAt: serverTimestamp(),
         isPinned: false,
         isDeleted: false,
@@ -1071,7 +1122,7 @@ class UltimateLiveService {
       try {
         const { getMonetizationService } = await import('./monetizationService.js');
         getMonetizationService()?.invalidateBalanceCache?.(senderId);
-      } catch { /* non-fatal */ }
+      } catch (error) { logIgnored('src/services/liveService.js:1074')(error); /* non-fatal */ }
 
       auditLogger.log('monetization.live_gift', {
         userId: senderId,
@@ -1125,7 +1176,7 @@ class UltimateLiveService {
       try {
         const { getMonetizationService } = await import('./monetizationService.js');
         getMonetizationService()?.invalidateBalanceCache?.(senderId);
-      } catch { /* non-fatal */ }
+      } catch (error) { logIgnored('src/services/liveService.js:1128')(error); /* non-fatal */ }
 
       return {
         success: true,

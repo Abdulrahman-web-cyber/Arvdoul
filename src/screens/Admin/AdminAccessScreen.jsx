@@ -1,5 +1,6 @@
 // src/screens/Admin/AdminAccessScreen.jsx
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
 import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
@@ -37,7 +38,7 @@ export default function AdminAccessScreen() {
           if (res?.admins) {
             setAdminsList(res.admins);
           }
-        } catch {
+        } catch (error) { logIgnored('src/screens/Admin/AdminAccessScreen.jsx:40')(error);
           // ignore if listAdmins not allowed
         }
       }

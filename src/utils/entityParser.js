@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 // src/utils/entityParser.js
 // Single source of truth for parsing, normalizing, tokenizing, and resolving
 // @mentions, #hashtags, and http(s) URLs across posts, bio, comments, vibes,
@@ -272,7 +273,7 @@ export async function resolveHandlesToUsers(handles = [], options = {}) {
       db = db || (await getFirestoreInstance().catch(() => null));
       docFn = docFn || fsMod.doc;
       getDocFn = getDocFn || fsMod.getDoc;
-    } catch {
+    } catch (error) { logIgnored('src/utils/entityParser.js:275')(error);
       // Fallback handled below
     }
   }
@@ -303,7 +304,7 @@ export async function resolveHandlesToUsers(handles = [], options = {}) {
             displayName = data.displayName || null;
             photoURL = data.photoURL || null;
           }
-        } catch {
+        } catch (error) { logIgnored('src/utils/entityParser.js:306')(error);
           // Point read failed or unreachable; fall through to userService lookup
         }
       }
@@ -319,7 +320,7 @@ export async function resolveHandlesToUsers(handles = [], options = {}) {
               photoURL = profile.photoURL || photoURL;
             }
           }
-        } catch {
+        } catch (error) { logIgnored('src/utils/entityParser.js:322')(error);
           // Ignore single unresolved handle
         }
       }

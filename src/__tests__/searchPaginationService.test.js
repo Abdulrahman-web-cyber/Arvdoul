@@ -26,6 +26,9 @@ function makeHits(start, count) {
   return Array.from({ length: count }, (_, i) => ({
     objectID: `p${start + i}`,
     authorId: 'author',
+    // The index record always carries the public-author flag; without it the
+    // stale-record guard correctly drops the hit as a private/legacy record.
+    authorIsPrivate: false,
     _rankingScore: 1,
   }));
 }

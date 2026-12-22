@@ -40,7 +40,8 @@ describe('comment reaction counts resolve their sharded counter (N439)', () => {
     expect(commentServiceSrc).toMatch(/fieldAliases: \{ replies: 'repliesCount' \}/);
 
     // getCommentsByPost, getComment, getReplies and the realtime subscription
-    // each call it (4 call sites in the service).
+    // each call it (4 call sites in the service). The overlay must run before
+    // viewer hydration, so every path awaits it sequentially.
     const calls = commentServiceSrc.match(/await this\._overlayReactionCounts\(/g) || [];
     expect(calls.length).toBeGreaterThanOrEqual(4);
   });

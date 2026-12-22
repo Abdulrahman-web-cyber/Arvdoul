@@ -249,7 +249,7 @@ export const VibeRenderer = memo(function VibeRenderer({
     if (vid.currentTime < trimStart) {
       try {
         vid.currentTime = trimStart;
-      } catch {
+      } catch (error) { logIgnored('src/components/vibes/VibeRenderer.jsx:252')(error);
         // Ignore seek before metadata ready; onLoadedMetadata handles it.
       }
     }
@@ -623,7 +623,7 @@ export const VibeRenderer = memo(function VibeRenderer({
               if (trimStart > 0 && vid.currentTime < trimStart) {
                 try {
                   vid.currentTime = trimStart;
-                } catch {
+                } catch (error) { logIgnored('src/components/vibes/VibeRenderer.jsx:626')(error);
                   // Ignore early seek limitation
                 }
               }

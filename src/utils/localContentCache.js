@@ -362,7 +362,7 @@ function readWarmJson(key, maxAgeMs = WARM_TTL_MS) {
     }
     return parsed.data ?? null;
   } catch {
-    try { window.localStorage.removeItem(key); } catch { /* ignore */ }
+    try { window.localStorage.removeItem(key); } catch (error) { logIgnored('src/utils/localContentCache.js:365')(error); /* ignore */ }
     return null;
   }
 }
@@ -377,7 +377,7 @@ function writeWarmJson(key, data) {
       try {
         sweepStaleWarmCaches({ aggressive: true });
         window.localStorage.setItem(key, serialized);
-      } catch { /* device-local cache is best-effort */ }
+      } catch (error) { logIgnored('src/utils/localContentCache.js:380')(error); /* device-local cache is best-effort */ }
     }
   }
 }
@@ -676,7 +676,7 @@ export function removeWarmCommunity(viewerUid, communityId) {
   if (typeof window === 'undefined' || !window.localStorage || !communityId) return;
   try {
     window.localStorage.removeItem(`${LOCAL_COMMUNITY_WARM_PREFIX}${viewerUid || 'anon'}_${communityId}`);
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:679')(error); /* device-local cache is best-effort */ }
 }
 
 export function readWarmCommunities(viewerUid, scope = 'directory') {
@@ -764,7 +764,7 @@ export function removeWarmEvent(viewerUid, eventId) {
   if (typeof window === 'undefined' || !window.localStorage || !eventId) return;
   try {
     window.localStorage.removeItem(`${LOCAL_EVENT_WARM_PREFIX}${viewerUid || 'anon'}_${eventId}`);
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:767')(error); /* device-local cache is best-effort */ }
 }
 
 export function readWarmEvents(viewerUid, scope = 'discovery') {
@@ -828,7 +828,7 @@ export function invalidateWarmRelationship(viewerUid, targetUid) {
   if (typeof window === 'undefined' || !window.localStorage || !viewerUid || !targetUid) return;
   try {
     window.localStorage.removeItem(`${LOCAL_RELATIONSHIP_WARM_PREFIX}${viewerUid}_${targetUid}`);
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:831')(error); /* device-local cache is best-effort */ }
 }
 
 export function invalidateWarmRelationshipsForTarget(targetUid) {
@@ -892,7 +892,7 @@ export function removeWarmSearch(uid) {
         storage.removeItem(key);
       }
     }
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:895')(error); /* device-local cache is best-effort */ }
 }
 
 function compactWarmSavedItem(item) {
@@ -953,7 +953,7 @@ export function removeWarmSaved(userId) {
   if (!userId || typeof window === 'undefined' || !window.localStorage) return;
   try {
     window.localStorage.removeItem(`${LOCAL_SAVED_WARM_PREFIX}${userId}`);
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:956')(error); /* device-local cache is best-effort */ }
 }
 
 function compactWarmMarketplaceItem(item) {
@@ -1004,7 +1004,7 @@ export function removeWarmMarketplace(uid, category = null) {
   if (category != null) {
     try {
       storage.removeItem(`${LOCAL_MARKETPLACE_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`);
-    } catch { /* device-local cache is best-effort */ }
+    } catch (error) { logIgnored('src/utils/localContentCache.js:1007')(error); /* device-local cache is best-effort */ }
     return;
   }
   const prefix = `${LOCAL_MARKETPLACE_WARM_PREFIX}${uid}_`;
@@ -1013,7 +1013,7 @@ export function removeWarmMarketplace(uid, category = null) {
       const key = storage.key(i);
       if (key && key.startsWith(prefix)) storage.removeItem(key);
     }
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:1016')(error); /* device-local cache is best-effort */ }
 }
 
 function compactWarmSpace(space) {
@@ -1072,7 +1072,7 @@ export function removeWarmSpaces(uid, category = null) {
   if (category != null) {
     try {
       storage.removeItem(`${LOCAL_SPACES_WARM_PREFIX}${uid}_${String(category || 'All').slice(0, 80)}`);
-    } catch { /* device-local cache is best-effort */ }
+    } catch (error) { logIgnored('src/utils/localContentCache.js:1075')(error); /* device-local cache is best-effort */ }
     return;
   }
   const prefix = `${LOCAL_SPACES_WARM_PREFIX}${uid}_`;
@@ -1081,7 +1081,7 @@ export function removeWarmSpaces(uid, category = null) {
       const key = storage.key(i);
       if (key && key.startsWith(prefix)) storage.removeItem(key);
     }
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:1084')(error); /* device-local cache is best-effort */ }
 }
 
 function compactWarmFeedPost(p) {
@@ -1183,7 +1183,7 @@ export function readWarmFeed(userId, tab = 'foryou') {
       }
       return parsed.posts;
     } catch {
-      try { window.localStorage.removeItem(key); } catch { /* ignore */ }
+      try { window.localStorage.removeItem(key); } catch (error) { logIgnored('src/utils/localContentCache.js:1186')(error); /* ignore */ }
       return null;
     }
   };
@@ -1210,7 +1210,7 @@ export function writeWarmFeed(userId, posts, tab = 'foryou') {
       try {
         sweepStaleWarmCaches({ aggressive: true });
         writeKeys();
-      } catch { /* device-local cache is best-effort */ }
+      } catch (error) { logIgnored('src/utils/localContentCache.js:1213')(error); /* device-local cache is best-effort */ }
     }
   }
 }
@@ -1228,7 +1228,7 @@ export function patchWarmFeedPost(userId, postId, patchOrUpdater) {
         try {
           sweepStaleWarmCaches({ aggressive: true });
           storage.setItem(key, JSON.stringify(payload));
-        } catch { /* device-local cache is best-effort */ }
+        } catch (error) { logIgnored('src/utils/localContentCache.js:1231')(error); /* device-local cache is best-effort */ }
       }
     }
   };
@@ -1257,7 +1257,7 @@ export function patchWarmFeedPost(userId, postId, patchOrUpdater) {
           writePatched(key, { ...parsed, posts: nextPosts });
         }
       }
-    } catch { /* ignore */ }
+    } catch (error) { logIgnored('src/utils/localContentCache.js:1260')(error); /* ignore */ }
   }
 }
 
@@ -1277,7 +1277,7 @@ export function removeWarmFeedPost(userId, postId) {
         if (filtered.length !== parsed.posts.length) {
           storage.setItem(key, JSON.stringify({ ...parsed, posts: filtered }));
         }
-      } catch { /* ignore */ }
+      } catch (error) { logIgnored('src/utils/localContentCache.js:1280')(error); /* ignore */ }
     } else if (key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX)) {
       try {
         const parsed = JSON.parse(storage.getItem(key) || 'null');
@@ -1287,7 +1287,7 @@ export function removeWarmFeedPost(userId, postId) {
         if (filtered.length !== container.posts.length) {
           storage.setItem(key, JSON.stringify({ ...parsed, data: { ...container, posts: filtered } }));
         }
-      } catch { /* ignore */ }
+      } catch (error) { logIgnored('src/utils/localContentCache.js:1290')(error); /* ignore */ }
     }
   }
   if (userId) {
@@ -1304,7 +1304,7 @@ export function removeWarmFeedPost(userId, postId) {
         }
       }
     }
-  } catch { /* ignore */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:1307')(error); /* ignore */ }
 }
 
 /** Removes all warm feed/sparks/stories entries from a blocked/muted author for `userId`. */
@@ -1331,7 +1331,7 @@ export function invalidateWarmFeedsForAuthor(userId, authorId) {
             storage.setItem(key, JSON.stringify({ ...parsed, posts: filtered }));
           }
         }
-      } catch { /* ignore */ }
+      } catch (error) { logIgnored('src/utils/localContentCache.js:1334')(error); /* ignore */ }
     } else if (key.startsWith(sparksPrefix)) {
       try {
         const parsed = JSON.parse(storage.getItem(key) || 'null');
@@ -1341,7 +1341,7 @@ export function invalidateWarmFeedsForAuthor(userId, authorId) {
             storage.setItem(key, JSON.stringify({ ...parsed, data: filtered }));
           }
         }
-      } catch { /* ignore */ }
+      } catch (error) { logIgnored('src/utils/localContentCache.js:1344')(error); /* ignore */ }
     } else if (key.startsWith(storiesPrefix)) {
       storage.removeItem(key);
     }
@@ -1478,7 +1478,7 @@ export function getLocalComments(postId, viewerUid = null) {
           merged.push(item);
         }
       }
-    } catch { /* ignore */ }
+    } catch (error) { logIgnored('src/utils/localContentCache.js:1481')(error); /* ignore */ }
   }
   return merged;
 }
@@ -1496,7 +1496,7 @@ export function saveLocalComment(postId, comment, viewerUid = null) {
         createdAt: comment.createdAt instanceof Date ? comment.createdAt.toISOString() : (comment.createdAt || new Date().toISOString()),
       });
       window.localStorage.setItem(key, JSON.stringify(list.slice(0, 50)));
-    } catch { /* ignore */ }
+    } catch (error) { logIgnored('src/utils/localContentCache.js:1499')(error); /* ignore */ }
   }
 }
 
@@ -1517,7 +1517,7 @@ export function removeLocalComment(postId, commentId, viewerUid = null) {
         if (next.length === 0) storage.removeItem(key);
         else storage.setItem(key, JSON.stringify(next));
       }
-    } catch { /* ignore */ }
+    } catch (error) { logIgnored('src/utils/localContentCache.js:1520')(error); /* ignore */ }
   }
 }
 
@@ -1572,7 +1572,7 @@ export function removeWarmStories(userId, scope = null) {
   if (scope != null) {
     try {
       storage.removeItem(`${LOCAL_STORIES_WARM_PREFIX}${userId}_${scope}`);
-    } catch { /* device-local cache is best-effort */ }
+    } catch (error) { logIgnored('src/utils/localContentCache.js:1575')(error); /* device-local cache is best-effort */ }
     return;
   }
   const prefix = `${LOCAL_STORIES_WARM_PREFIX}${userId}_`;
@@ -1581,7 +1581,7 @@ export function removeWarmStories(userId, scope = null) {
       const key = storage.key(i);
       if (key && key.startsWith(prefix)) storage.removeItem(key);
     }
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:1584')(error); /* device-local cache is best-effort */ }
 }
 
 /** Synchronous, uid-scoped warm Messaging inbox cache */
@@ -1822,7 +1822,7 @@ export function removeWarmThread(userId, conversationId) {
   if (typeof window === 'undefined' || !window.localStorage || !userId || !conversationId) return;
   try {
     window.localStorage.removeItem(`${LOCAL_MSGS_WARM_PREFIX}${userId}_${conversationId}`);
-  } catch { /* ignore */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:1825')(error); /* ignore */ }
 }
 
 /** Synchronous, uid-scoped warm Notifications cache */
@@ -1866,7 +1866,7 @@ export function removeWarmSettings(userId) {
   if (typeof window === 'undefined' || !window.localStorage || !userId) return;
   try {
     window.localStorage.removeItem(`${LOCAL_SETTINGS_WARM_PREFIX}${userId}`);
-  } catch { /* ignore */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:1869')(error); /* ignore */ }
 }
 
 /** Synchronous, uid-scoped warm Admin status cache */
@@ -1960,7 +1960,7 @@ export function readWarmSafetyGraphWithMeta(userId) {
     }
     return { data: parsed.data, ts: Number(parsed.ts) || 0, ageMs };
   } catch {
-    try { window.localStorage.removeItem(key); } catch { /* ignore */ }
+    try { window.localStorage.removeItem(key); } catch (error) { logIgnored('src/utils/localContentCache.js:1963')(error); /* ignore */ }
     return null;
   }
 }
@@ -1984,7 +1984,7 @@ export function invalidateWarmSafetyGraph(userId) {
   if (typeof window === 'undefined' || !window.localStorage || !userId) return;
   try {
     window.localStorage.removeItem(`${LOCAL_GRAPH_WARM_PREFIX}${userId}`);
-  } catch { /* ignore */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:1987')(error); /* ignore */ }
 }
 
 /** Atomically patches an individual safety edge inside the warm safety graph without discarding siblings. */
@@ -2040,7 +2040,7 @@ export function writeLocalLikes(userId, likes) {
     const all = parsed && typeof parsed === 'object' ? parsed : {};
     all[userId] = likes || {};
     window.localStorage.setItem(LOCAL_LIKES_KEY, JSON.stringify(all));
-  } catch { /* device-local cache is best-effort */ }
+  } catch (error) { logIgnored('src/utils/localContentCache.js:2043')(error); /* device-local cache is best-effort */ }
 }
 
 /** Toggles a single post's like for one account. */
@@ -2099,6 +2099,26 @@ const WARM_PREFIXES_TO_PURGE = [
 // that every `persist({ name: 'arvdoul-…' })` store is listed here.
 export const PERSISTED_STORE_KEYS = ['arvdoul-search-store', 'arvdoul-video-store'];
 
+// Uid-scoped helpers outside the warm-cache namespaces (coin/ad caches, daily
+// login marks, per-post composer prefs, chat recents). They are keyed per
+// account so they cannot leak into the next session's *reads*, but the previous
+// account's data still sits on a shared device until something clears it.
+const UID_SCOPED_LOCAL_PREFIXES = [
+  'arvdoul_active_day_',
+  'arvdoul_daily_login',
+  'arvdoul_follower_snap_',
+  'arvdoul_hidden_ads_',
+  'arvdoul_iv_',
+  'arvdoul_notif_unread_adjustment_',
+  'arvdoul_reaction_',
+  'arvdoul_shared_posts_',
+  'arvdoul:chat:recent_emojis:',
+  'arvdoul_composer_',
+  'arvdoul_seen_profile_views',
+  'lastAdImpression_',
+  'verified_',
+];
+
 export function purgeDeviceLocalContent() {
   if (typeof window === 'undefined' || !window.localStorage) return;
   const storage = window.localStorage;
@@ -2109,7 +2129,8 @@ export function purgeDeviceLocalContent() {
   const prefixedKeys = [];
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (key && WARM_PREFIXES_TO_PURGE.some((prefix) => key.startsWith(prefix))) {
+    if (key && (WARM_PREFIXES_TO_PURGE.some((prefix) => key.startsWith(prefix))
+      || UID_SCOPED_LOCAL_PREFIXES.some((prefix) => key.startsWith(prefix)))) {
       prefixedKeys.push(key);
     }
   }
@@ -2118,6 +2139,20 @@ export function purgeDeviceLocalContent() {
   if (typeof indexedDB !== 'undefined') {
     Promise.resolve(deleteDB(COMMENTS_OFFLINE_DB_NAME)).catch(logIgnored('src/utils/localContentCache.js:925'));
     Promise.resolve(deleteDB(FEED_CACHE_DB_NAME)).catch(logIgnored('src/utils/localContentCache.js:926'));
+    // Account-scoped localforage records (AI usage/budget, marketplace orders,
+    // poll vote history) are not in localStorage. Leave them behind and the next
+    // account on a shared device inherits the previous account's data.
+    Promise.resolve()
+      .then(async () => {
+        const { default: localforage } = await import('localforage');
+        const keys = await localforage.keys();
+        await Promise.all(keys
+          .filter((key) => key.startsWith('arvdoul_ai_usage_logs_')
+            || key.startsWith('arvdoul_marketplace_orders_')
+            || key.startsWith('arvdoul_polls_voted_history_'))
+          .map((key) => localforage.removeItem(key)));
+      })
+      .catch(logIgnored('src/utils/localContentCache.js:localforage-purge'));
   }
 }
 
@@ -2198,7 +2233,7 @@ export async function purgeVideoProjectsForOwner(ownerUid) {
         else if (kept.length !== parsed.length) storage.setItem(legacyKey, JSON.stringify(kept));
       }
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/localContentCache.js:2222')(error);
     /* ignore corrupt legacy store */
   }
 

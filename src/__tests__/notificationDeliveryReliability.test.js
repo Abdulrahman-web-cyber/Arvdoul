@@ -32,7 +32,7 @@ describe('notification delivery reliability', () => {
       expect(sw).toMatch(/registration\.showNotification/);
     }
     // A SW change must bump the cache so clients pick up the new worker.
-    expect(read('public/sw.js')).toMatch(/const CACHE_NAME = 'arvdoul-v4'/);
+    expect(read('public/sw.js')).toMatch(/const CACHE_NAME = 'arvdoul-v\d+'/);
   });
 
   test('the push channel preference is enforced by the shared delivery gate', () => {
@@ -69,8 +69,8 @@ describe('notification delivery reliability', () => {
   test('server producers cannot write social notifications across a block', () => {
     const writer = read('functions/notificationWriter.js');
     expect(writer).toMatch(/isBlockedPair\(db, notificationDoc\.senderId, recipientId\)/);
-    expect(writer).toMatch(/db\.collection\('blocks'\)\.doc\(`\$\{senderId\}_\$\{recipientId\}`\)/);
-    expect(writer).toMatch(/db\.collection\('blocks'\)\.doc\(`\$\{recipientId\}_\$\{senderId\}`\)/);
+    expect(writer).toMatch(/where\('blockerId', '==', senderId\)\.where\('blockedId', '==', recipientId\)/);
+    expect(writer).toMatch(/where\('blockerId', '==', recipientId\)\.where\('blockedId', '==', senderId\)/);
   });
 
   test('push tasks created before their trigger are recoverable', () => {

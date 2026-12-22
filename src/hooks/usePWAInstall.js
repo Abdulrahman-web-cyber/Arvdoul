@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback } from 'react';
 
@@ -41,7 +42,7 @@ export function usePWAInstall() {
           localStorage.removeItem(DISMISS_KEY);
         }
       }
-    } catch {
+    } catch (error) { logIgnored('src/hooks/usePWAInstall.js:44')(error);
       // Ignore localStorage errors in private mode
     }
 
@@ -91,7 +92,7 @@ export function usePWAInstall() {
     setIsDismissed(true);
     try {
       localStorage.setItem(DISMISS_KEY, Date.now().toString());
-    } catch {
+    } catch (error) { logIgnored('src/hooks/usePWAInstall.js:94')(error);
       // Ignore
     }
   }, []);

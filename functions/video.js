@@ -23,7 +23,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { buildPostSearchTokens } = require('./searchTokens');
 const { mapWithConcurrency } = require('./concurrency');
-const { readMutualBlockIds } = require('./graphHelpers');
+const { readMutualBlockIds, readAllEdgeIds } = require('./graphHelpers');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -49,6 +49,7 @@ const { enqueuePush } = require('./pushQueue');
 const { writeNotification } = require('./notificationWriter');
 const { incrementShardedCounter } = require('./analytics');
 const { isFlagEnabled } = require('./featureFlags');
+const { callableOptions } = require('./callableOptions');
 const {
   MAX_DURATION_SEC,
   SPARK_PROCESSING_STATES,
@@ -165,11 +166,22 @@ async function resolveSparkTarget(targetId) {
 
 async function isMutuallyBlocked(uidA, uidB) {
   if (!uidA || !uidB || uidA === uidB) return false;
+  // Actor-field queries: legacy block rows can have an arbitrary id (N842).
   const [outSnap, inSnap] = await Promise.all([
-    db.doc(`blocks/${uidA}_${uidB}`).get(),
-    db.doc(`blocks/${uidB}_${uidA}`).get(),
+    db.collection('blocks').where('blockerId', '==', uidA).where('blockedId', '==', uidB).limit(1).get(),
+    db.collection('blocks').where('blockerId', '==', uidB).where('blockedId', '==', uidA).limit(1).get(),
   ]);
-  return outSnap.exists || inSnap.exists;
+  return !outSnap.empty || !inSnap.empty;
+}
+
+async function hasFollow(followerId, followingId) {
+  if (!followerId || !followingId) return false;
+  const snap = await db.collection('follows')
+    .where('followerId', '==', followerId)
+    .where('followingId', '==', followingId)
+    .limit(1)
+    .get();
+  return !snap.empty;
 }
 
 async function evaluateSparkAccessForViewer(resolved, uid, options = {}) {
@@ -206,16 +218,12 @@ async function evaluateSparkAccess(resolved, uid, isAdmin, options = {}) {
   }
 
   if (visibility === 'followers') {
-    const edge = ownerId ? await db.doc(`follows/${uid}_${ownerId}`).get() : null;
-    if (!edge || !edge.exists) return { allowed: false, reason: 'followers-only' };
+    if (!(await hasFollow(uid, ownerId))) return { allowed: false, reason: 'followers-only' };
   } else if (visibility === 'friends') {
     const [outEdge, inEdge] = ownerId
-      ? await Promise.all([
-        db.doc(`follows/${uid}_${ownerId}`).get(),
-        db.doc(`follows/${ownerId}_${uid}`).get(),
-      ])
-      : [null, null];
-    if (!outEdge?.exists || !inEdge?.exists) {
+      ? await Promise.all([hasFollow(uid, ownerId), hasFollow(ownerId, uid)])
+      : [false, false];
+    if (!outEdge || !inEdge) {
       return { allowed: false, reason: 'friends-only' };
     }
   } else if (visibility === 'community' && primary.communityId) {
@@ -224,8 +232,7 @@ async function evaluateSparkAccess(resolved, uid, isAdmin, options = {}) {
     const isMember = Boolean(commData?.members?.[uid]);
     if (!isMember) return { allowed: false, reason: 'community-only' };
   } else if (visibility === 'public' && primary.authorIsPrivate === true && ownerId) {
-    const edge = await db.doc(`follows/${uid}_${ownerId}`).get();
-    if (!edge.exists) return { allowed: false, reason: 'private-account' };
+    if (!(await hasFollow(uid, ownerId))) return { allowed: false, reason: 'private-account' };
   }
 
   if (options.checkPurchase) {
@@ -327,10 +334,10 @@ async function transferCoinsInternal(fromUid, toUid, amount, reason, metadata = 
 // ======================================================================
 //  1. createMuxUpload (canonical post + media reservation + quota + validation)
 // ======================================================================
-exports.createMuxUpload = onCall({
+exports.createMuxUpload = onCall(callableOptions({
   memory: '512MB',
   timeoutSeconds: 30,
-}, async (data, context) => {
+}), async (data, context) => {
   const uid = validateAuth(context);
   const {
     fileName,
@@ -590,7 +597,7 @@ exports.createMuxUpload = onCall({
 // ======================================================================
 //  2. getMuxPlaybackUrl (canonical access + PPV + fail-closed JWT signing)
 // ======================================================================
-exports.getMuxPlaybackUrl = onCall(async (data, context) => {
+exports.getMuxPlaybackUrl = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { playbackId: requestedPlaybackId, videoId, postId, watermarked = false, download = false } = data || {};
   const targetId = postId || videoId;
@@ -1074,7 +1081,7 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
 // ======================================================================
 //  4. likeVideo (canonical posts/{postId}/likes + sharded counters)
 // ======================================================================
-exports.likeVideo = onCall(async (data, context) => {
+exports.likeVideo = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId } = data || {};
   const targetId = explicitPostId || videoId;
@@ -1176,7 +1183,7 @@ exports.likeVideo = onCall(async (data, context) => {
 // ======================================================================
 //  5. shareVideo
 // ======================================================================
-exports.shareVideo = onCall(async (data, context) => {
+exports.shareVideo = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId, platform = 'arvdoul' } = data || {};
   const targetId = explicitPostId || videoId;
@@ -1194,28 +1201,37 @@ exports.shareVideo = onCall(async (data, context) => {
 
   try {
     const primaryRef = resolved.postRef || resolved.mediaRef;
+    const primaryId = primaryRef.id;
+    // One logical share per viewer per Spark: a retry or a repeated tap must
+    // not inflate the share counter or farm post_shared XP.
+    const shareRef = db.collection('share_events').doc(`${uid}_${primaryId}`);
+    let isNewShare = false;
     await db.runTransaction(async (t) => {
-      const snap = await t.get(primaryRef);
+      const [snap, existingShare] = await Promise.all([t.get(primaryRef), t.get(shareRef)]);
       if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Spark not found');
+      if (existingShare.exists) return;
+      isNewShare = true;
       t.update(primaryRef, { 'stats.shares': FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() });
       if (resolved.mediaRef && resolved.mediaRef.path !== primaryRef.path && resolved.videoData) {
         t.update(resolved.mediaRef, { 'stats.shares': FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() });
       }
-    });
-
-    await Promise.all([
-      resolved.postId ? incrementShardedCounter(`posts/${resolved.postId}`, 'shares', 1) : Promise.resolve(),
-      db.collection('share_events').add({
-        postId: resolved.postId || primaryRef.id,
-        videoId: resolved.mediaId || primaryRef.id,
+      t.set(shareRef, {
+        postId: resolved.postId || primaryId,
+        videoId: resolved.mediaId || primaryId,
         userId: uid,
         platform,
         createdAt: FieldValue.serverTimestamp(),
-      }),
-      awardXpSafe(uid, 'post_shared', { source: primaryRef.id }),
+      });
+    });
+
+    if (!isNewShare) return { success: true, alreadyShared: true, postId: primaryId };
+
+    await Promise.all([
+      resolved.postId ? incrementShardedCounter(`posts/${resolved.postId}`, 'shares', 1) : Promise.resolve(),
+      awardXpSafe(uid, 'post_shared', { source: primaryId }),
     ]);
 
-    return { success: true, postId: primaryRef.id };
+    return { success: true, postId: primaryId };
   } catch (error) {
     logger.error('shareVideo', error);
     if (error instanceof functions.https.HttpsError) throw error;
@@ -1226,7 +1242,7 @@ exports.shareVideo = onCall(async (data, context) => {
 // ======================================================================
 //  5b. toggleVideoSave (authoritative saves counter)
 // ======================================================================
-exports.toggleVideoSave = onCall(async (data, context) => {
+exports.toggleVideoSave = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId, save } = data || {};
   const targetId = explicitPostId || videoId;
@@ -1245,6 +1261,9 @@ exports.toggleVideoSave = onCall(async (data, context) => {
   try {
     const primaryRef = resolved.postRef || resolved.mediaRef;
     const primaryId = primaryRef.id;
+    // Canonical posts keep saves in the sharded `posts/{id}` counter; only the
+    // legacy `videos/{id}` media document still carries a numeric `stats.saves`.
+    const primaryIsPost = primaryRef.path.startsWith('posts/');
     const savedRef = primaryRef.collection('saved_by').doc(uid);
     const legacySavedRef = resolved.mediaRef && resolved.mediaRef.path !== primaryRef.path
       ? resolved.mediaRef.collection('saved_by').doc(uid)
@@ -1271,7 +1290,9 @@ exports.toggleVideoSave = onCall(async (data, context) => {
           postId: resolved.postId || primaryId,
           savedAt: FieldValue.serverTimestamp(),
         }, { merge: true });
-        t.update(primaryRef, { 'stats.saves': FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() });
+        if (!primaryIsPost) {
+          t.update(primaryRef, { 'stats.saves': FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() });
+        }
         if (resolved.mediaRef && resolved.mediaRef.path !== primaryRef.path && resolved.videoData) {
           t.update(resolved.mediaRef, { 'stats.saves': FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() });
         }
@@ -1281,7 +1302,9 @@ exports.toggleVideoSave = onCall(async (data, context) => {
       t.delete(savedRef);
       if (legacySavedRef) t.delete(legacySavedRef);
       t.delete(userSavedRef);
-      t.update(primaryRef, { 'stats.saves': FieldValue.increment(-1), updatedAt: FieldValue.serverTimestamp() });
+      if (!primaryIsPost) {
+        t.update(primaryRef, { 'stats.saves': FieldValue.increment(-1), updatedAt: FieldValue.serverTimestamp() });
+      }
       if (resolved.mediaRef && resolved.mediaRef.path !== primaryRef.path && resolved.videoData) {
         t.update(resolved.mediaRef, { 'stats.saves': FieldValue.increment(-1), updatedAt: FieldValue.serverTimestamp() });
       }
@@ -1303,7 +1326,7 @@ exports.toggleVideoSave = onCall(async (data, context) => {
 // ======================================================================
 //  6. recordVideoView (unified dedupe + clamped watchDuration + sharded views)
 // ======================================================================
-exports.recordVideoView = onCall(async (data, context) => {
+exports.recordVideoView = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId, watchDuration = 0 } = data || {};
   const targetId = explicitPostId || videoId;
@@ -1320,6 +1343,13 @@ exports.recordVideoView = onCall(async (data, context) => {
   }
   if (ownerId && (await isMutuallyBlocked(uid, ownerId))) {
     return { success: true, newView: false, skipped: 'blocked' };
+  }
+  // A view is engagement on content the viewer can actually open. Without
+  // this an id-only caller could inflate a private/PPV/unpublished Spark's
+  // stats (and earn watch XP) without ever being able to view it.
+  const access = await evaluateSparkAccessForViewer(resolved, uid);
+  if (!access.allowed) {
+    return { success: true, newView: false, skipped: 'access-denied' };
   }
 
   const maxWatchCap = Math.max(
@@ -1347,22 +1377,25 @@ exports.recordVideoView = onCall(async (data, context) => {
         t.get(dailyStatRef),
       ]);
 
-      if (viewerDoc.exists) {
-        const existingData = viewerDoc.data() || {};
-        const previousDuration = Number(existingData.watchDuration) || 0;
-        if (clampedWatch > previousDuration) {
-          const delta = clampedWatch - previousDuration;
+      const existingData = viewerDoc.exists ? (viewerDoc.data() || {}) : null;
+      const previousDuration = Number(existingData?.watchDuration) || 0;
+      const watchDelta = Math.max(0, clampedWatch - previousDuration);
+      const countedToday = Boolean(existingData && existingData.lastViewedDate === today);
+      const isFirstEverView = !viewerDoc.exists;
+
+      if (countedToday) {
+        if (watchDelta > 0) {
           t.update(viewerRef, {
             lastViewedAt: FieldValue.serverTimestamp(),
             watchDuration: clampedWatch,
           });
           t.update(primaryRef, {
-            'stats.totalWatchTime': FieldValue.increment(delta),
+            'stats.totalWatchTime': FieldValue.increment(watchDelta),
             updatedAt: FieldValue.serverTimestamp(),
           });
           if (resolved.mediaRef && resolved.mediaRef.path !== primaryRef.path && resolved.videoData) {
             t.update(resolved.mediaRef, {
-              'stats.totalWatchTime': FieldValue.increment(delta),
+              'stats.totalWatchTime': FieldValue.increment(watchDelta),
               updatedAt: FieldValue.serverTimestamp(),
             });
           }
@@ -1370,13 +1403,17 @@ exports.recordVideoView = onCall(async (data, context) => {
         return { success: true, newView: false };
       }
 
+      // One counted view per viewer per day. The viewer row is permanent (it
+      // also holds lifetime watch time), so keying the dedupe on `exists` made
+      // a returning viewer's later views invisible forever.
       t.set(viewerRef, {
         userId: uid,
-        firstViewedAt: FieldValue.serverTimestamp(),
+        firstViewedAt: existingData?.firstViewedAt || FieldValue.serverTimestamp(),
         lastViewedAt: FieldValue.serverTimestamp(),
+        lastViewedDate: today,
         viewedAt: FieldValue.serverTimestamp(),
-        watchDuration: clampedWatch,
-      });
+        watchDuration: Math.max(previousDuration, clampedWatch),
+      }, { merge: true });
 
       if (!dailySnap.exists) {
         t.set(dailyStatRef, {
@@ -1395,19 +1432,21 @@ exports.recordVideoView = onCall(async (data, context) => {
         t.set(viewShardRef, { count: FieldValue.increment(1) }, { merge: true });
       }
 
-      t.update(primaryRef, {
+      const viewPatch = {
         'stats.views': FieldValue.increment(1),
-        'stats.totalWatchTime': FieldValue.increment(clampedWatch),
-        'stats.viewerCount': FieldValue.increment(1),
+        'stats.totalWatchTime': FieldValue.increment(watchDelta),
         updatedAt: FieldValue.serverTimestamp(),
-      });
+      };
+      if (isFirstEverView) viewPatch['stats.viewerCount'] = FieldValue.increment(1);
+      t.update(primaryRef, viewPatch);
       if (resolved.mediaRef && resolved.mediaRef.path !== primaryRef.path && resolved.videoData) {
-        t.update(resolved.mediaRef, {
+        const mediaPatch = {
           'stats.views': FieldValue.increment(1),
-          'stats.totalWatchTime': FieldValue.increment(clampedWatch),
-          'stats.viewerCount': FieldValue.increment(1),
+          'stats.totalWatchTime': FieldValue.increment(watchDelta),
           updatedAt: FieldValue.serverTimestamp(),
-        });
+        };
+        if (isFirstEverView) mediaPatch['stats.viewerCount'] = FieldValue.increment(1);
+        t.update(resolved.mediaRef, mediaPatch);
       }
 
       return { success: true, newView: true };
@@ -1430,7 +1469,7 @@ exports.recordVideoView = onCall(async (data, context) => {
 // ======================================================================
 //  7. payPerView (double-entry + canonical notification)
 // ======================================================================
-exports.payPerView = onCall(async (data, context) => {
+exports.payPerView = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   if (!(await isFlagEnabled('monetization.pay_per_view'))) {
     throw new functions.https.HttpsError('unavailable', 'Pay-per-view unlocks are temporarily paused.');
@@ -1583,7 +1622,7 @@ exports.payPerView = onCall(async (data, context) => {
 // ======================================================================
 //  8. sendTip (double-entry + canonical post + in-app notification)
 // ======================================================================
-exports.sendTip = onCall(async (data, context) => {
+exports.sendTip = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
     throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
@@ -1754,7 +1793,7 @@ exports.sendTip = onCall(async (data, context) => {
 // ======================================================================
 //  9. setVideoChapters
 // ======================================================================
-exports.setVideoChapters = onCall(async (data, context) => {
+exports.setVideoChapters = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId, chapters } = data || {};
   const targetId = explicitPostId || videoId;
@@ -1873,14 +1912,14 @@ async function createRemix(originalVideoId, userId, remixType, metadata = {}) {
   return { success: true, videoId: postId, postId };
 }
 
-exports.createDuet = onCall(async (data, context) => {
+exports.createDuet = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { originalVideoId, metadata } = data || {};
   if (!originalVideoId) throw new functions.https.HttpsError('invalid-argument', 'originalVideoId required');
   return createRemix(originalVideoId, uid, 'duet', metadata);
 });
 
-exports.createStitch = onCall(async (data, context) => {
+exports.createStitch = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { originalVideoId, metadata } = data || {};
   if (!originalVideoId) throw new functions.https.HttpsError('invalid-argument', 'originalVideoId required');
@@ -1890,7 +1929,7 @@ exports.createStitch = onCall(async (data, context) => {
 // ======================================================================
 //  11. live stream
 // ======================================================================
-exports.createLiveStream = onCall(async (data, context) => {
+exports.createLiveStream = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { title, visibility = 'public', tags = [] } = data || {};
   await checkRateLimit(uid, 'createLive', 2, 3600000);
@@ -1968,7 +2007,7 @@ exports.createLiveStream = onCall(async (data, context) => {
   }
 });
 
-exports.stopLiveStream = onCall(async (data, context) => {
+exports.stopLiveStream = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { liveStreamId } = data || {};
   if (!liveStreamId || typeof liveStreamId !== 'string') {
@@ -2020,7 +2059,7 @@ exports.stopLiveStream = onCall(async (data, context) => {
 // ======================================================================
 //  13. getVideoRecommendations (canonical posts + mutual block filter)
 // ======================================================================
-exports.getVideoRecommendations = onCall(async (data, context) => {
+exports.getVideoRecommendations = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId } = data || {};
   const targetId = explicitPostId || videoId;
@@ -2029,6 +2068,10 @@ exports.getVideoRecommendations = onCall(async (data, context) => {
   try {
     const resolved = await resolveSparkTarget(targetId);
     if (!resolved) throw new functions.https.HttpsError('not-found', 'Video not found');
+    const access = await evaluateSparkAccessForViewer(resolved, uid);
+    if (!access.allowed) {
+      throw new functions.https.HttpsError('permission-denied', 'This Spark is not available to you.');
+    }
     const video = resolved.postData || resolved.videoData || {};
     const ownerId = resolved.ownerId || video.userId || video.authorId;
 
@@ -2036,9 +2079,18 @@ exports.getVideoRecommendations = onCall(async (data, context) => {
     // viewer with more than one page of blocks is still fully filtered.
     let hiddenAuthors = new Set();
     try {
-      hiddenAuthors = await readMutualBlockIds(uid);
+      // The viewer's hidden set includes mutes, not just blocks; a muted author
+      // must not reappear in the watch-next rail.
+      const [blocks, mutes] = await Promise.all([
+        readMutualBlockIds(uid),
+        readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
+      ]);
+      hiddenAuthors = new Set([...blocks, ...mutes]);
     } catch (err) {
-      logger.warn('getVideoRecommendations: block filter unavailable', { error: err.message });
+      logger.error('getVideoRecommendations: hidden-author filter unavailable', { error: err.message });
+      // Fail closed: serving the rail with an empty hidden set would leak a
+      // blocked/muted author's Spark back into the viewer's feed.
+      throw new functions.https.HttpsError('unavailable', 'Recommendations are temporarily unavailable.');
     }
 
     const seenIds = new Set([resolved.postId || targetId, targetId]);
@@ -2070,6 +2122,7 @@ exports.getVideoRecommendations = onCall(async (data, context) => {
         .where('tags', 'array-contains', tag)
         .where('status', '==', 'published')
         .where('visibility', '==', 'public')
+        .where('authorIsPrivate', '==', false)
         .where('isDeleted', '==', false)
         .orderBy('createdAt', 'desc')
         .limit(6)
@@ -2184,7 +2237,7 @@ async function watermarkVideoInternal(videoId) {
   }
 }
 
-exports.watermarkVideo = onCall(async (data, context) => {
+exports.watermarkVideo = onCall(callableOptions(), async (data, context) => {
   const { videoId, postId: explicitPostId } = data || {};
   const targetId = explicitPostId || videoId;
   if (!targetId) throw new functions.https.HttpsError('invalid-argument', 'videoId required');
@@ -2243,7 +2296,7 @@ async function moderateVideoInternal(videoId) {
   return { success: true, moderationStatus };
 }
 
-exports.moderateVideo = onCall(async (data, context) => {
+exports.moderateVideo = onCall(callableOptions(), async (data, context) => {
   const { videoId, postId: explicitPostId } = data || {};
   const targetId = explicitPostId || videoId;
   if (!targetId) throw new functions.https.HttpsError('invalid-argument', 'videoId required');
@@ -2285,7 +2338,7 @@ async function generateAudioFingerprintInternal(videoId) {
   return { success: true, status: 'pending' };
 }
 
-exports.generateAudioFingerprint = onCall(async (data, context) => {
+exports.generateAudioFingerprint = onCall(callableOptions(), async (data, context) => {
   await assertAdmin(context);
   const { videoId } = data || {};
   if (!videoId) throw new functions.https.HttpsError('invalid-argument', 'videoId required');
@@ -2329,7 +2382,7 @@ async function updateViralScoreInternal(videoId) {
   return { success: true, viralScore };
 }
 
-exports.updateViralScore = onCall(async (data, context) => {
+exports.updateViralScore = onCall(callableOptions(), async (data, context) => {
   await assertAdmin(context);
   const { videoId } = data || {};
   if (!videoId) throw new functions.https.HttpsError('invalid-argument', 'videoId required');
@@ -2345,7 +2398,7 @@ exports.updateViralScore = onCall(async (data, context) => {
 // ======================================================================
 //  18. deleteVideo (unified canonical soft-delete + Mux/Storage cleanup)
 // ======================================================================
-exports.deleteVideo = onCall(async (data, context) => {
+exports.deleteVideo = onCall(callableOptions(), async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId } = data || {};
   const targetId = explicitPostId || videoId;

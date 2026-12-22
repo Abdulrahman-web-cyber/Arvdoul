@@ -229,7 +229,7 @@ export default function RankingsScreen() {
           data = await rankingService.getReputationRankings(activeCategory, RANKING_TIME_RANGE, offset, user?.uid);
           break;
         case 'communities':
-          data = await rankingService.getCommunityRankings(activeCategory, RANKING_TIME_RANGE, offset);
+          data = await rankingService.getCommunityRankings(activeCategory, RANKING_TIME_RANGE, offset, user?.uid);
           break;
         case 'rising':
           data = await rankingService.getRisingCreators(RANKING_TIME_RANGE, offset, user?.uid);

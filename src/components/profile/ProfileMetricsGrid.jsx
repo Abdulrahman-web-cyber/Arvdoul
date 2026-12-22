@@ -23,6 +23,7 @@
  * @component
  */
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { memo } from "react";
 import { FileText, Users, UserCheck, UserPlus, Heart, Coins } from "lucide-react";
 import { cn } from '../../lib/utils';
@@ -322,7 +323,7 @@ const formatCompact = (n) => {
   if (compactFormatter) {
     try {
       return compactFormatter.format(n);
-    } catch {
+    } catch (error) { logIgnored('src/components/profile/ProfileMetricsGrid.jsx:325')(error);
       /* fall through to the manual formatter */
     }
   }
@@ -352,7 +353,7 @@ const formatFull = (n) => {
   if (fullFormatter) {
     try {
       return fullFormatter.format(n);
-    } catch {
+    } catch (error) { logIgnored('src/components/profile/ProfileMetricsGrid.jsx:355')(error);
       /* fall through */
     }
   }

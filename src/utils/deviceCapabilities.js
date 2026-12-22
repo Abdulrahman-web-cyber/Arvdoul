@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 /**
  * Tailored for budget Android devices, high-latency networks, and data-saver mode.
  */
@@ -76,7 +77,7 @@ export function isLiteModeEnabled() {
     if (stored !== null) {
       return stored === 'true';
     }
-  } catch {
+  } catch (error) { logIgnored('src/utils/deviceCapabilities.js:79')(error);
     // Ignore localStorage errors
   }
 
@@ -117,7 +118,7 @@ export function setLiteModePreference(enabled) {
     }
     syncAdaptiveDocumentAttributes();
     window.dispatchEvent(new Event('arvdoul-litemode-change'));
-  } catch {
+  } catch (error) { logIgnored('src/utils/deviceCapabilities.js:120')(error);
     // Ignore
   }
 }

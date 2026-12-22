@@ -43,7 +43,7 @@ function callableBodies() {
       // `onCall(handler)` — a named handler defined elsewhere in the module
       // (e.g. moderation.js's reportContent -> handleReportContent). Resolve
       // it so the auth check inside the handler is what we inspect.
-      const ref = body.match(/onCall\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*;/);
+      const ref = body.match(/onCall\s*\(\s*(?:callableOptions\(\)\s*,\s*)?([A-Za-z_$][\w$]*)\s*\)\s*;/);
       if (ref) {
         const def = src.search(new RegExp(`(?:async\\s+function\\s+${ref[1]}\\b|const\\s+${ref[1]}\\s*=)`));
         body = def === -1 ? body : src.slice(def);
@@ -94,8 +94,13 @@ describe('scrapeLink SSRF defences (regression guards)', () => {
   });
 
   test('re-validates each redirect hop instead of following blindly', () => {
-    expect(src).toMatch(/redirect:\s*'manual'/);
-    expect(src).toMatch(/assertPublicUrl/);
+    // Each hop is resolved with `dns.lookup({ all: true })`, every address is
+    // checked, and the request is pinned to the validated address. A plain
+    // `redirect: 'manual'` fetch would still let Node re-resolve the host.
+    expect(src).toMatch(/for \(let hop = 0; hop <= 3; hop\+\+\)/);
+    expect(src).toMatch(/dns\.promises\.lookup\(parsed\.hostname, \{ all: true \}\)/);
+    expect(src).toMatch(/fetchPinned\(parsed, chosen\.address, chosen\.family/);
+    expect(src).toMatch(/if \(res\.status >= 300 && res\.status < 400 && res\.location\)/);
   });
 });
 

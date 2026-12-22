@@ -13,23 +13,31 @@ class MarketplaceService {
   constructor() {
     this.cart = [];
     this.orders = [];
-    this._initOrdersPromise = this._initOrdersStore();
+    this._ordersOwner = null;
   }
 
-  async _initOrdersStore() {
+  _ordersKey(uid) {
+    return `arvdoul_marketplace_orders_${uid}`;
+  }
+
+  async _ensureOrdersFor(uid) {
+    if (!uid || this._ordersOwner === uid) return;
+    this._ordersOwner = uid;
+    this.orders = [];
     try {
-      const saved = await localforage.getItem('arvdoul_marketplace_orders');
-      if (Array.isArray(saved)) {
-        this.orders = saved;
+      const saved = await localforage.getItem(this._ordersKey(uid));
+      if (Array.isArray(saved) && this._ordersOwner === uid) {
+        this.orders = [...saved, ...this.orders];
       }
     } catch (e) {
       log.warn('Local order history read failed', { error: e?.message });
     }
   }
 
-  async _saveOrders() {
+  async _saveOrders(uid = this._ordersOwner) {
+    if (!uid) return;
     try {
-      await localforage.setItem('arvdoul_marketplace_orders', this.orders);
+      await localforage.setItem(this._ordersKey(uid), this.orders);
     } catch (e) {
       log.warn('Local order history write failed', { error: e?.message });
     }
@@ -171,9 +179,9 @@ class MarketplaceService {
         // balance that may still hold the pre-purchase value.
         newBalance: typeof result.newBalance === 'number' ? result.newBalance : null,
       };
-      await this._initOrdersPromise;
+      await this._ensureOrdersFor(buyerUser.uid);
       this.orders.unshift(order);
-      await this._saveOrders();
+      await this._saveOrders(buyerUser.uid);
       // The callable debits the ledger without going through monetizationService,
       // so its 15 s balance cache still holds the pre-purchase total.
       const { getMonetizationService } = await import('./monetizationService.js');
@@ -239,14 +247,21 @@ class MarketplaceService {
       isDigital: productData.isDigital !== false,
       // Explicit seller stock (default 1 = they are listing one item).
       stock,
-      createdAt: new Date().toISOString()
     };
 
     const firestore = await getFirestoreInstance();
-    const { collection, addDoc } = await import('firebase/firestore');
-    const docRef = await addDoc(collection(firestore, 'marketplace_items'), newProd);
+    const { collection, addDoc, serverTimestamp } = await import('firebase/firestore');
+    const docRef = await addDoc(collection(firestore, 'marketplace_items'), {
+      ...newProd,
+      // The create rule authorises on `creatorId == uid()`; keep the owner
+      // field visible in the write payload itself (not only inside a spread).
+      creatorId: creator.uid,
+      // Timestamp, not an ISO string: the feed orders by this field and a
+      // mixed string/Timestamp column orders unpredictably.
+      createdAt: serverTimestamp(),
+    });
 
-    return { id: docRef.id, ...newProd };
+    return { id: docRef.id, ...newProd, createdAt: new Date() };
   }
 }
 

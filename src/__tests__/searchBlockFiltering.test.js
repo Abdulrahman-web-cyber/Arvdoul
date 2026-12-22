@@ -87,6 +87,17 @@ describe('searchService block filtering', () => {
     expect(svc._filterBlockedHits(results, new Set())).toBe(results);
   });
 
+  test('cached user results survive the post-only private-author gate', () => {
+    const svc = getSearchService();
+    const items = [
+      { type: 'user', id: 'u1', raw: { id: 'u1' } },
+      { type: 'post', id: 'p1', raw: { authorId: 'a1', authorIsPrivate: false } },
+      { type: 'post', id: 'p2', raw: { authorId: 'a2', authorIsPrivate: true } },
+    ];
+    const out = svc._filterCachedItems(items, new Set(), 'viewer-1');
+    expect(out.map((i) => i.id)).toEqual(['u1', 'p1']);
+  });
+
   test('_filterBlockedItems drops blocked authors from built result items', () => {
     const svc = getSearchService();
     // `SearchResultItem.type` is the singular form (`TYPE_MAP`), not the
@@ -115,7 +126,7 @@ describe('searchService block filtering', () => {
     // Fresh results: the merged block set is applied before fusion.
     expect(searchSource).toMatch(/_getBlockedUserIds\(viewerId\)[\s\S]*?_filterBlockedHits\(resultsByType, blockedIds\)/);
     // Cached results: filtered on read.
-    expect(searchSource).toMatch(/_filterBlockedItems\(cached\.items, blocked\)/);
+    expect(searchSource).toMatch(/_filterCachedItems\(cached\.items, blocked, viewerId\)/);
     // Per-viewer cache key.
     expect(searchSource).toMatch(/v: this\._resolveViewerId\(options\)/);
   });

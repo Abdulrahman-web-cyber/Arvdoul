@@ -9,6 +9,7 @@ const { writeAudit } = require('./admin');
 const { getMonetizationStripe } = require('./monetization');
 const { isFlagEnabled } = require('./featureFlags');
 const { writeNotification } = require('./notificationWriter');
+const { readMutualBlockIds } = require('./graphHelpers');
 const {
   MIN_AD_BID_CAP_CENTS,
   MIN_AD_IMPRESSION_CENTS,
@@ -21,6 +22,7 @@ const {
   computeRiskAdjustedHoldDays,
 } = require('./levelConfig.cjs');
 const { normalizeCurrencyCode, convertMinorAmountToUsdCents } = require('./financialMath.cjs');
+const { callableOptions } = require('./callableOptions');
 
 const db = admin.firestore();
 const { FieldValue } = admin.firestore;
@@ -120,28 +122,13 @@ const getDateKey = (date = new Date()) => {
 };
 
 async function resolveMutualBlockedIds(uid) {
-  const blocked = new Set();
-  if (!uid) return blocked;
-  const collect = async (field, otherField) => {
-    let last = null;
-    for (let page = 0; page < 10; page += 1) {
-      let query = db.collection('blocks').where(field, '==', uid).limit(500);
-      if (last) query = query.startAfter(last);
-      const snap = await query.get();
-      snap.forEach((docSnap) => {
-        const id = docSnap.data()?.[otherField];
-        if (id) blocked.add(id);
-      });
-      if (snap.size < 500) return;
-      last = snap.docs[snap.docs.length - 1];
-    }
-    logger.warn('Block list truncated while resolving hidden ad authors', { uid });
-  };
-  await Promise.all([collect('blockerId', 'blockedId'), collect('blockedId', 'blockerId')]);
-  return blocked;
+  if (!uid) return new Set();
+  // Page both directions to exhaustion; the old 10-page cap silently stopped
+  // hiding a blocked advertiser after 5,000 edges.
+  return readMutualBlockIds(uid);
 }
 
-exports.getOrCreateAdAccount = functions.https.onCall(async (data, context) => {
+exports.getOrCreateAdAccount = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getOrCreateAdAccount', 60, 60000);
 
@@ -232,7 +219,7 @@ async function cancelUnsettledAdPayment({ stripe, paymentIntent, reconciliationR
   }
 }
 
-exports.fundAdAccount = functions.https.onCall(async (data, context) => {
+exports.fundAdAccount = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'fundAdAccount', 10, 60000);
 
@@ -535,7 +522,7 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
   return result;
 });
 
-exports.createAdCampaign = functions.https.onCall(async (data, context) => {
+exports.createAdCampaign = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createAdCampaign', 20, 60000);
 
@@ -744,7 +731,7 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
+exports.updateAdCampaign = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateAdCampaign', 30, 60000);
 
@@ -873,7 +860,7 @@ const ADVERTISER_MUTABLE_CAMPAIGN_STATUSES = new Set([
   'ended',
 ]);
 
-exports.setAdCampaignStatus = functions.https.onCall(async (data, context) => {
+exports.setAdCampaignStatus = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'setAdCampaignStatus', 30, 60000);
 
@@ -940,7 +927,7 @@ exports.setAdCampaignStatus = functions.https.onCall(async (data, context) => {
   return { success: true, campaignId, status };
 });
 
-exports.submitAdCampaignForReview = functions.https.onCall(async (data, context) => {
+exports.submitAdCampaignForReview = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'submitAdCampaignForReview', 20, 60000);
 
@@ -982,7 +969,7 @@ exports.submitAdCampaignForReview = functions.https.onCall(async (data, context)
   return { success: true, campaignId, reviewId: reviewRef.id, status: 'pending_review' };
 });
 
-exports.listAdCampaigns = functions.https.onCall(async (data, context) => {
+exports.listAdCampaigns = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'listAdCampaigns', 60, 60000);
 
@@ -1006,7 +993,7 @@ exports.listAdCampaigns = functions.https.onCall(async (data, context) => {
   return { success: true, campaigns };
 });
 
-exports.listAdModerationQueue = functions.https.onCall(async (data, context) => {
+exports.listAdModerationQueue = functions.https.onCall(callableOptions(), async (data, context) => {
   await assertAdmin(context);
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'listAdModerationQueue', 60, 60000);
@@ -1043,7 +1030,7 @@ exports.listAdModerationQueue = functions.https.onCall(async (data, context) => 
   };
 });
 
-exports.reviewAdCampaign = functions.https.onCall(async (data, context) => {
+exports.reviewAdCampaign = functions.https.onCall(callableOptions(), async (data, context) => {
   const adminUid = await assertAdmin(context);
   await checkRateLimit(adminUid, 'reviewAdCampaign', 60, 60000);
 
@@ -1124,7 +1111,7 @@ exports.reviewAdCampaign = functions.https.onCall(async (data, context) => {
   return { success: true, campaignId, decision, status: nextCampaignStatus };
 });
 
-exports.getAdBillingLedger = functions.https.onCall(async (data, context) => {
+exports.getAdBillingLedger = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getAdBillingLedger', 60, 60000);
 
@@ -1150,7 +1137,7 @@ exports.getAdBillingLedger = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.requestAdRefundOrDispute = functions.https.onCall(async (data, context) => {
+exports.requestAdRefundOrDispute = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'requestAdRefundOrDispute', 10, 60000);
 
@@ -1180,7 +1167,7 @@ exports.requestAdRefundOrDispute = functions.https.onCall(async (data, context) 
   return { success: true, disputeId: ref.id, status: 'open' };
 });
 
-exports.adminResolveAdDispute = functions.https.onCall(async (data, context) => {
+exports.adminResolveAdDispute = functions.https.onCall(callableOptions(), async (data, context) => {
   const adminUid = await assertAdmin(context);
   await checkRateLimit(adminUid, 'adminResolveAdDispute', 30, 60000);
 
@@ -1289,7 +1276,7 @@ exports.adminResolveAdDispute = functions.https.onCall(async (data, context) => 
   return res;
 });
 
-exports.getAdCampaignAnalytics = functions.https.onCall(async (data, context) => {
+exports.getAdCampaignAnalytics = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getAdCampaignAnalytics', 60, 60000);
 
@@ -1330,7 +1317,7 @@ exports.getAdCampaignAnalytics = functions.https.onCall(async (data, context) =>
   };
 });
 
-exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => {
+exports.recordAdDeliveryEvent = functions.https.onCall(callableOptions(), async (data, context) => {
   const viewerId = getUserIdFromContext(context);
   if (!(await isFlagEnabled('ads.campaign_delivery'))) {
     return { success: true, counted: false, reason: 'ad_delivery_paused', chargedCents: 0 };
@@ -1344,10 +1331,15 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
   const safePlacement = VALID_PLACEMENTS.has(placement) ? placement : 'home';
 
   const dateKey = getDateKey();
+  // The default key used to be per viewer+campaign+event+day, so only the
+  // first impression of the day was ever billable no matter how many times the
+  // ad was served. A per-minute bucket still collapses a retry of the same
+  // delivery but lets the campaign's frequency cap actually apply.
+  const minuteBucket = Math.floor(Date.now() / 60000);
   const key = safeKey(
     typeof idempotencyKey === 'string' && idempotencyKey.trim()
       ? idempotencyKey
-      : `${viewerId}_${campaignId}_${eventType}_${dateKey}`
+      : `${viewerId}_${campaignId}_${eventType}_${dateKey}_${minuteBucket}`
   );
   const idemRef = db.collection('idempotency_ledger').doc(`ad_evt_${key}`);
   let lowBalanceAlertContext = null;
@@ -1706,7 +1698,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
   return result;
 });
 
-exports.trackAdConversion = functions.https.onCall(async (data, context) => {
+exports.trackAdConversion = functions.https.onCall(callableOptions(), async (data, context) => {
   const viewerId = getUserIdFromContext(context);
   await checkRateLimit(viewerId, 'trackAdConversion', 60, 60000);
 
@@ -1802,7 +1794,7 @@ function extractViewerAge(userData = {}) {
   return age >= 13 && age <= 120 ? age : null;
 }
 
-exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
+exports.getEligibleFeedAds = functions.https.onCall(callableOptions(), async (data, context) => {
   const viewerId = getUserIdFromContext(context);
   if (!(await isFlagEnabled('ads.campaign_delivery'))) {
     return { success: true, ads: [] };
@@ -1964,7 +1956,7 @@ exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
   return { success: true, ads: scored.slice(0, limitCount).map((s) => s.ad) };
 });
 
-exports.listAdInvoices = functions.https.onCall(async (data, context) => {
+exports.listAdInvoices = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'listAdInvoices', 60, 60000);
 

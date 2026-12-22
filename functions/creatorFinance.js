@@ -28,6 +28,8 @@ const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { logger } = require('./logger');
 const { assertGiftPolicyAllowed } = require('./giftPolicy');
 const { isFlagEnabled } = require('./featureFlags');
+const { callableOptions } = require('./callableOptions');
+const { writeNotification } = require('./notificationWriter');
 
 const db = admin.firestore();
 
@@ -69,6 +71,10 @@ async function readSpendableAllocations(t, uid, neededCoins = 0) {
     if (lastDoc) query = query.startAfter(lastDoc);
     const snap = await t.get(query);
     for (const doc of snap.docs) {
+      // A gateway purchase is mirrored to Firestore for display, but its spend
+      // authority is the Supabase allocation. Counting it here too lets the
+      // same lot fund a legacy gift after the gateway already spent it.
+      if (doc.data().gatewayManaged === true) continue;
       docs.push(doc);
       totalCoins += Number(doc.data().remainingCoins) || 0;
     }
@@ -675,7 +681,7 @@ module.exports.releaseCreatorEarnings = functions.pubsub.schedule('every 10 minu
   return null;
 });
 
-module.exports.getCreatorCashBalance = functions.https.onCall(async (data, context) => {
+module.exports.getCreatorCashBalance = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getCreatorCashBalance', 30, 60000);
   await releaseDueEarningsForUser(uid, 50);
@@ -695,7 +701,7 @@ module.exports.getCreatorCashBalance = functions.https.onCall(async (data, conte
   };
 });
 
-module.exports.requestCreatorPayout = functions.https.onCall(async (data, context) => {
+module.exports.requestCreatorPayout = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   if (!(await isFlagEnabled('monetization.creator_payouts'))) {
     throw new functions.https.HttpsError('unavailable', 'Creator payouts are temporarily paused for financial review.');
@@ -841,7 +847,7 @@ module.exports.requestCreatorPayout = functions.https.onCall(async (data, contex
   return { success: true, payout: result };
 });
 
-module.exports.adminListCreatorPayouts = functions.https.onCall(async (data, context) => {
+module.exports.adminListCreatorPayouts = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, [
     'finance_viewer',
     'payout_reviewer',
@@ -873,7 +879,7 @@ module.exports.adminListCreatorPayouts = functions.https.onCall(async (data, con
   };
 });
 
-module.exports.getCreatorPayouts = functions.https.onCall(async (data, context) => {
+module.exports.getCreatorPayouts = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getCreatorPayouts', 30, 60000);
   const limit = Math.min(Math.max(Number(data?.limit) || 25, 1), 100);
@@ -896,7 +902,7 @@ module.exports.getCreatorPayouts = functions.https.onCall(async (data, context) 
   };
 });
 
-module.exports.approveCreatorPayout = functions.https.onCall(async (data, context) => {
+module.exports.approveCreatorPayout = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   if (!(await isFlagEnabled('monetization.creator_payouts'))) {
     throw new functions.https.HttpsError('failed-precondition', 'Creator payouts are currently paused by feature flag monetization.creator_payouts.');
@@ -1109,7 +1115,7 @@ module.exports.approveCreatorPayout = functions.https.onCall(async (data, contex
   return { success: true, payoutId, providerTransferId: transfer.id };
 });
 
-module.exports.rejectCreatorPayout = functions.https.onCall(async (data, context) => {
+module.exports.rejectCreatorPayout = functions.https.onCall(callableOptions(), async (data, context) => {
   const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   const payoutId = String(data?.payoutId || '').trim();
   if (!payoutId) throw new functions.https.HttpsError('invalid-argument', 'payoutId is required.');
@@ -1193,7 +1199,7 @@ module.exports.rejectCreatorPayout = functions.https.onCall(async (data, context
 // ---------------------------------------------------------------------------
 
 
-module.exports.sendCreatorTip = functions.https.onCall(async (data, context) => {
+module.exports.sendCreatorTip = functions.https.onCall(callableOptions(), async (data, context) => {
   const senderUid = getUserIdFromContext(context);
   if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
     throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
@@ -1233,6 +1239,28 @@ module.exports.sendCreatorTip = functions.https.onCall(async (data, context) => 
       return { ...prior, id: existing.id, duplicate: true };
     }
     await assertGiftPolicyAllowed(recipientUid, senderUid, { transaction: t });
+    // A Space tip must move the Space's running total. The client cannot write
+    // `tipsTotalCoins` (the host-only update rule forbids it), so this is the
+    // only writer; without it the total stayed at its seeded 0 forever.
+    let spaceRef = null;
+    if (contextType === 'space' && contextId) {
+      spaceRef = db.collection('spaces').doc(contextId);
+      const spaceSnap = await t.get(spaceRef);
+      if (!spaceSnap.exists) {
+        throw new functions.https.HttpsError('not-found', 'Space not found.');
+      }
+      const space = spaceSnap.data() || {};
+      const participantIds = new Set([
+        space.hostId,
+        space.host?.id,
+        ...(Array.isArray(space.speakers) ? space.speakers.map((sp) => sp?.id || sp?.uid) : []),
+        ...(Array.isArray(space.listeners) ? space.listeners.map((l) => l?.id || l?.uid) : []),
+        ...(Array.isArray(space.participants) ? space.participants : []),
+      ].filter(Boolean));
+      if (!participantIds.has(recipientUid)) {
+        throw new functions.https.HttpsError('invalid-argument', 'The tip recipient is not in this Space.');
+      }
+    }
     const settlement = await settlePurchasedGift(t, {
       senderUid,
       recipientUid,
@@ -1260,8 +1288,47 @@ module.exports.sendCreatorTip = functions.https.onCall(async (data, context) => 
       idempotencyKey: key,
     };
     t.set(tipRef, tip);
+    if (spaceRef) {
+      t.update(spaceRef, {
+        tipsTotalCoins: admin.firestore.FieldValue.increment(coinUnits),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
     return { ...tip, id: tipRef.id, newBalance: settlement.newBalance };
   });
+
+  // The recipient must learn about a tip even when the sender's client closed
+  // right after the debit. This is a server-proved event, so it writes the
+  // trusted `tip_received` notice rather than a client-callable social type.
+  try {
+    const senderSnap = await db.collection('users').doc(senderUid).get();
+    const senderData = senderSnap.exists ? (senderSnap.data() || {}) : {};
+    const senderName = senderData.displayName || senderData.username || `user ${senderUid.slice(0, 6)}`;
+    let actionUrl = '/wallet';
+    if (contextType === 'post' && contextId) actionUrl = `/post/${contextId}`;
+    else if ((contextType === 'video' || contextType === 'spark') && contextId) actionUrl = `/sparks/${contextId}`;
+    else if (contextType === 'space' && contextId) actionUrl = `/spaces/${contextId}`;
+    else if (contextType === 'message' && contextId) actionUrl = `/messages/${contextId}`;
+    else if (contextType === 'profile' || contextType === 'coin_send' || contextType === 'gift') actionUrl = `/profile/${senderUid}`;
+    await writeNotification(recipientUid, {
+      id: `tip_${tipRef.id}`,
+      type: 'tip_received',
+      senderId: senderUid,
+      senderName,
+      title: 'You received a tip',
+      message: `${senderName} sent you ${coinUnits.toLocaleString()} coins`,
+      actionUrl,
+      metadata: {
+        amount: coinUnits,
+        contextType,
+        contextId,
+        ...(contextType === 'post' && contextId ? { postId: contextId } : {}),
+        ...((contextType === 'video' || contextType === 'spark') && contextId ? { videoId: contextId } : {}),
+      },
+    });
+  } catch (notifyErr) {
+    logger.warn('Tip notification failed', { recipientUid, senderUid, error: notifyErr?.message });
+  }
 
   return { success: true, tip: result };
 });
@@ -1279,7 +1346,7 @@ function toIsoSafe(ts) {
   return null;
 }
 
-module.exports.getUserBillingHistory = functions.https.onCall(async (data, context) => {
+module.exports.getUserBillingHistory = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getUserBillingHistory', 30, 60000);
 
@@ -1297,13 +1364,19 @@ module.exports.getUserBillingHistory = functions.https.onCall(async (data, conte
   ] = await Promise.all([
     db.collection('users_private').doc(uid).get(),
     db.collection('users').doc(uid).get(),
-    db.collection('coin_allocations')
-      .where('uid', '==', uid)
-      .where('remainingCoins', '>', 0)
-      .orderBy('createdAt', 'asc')
-      .limit(200)
-      .get()
-      .catch(() => db.collection('coin_allocations').where('uid', '==', uid).limit(200).get()),
+    (async () => {
+      const rows = [];
+      let cursor = null;
+      for (;;) {
+        let query = db.collection('coin_allocations').where('uid', '==', uid).limit(500);
+        if (cursor) query = query.startAfter(cursor);
+        const snap = await query.get();
+        snap.docs.forEach((d) => rows.push(d));
+        if (snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      return { docs: rows };
+    })(),
     db.collection('payment_orders')
       .where('uid', '==', uid)
       .orderBy('createdAt', 'desc')
@@ -1463,6 +1536,15 @@ module.exports.getUserBillingHistory = functions.https.onCall(async (data, conte
     paymentOrders,
     subscriptionInvoices,
     contentPurchases,
+    // Each list is a bounded page. Say so rather than letting a capped list
+    // read as the buyer's complete billing history.
+    billingHistoryTruncated: {
+      paymentOrders: (ordersSnap.docs || []).length >= 30,
+      subscriptionInvoices: (invoiceSnap.docs || []).length >= 20,
+      contentPurchases: (videoPurchaseSnap.docs || []).length >= 30
+        || (eventTicketSnap.docs || []).length >= 30
+        || (marketplaceOrderSnap.docs || []).length >= 30,
+    },
     creatorTaxProfile: taxData
       ? {
           taxCountry: taxData.taxCountry || null,
@@ -1477,7 +1559,7 @@ module.exports.getUserBillingHistory = functions.https.onCall(async (data, conte
   };
 });
 
-module.exports.updateCreatorTaxProfile = functions.https.onCall(async (data, context) => {
+module.exports.updateCreatorTaxProfile = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateCreatorTaxProfile', 10, 60000);
 

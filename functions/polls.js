@@ -10,8 +10,10 @@ const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
 const { awardXpSafe } = require('./xpAward');
 const { logger } = require('./logger');
+const { createPostAccess } = require('./postAccess');
 
 const db = admin.firestore();
+const postAccess = createPostAccess({ db });
 
 exports.votePoll = functions.https.onCall(async (data, context) => {
   try {
@@ -35,6 +37,20 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
       const pollSnap = await t.get(pollRef);
       if (!pollSnap.exists) throw new functions.https.HttpsError('not-found', 'Poll not found');
       const poll = pollSnap.data();
+      if (poll.isDeleted === true) throw new functions.https.HttpsError('not-found', 'Poll not found');
+      const creatorId = String(poll.creatorId || poll.authorId || '');
+      if (creatorId && creatorId !== uid) {
+        // Actor-field queries, not canonical ids: legacy block rows can carry
+        // an arbitrary document id (N842).
+        const [blocked, blockedBy, muted] = await Promise.all([
+          t.get(db.collection('blocks').where('blockerId', '==', uid).where('blockedId', '==', creatorId).limit(1)),
+          t.get(db.collection('blocks').where('blockerId', '==', creatorId).where('blockedId', '==', uid).limit(1)),
+          t.get(db.collection('mutes').where('muterId', '==', uid).where('mutedId', '==', creatorId).limit(1)),
+        ]);
+        if (!blocked.empty || !blockedBy.empty || !muted.empty) {
+          throw new functions.https.HttpsError('permission-denied', 'This poll is not available to you');
+        }
+      }
       if (poll.status === 'closed') {
         throw new functions.https.HttpsError('failed-precondition', 'This poll has closed');
       }
@@ -167,6 +183,10 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
       const postSnap = await t.get(postRef);
       if (!postSnap.exists) throw new functions.https.HttpsError('not-found', 'Post not found');
       const post = postSnap.data();
+      // Callables bypass firestore.rules, so the post's own visibility, expiry,
+      // block state and author privacy are re-checked here before any vote is
+      // recorded or any option result is returned.
+      await postAccess.assertVisible(t, post, uid);
       const poll = post.poll;
       if (!poll || !Array.isArray(poll.options) || poll.options.length === 0) {
         throw new functions.https.HttpsError('failed-precondition', 'This post has no poll');
@@ -212,7 +232,10 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
       // (viewer, option), so a viewer may pick several distinct options but not
       // the same one twice.
       const allowMultiple = poll.allowMultiple === true;
-      const voteId = allowMultiple ? `${uid}_${matchedOptionId}` : uid;
+      // Option ids are client-authored on create; a slash would turn the vote
+      // id into a subcollection path and make `doc()` throw.
+      const safeOptionKey = matchedOptionId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 60);
+      const voteId = allowMultiple ? `${uid}_${safeOptionKey}` : uid;
       const voteRef = postRef.collection('poll_votes').doc(voteId);
       const voteSnap = await t.get(voteRef);
       if (voteSnap.exists) {
@@ -240,11 +263,20 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
       }
       t.update(postRef, postUpdate);
       t.set(voteRef, {
+        pollId: postId,
         userId: uid,
         optionId: matchedOptionId,
         optionIndex: targetIndex,
         votedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
+      // One marker per (viewer, post) regardless of how many options a
+      // multi-choice poll records; the achievement metric counts polls voted,
+      // not option taps.
+      t.set(
+        db.collection('users').doc(uid).collection('post_poll_votes').doc(postId),
+        { pollId: postId, votedAt: admin.firestore.FieldValue.serverTimestamp() },
+        { merge: true },
+      );
 
       return { options, totalVotes };
     });

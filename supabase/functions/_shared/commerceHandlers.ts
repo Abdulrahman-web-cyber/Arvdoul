@@ -16,10 +16,14 @@ import {
   firestoreCommitWrites,
   firestoreGetDoc,
   firestorePatchDoc,
+  firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
+  isFirestoreConflictError,
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
+import { awardXpSafeInternal } from './progressionHandlers.ts';
+import { creditCreatorCashEarnings, SYSTEM_REVENUE_UID } from './creatorEarnings.ts';
 import {
   GatewayHttpError,
   checkBlockedPairServer,
@@ -27,6 +31,22 @@ import {
   enforceRateLimit,
   type VerifiedCaller,
 } from './supabaseClient.ts';
+import { assertPostVisibleForGift, assertRecipientGiftPolicy } from './giftPolicyServer.ts';
+import { buildFirestoreAllocationSpendWrites } from './stripeAndMonetization.ts';
+
+// Every value-moving handler writes a Firestore projection (balance, content
+// stats, creator records). Without Admin credentials those writes cannot be
+// authenticated, so the PostgreSQL ledger and the Firestore read model diverge.
+// Fail closed instead of accepting a payment that the product cannot show.
+function requireFirebaseAdminForMoney(): void {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new GatewayHttpError(
+      503,
+      'functions/unavailable',
+      'Financial services are not fully configured (FIREBASE_SERVICE_ACCOUNT_JSON is missing).',
+    );
+  }
+}
 
 // Keep synchronized with src/shared/levelConfig.cjs
 export const GIFT_VALUES: Record<string, number> = {
@@ -42,7 +62,6 @@ export const GIFT_VALUES: Record<string, number> = {
 export const BOOST_DAILY_RATE_COINS = 10;
 export const MAX_COIN_OPERATION = 10_000;
 export const CREATOR_SHARE_RATE = 0.8;
-const COIN_TO_MINOR_CENTS = 1; // 1 coin unit => 1 minor cent base when recording cash-equivalent share
 const LIVE_TIP_MIN = 1;
 const LIVE_TIP_MAX = 1000;
 
@@ -56,6 +75,25 @@ const MIN_AD_IMPRESSION_CENTS = 3;
 const MIN_AD_CLICK_CENTS = 15;
 const MIN_AD_BID_CAP_CENTS = 50;
 
+// Must stay byte-identical to hashString() in src/utils/CountersManager.js.
+function hashString(str: string): string {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) {
+    h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+  }
+  return h.toString(36);
+}
+
+function shardedCounterTransform(docPath: string, field: string, amount: number): Record<string, unknown> {
+  const shardIndex = Math.floor(Math.random() * 10);
+  return {
+    transform: {
+      document: fullFirestoreDocResourceName(`counter_shards/${hashString(docPath)}__${field}__${shardIndex}`),
+      fieldTransforms: [{ fieldPath: 'value', increment: { integerValue: String(amount) } }],
+    },
+  };
+}
+
 function cleanText(val: unknown, maxLen = 200): string {
   if (typeof val !== 'string') return '';
   return val.trim().slice(0, maxLen);
@@ -65,6 +103,31 @@ function safeKey(raw: unknown, prefix = 'key'): string {
   const cleaned = String(raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
   return cleaned || `${prefix}_${crypto.randomUUID()}`;
 }
+
+/**
+ * Apply a money side effect exactly once. The deterministic marker document is
+ * the idempotency key: if it exists the side effect already committed, and a
+ * retry must not increment the same stats twice. If the first attempt crashed
+ * before this commit, the marker is absent and the retry repairs it.
+ */
+async function applyMoneySideEffectsOnce(
+  markerPath: string,
+  writes: Array<Record<string, unknown>>,
+): Promise<boolean> {
+  const existing = await firestoreGetDoc(markerPath, { useAdmin: true }).catch(() => null);
+  if (existing) return false;
+  try {
+    await firestoreCommitWrites(writes);
+    return true;
+  } catch (err) {
+    if (isFirestoreConflictError(err)) {
+      const recheck = await firestoreGetDoc(markerPath, { useAdmin: true }).catch(() => null);
+      if (recheck) return false;
+    }
+    throw err;
+  }
+}
+
 
 function toIsoOrNull(val: unknown): string | null {
   if (!val) return null;
@@ -128,6 +191,7 @@ export function serializeAdAccount(row: Record<string, unknown> | null): Record<
   const balanceCents = Math.max(0, Number(row.balance_minor ?? 0));
   const totalDepositedCents = Math.max(0, Number(row.total_deposited_minor ?? 0));
   const lifetimeSpendCents = Math.max(0, Number(row.total_spent_minor ?? 0));
+  const refundedCents = Math.max(0, Number(row.total_refunded_minor ?? 0));
   return {
     id: String(row.id || row.owner_uid || ''),
     ownerId: String(row.owner_uid || ''),
@@ -138,7 +202,7 @@ export function serializeAdAccount(row: Record<string, unknown> | null): Record<
     totalDepositedCents,
     lifetimeSpendCents,
     reservedCents: 0,
-    refundedCents: 0,
+    refundedCents,
     status: String(row.status || 'active'),
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
@@ -152,7 +216,7 @@ export function serializeAdCampaign(row: Record<string, unknown>): Record<string
   const reviewStatus = typeof creative.reviewStatus === 'string'
     ? creative.reviewStatus
     : status === 'active' || status === 'approved' || status === 'completed' || status === 'paused'
-      ? (status === 'draft' ? 'not_submitted' : 'approved')
+      ? 'approved'
       : status === 'rejected'
         ? 'rejected'
         : status === 'pending_review'
@@ -181,7 +245,7 @@ export function serializeAdCampaign(row: Record<string, unknown>): Record<string
     budgetCents: budgetType === 'daily' && budgetDailyCents > 0 ? budgetDailyCents : budgetTotalCents,
     budgetTotalCents,
     budgetDailyCents,
-    spentCents,
+    spentCents: spendCents,
     bidCapCents: Number(row.bid_cpm_minor || 150),
     dailyFrequencyCap: Number(creative.dailyFrequencyCap || 3),
     currency: 'USD',
@@ -300,7 +364,7 @@ export async function handleGetOrCreateAdAccount(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_acc:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_acc:${caller.uid}`, 60, 60, true);
   const row = await ensureAdAccountRow(supabase, caller.uid, typeof body.businessName === 'string' ? body.businessName : null);
   const account = serializeAdAccount(row);
   return { success: true, account, adAccount: account };
@@ -311,7 +375,7 @@ export async function handleCreateAdCampaign(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_create:${caller.uid}`, 20, 60);
+  await enforceRateLimit(supabase, `ad_create:${caller.uid}`, 20, 60, true);
 
   const promotionKind = VALID_PROMOTION_KINDS.has(String(body.promotionKind)) ? String(body.promotionKind) : 'post';
   const clientObjective = VALID_CLIENT_OBJECTIVES.has(String(body.objective)) ? String(body.objective) : 'reach';
@@ -351,8 +415,36 @@ export async function handleCreateAdCampaign(
       if (!authCode) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Promoting another creator’s post requires an active ad authorization code.');
       }
+      // A non-empty string is not consent. Resolve the authorization the same
+      // way the Firebase callable does: post + code + active, scoped to this
+      // partner, and not expired.
+      const authRows = await firestoreRunQuery('', {
+        from: [{ collectionId: 'ad_authorizations' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'postId' }, op: 'EQUAL', value: { stringValue: sourcePostId } } },
+              { fieldFilter: { field: { fieldPath: 'authCode' }, op: 'EQUAL', value: { stringValue: authCode } } },
+              { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'active' } } },
+            ],
+          },
+        },
+        limit: 1,
+      }, { callerToken: caller.token });
+      const auth = authRows[0];
+      if (!auth) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Promoting another creator’s post requires an active ad authorization code.');
+      }
+      if (auth.partnerId && String(auth.partnerId) !== caller.uid) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'This authorization code is scoped to another partner.');
+      }
+      const expiresMs = Date.parse(String(auth.expiresAt || '')) || 0;
+      if (expiresMs && expiresMs <= Date.now()) {
+        throw new GatewayHttpError(409, 'functions/failed-precondition', 'Ad authorization has expired.');
+      }
       partnerCreatorId = postAuthor;
-      adAuthorizationId = authCode;
+      adAuthorizationId = String(auth.__id || authCode);
     }
   }
 
@@ -467,7 +559,7 @@ export async function handleUpdateAdCampaign(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_upd:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `ad_upd:${caller.uid}`, 30, 60, true);
   const campaignId = String(body.campaignId || '').trim();
   const updates = (body.updates && typeof body.updates === 'object' ? body.updates : {}) as Record<string, unknown>;
   if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
@@ -498,17 +590,35 @@ export async function handleUpdateAdCampaign(
   if (VALID_BUDGET_TYPES.has(String(updates.budgetType))) {
     nextCreative.budgetType = String(updates.budgetType);
   }
+  if (updates.bidCapCents !== undefined) {
+    const nextBid = Number(updates.bidCapCents);
+    if (!Number.isInteger(nextBid) || nextBid < MIN_AD_BID_CAP_CENTS || nextBid > 100_000) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'bidCapCents must be an integer between 50 and 100000.');
+    }
+    patch.bid_cpm_minor = nextBid;
+  }
+  if (updates.dailyFrequencyCap !== undefined) {
+    const nextFrequency = Number(updates.dailyFrequencyCap);
+    if (!Number.isInteger(nextFrequency) || nextFrequency < 1 || nextFrequency > 20) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'dailyFrequencyCap must be an integer between 1 and 20.');
+    }
+    nextCreative.dailyFrequencyCap = nextFrequency;
+  }
   if (updates.budgetCents !== undefined) {
     const nextBudget = Number(updates.budgetCents);
     if (!Number.isInteger(nextBudget) || nextBudget < 100 || nextBudget > 50_000_000) {
       throw new GatewayHttpError(400, 'functions/invalid-argument', 'budgetCents must be an integer >= 100.');
     }
-    if (nextBudget < Number(existing.spent_minor || 0)) {
-      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Campaign budget cannot be reduced below amount already spent.');
-    }
     const durationDays = Math.max(1, Number(nextCreative.durationDays || 7));
     const bt = nextCreative.budgetType === 'lifetime' ? 'lifetime' : 'daily';
-    patch.budget_total_minor = bt === 'daily' ? nextBudget * durationDays : nextBudget;
+    const nextTotal = bt === 'daily' ? nextBudget * durationDays : nextBudget;
+    // `budgetCents` is a daily figure for a daily campaign. Comparing it
+    // directly against lifetime spend rejected a valid daily budget whenever
+    // total spend exceeded one day's amount.
+    if (nextTotal < Number(existing.spent_minor || 0)) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Campaign budget cannot be reduced below amount already spent.');
+    }
+    patch.budget_total_minor = nextTotal;
     patch.budget_daily_minor = bt === 'daily' ? nextBudget : Math.max(100, Math.round(nextBudget / durationDays));
   }
   if (Array.isArray(updates.placements)) {
@@ -558,7 +668,7 @@ export async function handleSetAdCampaignStatus(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_status:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `ad_status:${caller.uid}`, 30, 60, true);
   const campaignId = String(body.campaignId || '').trim();
   const rawStatus = String(body.status || '').trim().toLowerCase();
   const mappedStatus = rawStatus === 'ended' ? 'completed' : rawStatus;
@@ -578,8 +688,11 @@ export async function handleSetAdCampaignStatus(
   const creative = (campaign.creative && typeof campaign.creative === 'object' ? campaign.creative : {}) as Record<string, unknown>;
   if (mappedStatus === 'active') {
     const reviewStatus = String(creative.reviewStatus || '');
-    if (campaign.status === 'rejected' || (reviewStatus !== 'approved' && campaign.status !== 'approved' && campaign.status !== 'paused')) {
+    if (campaign.status === 'rejected' || reviewStatus !== 'approved') {
       throw new GatewayHttpError(409, 'functions/failed-precondition', 'Campaign must pass ad review before activation.');
+    }
+    if (String(account?.status || '') === 'suspended' || String(account?.status || '') === 'restricted') {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'This ad account is restricted and cannot activate delivery.');
     }
     const balanceCents = Math.max(0, Number(account?.balance_minor || 0));
     if (balanceCents < 100) {
@@ -601,7 +714,7 @@ export async function handleSubmitAdCampaignForReview(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_submit:${caller.uid}`, 20, 60);
+  await enforceRateLimit(supabase, `ad_submit:${caller.uid}`, 20, 60, true);
   const campaignId = String(body.campaignId || '').trim();
   const complianceNotes = cleanText(body.complianceNotes || '', 500);
   if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
@@ -651,7 +764,7 @@ export async function handleListAdCampaigns(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_list:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_list:${caller.uid}`, 60, 60, true);
   const limitNum = Math.min(Math.max(1, Number(body.limit || 50)), 100);
   const { data, error } = await supabase
     .from('ad_campaigns')
@@ -671,7 +784,7 @@ export async function handleGetEligibleFeedAds(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_feed:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_feed:${caller.uid}`, 60, 60, true);
   const placement = VALID_PLACEMENTS.has(String(body.placement)) ? String(body.placement) : 'home';
   const limitNum = Math.min(Math.max(1, Number(body.limit || 5)), 15);
   const searchQuery = placement === 'search' ? cleanText(body.query || '', 160).toLowerCase() : '';
@@ -712,8 +825,9 @@ export async function handleGetEligibleFeedAds(
   const blockedOwners = new Set<string>();
   await Promise.all(
     ownerUids.map(async (advId) => {
-      if (await checkBlockedPairServer(caller.uid, advId, caller.token)) {
-        blockedOwners.add(advId);
+      const advertiserId = String(advId);
+      if (await checkBlockedPairServer(caller.uid, advertiserId, caller.token)) {
+        blockedOwners.add(advertiserId);
       }
     }),
   );
@@ -731,7 +845,7 @@ export async function handleGetEligibleFeedAds(
     const ownerId = String(row.owner_uid);
     if (blockedOwners.has(ownerId)) continue;
     const acc = accountByOwner.get(ownerId);
-    if (!acc || acc.status === 'suspended' || Number(acc.balance_minor || 0) < MIN_AD_IMPRESSION_CENTS) continue;
+    if (!acc || acc.status === 'suspended' || acc.status === 'restricted' || Number(acc.balance_minor || 0) < MIN_AD_IMPRESSION_CENTS) continue;
 
     const creative = (row.creative && typeof row.creative === 'object' ? row.creative : {}) as Record<string, unknown>;
     const targeting = (row.targeting && typeof row.targeting === 'object' ? row.targeting : {}) as Record<string, unknown>;
@@ -780,7 +894,7 @@ export async function handleGetAdCampaignAnalytics(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_analytics:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_analytics:${caller.uid}`, 60, 60, true);
   const campaignId = String(body.campaignId || '').trim();
   if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
 
@@ -809,7 +923,6 @@ export async function handleGetAdCampaignAnalytics(
     .limit(5000);
   if (evtErr) throw new GatewayHttpError(500, 'functions/internal', evtErr.message);
 
-  const uniqueViewers = new Set<string>();
   const dailyMap = new Map<string, { dateKey: string; impressions: number; clicks: number; conversions: number; spendCents: number }>();
   let convCount = 0;
 
@@ -818,7 +931,6 @@ export async function handleGetAdCampaignAnalytics(
     const bucket = dailyMap.get(dk) || { dateKey: dk, impressions: 0, clicks: 0, conversions: 0, spendCents: 0 };
     if (evt.event_type === 'impression') {
       bucket.impressions += 1;
-      if (evt.viewer_uid) uniqueViewers.add(String(evt.viewer_uid));
     } else if (evt.event_type === 'click') {
       bucket.clicks += 1;
     } else if (evt.event_type === 'conversion') {
@@ -829,11 +941,14 @@ export async function handleGetAdCampaignAnalytics(
     dailyMap.set(dk, bucket);
   }
 
+  const { data: reachRow, error: reachErr } = await supabase
+    .rpc('arvdoul_ad_campaign_reach', { p_campaign_id: campaignId });
+  if (reachErr) throw new GatewayHttpError(500, 'functions/internal', reachErr.message);
   const impressions = Number(campaignRow.impressions || 0);
   const clicks = Number(campaignRow.clicks || 0);
   const conversions = Math.max(Number(campaignRow.conversions || 0), convCount);
   const spendCents = Number(campaignRow.spent_minor || 0);
-  const reach = Math.max(uniqueViewers.size, impressions > 0 ? 1 : 0);
+  const reach = Math.max(0, Number(reachRow || 0));
   const ctr = impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0;
   const cpmCents = impressions > 0 ? Math.round((spendCents / impressions) * 1000) : 0;
   const cpcCents = clicks > 0 ? Math.round(spendCents / clicks) : 0;
@@ -854,7 +969,7 @@ export async function handleRecordAdDeliveryEvent(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_evt:${caller.uid}`, 120, 60);
+  await enforceRateLimit(supabase, `ad_evt:${caller.uid}`, 120, 60, true);
   const campaignId = String(body.campaignId || '').trim();
   const eventType = String(body.eventType || '').toLowerCase();
   if (!campaignId || !['impression', 'click', 'conversion'].includes(eventType)) {
@@ -863,7 +978,7 @@ export async function handleRecordAdDeliveryEvent(
 
   const { data: campaign } = await supabase
     .from('ad_campaigns')
-    .select('id, owner_uid, ad_account_id, status, budget_total_minor, spent_minor, bid_cpm_minor, impressions, clicks, conversions, starts_at, ends_at')
+    .select('id, owner_uid, ad_account_id, status, budget_total_minor, spent_minor, bid_cpm_minor, impressions, clicks, conversions, starts_at, ends_at, creative')
     .eq('id', campaignId)
     .maybeSingle();
 
@@ -881,10 +996,39 @@ export async function handleRecordAdDeliveryEvent(
 
   const dateKey = getDateKey();
   const placement = VALID_PLACEMENTS.has(String(body.placement)) ? String(body.placement) : 'home';
-  const defaultKey = eventType === 'conversion'
+
+  // `dailyFrequencyCap` was displayed in the advertiser UI but never enforced,
+  // and the minute-bucketed key let one viewer bill an impression every minute
+  // (and a click every minute) for the life of the campaign. Enforce the
+  // advertiser's cap server-side; a click is one billable event per viewer per
+  // campaign per day.
+  const creative = (campaign.creative && typeof campaign.creative === 'object'
+    ? campaign.creative
+    : {}) as Record<string, unknown>;
+  const dailyCap = Math.max(1, Math.min(Number(creative.dailyFrequencyCap) || 3, 20));
+  const eventCap = eventType === 'click' ? 1 : eventType === 'impression' ? dailyCap : 1;
+  if (eventType !== 'conversion') {
+    const dayStart = new Date(`${dateKey}T00:00:00.000Z`).toISOString();
+    const { count, error: countErr } = await supabase
+      .from('ad_delivery_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('campaign_id', campaignId)
+      .eq('viewer_uid', caller.uid)
+      .eq('event_type', eventType)
+      .gte('created_at', dayStart);
+    if (countErr) throw new GatewayHttpError(500, 'functions/internal', countErr.message);
+    if (Number(count || 0) >= eventCap) {
+      return { success: true, recorded: false, counted: false, reason: 'frequency_cap', chargedCents: 0 };
+    }
+  }
+
+  // Server-owned dedupe key. A client-supplied key let one viewer mint an
+  // unlimited number of billable clicks by varying it.
+  const idempotencyKey = eventType === 'conversion'
     ? `conv_${caller.uid}_${campaignId}_${dateKey}`
-    : `${eventType}:${campaignId}:${caller.uid}:${Math.floor(nowMs / 60_000)}`;
-  const idempotencyKey = String(body.idempotencyKey || defaultKey).slice(0, 180);
+    : eventType === 'click'
+      ? `click:${campaignId}:${caller.uid}:${dateKey}`
+      : `impression:${campaignId}:${caller.uid}:${Math.floor(nowMs / 60_000)}`;
 
   const bidCap = Math.max(MIN_AD_BID_CAP_CENTS, Number(campaign.bid_cpm_minor || 150));
   const rawCharge = eventType === 'click'
@@ -892,15 +1036,6 @@ export async function handleRecordAdDeliveryEvent(
     : eventType === 'impression'
       ? Math.min(bidCap, Math.max(MIN_AD_IMPRESSION_CENTS, Math.round(bidCap * 0.04)))
       : 0;
-
-  const { data: acc } = await supabase
-    .from('ad_accounts')
-    .select('id, balance_minor, total_spent_minor, currency')
-    .eq('id', campaign.ad_account_id)
-    .maybeSingle();
-  const remainingBudget = Math.max(0, Number(campaign.budget_total_minor || 0) - Number(campaign.spent_minor || 0));
-  const currentBal = Math.max(0, Number(acc?.balance_minor || 0));
-  const billedMinor = rawCharge > 0 && currentBal >= rawCharge && remainingBudget >= rawCharge ? rawCharge : 0;
 
   const { data: insertedEvt, error: evtErr } = await supabase
     .from('ad_delivery_events')
@@ -911,7 +1046,7 @@ export async function handleRecordAdDeliveryEvent(
         viewer_uid: caller.uid,
         event_type: eventType,
         placement,
-        billed_minor: billedMinor,
+        billed_minor: 0,
         metadata: body.valueCents ? { valueCents: Number(body.valueCents) || 0 } : {},
       },
       { onConflict: 'idempotency_key', ignoreDuplicates: true },
@@ -920,59 +1055,22 @@ export async function handleRecordAdDeliveryEvent(
     .maybeSingle();
   if (evtErr) throw new GatewayHttpError(500, 'functions/internal', evtErr.message);
 
-  // Only mutate campaign & ledger counters when this event was newly inserted
+  let billedMinor = 0;
   if (insertedEvt?.id) {
-    const campUpdate: Record<string, unknown> = {
-      spent_minor: Number(campaign.spent_minor || 0) + billedMinor,
-      updated_at: new Date().toISOString(),
-    };
-    if (eventType === 'impression') campUpdate.impressions = Number(campaign.impressions || 0) + 1;
-    if (eventType === 'click') campUpdate.clicks = Number(campaign.clicks || 0) + 1;
-    if (eventType === 'conversion') campUpdate.conversions = Number(campaign.conversions || 0) + 1;
-    await supabase.from('ad_campaigns').update(campUpdate).eq('id', campaignId);
-
-    if (billedMinor > 0 && acc?.id) {
-      const nextBal = Math.max(0, currentBal - billedMinor);
-      await supabase
-        .from('ad_accounts')
-        .update({
-          balance_minor: nextBal,
-          total_spent_minor: Number(acc.total_spent_minor || 0) + billedMinor,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', acc.id);
-      await supabase.from('ad_billing_ledger').insert({
-        ad_account_id: acc.id,
-        campaign_id: campaignId,
-        entry_type: 'spend',
-        amount_minor: billedMinor,
-        currency: acc.currency || 'USD_CENTS',
-        status: 'settled',
-        metadata: { eventType, placement, balanceAfterCents: nextBal },
-      });
-
-      const procCents = Math.max(1, Math.ceil(billedMinor * 0.03));
-      const reserveCents = Math.max(1, Math.ceil(billedMinor * 0.06));
-      const netProfitCents = Math.max(0, billedMinor - procCents - reserveCents);
-      await supabase.from('platform_revenue_entries').upsert({
-        idempotency_key: `ad_rev_${idempotencyKey}`,
-        entry_type: 'ad_delivery',
-        accounting_category: 'ad_delivery',
-        firebase_uid: campaign.owner_uid,
-        reference_type: 'ad_campaign',
-        reference_id: campaignId,
-        currency: 'USD',
-        gross_minor: billedMinor,
-        stripe_fee_minor: procCents,
-        reserve_minor: reserveCents,
-        coin_liability_minor: 0,
-        creator_share_minor: 0,
-        net_revenue_minor: billedMinor,
-        net_profit_minor: netProfitCents,
-        margin_bps: billedMinor > 0 ? Math.round((netProfitCents * 10000) / billedMinor) : 0,
-        metadata: { eventType, placement },
-      }, { onConflict: 'idempotency_key', ignoreDuplicates: true }).catch(() => null);
-    }
+    // Balance, campaign counters and the spend ledger move in one SQL
+    // transaction; a concurrent event can no longer overwrite a charge.
+    const { data: chargeData, error: chargeErr } = await supabase.rpc('arvdoul_charge_ad_delivery', {
+      p_campaign_id: campaignId,
+      p_event_id: insertedEvt.id,
+      p_event_type: eventType,
+      p_amount_minor: rawCharge,
+      p_idempotency_key: `ad_spend_${idempotencyKey}`,
+      p_revenue_key: `ad_rev_${idempotencyKey}`,
+      p_metadata: { eventType, placement },
+    });
+    if (chargeErr) throw new GatewayHttpError(500, 'functions/internal', chargeErr.message);
+    const charge = Array.isArray(chargeData) ? chargeData[0] : chargeData;
+    billedMinor = charge?.applied ? rawCharge : 0;
   }
 
   return { success: true, recorded: true, counted: Boolean(insertedEvt?.id), chargedCents: billedMinor, idempotencyKey };
@@ -1001,7 +1099,7 @@ export async function handleGetAdBillingLedger(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_billing:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_billing:${caller.uid}`, 60, 60, true);
   const limitNum = Math.min(Math.max(1, Number(body.limit || 50)), 100);
   const { data: accountRow } = await supabase
     .from('ad_accounts')
@@ -1042,7 +1140,7 @@ export async function handleListAdInvoices(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_inv:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_inv:${caller.uid}`, 60, 60, true);
   const limitNum = Math.min(Math.max(1, Number(body.limit || 50)), 100);
   const { data: accountRow } = await supabase
     .from('ad_accounts')
@@ -1076,18 +1174,18 @@ export async function handleListAdInvoices(
     .limit(limitNum);
   if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
 
-  let totalDepositedCents = 0;
-  let totalRefundedCents = 0;
   const invoices = (rows || []).map((r) => {
     const meta = (r.metadata && typeof r.metadata === 'object' ? r.metadata : {}) as Record<string, unknown>;
     const amt = Number(r.amount_minor || 0);
-    if (r.entry_type === 'refund') totalRefundedCents += amt;
-    else totalDepositedCents += amt;
     return {
       id: String(r.id),
       invoiceNumber: `INV-AD-${String(r.id).slice(0, 8).toUpperCase()}`,
       type: r.entry_type,
-      status: r.entry_type === 'refund' ? 'refunded' : 'paid',
+      // A won dispute restores the refund row to `settled`; it is no longer a
+      // refund credit note.
+      status: r.entry_type === 'refund'
+        ? (String(r.status || '') === 'settled' ? 'restored' : String(r.status || 'refunded'))
+        : 'paid',
       amountCents: amt,
       currency: String(r.currency || 'USD_CENTS') === 'COIN' ? 'COIN' : 'USD',
       reference: r.external_ref || meta.paymentReference || meta.disputeId || null,
@@ -1101,8 +1199,10 @@ export async function handleListAdInvoices(
     invoices,
     summary: {
       invoiceCount: invoices.length,
-      totalDepositedCents,
-      totalRefundedCents,
+      // `invoices` is a bounded page. Totals come from the account aggregate,
+      // never from the visible rows.
+      totalDepositedCents: Number(account?.totalDepositedCents || 0),
+      totalRefundedCents: Number(account?.refundedCents || 0),
       lifetimeSpendCents: Number(account?.lifetimeSpendCents || 0),
       balanceCents: Number(account?.balanceCents || 0),
       currency: String(account?.currency || 'USD'),
@@ -1115,7 +1215,7 @@ export async function handleRequestAdRefundOrDispute(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `ad_dispute:${caller.uid}`, 10, 60);
+  await enforceRateLimit(supabase, `ad_dispute:${caller.uid}`, 10, 60, true);
   const campaignId = typeof body.campaignId === 'string' && body.campaignId.trim() ? body.campaignId.trim() : null;
   const reason = cleanText(body.reason, 500);
   const amount = Number(body.requestedAmountCents);
@@ -1138,6 +1238,7 @@ export async function handleRequestAdRefundOrDispute(
   const { data: inserted, error } = await supabase
     .from('ad_billing_ledger')
     .insert({
+      idempotency_key: `ad_dispute_${caller.uid}_${crypto.randomUUID()}`,
       ad_account_id: accountRow.id,
       campaign_id: campaignId,
       entry_type: 'dispute_hold',
@@ -1167,7 +1268,7 @@ export async function handleListAdModerationQueue(
   if (!(await checkIsAdminCaller(caller))) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
   }
-  await enforceRateLimit(supabase, `ad_mod_q:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_mod_q:${caller.uid}`, 60, 60, true);
 
   const statusFilter = typeof body.status === 'string' && body.status.trim() ? body.status.trim() : 'pending_review';
   const [{ data: campRows, error: cErr }, { data: disputeRows, error: dErr }] = await Promise.all([
@@ -1217,7 +1318,7 @@ export async function handleReviewAdCampaign(
   if (!(await checkIsAdminCaller(caller))) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
   }
-  await enforceRateLimit(supabase, `ad_review:${caller.uid}`, 60, 60);
+  await enforceRateLimit(supabase, `ad_review:${caller.uid}`, 60, 60, true);
 
   const campaignId = String(body.campaignId || '').trim();
   const decision = String(body.decision || '').trim();
@@ -1280,7 +1381,7 @@ export async function handleAdminResolveAdDispute(
   if (!(await checkIsAdminCaller(caller))) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin privileges required.');
   }
-  await enforceRateLimit(supabase, `ad_dispute_res:${caller.uid}`, 30, 60);
+  await enforceRateLimit(supabase, `ad_dispute_res:${caller.uid}`, 30, 60, true);
 
   const disputeId = String(body.disputeId || '').trim();
   const decision = String(body.decision || '').trim();
@@ -1302,56 +1403,25 @@ export async function handleAdminResolveAdDispute(
     throw new GatewayHttpError(409, 'functions/failed-precondition', 'Dispute has already been resolved.');
   }
 
-  const { data: acc } = await supabase
-    .from('ad_accounts')
-    .select('*')
-    .eq('id', disputeRow.ad_account_id)
-    .maybeSingle();
-  if (!acc) throw new GatewayHttpError(404, 'functions/not-found', 'Ad account not found.');
-
-  let maxRefund = Math.min(Math.max(0, Number(disputeRow.amount_minor || 0)), Math.max(0, Number(acc.total_spent_minor || 0)));
-  if (disputeRow.campaign_id) {
-    const { data: camp } = await supabase
-      .from('ad_campaigns')
-      .select('spent_minor')
-      .eq('id', disputeRow.campaign_id)
-      .maybeSingle();
-    maxRefund = Math.min(maxRefund, Math.max(0, Number(camp?.spent_minor || 0)));
+  const { data: resolved, error: resolveErr } = await supabase.rpc('arvdoul_resolve_ad_dispute', {
+    p_dispute_id: disputeId,
+    p_decision: decision,
+    p_resolution_notes: resolutionNotes,
+    p_admin_uid: caller.uid,
+  });
+  if (resolveErr) {
+    const message = resolveErr.message || '';
+    if (message.includes('DISPUTE_NOT_FOUND')) {
+      throw new GatewayHttpError(404, 'functions/not-found', 'Dispute not found.');
+    }
+    if (message.includes('DISPUTE_ALREADY_RESOLVED')) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'Dispute has already been resolved.');
+    }
+    throw new GatewayHttpError(500, 'functions/internal', message);
   }
-
-  const refundAmount = decision === 'approved' ? Math.max(0, maxRefund) : 0;
-  let newBalanceCents: number | null = null;
-
-  if (decision === 'approved' && refundAmount > 0) {
-    newBalanceCents = Number(acc.balance_minor || 0) + refundAmount;
-    await supabase
-      .from('ad_accounts')
-      .update({ balance_minor: newBalanceCents, updated_at: new Date().toISOString() })
-      .eq('id', acc.id);
-    await supabase.from('ad_billing_ledger').insert({
-      ad_account_id: acc.id,
-      campaign_id: disputeRow.campaign_id || null,
-      entry_type: 'refund',
-      amount_minor: refundAmount,
-      currency: acc.currency || 'USD_CENTS',
-      status: 'refunded',
-      metadata: { disputeId, balanceAfterCents: newBalanceCents },
-    });
-  }
-
-  await supabase
-    .from('ad_billing_ledger')
-    .update({
-      status: decision === 'approved' ? 'refunded' : 'settled',
-      metadata: {
-        ...meta,
-        disputeStatus: decision,
-        resolutionNotes,
-        resolvedBy: caller.uid,
-        resolvedAt: new Date().toISOString(),
-      },
-    })
-    .eq('id', disputeId);
+  const resolvedRow = (Array.isArray(resolved) ? resolved[0] : resolved) as Record<string, unknown> | null;
+  const refundAmount = Math.max(0, Number(resolvedRow?.refund_minor || 0));
+  const newBalanceCents = resolvedRow?.balance_after != null ? Number(resolvedRow.balance_after) : null;
 
   await writeAdAuditLog(
     caller.uid,
@@ -1380,43 +1450,99 @@ async function applyCoinDebitToLedger(
     referenceId: string | null;
     metadata: Record<string, unknown>;
   },
-): Promise<{ ledgerId: string | null; applied: boolean; newBalance: number | null }> {
-  const { data, error } = await supabase.rpc('arvdoul_apply_ledger_entry', {
+): Promise<{
+  ledgerId: string | null;
+  applied: boolean;
+  newBalance: number | null;
+  valueMinor: number;
+  allocations: Array<Record<string, unknown>>;
+}> {
+  const { data, error } = await supabase.rpc('arvdoul_spend_coin_allocations', {
     p_idempotency_key: params.idempotencyKey,
-    p_entry_type: params.entryType,
-    p_currency: 'COIN',
-    p_debit_uid: params.senderUid,
+    p_uid: params.senderUid,
     p_credit_uid: params.creditUid,
-    p_amount_minor: params.amountCoins,
-    p_actor_uid: params.senderUid,
+    p_coins: params.amountCoins,
+    p_entry_type: params.entryType,
     p_reference_type: params.referenceType,
     p_reference_id: params.referenceId,
-    p_provider: 'internal',
-    p_provider_event_id: null,
     p_metadata: params.metadata,
   });
   if (error) {
     if (error.message.includes('INSUFFICIENT_BALANCE')) {
       throw new GatewayHttpError(409, 'functions/failed-precondition', 'Insufficient coin balance.');
     }
+    if (error.message.includes('INSUFFICIENT_PURCHASED_ALLOCATIONS')) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'No purchased coin allocation backs this spend.');
+    }
     throw new GatewayHttpError(500, 'functions/internal', error.message);
   }
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
-  const newBalance = row?.debit_balance_after != null ? Number(row.debit_balance_after) : null;
+  const newBalance = row?.new_balance != null ? Number(row.new_balance) : null;
+  const applied = Boolean(row?.applied);
+  const valueMinor = Math.max(0, Math.round(Number(row?.value_minor) || 0));
+  const allocations = Array.isArray(row?.allocations) ? row.allocations as Array<Record<string, unknown>> : [];
 
-  // Keep Firestore users_private coin projection in sync when Service Account is configured
-  if (row?.applied && newBalance != null && getFirebaseAdminAvailability().configured) {
-    await firestorePatchDoc(
-      `users_private/${params.senderUid}`,
-      { coins: newBalance, updatedAt: new Date() },
-      { useAdmin: true, fieldPaths: ['coins', 'updatedAt'] },
-    ).catch(() => null);
+  // Keep the sender's Firestore projection in sync. The recipient of a spend
+  // is a revenue/escrow account unless a separate creator-earnings credit
+  // moves cash, so there is no recipient coin balance to mirror.
+  if (getFirebaseAdminAvailability().configured && newBalance != null) {
+    try {
+      const writes: Array<Record<string, unknown>> = [
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`users_private/${params.senderUid}`),
+            fields: encodeFirestoreFields({ coins: newBalance, updatedAt: new Date() }),
+          },
+          updateMask: { fieldPaths: ['coins', 'updatedAt'] },
+        },
+      ];
+      if (applied) {
+        writes.push({
+          transform: {
+            document: fullFirestoreDocResourceName('system/coin_supply'),
+            fieldTransforms: [
+              { fieldPath: 'totalCoins', increment: { integerValue: String(-params.amountCoins) } },
+            ],
+          },
+        });
+        writes.push({
+          update: {
+            name: fullFirestoreDocResourceName(`coin_transactions/${params.idempotencyKey.slice(0, 120)}`),
+            fields: encodeFirestoreFields({
+              userId: params.senderUid,
+              type: 'debit',
+              amount: params.amountCoins,
+              reason: params.referenceType,
+              metadata: { ...params.metadata, source: 'supabase_gateway' },
+              idempotencyKey: params.idempotencyKey,
+              balanceAfter: newBalance,
+              createdAt: new Date(),
+              expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+            }),
+          },
+        });
+        // The SQL ledger is authoritative, but the Firestore allocation mirror
+        // is what the UI shows and what a legacy spend reads. Decrement it in
+        // the same idempotent projection as the wallet balance.
+        const allocationWrites = await buildFirestoreAllocationSpendWrites(
+          supabase,
+          { idempotencyKey: params.idempotencyKey },
+          allocations,
+        ).catch(() => []);
+        writes.push(...allocationWrites);
+      }
+      await firestoreCommitWrites(writes);
+    } catch {
+      throw new GatewayHttpError(503, 'functions/unavailable', 'Coin balance projection failed. Please retry.');
+    }
   }
 
   return {
     ledgerId: row?.ledger_id ? String(row.ledger_id) : null,
     applied: Boolean(row?.applied),
     newBalance,
+    valueMinor,
+    allocations,
   };
 }
 
@@ -1429,36 +1555,13 @@ function resolveGiftCoinCost(giftType: unknown): { giftType: string; giftValue: 
   return { giftType: key, giftValue };
 }
 
-async function assertRecipientGiftPolicy(recipientUid: string, senderUid: string, callerToken: string) {
-  if (await checkBlockedPairServer(senderUid, recipientUid, callerToken)) {
-    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
-  }
-  const settings = await firestoreGetDoc(`user_settings/${recipientUid}`, { callerToken }).catch(() => null);
-  const privacy = settings?.privacy as Record<string, unknown> | undefined;
-  const policy = String(privacy?.whoCanSendGifts || 'everyone').toLowerCase();
-  if (policy === 'none' || policy === 'nobody') {
-    throw new GatewayHttpError(403, 'functions/permission-denied', 'This creator is not accepting gifts or tips.');
-  }
-  if (policy === 'friends' || policy === 'connections' || policy === 'followers') {
-    const f1 = await firestoreGetDoc(`follows/${senderUid}_${recipientUid}`, { callerToken }).catch(() => null);
-    if (!f1) {
-      throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient limits gifts to followers/connections.');
-    }
-    if (policy === 'friends' || policy === 'connections') {
-      const f2 = await firestoreGetDoc(`follows/${recipientUid}_${senderUid}`, { callerToken }).catch(() => null);
-      if (!f2) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient limits gifts to mutual friends.');
-      }
-    }
-  }
-}
-
 export async function handleSendCreatorTip(
   supabase: SupabaseClient,
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `creator_tip:${caller.uid}`, 20, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `creator_tip:${caller.uid}`, 20, 60, true);
   const recipientUid = String(body.recipientUid || '').trim();
   const amount = Math.floor(Number(body.amount));
   if (!recipientUid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'recipientUid is required.');
@@ -1472,23 +1575,34 @@ export async function handleSendCreatorTip(
   const contextType = cleanText(body.contextType || 'profile', 40) || 'profile';
   const contextId = typeof body.contextId === 'string' ? body.contextId.slice(0, 200) : null;
   const message = cleanText(body.message || '', 300);
+  const operationKey = safeKey(`${key}_${recipientUid}_${amount}_${contextType}_${contextId || ''}`, 'tip');
 
   const ledger = await applyCoinDebitToLedger(supabase, {
-    idempotencyKey: `tip_${key}`,
+    idempotencyKey: `tip_${operationKey}`,
     entryType: 'gift',
     senderUid: caller.uid,
-    creditUid: recipientUid,
+    creditUid: SYSTEM_REVENUE_UID,
     amountCoins: amount,
     referenceType: 'creator_tip',
     referenceId: contextId,
     metadata: { contextType, contextId, message },
   });
 
-  const creatorEarningsMinor = Math.floor(amount * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE);
-  const platformRevenueMinor = Math.max(0, amount * COIN_TO_MINOR_CENTS - creatorEarningsMinor);
-  const tipId = `tip_${key}`;
+  const creatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const platformRevenueMinor = Math.max(0, ledger.valueMinor - creatorEarningsMinor);
+  const tipId = `tip_${operationKey}`;
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid: recipientUid,
+    creatorEarningsMinor,
+    platformEarningsMinor: platformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'creator_tip',
+    sourceId: contextId || tipId,
+    idempotencyKey: `tip_${operationKey}`,
+    metadata: { contextType, tipId },
+  });
 
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
+  if (ledger.ledgerId) {
     await firestorePatchDoc(
       `creator_tips/${tipId}`,
       {
@@ -1506,17 +1620,22 @@ export async function handleSendCreatorTip(
         createdAt: new Date(),
       },
       { useAdmin: true },
-    ).catch(() => null);
+    );
 
+    const tipActionUrl = contextId && (contextType === 'post')
+      ? `/post/${contextId}`
+      : contextId && (contextType === 'video' || contextType === 'spark')
+        ? `/sparks/${contextId}`
+        : '/wallet';
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: recipientUid,
       type: 'gift_received',
       title: 'Tip received',
       message: `You received a ${amount.toLocaleString()} coin tip.`,
       senderId: caller.uid,
-      actionUrl: '/coins',
+      actionUrl: tipActionUrl,
       metadata: { tipId, amount, contextType },
-      idempotencyKey: `tip_notif_${key}`,
+      idempotencyKey: `tip_notif_${operationKey}`,
     }).catch(() => null);
   }
 
@@ -1536,13 +1655,134 @@ export async function handleSendCreatorTip(
   };
 }
 
+export async function handleSendPostGift(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  callerDoc: Record<string, unknown> | null,
+  body: Record<string, unknown>,
+) {
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `post_gift:${caller.uid}`, 10, 60, true);
+  const postId = String(body.postId || '').trim();
+  if (!postId || postId.includes('/')) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'postId is required.');
+  }
+  const { giftType, giftValue } = resolveGiftCoinCost(body.giftType);
+
+  const post = await firestoreGetDoc(`posts/${postId}`, { useAdmin: true });
+  if (!post || post.isDeleted === true) {
+    throw new GatewayHttpError(404, 'functions/not-found', 'Post not found.');
+  }
+  if (post.status === 'removed' || post.status === 'scheduled' || post.moderationStatus === 'rejected') {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'This post is not available for gifts.');
+  }
+  const engagement = (post.engagementControls && typeof post.engagementControls === 'object'
+    ? post.engagementControls
+    : {}) as Record<string, unknown>;
+  const creatorPrograms = (post.creatorPrograms && typeof post.creatorPrograms === 'object'
+    ? post.creatorPrograms
+    : {}) as Record<string, unknown>;
+  if (post.enableGifts === false || engagement.enableGifts === false || creatorPrograms.enableGiftsForPost === false) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Gifts are disabled on this post.');
+  }
+  const authorId = String(post.authorId || '');
+  if (!authorId) throw new GatewayHttpError(500, 'functions/internal', 'Post has no author.');
+  if (authorId === caller.uid) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'You cannot gift your own post.');
+  }
+  await assertPostVisibleForGift(post, caller.uid, caller.token);
+  if (await checkBlockedPairServer(caller.uid, authorId, caller.token)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
+  }
+  await assertRecipientGiftPolicy(authorId, caller.uid, caller.token);
+
+  const key = safeKey(body.idempotencyKey, `post_gift_${caller.uid}_${postId}_${giftType}`);
+  const operationKey = safeKey(`${key}_${postId}_${giftType}`, 'post_gift');
+  const ledger = await applyCoinDebitToLedger(supabase, {
+    idempotencyKey: `post_gift:${operationKey}`,
+    entryType: 'gift',
+    senderUid: caller.uid,
+    creditUid: SYSTEM_REVENUE_UID,
+    amountCoins: giftValue,
+    referenceType: 'post_gift',
+    referenceId: postId,
+    metadata: { giftType, postId },
+  });
+  const giftTransactionId = `gift_${operationKey}`;
+  const giftCreatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const giftPlatformRevenueMinor = Math.max(0, ledger.valueMinor - giftCreatorEarningsMinor);
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid: authorId,
+    creatorEarningsMinor: giftCreatorEarningsMinor,
+    platformEarningsMinor: giftPlatformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'post_gift',
+    sourceId: giftTransactionId,
+    idempotencyKey: `post_gift:${operationKey}`,
+    metadata: { postId, giftType, giftTransactionId },
+  });
+
+  const postGiftMarker = `gift_transactions/${giftTransactionId}`;
+  const postGiftApplied = await applyMoneySideEffectsOnce(postGiftMarker, [
+    shardedCounterTransform(`posts/${postId}`, 'gifts', 1),
+    shardedCounterTransform(`posts/${postId}`, 'giftValue', giftValue),
+    {
+      update: {
+        name: fullFirestoreDocResourceName(postGiftMarker),
+        fields: encodeFirestoreFields({
+          senderId: caller.uid,
+          receiverId: authorId,
+          postId,
+          giftType,
+          coinValue: giftValue,
+          financialStatus: 'coin_transfer',
+          createdAt: new Date(),
+        }),
+      },
+      currentDocument: { exists: false },
+    },
+  ]);
+
+  if (postGiftApplied || ledger.ledgerId) {
+    const senderName = callerDoc?.displayName || callerDoc?.username
+      ? String(callerDoc.displayName || callerDoc.username).slice(0, 80)
+      : null;
+    await dispatchAuthoritativeNotification(supabase, {
+      recipientId: authorId,
+      type: 'gift_received',
+      title: 'Gift received',
+      message: `You received a ${giftType} gift (${giftValue} coins).`,
+      senderId: caller.uid,
+      ...(senderName ? { senderName } : {}),
+      actionUrl: `/post/${postId}`,
+      metadata: { postId, giftType, coins: giftValue, giftTransactionId },
+      idempotencyKey: `post_gift_notif_${operationKey}`,
+    }).catch(() => null);
+  }
+
+  await awardXpSafeInternal(supabase, caller.uid, 'gift_sent', { source: giftTransactionId });
+  await awardXpSafeInternal(supabase, authorId, 'gift_received', { source: giftTransactionId });
+
+  return {
+    success: true,
+    applied: ledger.applied,
+    newBalance: ledger.newBalance,
+    giftTransactionId,
+    giftType,
+    coinValue: giftValue,
+    receiverId: authorId,
+    postId,
+  };
+}
+
 export async function handleSendMessageGift(
   supabase: SupabaseClient,
   caller: VerifiedCaller,
   callerDoc: Record<string, unknown> | null,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `msg_gift:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `msg_gift:${caller.uid}`, 10, 60, true);
   const conversationId = String(body.conversationId || '').trim();
   const recipientId = String(body.recipientId || '').trim();
   if (!conversationId || !recipientId) {
@@ -1559,31 +1799,47 @@ export async function handleSendMessageGift(
   if (!participants.includes(caller.uid) || !participants.includes(recipientId)) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Both sender and recipient must be participants in this conversation.');
   }
+  if (await checkBlockedPairServer(caller.uid, recipientId, caller.token)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
+  }
   await assertRecipientGiftPolicy(recipientId, caller.uid, caller.token);
 
   const key = safeKey(body.idempotencyKey, `msg_gift_${caller.uid}`);
+  const operationKey = safeKey(`${key}_${conversationId}_${giftType}_${recipientId}`, 'msggift');
   const note = cleanText(body.note || '', 140);
   const ledger = await applyCoinDebitToLedger(supabase, {
-    idempotencyKey: `msggift_${key}`,
+    idempotencyKey: `msggift_${operationKey}`,
     entryType: 'gift',
     senderUid: caller.uid,
-    creditUid: recipientId,
+    creditUid: SYSTEM_REVENUE_UID,
     amountCoins: giftValue,
     referenceType: 'chat_gift',
     referenceId: conversationId,
     metadata: { conversationId, giftType, note },
   });
 
-  const giftTxId = `gtx_${key}`;
-  const messageId = `gmsg_${key}`;
-  const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Citizen').slice(0, 80);
+  const giftTxId = `gtx_${operationKey}`;
+  const messageId = `gmsg_${operationKey}`;
+  const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
+  const messageGiftCreatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const messageGiftPlatformRevenueMinor = Math.max(0, ledger.valueMinor - messageGiftCreatorEarningsMinor);
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid: recipientId,
+    creatorEarningsMinor: messageGiftCreatorEarningsMinor,
+    platformEarningsMinor: messageGiftPlatformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'chat_gift',
+    sourceId: giftTxId,
+    idempotencyKey: `msggift_${operationKey}`,
+    metadata: { conversationId, giftType, giftTxId },
+  });
 
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
-    const messageText = `Sent a ${giftType} gift (${giftValue} coins)`;
-    await firestoreCommitWrites([
+  const messageGiftMarker = `conversations/${conversationId}/messages/${messageId}`;
+  const messageText = `Sent a ${giftType} gift (${giftValue} coins)`;
+  const messageGiftApplied = await applyMoneySideEffectsOnce(messageGiftMarker, [
       {
         update: {
-          name: fullFirestoreDocResourceName(`conversations/${conversationId}/messages/${messageId}`),
+          name: fullFirestoreDocResourceName(messageGiftMarker),
           fields: encodeFirestoreFields({
             id: messageId,
             conversationId,
@@ -1610,6 +1866,7 @@ export async function handleSendMessageGift(
             updatedAt: new Date(),
           }),
         },
+        currentDocument: { exists: false },
       },
       {
         update: {
@@ -1624,8 +1881,9 @@ export async function handleSendMessageGift(
           }),
         },
       },
-    ]).catch(() => null);
+  ]);
 
+  if (messageGiftApplied || ledger.ledgerId) {
     await dispatchAuthoritativeNotification(supabase, {
       recipientId,
       type: 'gift_received',
@@ -1635,9 +1893,12 @@ export async function handleSendMessageGift(
       senderName,
       actionUrl: `/messages/${conversationId}`,
       metadata: { conversationId, giftType, coins: giftValue, giftTxId },
-      idempotencyKey: `msggift_notif_${key}`,
+      idempotencyKey: `msggift_notif_${operationKey}`,
     }).catch(() => null);
   }
+
+  await awardXpSafeInternal(supabase, caller.uid, 'gift_sent', { source: giftTxId });
+  await awardXpSafeInternal(supabase, recipientId, 'gift_received', { source: giftTxId });
 
   return {
     success: true,
@@ -1646,7 +1907,7 @@ export async function handleSendMessageGift(
     messageId,
     receiverId: recipientId,
     senderName,
-    creatorEarningsMinor: Math.floor(giftValue * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    creatorEarningsMinor: Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE),
     currency: 'USD',
   };
 }
@@ -1657,7 +1918,8 @@ export async function handleSendVibeGift(
   callerDoc: Record<string, unknown> | null,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `vibe_gift:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `vibe_gift:${caller.uid}`, 10, 60, true);
   const vibeId = String(body.vibeId || body.storyId || '').trim();
   if (!vibeId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'vibeId and giftType are required.');
   const { giftType, giftValue } = resolveGiftCoinCost(body.giftType);
@@ -1673,55 +1935,73 @@ export async function handleSendVibeGift(
   if (story.allowGifts === false || story.whoCanSendGifts === 'nobody') {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Gifts are disabled on this Vibe.');
   }
+  if (await checkBlockedPairServer(caller.uid, creatorUid, caller.token)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
+  }
   await assertRecipientGiftPolicy(creatorUid, caller.uid, caller.token);
 
   const key = safeKey(body.idempotencyKey, `vibe_gift_${caller.uid}`);
+  const operationKey = safeKey(`${key}_${vibeId}_${giftType}`, 'vibegift');
   const ledger = await applyCoinDebitToLedger(supabase, {
-    idempotencyKey: `vibegift_${key}`,
+    idempotencyKey: `vibegift_${operationKey}`,
     entryType: 'gift',
     senderUid: caller.uid,
-    creditUid: creatorUid,
+    creditUid: SYSTEM_REVENUE_UID,
     amountCoins: giftValue,
     referenceType: 'vibe_gift',
     referenceId: vibeId,
     metadata: { vibeId, giftType },
   });
 
-  const giftTxId = `vgtx_${key}`;
-  const giftId = `vg_${key}`;
-  const senderName = String(callerDoc?.displayName || callerDoc?.username || 'Someone').slice(0, 80);
+  const giftTxId = `vgtx_${operationKey}`;
+  const giftId = `vg_${operationKey}`;
+  const vibeGiftCreatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const vibeGiftPlatformRevenueMinor = Math.max(0, ledger.valueMinor - vibeGiftCreatorEarningsMinor);
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid,
+    creatorEarningsMinor: vibeGiftCreatorEarningsMinor,
+    platformEarningsMinor: vibeGiftPlatformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'vibe_gift',
+    sourceId: giftTxId,
+    idempotencyKey: `vibegift_${operationKey}`,
+    metadata: { vibeId, giftType, giftTxId },
+  });
+  const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
 
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`stories/${vibeId}/gifts/${giftId}`),
-          fields: encodeFirestoreFields({
-            senderId: caller.uid,
-            senderName,
-            senderAvatar: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null,
-            recipientId: creatorUid,
-            vibeId,
-            giftType,
-            coins: giftValue,
-            coinUnits: giftValue,
-            financialStatus: 'settled',
-            idempotencyKey: key,
-            createdAt: new Date(),
-          }),
-        },
+  const vibeGiftMarker = `stories/${vibeId}/gifts/${giftId}`;
+  const vibeGiftApplied = await applyMoneySideEffectsOnce(vibeGiftMarker, [
+    {
+      update: {
+        name: fullFirestoreDocResourceName(vibeGiftMarker),
+        fields: encodeFirestoreFields({
+          senderId: caller.uid,
+          senderName,
+          senderAvatar: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null,
+          recipientId: creatorUid,
+          vibeId,
+          giftType,
+          coins: giftValue,
+          coinUnits: giftValue,
+          financialStatus: 'settled',
+          idempotencyKey: key,
+          createdAt: new Date(),
+        }),
       },
-      {
-        transform: {
-          document: fullFirestoreDocResourceName(`stories/${vibeId}`),
-          fieldTransforms: [
-            { fieldPath: 'stats.gifts', increment: { integerValue: '1' } },
-            { fieldPath: 'stats.giftCoins', increment: { integerValue: String(giftValue) } },
-          ],
-        },
+      currentDocument: { exists: false },
+    },
+    {
+      transform: {
+        document: fullFirestoreDocResourceName(`stories/${vibeId}`),
+        fieldTransforms: [
+          { fieldPath: 'stats.gifts', increment: { integerValue: '1' } },
+          { fieldPath: 'stats.giftCoins', increment: { integerValue: String(giftValue) } },
+        ],
       },
-    ]).catch(() => null);
+    },
+  ]);
 
+  if (vibeGiftApplied || ledger.ledgerId) {
     await dispatchAuthoritativeNotification(supabase, {
       recipientId: creatorUid,
       type: 'gift_received',
@@ -1729,11 +2009,14 @@ export async function handleSendVibeGift(
       message: `${senderName} sent a ${giftType} gift on your Vibe (${giftValue} coins)`,
       senderId: caller.uid,
       senderName,
-      actionUrl: `/vibes/${vibeId}`,
+      actionUrl: `/stories?vibeId=${vibeId}`,
       metadata: { vibeId, giftType, coins: giftValue, giftTxId },
-      idempotencyKey: `vibegift_notif_${key}`,
+      idempotencyKey: `vibegift_notif_${operationKey}`,
     }).catch(() => null);
   }
+
+  await awardXpSafeInternal(supabase, caller.uid, 'gift_sent', { source: giftId });
+  await awardXpSafeInternal(supabase, creatorUid, 'gift_received', { source: giftId });
 
   return {
     success: true,
@@ -1744,7 +2027,7 @@ export async function handleSendVibeGift(
     vibeId,
     giftType,
     coinValue: giftValue,
-    creatorEarningsMinor: Math.floor(giftValue * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    creatorEarningsMinor: Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE),
     currency: 'USD',
   };
 }
@@ -1754,7 +2037,8 @@ export async function handleSendLiveGift(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `live_gift:${caller.uid}`, 30, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `live_gift:${caller.uid}`, 30, 60, true);
   const streamId = String(body.streamId || '').trim();
   if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
   const { giftType, giftValue } = resolveGiftCoinCost(body.giftType);
@@ -1768,50 +2052,69 @@ export async function handleSendLiveGift(
   const recipientUid = String(stream.userId || stream.hostId || '');
   if (!recipientUid) throw new GatewayHttpError(500, 'functions/internal', 'Stream has no owner.');
   if (recipientUid === caller.uid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Cannot gift your own stream.');
+  if (await checkBlockedPairServer(caller.uid, recipientUid, caller.token)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
+  }
   await assertRecipientGiftPolicy(recipientUid, caller.uid, caller.token);
 
   const key = safeKey(body.idempotencyKey, `live_gift_${caller.uid}`);
+  const operationKey = safeKey(`${key}_${streamId}_${giftType}_${recipientUid}`, 'livegift');
   const ledger = await applyCoinDebitToLedger(supabase, {
-    idempotencyKey: `livegift_${key}`,
+    idempotencyKey: `livegift_${operationKey}`,
     entryType: 'gift',
     senderUid: caller.uid,
-    creditUid: recipientUid,
+    creditUid: SYSTEM_REVENUE_UID,
     amountCoins: giftValue,
     referenceType: 'live_gift',
     referenceId: streamId,
     metadata: { streamId, giftType },
   });
 
-  const giftId = `lg_${key}`;
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`live_gifts/${giftId}`),
-          fields: encodeFirestoreFields({
-            streamId,
-            senderId: caller.uid,
-            recipientId: recipientUid,
-            giftType,
-            coinValue: giftValue,
-            coinUnits: giftValue,
-            financialStatus: 'settled',
-            idempotencyKey: key,
-            createdAt: new Date(),
-          }),
-        },
+  const giftId = `lg_${operationKey}`;
+  const liveGiftCreatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const liveGiftPlatformRevenueMinor = Math.max(0, ledger.valueMinor - liveGiftCreatorEarningsMinor);
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid: recipientUid,
+    creatorEarningsMinor: liveGiftCreatorEarningsMinor,
+    platformEarningsMinor: liveGiftPlatformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'live_gift',
+    sourceId: giftId,
+    idempotencyKey: `livegift_${operationKey}`,
+    metadata: { streamId, giftType, giftId },
+  });
+  const liveGiftMarker = `live_gifts/${giftId}`;
+  await applyMoneySideEffectsOnce(liveGiftMarker, [
+    {
+      update: {
+        name: fullFirestoreDocResourceName(liveGiftMarker),
+        fields: encodeFirestoreFields({
+          streamId,
+          senderId: caller.uid,
+          recipientId: recipientUid,
+          giftType,
+          coinValue: giftValue,
+          coinUnits: giftValue,
+          financialStatus: 'settled',
+          idempotencyKey: key,
+          createdAt: new Date(),
+        }),
       },
-      {
-        transform: {
-          document: fullFirestoreDocResourceName(`live_streams/${streamId}`),
-          fieldTransforms: [
-            { fieldPath: 'stats.totalGifts', increment: { integerValue: '1' } },
-            { fieldPath: 'stats.coinsEarned', increment: { integerValue: String(giftValue) } },
-          ],
-        },
+      currentDocument: { exists: false },
+    },
+    {
+      transform: {
+        document: fullFirestoreDocResourceName(`live_streams/${streamId}`),
+        fieldTransforms: [
+          { fieldPath: 'stats.totalGifts', increment: { integerValue: '1' } },
+          { fieldPath: 'stats.coinsEarned', increment: { integerValue: String(giftValue) } },
+        ],
       },
-    ]).catch(() => null);
-  }
+    },
+  ]);
+
+  await awardXpSafeInternal(supabase, caller.uid, 'gift_sent', { source: giftId });
+  await awardXpSafeInternal(supabase, recipientUid, 'gift_received', { source: giftId });
 
   return {
     success: true,
@@ -1819,7 +2122,7 @@ export async function handleSendLiveGift(
     giftId,
     recipientId: recipientUid,
     coinValue: giftValue,
-    creatorEarningsMinor: Math.floor(giftValue * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    creatorEarningsMinor: Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE),
     currency: 'USD',
   };
 }
@@ -1829,7 +2132,8 @@ export async function handleSendLiveTip(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `live_tip:${caller.uid}`, 10, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `live_tip:${caller.uid}`, 10, 60, true);
   const streamId = String(body.streamId || '').trim();
   const amount = Number(body.amount);
   if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
@@ -1846,49 +2150,65 @@ export async function handleSendLiveTip(
   const recipientUid = String(stream.userId || stream.hostId || '');
   if (!recipientUid) throw new GatewayHttpError(500, 'functions/internal', 'Stream has no owner.');
   if (recipientUid === caller.uid) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Cannot tip your own stream.');
+  if (await checkBlockedPairServer(caller.uid, recipientUid, caller.token)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Transactions are blocked between these accounts.');
+  }
   await assertRecipientGiftPolicy(recipientUid, caller.uid, caller.token);
 
   const key = safeKey(body.idempotencyKey, `live_tip_${caller.uid}`);
+  const operationKey = safeKey(`${key}_${streamId}_${amount}_${recipientUid}`, 'livetip');
   const ledger = await applyCoinDebitToLedger(supabase, {
-    idempotencyKey: `livetip_${key}`,
+    idempotencyKey: `livetip_${operationKey}`,
     entryType: 'gift',
     senderUid: caller.uid,
-    creditUid: recipientUid,
+    creditUid: SYSTEM_REVENUE_UID,
     amountCoins: amount,
     referenceType: 'live_tip',
     referenceId: streamId,
     metadata: { streamId },
   });
 
-  const tipId = `lt_${key}`;
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`live_tips/${tipId}`),
-          fields: encodeFirestoreFields({
-            streamId,
-            senderId: caller.uid,
-            recipientId: recipientUid,
-            amount,
-            coinUnits: amount,
-            financialStatus: 'settled',
-            idempotencyKey: key,
-            createdAt: new Date(),
-          }),
-        },
+  const tipId = `lt_${operationKey}`;
+  const liveTipCreatorEarningsMinor = Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE);
+  const liveTipPlatformRevenueMinor = Math.max(0, ledger.valueMinor - liveTipCreatorEarningsMinor);
+  await creditCreatorCashEarnings(supabase, {
+    creatorUid: recipientUid,
+    creatorEarningsMinor: liveTipCreatorEarningsMinor,
+    platformEarningsMinor: liveTipPlatformRevenueMinor,
+    grossMinor: ledger.valueMinor,
+    sourceType: 'live_tip',
+    sourceId: tipId,
+    idempotencyKey: `livetip_${operationKey}`,
+    metadata: { streamId, tipId },
+  });
+  const liveTipMarker = `live_tips/${tipId}`;
+  await applyMoneySideEffectsOnce(liveTipMarker, [
+    {
+      update: {
+        name: fullFirestoreDocResourceName(liveTipMarker),
+        fields: encodeFirestoreFields({
+          streamId,
+          senderId: caller.uid,
+          recipientId: recipientUid,
+          amount,
+          coinUnits: amount,
+          financialStatus: 'settled',
+          idempotencyKey: key,
+          createdAt: new Date(),
+        }),
       },
-      {
-        transform: {
-          document: fullFirestoreDocResourceName(`live_streams/${streamId}`),
-          fieldTransforms: [
-            { fieldPath: 'stats.totalTips', increment: { integerValue: '1' } },
-            { fieldPath: 'stats.coinsEarned', increment: { integerValue: String(amount) } },
-          ],
-        },
+      currentDocument: { exists: false },
+    },
+    {
+      transform: {
+        document: fullFirestoreDocResourceName(`live_streams/${streamId}`),
+        fieldTransforms: [
+          { fieldPath: 'stats.totalTips', increment: { integerValue: '1' } },
+          { fieldPath: 'stats.coinsEarned', increment: { integerValue: String(amount) } },
+        ],
       },
-    ]).catch(() => null);
-  }
+    },
+  ]);
 
   return {
     success: true,
@@ -1896,7 +2216,7 @@ export async function handleSendLiveTip(
     tipId,
     recipientId: recipientUid,
     amount,
-    creatorEarningsMinor: Math.floor(amount * COIN_TO_MINOR_CENTS * CREATOR_SHARE_RATE),
+    creatorEarningsMinor: Math.floor(ledger.valueMinor * CREATOR_SHARE_RATE),
     currency: 'USD',
   };
 }
@@ -1906,7 +2226,8 @@ export async function handleBoostPost(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
-  await enforceRateLimit(supabase, `boost_post:${caller.uid}`, 5, 60);
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `boost_post:${caller.uid}`, 5, 60, true);
   const postId = String(body.postId || '').trim();
   const days = Number(body.days);
   if (!postId || !Number.isInteger(days) || days <= 0 || days > 30) {
@@ -1937,7 +2258,7 @@ export async function handleBoostPost(
   const key = safeKey(body.idempotencyKey, `boost_${postId}`);
   const ledger = await applyCoinDebitToLedger(supabase, {
     idempotencyKey: `boost_${key}`,
-    entryType: 'post_boost',
+    entryType: 'coin_spend',
     senderUid: caller.uid,
     creditUid: 'system:boost_revenue',
     amountCoins: totalCost,
@@ -1947,37 +2268,56 @@ export async function handleBoostPost(
   });
 
   const boostedExpiresAt = Date.now() + days * 86_400_000;
-  if (ledger.applied && getFirebaseAdminAvailability().configured) {
-    await firestoreCommitWrites([
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`posts/${postId}`),
-          fields: encodeFirestoreFields({
-            boostData: {
-              isBoosted: true,
-              boostedBy: caller.uid,
-              boostExpiresAt: boostedExpiresAt,
-            },
-            updatedAt: new Date(),
-          }),
-        },
-        updateMask: { fieldPaths: ['boostData', 'updatedAt'] },
-      },
-      {
-        update: {
-          name: fullFirestoreDocResourceName(`boosted_posts/${postId}`),
-          fields: encodeFirestoreFields({
-            postId,
-            userId: authorId,
-            boostedBy: caller.uid,
-            expiresAt: boostedExpiresAt,
-            expireAt: new Date(boostedExpiresAt),
-            createdAt: new Date(),
-          }),
-        },
-      },
-    ]).catch(() => null);
+  if (!ledger.ledgerId) {
+    throw new GatewayHttpError(503, 'functions/unavailable', 'Boost was not charged. Please retry.');
   }
+  // A replay of the same key returns applied=false but still carries the
+  // original ledger id. Project the boost whenever the charge exists, and let
+  // the marker make the projection itself idempotent. Gating on `applied`
+  // meant a Firestore failure after the debit paid for a boost that never
+  // appeared, and every retry skipped the write.
+  const boostEffectMarker = `boost_effects/${key}`;
+  await applyMoneySideEffectsOnce(boostEffectMarker, [
+    {
+      update: {
+        name: fullFirestoreDocResourceName(boostEffectMarker),
+        fields: encodeFirestoreFields({
+          postId,
+          userId: authorId,
+          key,
+          createdAt: new Date(),
+        }),
+      },
+      currentDocument: { exists: false },
+    },
+    {
+      update: {
+        name: fullFirestoreDocResourceName(`posts/${postId}`),
+        fields: encodeFirestoreFields({
+          boostData: {
+            isBoosted: true,
+            boostedBy: caller.uid,
+            boostExpiresAt: boostedExpiresAt,
+          },
+          updatedAt: new Date(),
+        }),
+      },
+      updateMask: { fieldPaths: ['boostData', 'updatedAt'] },
+    },
+    {
+      update: {
+        name: fullFirestoreDocResourceName(`boosted_posts/${postId}`),
+        fields: encodeFirestoreFields({
+          postId,
+          userId: authorId,
+          boostedBy: caller.uid,
+          expiresAt: boostedExpiresAt,
+          expireAt: new Date(boostedExpiresAt),
+          createdAt: new Date(),
+        }),
+      },
+    },
+  ]);
 
   return {
     success: true,

@@ -1,5 +1,6 @@
 // src/screens/Admin/AdminSystemHealthScreen.jsx
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -79,7 +80,7 @@ const AdminSystemHealthScreen = () => {
           : null,
         longTasks: vitals?.longTasks ?? null,
       }));
-    } catch {
+    } catch (error) { logIgnored('src/screens/Admin/AdminSystemHealthScreen.jsx:82')(error);
       // Browser APIs unavailable — leave values as unknown.
     }
   }, []);

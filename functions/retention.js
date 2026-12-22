@@ -1,7 +1,7 @@
 // functions/retention.js
 //
 // Bounded daily retention sweeper for ephemeral operational collections
-// (`push_queue`, `notification_dedupe`, `system_load_shards`).
+// (`push_queue`, `notification_dedupe`, `system_load_shards`, `answer_idempotency`).
 // Moderation evidence, user reports, legal holds, and financial ledger entries
 // are strictly excluded from automatic purging.
 
@@ -95,6 +95,17 @@ exports.purgeExpiredOperationalRows = functions.pubsub
       nowTimestamp
     ).catch((err) => {
       logger.warn('retention sweep failed for system_load_shards', { error: err?.message });
+      return 0;
+    });
+
+    // A Q&A idempotency key is a 7-day dedupe cache, not evidence: replaying an
+    // answer after the window is acceptable, and the row has no other reader.
+    results.answer_idempotency = await drainExpiredByField(
+      'answer_idempotency',
+      'expireAt',
+      nowTimestamp
+    ).catch((err) => {
+      logger.warn('retention sweep failed for answer_idempotency', { error: err?.message });
       return 0;
     });
 

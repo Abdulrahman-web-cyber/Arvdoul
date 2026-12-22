@@ -35,7 +35,7 @@ const CommunityDetailScreen = () => {
   const deepLinkTab = searchParams.get('tab');
   const deepLinkChannelId = searchParams.get('channel');
   const [activeTab, setActiveTab] = useState(() => (
-    ['feed', 'channels', 'about', 'members'].includes(deepLinkTab) ? deepLinkTab : 'feed'
+    ['feed', 'channels', 'about', 'members', 'moderation'].includes(deepLinkTab) ? deepLinkTab : 'feed'
   ));
   const [posts, setPosts] = useState(Array.isArray(warmSnapshot?.posts) ? warmSnapshot.posts : []);
   const [postsCursor, setPostsCursor] = useState(null);
@@ -44,6 +44,8 @@ const CommunityDetailScreen = () => {
   const [members, setMembers] = useState([]);
   const [showAllMembers, setShowAllMembers] = useState(false);
   const [pendingRequests, setPendingRequests] = useState([]);
+  const [pendingPosts, setPendingPosts] = useState([]);
+  const [showBannedUsers, setShowBannedUsers] = useState(false);
   const [isMember, setIsMember] = useState(Boolean(warmSnapshot?.viewerIsMember));
   const [isAdmin, setIsAdmin] = useState(
     ['owner', 'admin', 'moderator'].includes(warmSnapshot?.viewerMembership?.role)
@@ -183,6 +185,43 @@ const CommunityDetailScreen = () => {
 
     return () => unsubscribe();
   }, [communityId, isAdmin, communityService]);
+
+  // Pending community posts are a server-read queue (posts status pending is
+  // not client-listable), so they load through the staff-only callable.
+  useEffect(() => {
+    if (!communityId || !isAdmin || activeTab !== 'moderation') return undefined;
+    let cancelled = false;
+    communityService.getPendingCommunityPosts(communityId)
+      .then((posts) => { if (!cancelled) setPendingPosts(posts); })
+      .catch((error) => {
+        __log.warn('Failed to load pending community posts', error?.message);
+        if (!cancelled) setPendingPosts([]);
+      });
+    return () => { cancelled = true; };
+  }, [communityId, isAdmin, activeTab, communityService]);
+
+  const handleModeratePost = useCallback(async (postId, action) => {
+    try {
+      await communityService.moderateCommunityPost(communityId, postId, action, user?.uid);
+      setPendingPosts((prev) => prev.filter((post) => post.id !== postId));
+      toast.success(action === 'approve' ? 'Post approved' : 'Post rejected');
+      loadCommunity();
+    } catch (error) {
+      __log.error(`Failed to ${action} community post:`, error);
+      toast.error(error?.message || `Could not ${action} the post.`);
+    }
+  }, [communityId, communityService, user?.uid, loadCommunity]);
+
+  const handleUnban = useCallback(async (targetUserId) => {
+    try {
+      await communityService.unbanUser(communityId, targetUserId, user?.uid);
+      toast.success('User unbanned');
+      loadCommunity();
+    } catch (error) {
+      __log.error('Failed to unban community member:', error);
+      toast.error(error?.message || 'Could not unban this user.');
+    }
+  }, [communityId, communityService, user?.uid, loadCommunity]);
 
   const handleJoinRequest = useCallback(async (requestId, action) => {
     try {
@@ -701,6 +740,47 @@ const CommunityDetailScreen = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
             >
+              {/* Pending Posts */}
+              {pendingPosts.length > 0 && (
+                <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 mb-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
+                  <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
+                    Pending Posts ({pendingPosts.length})
+                  </h2>
+                  <div className="space-y-3">
+                    {pendingPosts.map((post) => (
+                      <div key={post.id} className="p-3 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-medium text-gray-900 dark:text-white truncate">
+                              {resolveActorName([post.authorName, post.authorUsername], post.authorId)}
+                            </p>
+                            <p className="text-sm text-gray-600 dark:text-gray-300 line-clamp-3">
+                              {post.content || post.title || 'Media post'}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleModeratePost(post.id, 'approve')}
+                              className="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded-lg cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleModeratePost(post.id, 'reject')}
+                              className="px-3 py-1 bg-red-500 hover:bg-red-600 text-white text-sm rounded-lg cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Pending Requests */}
               {pendingRequests.length > 0 && (
                 <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 mb-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
@@ -713,7 +793,7 @@ const CommunityDetailScreen = () => {
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-gray-200" />
                           <span className="font-medium text-gray-900 dark:text-white">
-                            User {request.id.slice(0, 8)}
+                            {resolveActorName([request.displayName, request.userName], request.id)}
                           </span>
                         </div>
                         <div className="flex gap-2">
@@ -806,12 +886,35 @@ const CommunityDetailScreen = () => {
                         </div>
                       </div>
                       <button
-                        onClick={() => setActiveTab('moderation')}
+                        type="button"
+                        onClick={() => setShowBannedUsers((visible) => !visible)}
                         className="text-sm text-indigo-600 hover:text-indigo-700"
                       >
-                        Manage
+                        {showBannedUsers ? 'Hide' : 'Manage'}
                       </button>
                     </div>
+                    {showBannedUsers && (
+                      <div className="space-y-2">
+                        {(community.moderation?.bannedUsers || []).length === 0 ? (
+                          <p className="text-sm text-gray-500">No banned users.</p>
+                        ) : (
+                          (community.moderation?.bannedUsers || []).map((bannedId) => (
+                            <div key={bannedId} className="flex items-center justify-between gap-3 p-2 bg-white dark:bg-gray-800 rounded-lg">
+                              <span className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                                {resolveActorName([], bannedId)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUnban(bannedId)}
+                                className="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded-lg cursor-pointer"
+                              >
+                                Unban
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

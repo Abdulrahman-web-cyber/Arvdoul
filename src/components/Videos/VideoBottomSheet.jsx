@@ -2,6 +2,7 @@
 //
 // Share, save, collection, download, not-interested, delete, and report bottom sheet
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useEffect, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -97,7 +98,7 @@ const VideoBottomSheet = memo(({
       if (res?.success) {
         onShared?.(video, platform);
       }
-    } catch {
+    } catch (error) { logIgnored('src/components/Videos/VideoBottomSheet.jsx:100')(error);
       /* counter remains server-authoritative */
     }
   };

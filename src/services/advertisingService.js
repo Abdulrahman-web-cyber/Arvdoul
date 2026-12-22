@@ -142,7 +142,7 @@ class AdvertisingService {
   clearFeedAdsCache(placement = null) {
     if (placement) {
       for (const k of adFeedCache.keys()) {
-        if (k.startsWith(`${placement}:`)) adFeedCache.delete(k);
+        if (k.includes(`:${placement}:`)) adFeedCache.delete(k);
       }
       return;
     }
@@ -151,7 +151,12 @@ class AdvertisingService {
 
   async getEligibleFeedAds(placement = 'home', limit = 5, { forceRefresh = false, query = '' } = {}) {
     const cleanQuery = String(query || '').trim().toLowerCase();
-    const cacheKey = `${placement}:${limit}:${cleanQuery}`;
+    // Targeting is viewer-specific; a cache key without the account would serve
+    // the previous user's ad set after an account switch.
+    const viewerUid = typeof window !== 'undefined'
+      ? window._arvdoul_auth?.currentUser?.uid || 'anon'
+      : 'anon';
+    const cacheKey = `${viewerUid}:${placement}:${limit}:${cleanQuery}`;
     if (!forceRefresh) {
       const hit = adFeedCache.get(cacheKey);
       if (hit && Date.now() - hit.ts < AD_FEED_CACHE_TTL_MS) {

@@ -306,7 +306,7 @@ describe('StoriesScreen Directory, Fullscreen Viewer & Archive', () => {
       gifts: [
         { id: 'g1', senderId: 'creator_2', displayName: 'Nadia Vance', giftType: 'star', coins: 25 },
       ],
-      insights: { viewsCount: 12, uniqueViewersCount: 10, totalReactions: 4, replies: 1, totalReplies: 1, totalGiftsCoins: 25 },
+      insights: { views: 12, uniqueViewers: 10, totalReactions: 4, replies: 1, shares: 2, gifts: 1, giftCoins: 25 },
       showReactionDetails: true,
     });
 
@@ -325,7 +325,7 @@ describe('StoriesScreen Directory, Fullscreen Viewer & Archive', () => {
     const insightsDialog = await screen.findByRole('dialog', { name: 'Vibe viewers' });
     expect(await within(insightsDialog).findByText('Nadia Vance')).toBeInTheDocument();
 
-    fireEvent.click(within(insightsDialog).getByRole('button', { name: /Reactions \(1\)/i }));
+    fireEvent.click(within(insightsDialog).getByRole('button', { name: /Reactions \(4\)/i }));
     expect(within(insightsDialog).getByText('Nadia Vance')).toBeInTheDocument();
 
     fireEvent.click(within(insightsDialog).getByRole('button', { name: /Replies \(1\)/i }));

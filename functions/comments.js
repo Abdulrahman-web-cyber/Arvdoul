@@ -276,9 +276,9 @@ exports.processMentions = functions.firestore
     } catch (error) {
       if (error.message === 'RATE_LIMIT_EXCEEDED') {
         log('warn', 'Mention rate limit exceeded', { authorId, commentId });
-      } else {
-        throw error;
+        return;
       }
+      throw error;
     }
 
     // Batch read username documents
@@ -307,9 +307,11 @@ exports.processMentions = functions.firestore
     const pushPromises = mentionedUserIds.map(userId =>
       enqueuePush(userId, {
         type: 'mention',
+        senderId: commentData.userId,
         title: 'You were mentioned in a comment',
         body: `${commentData.userName || `user ${String(commentData.userId).slice(0, 6)}`} mentioned you in a comment`,
         data: {
+          senderId: commentData.userId,
           commentId,
           postId: commentData.postId || targetId || null,
           targetType,

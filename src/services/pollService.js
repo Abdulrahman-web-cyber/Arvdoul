@@ -114,7 +114,7 @@ class PollService {
           if (res?.votes && typeof res.votes === 'object') {
             remoteVotes = res.votes;
           }
-        } catch {
+        } catch (error) { logIgnored('src/services/pollService.js:117')(error);
           // Vote receipt hydration is best-effort when offline or callable unavailable
         }
       }

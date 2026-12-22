@@ -1,5 +1,6 @@
 // src/screens/PostDetails.jsx
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
@@ -59,7 +60,7 @@ export default function PostDetails() {
         if (cancelled || !(map instanceof Map)) return;
         const entry = map.get(authorId);
         setVibeRing(entry ? { hasStory: Boolean(entry.hasStory), hasUnseen: Boolean(entry.hasUnseen) } : null);
-      } catch {
+      } catch (error) { logIgnored('src/screens/PostDetails.jsx:62')(error);
         /* non-fatal ring lookup */
       }
     };
@@ -78,7 +79,7 @@ export default function PostDetails() {
   const loadPost = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await firestoreService.getPost(postId);
+      const result = await firestoreService.getPost(postId, { viewerId: currentUser?.uid || null });
       if (result.success) setPost(result.post);
       else setError('Post not found');
     } catch {
@@ -86,7 +87,7 @@ export default function PostDetails() {
     } finally {
       setLoading(false);
     }
-  }, [postId]);
+  }, [postId, currentUser?.uid]);
 
   useEffect(() => { loadPost(); }, [loadPost]);
 

@@ -128,9 +128,10 @@ class TitleService {
       this._cache.set(userId, { items, timestamp: Date.now() });
       return items;
     } catch (err) {
-      // Load failed - return nothing rather than a fabricated entitlement.
+      // Load failed - never fabricate an entitlement, and never report it as
+      // an empty list: TitlesScreen shows an explicit error state on rejection.
       logger.warn('[TitleService] Failed to load user titles:', { userId, error: err.message });
-      return [];
+      throw err;
     }
   }
 

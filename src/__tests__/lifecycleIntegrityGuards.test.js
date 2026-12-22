@@ -103,7 +103,7 @@ describe('scheduled aggregators sweep (N540)', () => {
 
 describe('private content is not searchable (N541)', () => {
   test('the index predicate rejects private authors and stores the flag', () => {
-    expect(searchFn).toMatch(/data\.authorIsPrivate !== true/);
+    expect(searchFn).toMatch(/data\.authorIsPrivate === false/);
     expect(searchFn).toMatch(/authorIsPrivate: data\.authorIsPrivate === true/);
   });
 
@@ -207,7 +207,7 @@ describe('cross-surface reliability fixes', () => {
 
   test('a follow request routes to the approval tab, not the requester profile', () => {
     expect(notificationsScreen).toMatch(/if \(notif\.type === 'follow_request'\)[\s\S]{0,220}\/notifications\?tab=network/);
-    expect(userServiceSrc).toMatch(/actionUrl: '\/notifications\?tab=network'/);
+    expect(userServiceSrc).toMatch(/actionUrl: '\/notifications\?tab=network&networkTab=follow_requests'/);
   });
 });
 

@@ -18,8 +18,8 @@ const ACTION_PHRASES = {
 };
 
 function getActorLabel(actor) {
-  if (!actor) return 'Someone';
-  if (typeof actor === 'string') return actor.trim() || 'Someone';
+  if (!actor) return 'A member';
+  if (typeof actor === 'string') return actor.trim() || 'A member';
   return resolveActorName([actor.name, actor.displayName, actor.username], actor.id || '');
 }
 

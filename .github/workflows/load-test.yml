@@ -1,0 +1,31 @@
+name: Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Functions base URL (e.g. https://us-central1-arvdoul.cloudfunctions.net)'
+        required: true
+      vus:
+        description: 'Virtual users'
+        required: false
+        default: '10'
+      duration:
+        description: 'Duration (k6 syntax, e.g. 1m)'
+        required: false
+        default: '1m'
+
+jobs:
+  k6:
+    name: k6 operational endpoints
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: grafana/setup-k6-action@v1
+      - name: Run k6
+        run: k6 run tests/load/k6-health.js
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          VUS: ${{ inputs.vus }}
+          DURATION: ${{ inputs.duration }}
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}

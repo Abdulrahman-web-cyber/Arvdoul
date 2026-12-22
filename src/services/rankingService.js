@@ -199,8 +199,9 @@ class RankingService {
       this._setCache(key, rows);
       return rows;
     } catch (error) {
+      // A failed read is not an empty board: RankingsScreen renders `error`.
       logger.error('[RankingService] Rankings unavailable:', error);
-      return [];
+      throw error;
     }
   }
 
@@ -233,37 +234,58 @@ class RankingService {
     });
   }
 
-  async getCommunityRankings(category = 'members', timeRange = 'month', offset = 0) {
+  async getCommunityRankings(category = 'members', timeRange = 'month', offset = 0, viewerId = null) {
     await this.ensureInitialized();
 
-    const cacheKey = this._getCacheKey(`community_${category}`, timeRange, offset);
+    const cacheKey = this._getCacheKey(`community_${category}_${viewerId || 'anon'}`, timeRange, offset);
     const cached = this._getFromCache(cacheKey);
     if (cached) return cached;
 
     try {
-      const orderField = category === 'posts' ? 'postsCount' : 'membersCount';
+      // The only writer of these aggregates is `functions/communityPostCounters.js`
+      // / `functions/communities.js`, which stores them under `stats.*`. Ordering
+      // on a top-level `membersCount`/`postsCount` excluded every community from
+      // the query (Firestore drops docs missing the orderBy field), so the board
+      // was permanently empty.
+      const orderField = category === 'posts' ? 'stats.postCount' : 'stats.memberCount';
+      // Secret communities are members-only. A query that could return one is
+      // denied wholesale by the read rule, and ranking one would expose a
+      // private room to the directory; constrain the same non-secret shape the
+      // community directory uses.
       const snap = await getDocs(
         query(
           collection(this.firestore, 'communities'),
+          where('isDeleted', '==', false),
+          where('discoveryEnabled', '==', true),
+          where('privacy', 'in', ['public', 'private']),
           orderBy(orderField, 'desc'),
           limit(offset + RANKING_CONFIG.PAGE_SIZE)
         )
       );
-      const rows = snap.docs.slice(offset, offset + RANKING_CONFIG.PAGE_SIZE).map((d, i) => {
-        const data = d.data();
-        return {
-          rank: offset + i + 1,
-          communityId: d.id,
-          community: { id: d.id, ...data },
-          score: Number(data[orderField] ?? data.membersCount ?? data.postsCount ?? 0),
-          trend: null,
-        };
-      });
+      let hidden = new Set();
+      if (viewerId) {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        hidden = await getSocialGraphService().getHiddenAuthorIds(viewerId);
+      }
+      const rows = snap.docs
+        .slice(offset, offset + RANKING_CONFIG.PAGE_SIZE)
+        .map((d, i) => {
+          const data = d.data();
+          const stats = data.stats || {};
+          return {
+            rank: offset + i + 1,
+            communityId: d.id,
+            community: { id: d.id, ...data },
+            score: Number(category === 'posts' ? stats.postCount : stats.memberCount) || 0,
+            trend: null,
+          };
+        })
+        .filter((row) => !hidden.has(row.community.createdBy || row.community.ownerId));
       this._setCache(cacheKey, rows);
       return rows;
     } catch (error) {
       logger.error('[RankingService] Community rankings unavailable:', error);
-      return [];
+      throw error;
     }
   }
 

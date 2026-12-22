@@ -3,6 +3,7 @@
 // Arvdoul ImageCard — single & multi-image post media with a fullscreen viewer.
 // Material language: restrained, non-emissive glass (neutral shadows only, no glow).
 
+import { logIgnored } from '../../utils/logIgnored.js';
 import { logger as __log } from '../../utils/Logger.js';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -103,7 +104,7 @@ function ensureStyles() {
     el.id = STYLE_ID;
     el.textContent = STYLES;
     document.head.appendChild(el);
-  } catch { /* styling is best-effort */ }
+  } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:106')(error); /* styling is best-effort */ }
 }
 ensureStyles();
 
@@ -147,7 +148,7 @@ function safeCall(fn, ...args) {
   try {
     const r = fn(...args);
     if (r && isFn(r.then)) r.then(undefined, () => {});
-  } catch { /* callbacks must never break the image experience */ }
+  } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:150')(error); /* callbacks must never break the image experience */ }
 }
 
 let lastHaptic = 0;
@@ -159,7 +160,7 @@ function haptic(pattern = 8) {
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     lastHaptic = now;
     navigator.vibrate(pattern);
-  } catch { /* optional */ }
+  } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:162')(error); /* optional */ }
 }
 
 function scheduleIdle(cb, timeout = 2000) {
@@ -286,7 +287,7 @@ function saveIndex(postId, index) {
     }
     ls.setItem(key, JSON.stringify({ index, timestamp: Date.now() }));
     pruneIndices(ls);
-  } catch { /* storage can be unavailable or full: never crash */ }
+  } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:289')(error); /* storage can be unavailable or full: never crash */ }
 }
 
 /* ───────────────────────── moderation cache ───────────────────────── */
@@ -734,7 +735,7 @@ function Viewer({ slide, label, index, total, onClose, onStep, canStep, actions,
   const onPointerDown = (e) => {
     if (e.button > 0) return;
     const st = g.current;
-    try { stageRef.current.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    try { stageRef.current.setPointerCapture(e.pointerId); } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:737')(error); /* ignore */ }
     st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     stopMotion();
     if (st.pointers.size === 2) {
@@ -786,7 +787,7 @@ function Viewer({ slide, label, index, total, onClose, onStep, canStep, actions,
     const st = g.current;
     if (!st.pointers.has(e.pointerId)) return;
     st.pointers.delete(e.pointerId);
-    try { stageRef.current.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    try { stageRef.current.releasePointerCapture(e.pointerId); } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:789')(error); /* ignore */ }
     if (st.mode === 'pinch') {
       if (st.pointers.size < 2) { st.mode = 'ignore'; if (scale.get() < 1.02) apply(1, 0, 0, true); }
       if (st.pointers.size === 0) st.mode = 'none';
@@ -1254,7 +1255,7 @@ const ImageCard = React.memo(function ImageCard({
     const g = gs.current;
     if (e.button > 0 || g.id !== null || (e.target.closest && e.target.closest('[data-ctl]'))) return;
     g.id = e.pointerId; g.mode = 'pending'; g.sx = e.clientX; g.sy = e.clientY; g.lx = e.clientX; g.lt = Date.now(); g.vx = 0;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:1257')(error); /* ignore */ }
     if (isFn(cb.current.onLongPress)) {
       clearTimeout(g.lp);
       g.lp = setTimeout(() => {
@@ -1287,7 +1288,7 @@ const ImageCard = React.memo(function ImageCard({
     clearTimeout(g.lp);
     const mode = g.mode;
     g.id = null; g.mode = 'idle';
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (error) { logIgnored('src/screens/PostCard/ImageCard.jsx:1290')(error); /* ignore */ }
     if (mode === 'swipe') {
       const dx = e.clientX - g.sx;
       const commit = !cancelled && (Math.abs(dx) > frameW * 0.2 || Math.abs(g.vx) > 0.5);
