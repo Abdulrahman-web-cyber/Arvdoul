@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
-import { pickDisplayName, deriveHandle, resolveAvatarUrl } from '../services/profileReadModel.js';
+import { resolveActorName, deriveHandle, resolveAvatarUrl } from '../services/profileReadModel.js';
 import { logger } from '../utils/Logger.js';
 import { cn } from '../lib/utils';
 import { LazyImage } from '../components/Shared/LazyImage';
@@ -45,7 +45,7 @@ function mapSavedPost(p, i) {
     source: 'post',
     title: p.caption || p.content?.slice(0, 60) || 'Saved post',
     author: {
-      name: pickDisplayName([p.authorName]),
+      name: resolveActorName([p.authorName, p.authorUsername], p.authorId),
       username: deriveHandle(p.authorHandle) || deriveHandle(p.authorUsername) || '',
       avatar: resolveAvatarUrl(p.authorPhoto, p.authorName, p.authorId),
     },
@@ -64,7 +64,7 @@ function mapSavedVideo(v, i) {
     source: 'video',
     title: v.title || 'Saved video',
     author: {
-      name: pickDisplayName([v.creator?.name]),
+      name: resolveActorName([v.creator?.name, v.creator?.username], v.creator?.id),
       username: deriveHandle(v.creator?.username) || '',
       avatar: resolveAvatarUrl(v.creator?.avatar, v.creator?.name, v.creator?.id),
     },
@@ -294,8 +294,8 @@ export default function SavedScreen() {
     <div
       data-material-tier={materialTier}
       className={cn(
-        "min-h-screen pb-24 transition-colors duration-200",
-        isDark ? "text-white" : "text-slate-900"
+        "min-h-[100dvh] pb-24 transition-colors duration-200",
+        isDark ? "text-onmedia" : "text-arv-ink"
       )}
       style={{ background: brandCanvasBackground(isDark) }}
     >
@@ -305,8 +305,8 @@ export default function SavedScreen() {
         <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
           <div className="flex items-center gap-2">
             <Bookmark className="w-5 h-5 text-arvdoul-purple fill-arvdoul-purple/20" />
-            <span className="font-bold text-sm text-slate-700 dark:text-slate-200">Saved Items</span>
-            <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-500 dark:text-purple-300 text-xs font-bold tabular-nums">
+            <span className="font-bold text-sm text-arv-ink dark:text-arv-ink">Saved Items</span>
+            <span className="px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] text-xs font-bold tabular-nums">
               {items.length}
             </span>
           </div>
@@ -317,7 +317,7 @@ export default function SavedScreen() {
               onClick={() => navigate('/collections')}
               className={cn(
                 "flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl font-semibold text-xs border transition-all cursor-pointer",
-                isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-slate-200" : "bg-white border-slate-200 hover:bg-slate-100 text-slate-700"
+                isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-arv-ink-muted" : "bg-white border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink"
               )}
             >
               <Folder className="w-4 h-4 text-arvdoul-purple" />
@@ -333,8 +333,8 @@ export default function SavedScreen() {
               className={cn(
                 "px-3.5 min-h-[44px] rounded-xl font-semibold text-xs border transition-all cursor-pointer",
                 isSelectMode
-                  ? "border-transparent text-white shadow-sm"
-                  : isDark ? "bg-white/5 border-white/10 text-slate-200" : "bg-white border-slate-200 text-slate-700"
+                  ? "border-transparent text-onmedia shadow-sm"
+                  : isDark ? "bg-white/5 border-white/10 text-arv-ink-muted" : "bg-white border-arv-line text-arv-ink"
               )}
               style={isSelectMode ? { background: BRAND_GRADIENT } : undefined}
             >
@@ -343,7 +343,7 @@ export default function SavedScreen() {
 
             <div className={cn(
               "flex items-center rounded-xl p-0.5 border",
-              isDark ? "border-white/10 bg-white/5" : "border-slate-200 bg-white"
+              isDark ? "border-white/10 bg-white/5" : "border-arv-line bg-white"
             )}>
               <button
                 type="button"
@@ -352,7 +352,7 @@ export default function SavedScreen() {
                 aria-label="Grid view"
                 className={cn(
                   "min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center transition-all cursor-pointer",
-                  viewMode === 'grid' ? "text-white" : "text-slate-400"
+                  viewMode === 'grid' ? "text-onmedia" : "text-arv-ink-muted"
                 )}
                 style={viewMode === 'grid' ? { background: BRAND_GRADIENT } : undefined}
                 title="Grid View"
@@ -366,7 +366,7 @@ export default function SavedScreen() {
                 aria-label="List view"
                 className={cn(
                   "min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center transition-all cursor-pointer",
-                  viewMode === 'list' ? "text-white" : "text-slate-400"
+                  viewMode === 'list' ? "text-onmedia" : "text-arv-ink-muted"
                 )}
                 style={viewMode === 'list' ? { background: BRAND_GRADIENT } : undefined}
                 title="List View"
@@ -379,7 +379,7 @@ export default function SavedScreen() {
         {/* Search & Type Filters */}
         <div className="flex flex-col sm:flex-row gap-3 mb-4">
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-arv-ink-muted" />
             <input
               aria-label="Search saved titles, tags, creators..."
               type="text"
@@ -388,7 +388,7 @@ export default function SavedScreen() {
               placeholder="Search saved titles, tags, creators..."
               className={cn(
                 "w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-2xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/40",
-                isDark ? "bg-white/5 border-white/10 text-white placeholder-slate-500" : "bg-white border-slate-200 text-slate-900 placeholder-slate-400"
+                isDark ? "bg-white/5 border-white/10 text-onmedia placeholder:text-arv-ink-muted" : "bg-white border-arv-line text-arv-ink placeholder:text-arv-ink-muted"
               )}
             />
           </div>
@@ -403,8 +403,8 @@ export default function SavedScreen() {
                 className={cn(
                   "flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl text-xs font-bold shrink-0 transition-all border cursor-pointer",
                   activeTypeFilter === tf.id
-                    ? "border-transparent text-white shadow-md"
-                    : isDark ? "bg-white/5 border-white/10 text-slate-300 hover:text-white" : "bg-white border-slate-200 text-slate-600 hover:text-slate-900"
+                    ? "border-transparent text-onmedia shadow-md"
+                    : isDark ? "bg-white/5 border-white/10 text-arv-ink-muted hover:text-onmedia" : "bg-white border-arv-line text-arv-ink-secondary hover:text-arv-ink"
                 )}
                 style={activeTypeFilter === tf.id ? { background: BRAND_GRADIENT } : undefined}
               >
@@ -418,7 +418,7 @@ export default function SavedScreen() {
         {/* Batch Selection Action Bar */}
         {isSelectMode && selectedIds.length > 0 && (
           <div
-            className="mb-4 p-3 rounded-2xl text-white flex items-center justify-between shadow-xl"
+            className="mb-4 p-3 rounded-2xl text-onmedia flex items-center justify-between shadow-xl"
             style={{ background: BRAND_GRADIENT }}
           >
             <span className="text-xs font-bold ml-2 tabular-nums">
@@ -445,7 +445,7 @@ export default function SavedScreen() {
                 key={`saved-sk-${i}`}
                 className={cn(
                   "aspect-square rounded-2xl border animate-pulse",
-                  isDark ? "bg-white/[0.04] border-white/10" : "bg-gray-100 border-gray-200"
+                  isDark ? "bg-white/[0.04] border-white/10" : "bg-arv-surface-inset border-arv-line"
                 )}
               />
             ))}
@@ -458,13 +458,13 @@ export default function SavedScreen() {
           />
         ) : filteredItems.length === 0 ? (
           <div className="text-center py-16 space-y-3">
-            <div className="w-16 h-16 mx-auto rounded-3xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
+            <div className="w-16 h-16 mx-auto rounded-3xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)] flex items-center justify-center text-[var(--arv-brand-violet)]">
               <Bookmark className="w-8 h-8" />
             </div>
             <h3 className="text-base font-bold">
               {items.length === 0 ? 'Nothing saved yet' : 'No items match your filters'}
             </h3>
-            <p className="text-xs text-gray-400 max-w-sm mx-auto">
+            <p className="text-xs text-arv-ink-muted max-w-sm mx-auto">
               {items.length === 0
                 ? 'Tap the bookmark icon on any post, video, or spark across ARVDOUL to store it here.'
                 : 'Try a different media type or clear your search.'}
@@ -473,7 +473,7 @@ export default function SavedScreen() {
               <button
                 type="button"
                 onClick={() => { setActiveTypeFilter('all'); setSearchQuery(''); }}
-                className="mt-2 px-4 min-h-[44px] rounded-xl text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer"
+                className="mt-2 px-4 min-h-[44px] rounded-xl text-xs font-bold text-onmedia transition-opacity hover:opacity-95 cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Clear filters
@@ -509,7 +509,7 @@ export default function SavedScreen() {
                   }}
                   className={cn(
                     "group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border transition-all duration-200 shadow-md focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
-                    isSelected ? "ring-4 ring-purple-500 border-purple-500" : isDark ? "bg-[#080F2E] border-white/10" : "bg-white border-slate-200"
+                    isSelected ? "ring-4 ring-[var(--arv-focus-ring)] border-[var(--arv-brand-violet)]" : isDark ? "bg-arv-surface-raised border-white/10" : "bg-white border-arv-line"
                   )}
                 >
                   {item.thumbnail ? (
@@ -522,10 +522,10 @@ export default function SavedScreen() {
                     <div className={cn(
                       "w-full h-full p-4 flex flex-col justify-between",
                       isDark
-                        ? "bg-gradient-to-br from-purple-950/70 via-[#0d1433] to-blue-950/70 text-white"
-                        : "bg-gradient-to-br from-purple-50 via-white to-blue-50 text-slate-900"
+                        ? "bg-gradient-to-br from-[color-mix(in_srgb,var(--arv-brand-violet)_70%,transparent)] via-[#0d1433] to-[color-mix(in_srgb,var(--arv-info)_70%,transparent)] text-onmedia"
+                        : "bg-gradient-to-br from-[color-mix(in_srgb,var(--arv-brand-violet)_15%,transparent)] via-white to-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-arv-ink"
                     )}>
-                      <div className="w-8 h-8 rounded-xl bg-purple-500/15 border border-purple-500/25 flex items-center justify-center text-purple-400">
+                      <div className="w-8 h-8 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_25%,transparent)] flex items-center justify-center text-[var(--arv-brand-violet)]">
                         {item.type === 'video' ? <Film className="w-4 h-4" /> :
                           item.type === 'audio' ? <Music className="w-4 h-4" /> :
                           item.type === 'image' ? <ImageIcon className="w-4 h-4" /> :
@@ -539,8 +539,8 @@ export default function SavedScreen() {
 
                   {/* Type Badge */}
                   <div className={cn(
-                    "absolute top-2.5 left-2.5 p-1.5 rounded-lg text-white text-[10px] font-bold flex items-center gap-1",
-                    blurEnabled ? "bg-black/60 backdrop-blur-md" : "bg-black/80"
+                    "absolute top-2.5 left-2.5 p-1.5 rounded-lg text-onmedia text-[10px] font-bold flex items-center gap-1",
+                    blurEnabled ? "bg-black/60 backdrop-blur" : "bg-black/80"
                   )}>
                     {item.type === 'video' && <Play className="w-3 h-3 fill-white" />}
                     {item.type === 'audio' && <Music className="w-3 h-3" />}
@@ -552,17 +552,17 @@ export default function SavedScreen() {
                   {isSelectMode && (
                     <div className="absolute top-2.5 right-2.5 z-10">
                       {isSelected ? (
-                        <CheckSquare className="w-5 h-5 text-purple-400 fill-purple-400" />
+                        <CheckSquare className="w-5 h-5 text-[var(--arv-brand-violet)] fill-[var(--arv-brand-violet)]" />
                       ) : (
-                        <Square className="w-5 h-5 text-white/80" />
+                        <Square className="w-5 h-5 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]" />
                       )}
                     </div>
                   )}
 
                   {/* Always-accessible footer scrim + controls (works on touch & desktop) */}
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex flex-col justify-end p-2.5 pt-8 text-white">
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex flex-col justify-end p-2.5 pt-8 text-onmedia">
                     <p className="text-xs font-bold line-clamp-1">{item.title}</p>
-                    <div className="flex items-center justify-between text-[11px] text-gray-300 mt-1 gap-1">
+                    <div className="flex items-center justify-between text-[11px] text-arv-ink-muted mt-1 gap-1">
                       <span className="truncate">{item.author.username ? `@${item.author.username}` : (item.savedAt || '')}</span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
@@ -572,7 +572,7 @@ export default function SavedScreen() {
                             handleShare(item);
                           }}
                           aria-label={`Share ${item.title}`}
-                          className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-white/15 hover:text-purple-300 cursor-pointer"
+                          className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-white/15 hover:text-[var(--arv-brand-violet)] cursor-pointer"
                         >
                           <Share2 className="w-3.5 h-3.5" />
                         </button>
@@ -583,7 +583,7 @@ export default function SavedScreen() {
                             handleRemoveItem(item.id, item.title);
                           }}
                           aria-label={`Remove ${item.title} from saved`}
-                          className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-white/15 hover:text-rose-400 cursor-pointer"
+                          className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-white/15 hover:text-[var(--arv-error)] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -612,22 +612,22 @@ export default function SavedScreen() {
                   }}
                   className={cn(
                     "flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition-all",
-                    isSelected ? "ring-2 ring-purple-500 bg-purple-500/10" : isDark ? "bg-white/5 border-white/10 hover:bg-white/10" : "bg-white border-gray-200 hover:bg-gray-50"
+                    isSelected ? "ring-2 ring-[var(--arv-focus-ring)] bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)]" : isDark ? "bg-white/5 border-white/10 hover:bg-white/10" : "bg-white border-arv-line hover:bg-[var(--arv-surface-hover)]"
                   )}
                 >
                   {isSelectMode && (
                     <div className="shrink-0">
                       {isSelected ? (
-                        <CheckSquare className="w-5 h-5 text-purple-400 fill-purple-400" />
+                        <CheckSquare className="w-5 h-5 text-[var(--arv-brand-violet)] fill-[var(--arv-brand-violet)]" />
                       ) : (
-                        <Square className="w-5 h-5 text-gray-400" />
+                        <Square className="w-5 h-5 text-arv-ink-muted" />
                       )}
                     </div>
                   )}
 
                   <div className={cn(
                     "w-16 h-16 rounded-xl overflow-hidden shrink-0 relative flex items-center justify-center",
-                    isDark ? "bg-gray-900" : "bg-slate-100"
+                    isDark ? "bg-[var(--arv-bg-dark)]" : "bg-arv-surface-inset"
                   )}>
                     {item.thumbnail ? (
                       <LazyImage
@@ -636,24 +636,24 @@ export default function SavedScreen() {
                         className="w-full h-full object-cover"
                       />
                     ) : item.type === 'video' ? (
-                      <Film className="w-5 h-5 text-purple-400" />
+                      <Film className="w-5 h-5 text-[var(--arv-brand-violet)]" />
                     ) : item.type === 'audio' ? (
-                      <Music className="w-5 h-5 text-purple-400" />
+                      <Music className="w-5 h-5 text-[var(--arv-brand-violet)]" />
                     ) : item.type === 'image' ? (
-                      <ImageIcon className="w-5 h-5 text-purple-400" />
+                      <ImageIcon className="w-5 h-5 text-[var(--arv-brand-violet)]" />
                     ) : (
-                      <FileText className="w-5 h-5 text-purple-400" />
+                      <FileText className="w-5 h-5 text-[var(--arv-brand-violet)]" />
                     )}
                     {item.type === 'video' && item.thumbnail && (
                       <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                        <Play className="w-4 h-4 fill-white text-white" />
+                        <Play className="w-4 h-4 fill-white text-onmedia" />
                       </div>
                     )}
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <h3 className="font-bold text-sm truncate">{item.title}</h3>
-                    <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
+                    <div className="flex items-center gap-2 text-xs text-arv-ink-muted mt-0.5">
                       {item.author.username && <span>@{item.author.username}</span>}
                       <span>•</span>
                       <span>{item.savedAt || '—'}</span>
@@ -661,26 +661,26 @@ export default function SavedScreen() {
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
+                    <button type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleShare(item);
                       }}
                       className={cn(
                         "p-2 rounded-xl transition-all",
-                        isDark ? "hover:bg-white/10 text-gray-400" : "hover:bg-gray-100 text-gray-600"
+                        isDark ? "hover:bg-white/10 text-arv-ink-muted" : "hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary"
                       )}
                     >
                       <Share2 className="w-4 h-4" />
                     </button>
-                    <button
+                    <button type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleRemoveItem(item.id, item.title);
                       }}
                       className={cn(
-                        "p-2 rounded-xl text-rose-400 transition-all",
-                        isDark ? "hover:bg-white/10" : "hover:bg-gray-100"
+                        "p-2 rounded-xl text-[var(--arv-error)] transition-all",
+                        isDark ? "hover:bg-white/10" : "hover:bg-[var(--arv-surface-hover)]"
                       )}
                     >
                       <Trash2 className="w-4 h-4" />
@@ -700,7 +700,7 @@ export default function SavedScreen() {
               disabled={savedLoadingMore}
               className={cn(
                 "min-h-[44px] px-5 rounded-2xl text-xs font-semibold border transition-colors disabled:opacity-50",
-                isDark ? "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10" : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                isDark ? "bg-white/5 border-white/10 text-arv-ink-muted hover:bg-white/10" : "bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]"
               )}
             >
               {savedLoadingMore ? 'Loading more…' : 'Load more saved items'}

@@ -230,6 +230,15 @@ as failures.
   `getLiveStream`, `getSpaceById` and the event roster resolve the hidden set against the
   owner/organizer/host and fail closed; a viewer-scoped cache must be keyed by viewer
   (`detailSurfaceHonestyGuard.test.js`).
+- **Public shell and discovery material**: `src/screens/Public/PublicPageLayout.jsx` owns the
+  public header/footer, including the mobile navigation disclosure (`aria-expanded` /
+  `aria-controls`, closes on route change and Escape). Pass `plain` for editorial pages that
+  own their section rhythm (`AboutScreen` does). Explore, the search modal/suggestions/
+  trending cards, Settings sections, the Home feed selector, the notification helper banner
+  and `IncomingCallBanner` use the shared `arv-glass-*` tiers; do not re-open a
+  `blurEnabled ? 'bg-white/95 backdrop-blur' : …` branch on those surfaces. The consent bar
+  is compact by default and expands only for preferences — keep it from covering the page
+  footer. `publicAndDiscoveryUiPolish.test.js` (guards job) pins these contracts.
 - **Design system / brand gradient**: `src/design-system/tokens.js` (+ `tokens.css`,
   `tokens.json`) is the single source of truth for the brand. Import `BRAND_GRADIENT`
   (or read the `--arv-*` CSS vars) — never re-declare the gradient literal or the
@@ -240,7 +249,10 @@ as failures.
   gradient; `designTokenDriftGuard.test.js` (hard-failing `guards` job) fails if
   any reappears, if a non-design-system module re-declares the canonical literal,
   if the `ThemeProvider` palettes (`src/context/themePalettes.js`) stop deriving
-  from the tokens, or if `tokens.js`/`tokens.css`/`tokens.json` drift.
+  from the tokens, or if `tokens.js`/`tokens.css`/`tokens.json` drift. A
+  `arv-glass-*` class owns fill/border/shadow/blur; adding a raw `bg-white`/
+  `bg-[var(...)]` in the same `className` silently overrides it, and
+  `liquidGlassTokenUsageGuard.test.js` (guards job) fails on that.
   Signup/login/onboarding keep their own 125deg/52% geometry by policy.
 - **Semantic visual foundation**: screens compose `.arv-page`, `.arv-surface-card`,
   `.arv-surface-overlay`, `.arv-surface-inset`, `.arv-field`, `.arv-type-*`,
@@ -249,7 +261,26 @@ as failures.
   `ThemeProvider` derives its spacing/radius/duration/surfaces from the same `tokens`
   object. Glass is the `.arv-glass-a..f` tier system (liquid → frosted → solid) with a
   Lite Mode fallback — do not add a component-local `backdrop-blur` + `rgba` stack.
+  Dialog scrims use `.arv-media-overlay`; modal panels use `.arv-glass-f` (the
+  Material F tier) and popovers `.arv-glass-d`. A raw `bg-black/60…80` scrim is a
+  token bypass, not a style choice — `dialogA11y.test.jsx` fails if a migrated
+  overlay loses its semantic token surface. The glass tiers carry a tokenised
+  diagonal specular sheen, a soft counter-sheen and an inner bottom undershine
+  (`--arv-glass-sheen*`, `--arv-glass-undershine`); do not approximate the liquid
+  surface with a new gradient or `box-shadow` literal in a component.
   Bump `TOKEN_VERSION` and regenerate `tokens.json` on any visual token change.
+- **Frontend inventory is a guard, not a spreadsheet**: `docs/frontend/frontend-route-inventory.json`
+  and `docs/frontend/frontend-component-inventory.json` are the authoritative route/module
+  coverage ledgers; `frontendInventoryCoverageGuard.test.js` and
+  `frontendComponentInventoryGuard.test.js` (hard-failing `guards` job) fail when a live
+  `<Route>` or a screen/component/overlay file is added without a row. `docs/frontend/
+  FRONTEND_MASTER_BLUEPRINT.md` records the state model, evidence grades and workstream
+  status. Never promote a row to `visually-verified` without rendered mobile/desktop,
+  dark/light evidence. Themed app surfaces use `--arv-canvas*` / `--arv-surface-*`; the
+  hardcoded dark/light surface hexes removed in the frontend token pass are pinned by
+  `surfaceTokenDriftGuard.test.js` (including `ImageEditor`, whose text/surface roles now read
+  the shared tokens). Remaining editor-only danger/warning/focus literals are tracked debt, not
+  permission for a new parallel palette.
 - **Feature flags**: `src/shared/featureFlagRegistry.cjs` is the canonical flag
   list (synced to `functions/featureFlagRegistry.cjs`, guarded by
   `sharedConfigSync.test.js`). Platform-wide overrides live in Firestore
@@ -547,6 +578,13 @@ Rules for tests that exercise `.js` code (stores, services, hooks):
 - A mocked service factory must expose every method its consumer calls — a
   missing export surfaces as `(0, _service.method) is not a function`, not as a
   mock miss (`callableService.fetchAdminStatus` in `DesktopNavRail`).
+- `settingsService` imports `QUEUE_DB` from `OfflineQueue`, so importing
+  `storyService` also loads the OfflineQueue singleton, whose module-scope
+  `BroadcastChannel` is a live `MessagePort`. Mock `../utils/OfflineQueue.js`
+  in a node-env suite that never queues a settings write, or Jest reports a
+  worker that will not exit (`vibesNationwideVisibility.test.js`). Separately,
+  `UltimateStoryService.destroy()` must clear `_analyticsFlushTimer` and remove
+  its `beforeunload` handler; both are instance-owned handles.
 
 ## Leaderboards rank real aggregates, not a materializer that does not exist
 `rankings/*` and `trending/*` are `allow write: if false` in `firestore.rules` ("scheduled
@@ -1267,6 +1305,42 @@ Motion is handled centrally: `tokens.css` collapses animation/transition under
 `prefers-reduced-motion`, plus a `.arvdoul-reduce-motion` class for the manual
 "Reduce animations" setting. Do not hand-roll per-component motion opt-outs.
 
+## Dialogs and sheets share one focus-trap implementation
+`src/hooks/useDialogA11y.js` is the single overlay behavior: it locks body
+scroll, moves focus into the overlay, traps Tab/Shift+Tab, restores focus to the
+trigger, and closes on Escape exactly once. Every open overlay pushes a token,
+so only the **topmost** sheet handles Escape/Tab — a nested confirm or report
+sheet cannot close its parent or trap focus in both. `Dialog` and every
+client surface that renders `aria-modal="true"` use it: profile modals and
+menus, `SearchFilters`, the Vibe studio/archive modals, `LiveStudioControlsModal`,
+`ChatScreen` (10 overlays), `MessagingScreen`, `MessageBubble`'s image preview,
+`StoriesScreen` (the viewer and its four sheets), `PostOptionsDrawer`,
+`CreatePost` panels and the fullscreen image preview, `CreateStory`,
+`ThumbnailDesigner`, `HighlightsScreen`, `SpacesScreen`, `CollectionsScreen`,
+`PassportScreen`, `AudioEditorScreen`, the video-editor modals, `CoinsScreen`,
+`LiveScreen`, `TitlesScreen`, `AchievementsScreen`, `ProfileMyScreen` and
+`ConsentBanner`.
+Three surfaces keep a documented equivalent instead of the shared hook because
+their focus model is bespoke: `ImageEditor` nests `focus-trap-react` dialogs in
+a full-screen editor, `ImageCard` owns an inert-background trap, and
+`IntroScreen` focuses the selected tab and restores to its trigger.
+`PostCard` keeps an equivalent local `useDialogA11y` for its share/gift sheets.
+A new modal must use `Dialog` or the shared hook; do not add a private
+`window.addEventListener('keydown', …)`, a `document.body.style.overflow`
+write, or an `aria-modal` sheet without a focus trap. `dialogA11y.test.jsx`
+(hard-failing `guards` job, 78 tests) pins the behavior, walks every
+`src/**/*.jsx` file with an `aria-modal` surface, and fails an unhandled one
+unless it is one of the documented equivalents above.
+
+The product name is **Sparks** everywhere, including the bottom navigation —
+`/sparks?view=reels` is the only player URL and `/reels` is a redirect. Do not
+label the same destination "Discover" in one nav and "Sparks" in another.
+
+The long `/settings` screen keeps `SettingsJumpNav`: real section ids, a sticky
+section rail with `aria-current="location"`, and reduced-motion-aware
+`scrollIntoView`. A new settings section must add its id to `SETTINGS_SECTIONS`;
+`settingsWiring.test.js` fails if the rail and the section ids drift.
+
 ## Full-bleed sizing uses 100%, never unbounded 100vw
 `html, body, #root` and full-screen shells size with `width: 100%`, not `100vw`
 (`100vw` includes the desktop scrollbar and forces a masked horizontal scroll).
@@ -1704,12 +1778,19 @@ publish a cancellation as an error — only a real timeout or provider failure.
 - The authoritative Vibe publish batch (`functions/stories.js#publishVibe`)
   owns `archived_stories`; the client must not call `archiveStory` after publish,
   only invalidate its archive cache. `integrationWiring.test.js` pins this.
+- A direct story publish (the callable-unavailable fallback) still fans out:
+  `functions/storyFanout.js#createStoryFanoutTaskEnsurer` runs on
+  `stories/{storyId}` create, writes `fanout_tasks/story_{id}` only when absent,
+  and skips private/removed stories. `storyFanoutFallbackGuard.test.js` pins it.
 - `storyService.createStory` returns `{ success: true, queued: true }` for an
   offline or transiently-failed publish. A caller must test `queued` before
   `success`, or it reports a Vibe as live before the queue drains.
 - A transient callable failure queues the already-uploaded media reference (never
   the local `File`), so replay does not re-upload. `StoryUploadQueue` falls back
   to an in-memory queue when IndexedDB is unavailable or blocked.
+- The messaging inbox surfaces **existing** Vibe rings only. It must not offer a
+  create-Vibe control (`/create-story`) or an "Add Vibe" affordance; creation
+  belongs in the composer. `top20FrontendPolish.test.js` pins the absence.
 
 ## Profile relationship reads are deduplicated
 `userService.getUserProfile` resolves the relation edge once and returns
@@ -1985,6 +2066,15 @@ does not set. `callService` (1.6%), `walletService` (1.8%), `liveService` (4.2%)
 are the least-covered code in the repository (Z055-Z067); new behaviour there needs a real
 test, not a smoke import.
 
+## Frontend inventories are generated, not hand-maintained
+`docs/frontend/frontend-route-inventory.json` and `frontend-component-inventory.json` are
+generated from the real source tree by `npm run sync:frontend-inventory`
+(`scripts/sync-frontend-inventory.mjs`). The script preserves each authored `status`,
+`feature` and `layout`; it appends new rows as `assessed` and never promotes evidence.
+`frontendInventoryCoverageGuard.test.js` and `frontendComponentInventoryGuard.test.js` fail
+when the JSON and the source drift. Never hand-edit the file lists — edit source, run the
+sync, then grade the new row from rendered evidence.
+
 ## Platform scale invariants (WhatsApp/Facebook/Snapchat parity)
 
 `src/__tests__/platformScalePassV3.test.js` + `docs/audits/PLATFORM_SCALE_PASS_V3.md` pin these.
@@ -2008,13 +2098,12 @@ test, not a smoke import.
 - **A callable must bound what it writes.** Callables bypass `firestore.rules`, so use
   `functions/validation.js` (`cleanText`, `cleanInt`) for text and integer bounds.
   `cleanText` has one definition — do not re-declare it.
-- **Money and admin callables opt into App Check.** They use
-  `functions.https.onCall(callableOptions(), handler)`; `ENFORCE_APP_CHECK=true` at deploy
-  turns enforcement on for all of them (`ENFORCE_APPCHECK` is a legacy alias). Adding a
-  money/admin callable without it fails the guard. The guarded set is `monetization`,
-  `admin`, `advertising`, `creatorFinance`, `financialEngine`, `collaboration`,
-  `events`, `moderation`, `user`, `video` and the inline callables in `index.js`; the
-  remaining modules are auth-gated but not App Check gated (N900).
+- **Every callable opts into App Check.** All 239 top-level `functions/*.js` callables use
+  `functions.https.onCall(callableOptions(), handler)` (including the multi-line
+  `.https\n.onCall(...)` form); `ENFORCE_APP_CHECK=true` at deploy turns enforcement on for
+  all of them (`ENFORCE_APPCHECK` is a legacy alias). A bare callable, or a module without
+  the shared options import, fails `appCheckCallableCoverageGuard.test.js` (N991). The
+  remaining step is deployment: ship `VITE_FIREBASE_APPCHECK_SITE_KEY` and set the flag.
 - **The coin ledger is reconciled daily, not trusted.** `functions/ledgerReconciliation.js`
   `auditCoinBalanceDrift` compares the newest `coin_transactions.balanceAfter` with
   `users/{uid}.coins` for the last 24h (bounded 500 rows, batched `getAll`) and writes
@@ -2191,3 +2280,33 @@ green for the relative-import graph.
 - **Launch blockers are tracked, not solved by a doc.** The authoritative list is
   `docs/PRODUCTION_READINESS_2026-12-22.md` B1–B10. Do not mark one closed
   without the deployment/smoke-test evidence it names.
+
+## Privacy, money and ticket invariants (N960-N965)
+- **A list rule must fail closed on unconstrained fields.** Firestore evaluates
+  `list` against an empty resource for fields the query does not constrain.
+  `stories` defaulted `isDeleted` to `false` and `visibility` to `public`, so a
+  plain `getDocs(collection('stories'))` enumerated followers/connections/
+  close-circle/selected/private Vibes. `vibeIsActive` now requires explicit
+  `isDeleted == false`, `vibeVisibleToViewer` requires explicit `visibility`, and
+  the public branch precedes the owner branch (an unconstrained `userId` access
+  throws before a later public proof). `platformSystemsJourneys` T01b pins the
+  broad-query denial. Do not reintroduce defaults for privacy fields in a `list`.
+- **A PaymentIntent is the idempotency scope, never the client key.**
+  `confirmCoinPurchaseIntent` now retrieves the intent first and keys
+  `idempotency_ledger` on `metadata.idempotencyKey` (fallback: the intent id).
+  A client-supplied key let one paid intent mint its package repeatedly.
+- **Every gift path prices from `DEFAULT_GIFT_TYPES`.** No runtime
+  `APP_GIFT_TYPES` merge; `sendVibeGift` and `sendGift` must agree with the
+  catalog the client renders.
+- **A refund debits and voids the same allocation units.**
+  `_applyStripeReversal` targets `min(requested, lot.remainingCoins)` and voids
+  exactly what it clawed back; `restoreDisputeClawback` restores that same side.
+- **A ticket refund must restore the lots it consumed.** `event_tickets` persist
+  `coinAllocations`; `executeTicketRefund` increments those lots'
+  `remainingCoins`/`remainingValueMinor` and writes `coin_ledger` credit rows.
+  A legacy ticket without lots gets one refund lot from its settled value, or
+  fails closed when no value is known. Wallet credit without a lot is
+  unspendable purchased coins.
+- **Support tickets are shaped at create.** One user-authored message, bounded
+  subject/body, and `resolved` only with `autoResolved: true`; replies stay
+  server-only (`adminResolveSupportTicket`).

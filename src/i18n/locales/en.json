@@ -134,7 +134,7 @@
     "accountDeleteFailed": "Account deletion failed. Please contact support.",
     "accountSection": "Account & Identity",
     "editProfile": "Edit Profile Information",
-    "editProfileDesc": "Bio, display name, avatar, links, and cover photo",
+    "editProfileDesc": "Bio, display name, avatar, and links",
     "securityPassword": "Security & Password",
     "securityPasswordDesc": "Two-factor authentication, passkeys & passwords",
     "wallet": "Coins, Wallet & Payouts",

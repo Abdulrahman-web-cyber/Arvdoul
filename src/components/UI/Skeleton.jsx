@@ -1,6 +1,6 @@
 // src/components/UI/Skeleton.jsx
 //
-// Dual-theme Arvdoul loading skeletons (#03071B dark / #F6F8FC light).
+// Dual-theme Arvdoul loading skeletons (var(--arv-canvas) dark / var(--arv-canvas) light).
 // Used strictly during cold/un-cached loads or lazy route chunk fetches;
 // warm-cached screens paint instantaneously on frame 1 without skeleton flash.
 
@@ -26,7 +26,7 @@ export const Skeleton = ({ className, height, width, style, isDark, ...props }) 
     <div
       className={cn(
         'motion-safe:animate-pulse rounded',
-        dark ? 'bg-white/[0.08]' : 'bg-slate-200/85',
+        dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]',
         className
       )}
       style={{ height, width, ...style }}
@@ -38,10 +38,10 @@ export const Skeleton = ({ className, height, width, style, isDark, ...props }) 
 export function ConnectionsSkeleton({ isDark, count = 6, includeHeader = false }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#0B1435] border-white/[0.11]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.11]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
+    ? 'bg-arv-surface-raised border-white/[0.11]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.11]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
 
   return (
     <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading connections">
@@ -83,10 +83,10 @@ export function ConnectionsSkeleton({ isDark, count = 6, includeHeader = false }
 export function FeedSkeleton({ isDark, count = 3 }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080E2B]/90 border-white/[0.07]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.07]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
 
   return (
     <div
@@ -135,10 +135,10 @@ export function FeedSkeleton({ isDark, count = 3 }) {
 export function ProfileContentSkeleton({ isDark, viewMode = 'grid', activeTab = 'posts' }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080E2B]/90 border-white/[0.07]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.07]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
 
   if (activeTab === 'audio') {
     return (
@@ -225,16 +225,16 @@ export function ProfileContentSkeleton({ isDark, viewMode = 'grid', activeTab = 
 export function ProfileSkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080F2E]/90 border-white/[0.08]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
 
   return (
     <div
       className={cn(
-        'w-full min-h-screen max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 pt-2 pb-20 space-y-4 sm:space-y-5 lg:space-y-6 animate-pulse',
-        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+        'w-full min-h-[100dvh] max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 pt-2 pb-20 space-y-4 sm:space-y-5 lg:space-y-6 animate-pulse',
+        'arv-page'
       )}
       aria-busy="true"
       aria-label="Loading profile"
@@ -323,10 +323,10 @@ export function ProfileSkeleton({ isDark }) {
 export function StoriesSkeleton({ isDark, count = 5, standalone = false }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#0A102D] border-white/10'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+    ? 'bg-arv-surface-inset border-white/10'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
 
   const cards = Array.from({ length: count }).map((_, idx) => (
     <div
@@ -367,10 +367,10 @@ export function StoriesSkeleton({ isDark, count = 5, standalone = false }) {
 export function NotificationsSkeleton({ isDark, count = 6 }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#0B1435] border-white/[0.11]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.11]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
+    ? 'bg-arv-surface-raised border-white/[0.11]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.11]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
 
   return (
     <div className="space-y-2.5 animate-pulse" aria-busy="true" aria-label="Loading notifications">
@@ -391,10 +391,10 @@ export function NotificationsSkeleton({ isDark, count = 6 }) {
 export function ConversationsSkeleton({ isDark, count = 7 }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#0B1435] border-white/[0.11]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.11]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
+    ? 'bg-arv-surface-raised border-white/[0.11]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.11]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
 
   return (
     <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading conversations">
@@ -417,20 +417,20 @@ export function ConversationsSkeleton({ isDark, count = 7 }) {
 export function ChatSkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080E2B]/85 border-white/[0.08] backdrop-blur-xl'
-    : 'bg-white/90 border-slate-200/80 shadow-sm backdrop-blur-xl';
-  const bubbleLeft = dark ? 'bg-[#0E1740]/90 border border-white/[0.07]' : 'bg-white border border-slate-200/80 shadow-2xs';
+    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_85%,transparent)] border-white/[0.08] backdrop-blur'
+    : 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm backdrop-blur';
+  const bubbleLeft = dark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border border-white/[0.07]' : 'bg-white border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-2xs';
   const bubbleRight = dark
     ? 'bg-white/[0.08] border border-arvdoul-purple/25'
     : 'bg-arvdoul-purple/[0.08] border border-arvdoul-purple/20';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
 
   return (
     <div
       className={cn(
         'flex flex-col flex-1 min-h-[70dvh] w-full animate-pulse',
-        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+        'arv-page'
       )}
       aria-busy="true"
       aria-label="Loading conversation"
@@ -440,7 +440,7 @@ export function ChatSkeleton({ isDark }) {
           className="w-10 h-10 rounded-full shrink-0 p-[2px] opacity-60"
           style={{ background: BRAND_GRADIENT }}
         >
-          <div className={cn('w-full h-full rounded-full', dark ? 'bg-[#080E2B]' : 'bg-white')} />
+          <div className={cn('w-full h-full rounded-full', dark ? 'bg-arv-surface-raised' : 'bg-white')} />
         </div>
         <div className="space-y-1.5 flex-1">
           <div className={cn('h-3.5 w-36 rounded-md', block)} />
@@ -467,16 +467,16 @@ export function ChatSkeleton({ isDark }) {
 export function SparksSkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const frame = dark
-    ? 'bg-[#080E2B] border-white/10'
-    : 'bg-white border-slate-200 shadow-lg';
-  const block = dark ? 'bg-white/10' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
+    ? 'bg-arv-surface-raised border-white/10'
+    : 'bg-white border-arv-line shadow-lg';
+  const block = dark ? 'bg-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
 
   return (
     <div
       className={cn(
         'h-full w-full flex items-center justify-center p-4 animate-pulse',
-        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+        'arv-page'
       )}
       aria-busy="true"
       aria-label="Loading sparks"
@@ -515,9 +515,9 @@ export function CommentsSkeleton({
   label = 'Loading comments...',
 }) {
   const dark = resolveIsDark(isDark);
-  const divider = dark ? 'border-white/[0.06]' : 'border-slate-200/80';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+  const divider = dark ? 'border-white/[0.06]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
   const lineWidths = ['w-11/12', 'w-4/5', 'w-3/4'];
 
   return (
@@ -533,7 +533,7 @@ export function CommentsSkeleton({
             aria-hidden="true"
             className="w-3.5 h-3.5 rounded-full border-2 border-arvdoul-purple/70 border-t-transparent animate-spin shrink-0"
           />
-          <span className={cn('text-xs font-medium', dark ? 'text-white/60' : 'text-slate-500')}>
+          <span className={cn('text-xs font-medium', dark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary')}>
             {label}
           </span>
         </div>
@@ -573,10 +573,10 @@ export function CommentsSkeleton({
 export function DiscoverySkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080E2B]/90 border-white/[0.08]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
 
   return (
     <div
@@ -608,16 +608,16 @@ export function DiscoverySkeleton({ isDark }) {
 export function EditorSkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080E2B] border-white/[0.08]'
-    : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+    ? 'bg-arv-surface-raised border-white/[0.08]'
+    : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
 
   return (
     <div
       className={cn(
         'h-[100dvh] w-full flex flex-col motion-safe:animate-pulse',
-        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+        'arv-page'
       )}
       aria-busy="true"
       aria-label="Loading studio"

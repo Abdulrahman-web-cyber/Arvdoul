@@ -184,7 +184,7 @@ export const VIBE_TEXT_BACKGROUNDS = Object.freeze([
   {
     id: 'crimson-velvet',
     label: 'Velvet Rose',
-    background: 'linear-gradient(155deg, #881337 0%, #BE123C 55%, #E11D48 100%)',
+    background: 'linear-gradient(155deg, #881337 0%, #BE123C 55%, var(--arv-error) 100%)',
     textColor: '#FFFFFF',
   },
   {
@@ -210,7 +210,7 @@ export const VIBE_COLOR_PALETTE = Object.freeze([
   '#34D399',
   '#FB7185',
   '#F97316',
-  '#A5B4FC',
+  'var(--arv-brand-soft-violet)',
 ]);
 
 export function getVibeFontCss(fontId) {

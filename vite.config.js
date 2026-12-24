@@ -2,9 +2,26 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { resolveOrigin, rewriteOrigin } from './scripts/generate-crawler-files.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const SITE_ORIGIN = (process.env.SITE_ORIGIN || process.env.VITE_SITE_ORIGIN)
+  ? resolveOrigin()
+  : null;
+
+/** Use the canonical public origin in the built document head, not just the sitemap. */
+function canonicalOriginPlugin() {
+  if (!SITE_ORIGIN) return null;
+  return {
+    name: 'arvdoul-canonical-origin',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return rewriteOrigin(html, SITE_ORIGIN);
+    },
+  };
+}
 
 // Strips console.* statements from production bundles (keeps dev logs).
 function stripConsolePlugin() {
@@ -89,6 +106,24 @@ function metricsEndpointPlugin() {
   };
 }
 
+
+/**
+ * Development-only CSP allowance for the local Firebase Emulator Suite.
+ * Production HTML keeps the enforced policy in index.html untouched.
+ */
+function emulatorCspPlugin() {
+  const enabled = ['1', 'true'].includes(String(process.env.VITE_FIREBASE_EMULATOR || '').toLowerCase());
+  if (!enabled) return null;
+  const origins = ' http://127.0.0.1:8080 http://127.0.0.1:9099 http://127.0.0.1:9199 http://127.0.0.1:9000';
+  return {
+    name: 'arvdoul-emulator-csp',
+    apply: 'serve',
+    transformIndexHtml(html) {
+      return html.replace("connect-src 'self'", `connect-src 'self'${origins}`);
+    },
+  };
+}
+
 function adsTxtBuildPlugin() {
   return {
     name: 'arvdoul-ads-txt',
@@ -120,6 +155,8 @@ function adsTxtBuildPlugin() {
 export default defineConfig({
   plugins: [
     cjsToEsmPlugin(),
+    canonicalOriginPlugin(),
+    emulatorCspPlugin(),
     react(),
     process.env.NODE_ENV === 'production' ? stripConsolePlugin() : null,
     adsTxtBuildPlugin(),
@@ -154,7 +191,18 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    modulePreload: false,
+    // Keep Vite's module graph preload. The entry chunk is a static import
+    // graph; without preload hints the browser discovers each dependency only
+    // after parsing its parent, which adds serial round trips on slow devices.
+    modulePreload: {
+      polyfill: false,
+      // Preload the shell's real dependency graph, but never the route-only
+      // heavyweight vendors. Konva is the image editor's renderer; pulling it
+      // into the first paint cost ~286 KiB for a surface most sessions never open.
+      resolveDependencies: (_filename, deps) => deps.filter(
+        (dep) => !/\/(?:konva-vendor|tiptap-vendor|hls-vendor|stripe-vendor|ImageEditor)-/.test(dep)
+      ),
+    },
     sourcemap: false,
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
@@ -165,10 +213,12 @@ export default defineConfig({
             id.includes('node_modules/react/') ||
             id.includes('node_modules/react-dom/') ||
             id.includes('node_modules/scheduler/') ||
-            id.includes('node_modules/react-router') ||
-            id.includes('node_modules/react-helmet-async')
+            id.includes('node_modules/react-router')
           ) {
             return 'react-vendor';
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'lucide-vendor';
           }
           if (id.includes('node_modules/konva') || id.includes('node_modules/react-konva')) {
             return 'konva-vendor';
@@ -224,7 +274,6 @@ export default defineConfig({
       'react-dom',
       'react-dom/client',
       'react-router-dom',
-      'react-helmet-async',
       'framer-motion',
       'lucide-react',
       'clsx',

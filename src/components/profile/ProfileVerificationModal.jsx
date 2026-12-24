@@ -1,13 +1,13 @@
 /**
  * Production-grade Verification Modal for Arvdoul Profile Screens.
- * 
+ *
  * Supports two distinct modes:
  * 1. Verified Account Info: When the user is already verified, displays authentication seal,
  *    civic credential standing, verified badge, and official trust guarantees.
  * 2. Verification Application: When unverified, explains the verification standards,
  *    evaluates requirement checklist (CREATOR_VERIFICATION_REQUIREMENTS), checks for pending
  *    application, and allows the creator to submit an application to creator_verifications.
- * 
+ *
  * @component
  */
 import { logger as __log } from '../../utils/Logger.js';
@@ -23,6 +23,7 @@ import { pickDisplayName, pickHandle } from '../../services/profileReadModel.js'
 import { CREATOR_VERIFICATION_REQUIREMENTS, getVerificationBadgeMeta } from '../../config/profileContracts.js';
 import { LEVEL_GATES, XP_RULES } from '../../shared/levelConfig.cjs';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 const CATEGORIES = [
   'Content Creator / Artist',
@@ -54,6 +55,10 @@ export const ProfileVerificationModal = memo(({
   const [submitting, setSubmitting] = useState(false);
   const [verificationFile, setVerificationFile] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    open: isOpen,
+    onClose: () => { if (!submitting) onClose?.(); },
+  });
 
   // Load existing application if unverified and isOwner
   useEffect(() => {
@@ -74,15 +79,6 @@ export const ProfileVerificationModal = memo(({
     fetchStatus();
     return () => { active = false; };
   }, [isOpen, isVerified, isOwner, userId]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !submitting) onClose?.();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, submitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -222,35 +218,38 @@ export const ProfileVerificationModal = memo(({
 
   const modal = (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 arv-media-overlay animate-in fade-in duration-200"
       onClick={() => !submitting && onClose?.()}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={isVerified ? 'Verified Account' : 'Creator Verification'}
+        aria-labelledby="verification-modal-title"
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
         onClick={(e) => e.stopPropagation()}
         className={cn(
           "relative w-full max-w-lg rounded-2xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-11rem)] sm:max-h-[90dvh]",
           isDark
-            ? "bg-[#03071B]/88 backdrop-blur-2xl border-white/[0.10] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_14px_40px_rgba(3,7,27,0.55)]"
-            : "bg-white border-slate-200 text-slate-900"
+            ? "bg-[color-mix(in_srgb,var(--arv-canvas)_88%,transparent)] backdrop-blur border-white/[0.10] text-onmedia shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_14px_40px_rgba(3,7,27,0.55)]"
+            : "bg-white border-arv-line text-arv-ink"
         )}
       >
         {/* Header */}
         <div className={cn(
           "px-6 py-4 border-b flex items-center justify-between shrink-0",
-          isDark ? "border-white/10 bg-white/[0.02]" : "border-slate-100 bg-slate-50/50"
+          isDark ? "border-white/10 bg-white/[0.02]" : "border-arv-line bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_50%,transparent)]"
         )}>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center">
-              <BadgeCheck className="w-5 h-5 fill-purple-600 text-white" />
+            <div className="w-8 h-8 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center">
+              <BadgeCheck className="w-5 h-5 fill-[var(--arv-brand-violet)] text-onmedia" />
             </div>
             <div>
-              <h2 className="text-base font-bold leading-tight">
+              <h2 id="verification-modal-title" className="text-base font-bold leading-tight">
                 {isVerified ? 'Verified Account' : 'Creator Verification'}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                 {isVerified ? 'Authentic Identity & Trust Seal' : 'Arvdoul Trust & Authenticity Seal'}
               </p>
             </div>
@@ -259,7 +258,7 @@ export const ProfileVerificationModal = memo(({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-white transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-arv-ink-muted hover:text-arv-ink dark:hover:text-onmedia transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -272,8 +271,8 @@ export const ProfileVerificationModal = memo(({
             /* Mode 1: Already Verified */
             <div className="space-y-4 text-center py-4">
               <div className="relative mx-auto w-20 h-20 rounded-full p-[3px] bg-arvdoul-gradient shadow-sm flex items-center justify-center">
-                <div className={cn("w-full h-full rounded-full flex items-center justify-center", isDark ? "bg-[#03071B]" : "bg-white")}>
-                  <BadgeCheck className="w-10 h-10 fill-arvdoul-purple text-white" />
+                <div className={cn("w-full h-full rounded-full flex items-center justify-center", isDark ? "bg-arv-canvas" : "bg-white")}>
+                  <BadgeCheck className="w-10 h-10 fill-arvdoul-purple text-onmedia" />
                 </div>
                 <div className="absolute -top-1 -right-1 text-arvdoul-glow-cyan">
                   <Sparkles className="w-6 h-6 fill-arvdoul-glow-cyan" />
@@ -281,23 +280,23 @@ export const ProfileVerificationModal = memo(({
               </div>
 
               <div>
-                <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                <h3 className="text-lg font-black text-arv-ink dark:text-onmedia">
                   {pickDisplayName([profile.displayName, profile.name], { fallback: null }) || `user ${String(userId || '').slice(0, 6)}`}
                 </h3>
-                <p className="text-xs font-semibold text-purple-600 dark:text-purple-400">
+                <p className="text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">
                   @{pickHandle([profile.username, profile.handle]) || '—'} • {getVerificationBadgeMeta(profile).label}
                 </p>
               </div>
 
               <div className={cn(
                 "p-4 rounded-2xl border text-left space-y-2.5",
-                isDark ? "bg-white/[0.03] border-white/10" : "bg-purple-50/50 border-purple-100"
+                isDark ? "bg-white/[0.03] border-white/10" : "bg-[color-mix(in_srgb,var(--arv-surface-selected)_50%,transparent)] border-[var(--arv-brand-violet)]"
               )}>
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                <div className="flex items-center gap-2 text-xs font-bold text-arv-ink dark:text-arv-ink">
+                  <ShieldCheck className="w-4 h-4 text-[var(--arv-success)]" />
                   <span>{getVerificationBadgeMeta(profile).label}</span>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink leading-relaxed">
                   {getVerificationBadgeMeta(profile).description} Arvdoul has reviewed this creator/account application against platform standards, not as a government-issued identity document.
                 </p>
               </div>
@@ -306,7 +305,7 @@ export const ProfileVerificationModal = memo(({
                 type="button"
                 onClick={onClose}
                 style={{ background: BRAND_GRADIENT }}
-                className="w-full py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-white font-bold text-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-full py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-onmedia font-bold text-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Close
               </button>
@@ -315,35 +314,35 @@ export const ProfileVerificationModal = memo(({
             /* Mode 2: Unverified Application */
             <>
               {loadingApp ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
-                  <Loader2 className="w-6 h-6 animate-spin text-purple-500" />
+                <div className="py-12 flex flex-col items-center justify-center gap-2 text-arv-ink-muted">
+                  <Loader2 className="w-6 h-6 animate-spin text-[var(--arv-brand-violet)]" />
                   <span className="text-xs">Checking application status...</span>
                 </div>
               ) : pendingApplication?.status === 'pending' ? (
                 /* Already Pending Application */
                 <div className="space-y-4 text-center py-4">
-                  <div className="w-16 h-16 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto">
+                  <div className="w-16 h-16 rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] flex items-center justify-center mx-auto">
                     <Clock className="w-8 h-8" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    <h3 className="text-base font-bold text-arv-ink dark:text-onmedia">
                       Application Under Review
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
+                    <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1 max-w-sm mx-auto">
                       Your verification request has been received and is currently being reviewed by the Arvdoul council.
                     </p>
                   </div>
 
                   <div className={cn(
                     "p-3.5 rounded-xl border text-left text-xs space-y-1.5",
-                    isDark ? "bg-white/[0.03] border-white/10" : "bg-slate-50 border-slate-200"
+                    isDark ? "bg-white/[0.03] border-white/10" : "bg-arv-canvas-elevated border-arv-line"
                   )}>
-                    <div className="text-[11px] text-slate-400 font-semibold">Submitted Category</div>
+                    <div className="text-[11px] text-arv-ink-muted font-semibold">Submitted Category</div>
                     <div className="font-bold">{pendingApplication.category || '—'}</div>
                     {pendingApplication.reason && (
                       <>
-                        <div className="text-[11px] text-slate-400 font-semibold pt-1">Statement</div>
-                        <div className="text-slate-600 dark:text-slate-300 line-clamp-3">{pendingApplication.reason}</div>
+                        <div className="text-[11px] text-arv-ink-muted font-semibold pt-1">Statement</div>
+                        <div className="text-arv-ink-secondary dark:text-arv-ink line-clamp-3">{pendingApplication.reason}</div>
                       </>
                     )}
                   </div>
@@ -352,7 +351,7 @@ export const ProfileVerificationModal = memo(({
                     type="button"
                     onClick={onClose}
                     style={{ background: BRAND_GRADIENT }}
-                    className="w-full py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-white font-bold text-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="w-full py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-onmedia font-bold text-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     Got It
                   </button>
@@ -360,44 +359,44 @@ export const ProfileVerificationModal = memo(({
               ) : !isLevelEligible ? (
                 /* Level Requirement Not Met */
                 <div className="space-y-4 text-center py-4">
-                  <div className="w-16 h-16 rounded-2xl bg-purple-500/10 text-purple-500 flex items-center justify-center mx-auto">
-                    <Lock className="w-8 h-8 text-purple-500" />
+                  <div className="w-16 h-16 rounded-2xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center mx-auto">
+                    <Lock className="w-8 h-8 text-[var(--arv-brand-violet)]" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    <h3 className="text-base font-bold text-arv-ink dark:text-onmedia">
                       Level {requiredLevel} Required
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
+                    <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1 max-w-sm mx-auto">
                       Arvdoul creator verification unlocks once your account reaches Level {requiredLevel} standing.
                     </p>
                   </div>
 
                   <div className={cn(
                     "p-4 rounded-2xl border text-left space-y-3",
-                    isDark ? "bg-white/[0.03] border-white/10" : "bg-purple-50/50 border-purple-100"
+                    isDark ? "bg-white/[0.03] border-white/10" : "bg-[color-mix(in_srgb,var(--arv-surface-selected)_50%,transparent)] border-[var(--arv-brand-violet)]"
                   )}>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700 dark:text-slate-300">Your Standing:</span>
-                      <span className="font-black text-purple-600 dark:text-purple-400">
+                      <span className="font-bold text-arv-ink dark:text-arv-ink">Your Standing:</span>
+                      <span className="font-black text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">
                         {userLevel !== null ? `Level ${userLevel}` : 'Unranked'}
                       </span>
                     </div>
 
                     <div className="space-y-1">
-                      <div className="w-full bg-slate-200 dark:bg-white/10 h-2 rounded-full overflow-hidden">
-                        <div 
+                      <div className="w-full bg-arv-surface-secondary dark:bg-white/10 h-2 rounded-full overflow-hidden">
+                        <div
                           className="h-full rounded-full transition-all duration-500"
                           style={{ width: `${standingProgress}%`, background: BRAND_GRADIENT }}
                         />
                       </div>
-                      <div className="flex justify-between text-[10px] text-slate-400 font-medium">
+                      <div className="flex justify-between text-[10px] text-arv-ink-muted font-medium">
                         <span>{userLevel !== null ? `Level ${userLevel}` : 'Unranked'}</span>
                         <span>Level {requiredLevel} Target</span>
                       </div>
                     </div>
 
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1 pt-1 border-t border-slate-100 dark:border-white/5">
-                      <div className="font-bold text-slate-700 dark:text-slate-300">How to level up:</div>
+                    <div className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary space-y-1 pt-1 border-t border-arv-line dark:border-white/5">
+                      <div className="font-bold text-arv-ink dark:text-arv-ink">How to level up:</div>
                       <p>Share posts (+{XP_RULES.post_created.xp} XP), receive likes and comments, stream (+{XP_RULES.live_minute.xp} XP/min), and build community trust.</p>
                     </div>
                   </div>
@@ -406,7 +405,7 @@ export const ProfileVerificationModal = memo(({
                     type="button"
                     onClick={onClose}
                     style={{ background: BRAND_GRADIENT }}
-                    className="w-full py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-white font-bold text-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="w-full py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-onmedia font-bold text-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     Got It
                   </button>
@@ -416,27 +415,27 @@ export const ProfileVerificationModal = memo(({
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <div className={cn(
                     "p-3.5 rounded-xl border text-xs space-y-2",
-                    isDark ? "bg-white/[0.03] border-white/10" : "bg-slate-50 border-slate-200"
+                    isDark ? "bg-white/[0.03] border-white/10" : "bg-arv-canvas-elevated border-arv-line"
                   )}>
-                    <div className="font-bold flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
-                      <Sparkles className="w-3.5 h-3.5 text-purple-500" />
+                    <div className="font-bold flex items-center gap-1.5 text-arv-ink dark:text-arv-ink">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" />
                       <span>Verification Standards</span>
                     </div>
-                    <ul className="space-y-1.5 text-slate-500 dark:text-slate-400 text-[11px]">
+                    <ul className="space-y-1.5 text-arv-ink-secondary dark:text-arv-ink-secondary text-[11px]">
                       {checklist.map((item) => (
                         <li key={item.key} className="flex items-center gap-1.5">
                           {item.met === true ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" />
                           ) : item.met === false ? (
-                            <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <AlertCircle className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" />
                           ) : (
-                            <span className="w-3.5 h-3.5 shrink-0 flex items-center justify-center text-slate-400">•</span>
+                            <span className="w-3.5 h-3.5 shrink-0 flex items-center justify-center text-arv-ink-muted">•</span>
                           )}
-                          <span className={item.met === false ? 'text-amber-600 dark:text-amber-400' : ''}>
+                          <span className={item.met === false ? 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)]' : ''}>
                             {item.label}
                           </span>
                           {item.detail && (
-                            <span className="text-slate-400">({item.detail})</span>
+                            <span className="text-arv-ink-muted">({item.detail})</span>
                           )}
                         </li>
                       ))}
@@ -445,7 +444,7 @@ export const ProfileVerificationModal = memo(({
 
                   {/* Category Picker */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="text-xs font-bold text-arv-ink dark:text-arv-ink">
                       Creator Category
                     </label>
                     <select aria-label="Creator Category"
@@ -453,13 +452,13 @@ export const ProfileVerificationModal = memo(({
                       onChange={(e) => setCategory(e.target.value)}
                       className={cn(
                         "w-full px-3 py-2 rounded-xl text-xs border outline-none transition cursor-pointer",
-                        isDark 
-                          ? "bg-slate-900 border-white/10 text-white focus:border-purple-500" 
-                          : "bg-white border-slate-200 text-slate-900 focus:border-purple-600"
+                        isDark
+                          ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia focus:border-[var(--arv-brand-violet)]"
+                          : "bg-white border-arv-line text-arv-ink focus:border-[var(--arv-brand-violet)]"
                       )}
                     >
                       {CATEGORIES.map((c) => (
-                        <option key={c} value={c} className={isDark ? "bg-slate-900" : "bg-white"}>
+                        <option key={c} value={c} className={isDark ? "bg-[var(--arv-bg-dark)]" : "bg-white"}>
                           {c}
                         </option>
                       ))}
@@ -468,7 +467,7 @@ export const ProfileVerificationModal = memo(({
 
                   {/* Public Link / Portfolio */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="text-xs font-bold text-arv-ink dark:text-arv-ink">
                       Portfolio or Notable Work Link
                     </label>
                     <input aria-label="https://yourportfolio.com or social link"
@@ -478,9 +477,9 @@ export const ProfileVerificationModal = memo(({
                       placeholder="https://yourportfolio.com or social link"
                       className={cn(
                         "w-full px-3 py-2 rounded-xl text-xs border outline-none transition",
-                        isDark 
-                          ? "bg-slate-900 border-white/10 text-white focus:border-purple-500" 
-                          : "bg-white border-slate-200 text-slate-900 focus:border-purple-600"
+                        isDark
+                          ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia focus:border-[var(--arv-brand-violet)]"
+                          : "bg-white border-arv-line text-arv-ink focus:border-[var(--arv-brand-violet)]"
                       )}
                     />
                   </div>
@@ -488,10 +487,10 @@ export const ProfileVerificationModal = memo(({
                   {/* Identity Statement */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <label className="text-xs font-bold text-arv-ink dark:text-arv-ink">
                         Identity &amp; Relevance Statement
                       </label>
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-arv-ink-muted">
                         {statement.length}/500
                       </span>
                     </div>
@@ -502,9 +501,9 @@ export const ProfileVerificationModal = memo(({
                       placeholder="Describe your public creative work, brand, or contribution to the community..."
                       className={cn(
                         "w-full px-3 py-2 rounded-xl text-xs border outline-none transition resize-none",
-                        isDark 
-                          ? "bg-slate-900 border-white/10 text-white focus:border-purple-500" 
-                          : "bg-white border-slate-200 text-slate-900 focus:border-purple-600"
+                        isDark
+                          ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia focus:border-[var(--arv-brand-violet)]"
+                          : "bg-white border-arv-line text-arv-ink focus:border-[var(--arv-brand-violet)]"
                       )}
                     />
                   </div>
@@ -512,23 +511,23 @@ export const ProfileVerificationModal = memo(({
                   {/* Supporting Verification Document (Private bucket) */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <label className="text-xs font-bold text-arv-ink dark:text-arv-ink">
                         Supporting Document (Optional)
                       </label>
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-arv-ink-muted">
                         Private · PDF/JPG/PNG/WebP · Max 10 MB
                       </span>
                     </div>
                     {verificationFile ? (
                       <div className={cn(
                         "flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs",
-                        isDark ? "bg-slate-900 border-white/10 text-slate-200" : "bg-slate-50 border-slate-200 text-slate-700"
+                        isDark ? "bg-[var(--arv-bg-dark)] border-white/10 text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                       )}>
                         <div className="flex items-center gap-2 min-w-0">
-                          <FileText className="w-4 h-4 text-purple-500 shrink-0" />
+                          <FileText className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0" />
                           <span className="truncate font-medium">{verificationFile.name}</span>
                           {submitting && uploadProgress > 0 && (
-                            <span className="text-[10px] text-purple-400 shrink-0 tabular-nums">
+                            <span className="text-[10px] text-[var(--arv-brand-violet)] shrink-0 tabular-nums">
                               {uploadProgress}%
                             </span>
                           )}
@@ -537,7 +536,7 @@ export const ProfileVerificationModal = memo(({
                           type="button"
                           disabled={submitting}
                           onClick={() => setVerificationFile(null)}
-                          className="p-1 text-slate-400 hover:text-red-500 transition cursor-pointer disabled:opacity-40"
+                          className="p-1 text-arv-ink-muted hover:text-[var(--arv-error)] transition cursor-pointer disabled:opacity-40"
                           aria-label="Remove verification document"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -547,10 +546,10 @@ export const ProfileVerificationModal = memo(({
                       <label className={cn(
                         "flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed text-xs font-medium cursor-pointer transition",
                         isDark
-                          ? "border-white/15 bg-white/[0.02] hover:bg-white/[0.05] text-slate-300"
-                          : "border-slate-300 bg-slate-50/70 hover:bg-slate-100 text-slate-600"
+                          ? "border-white/15 bg-white/[0.02] hover:bg-white/[0.05] text-arv-ink-muted"
+                          : "border-arv-line bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)] hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary"
                       )}>
-                        <Upload className="w-4 h-4 text-purple-500" />
+                        <Upload className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                         <span>Attach ID, press accreditation, or official proof</span>
                         <input
                           type="file"
@@ -570,9 +569,9 @@ export const ProfileVerificationModal = memo(({
                       disabled={submitting}
                       className={cn(
                         "flex-1 py-2.5 min-h-[44px] rounded-xl text-xs font-bold border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                        isDark 
-                          ? "border-white/10 hover:bg-white/5 text-slate-300" 
-                          : "border-slate-200 hover:bg-slate-50 text-slate-700"
+                        isDark
+                          ? "border-white/10 hover:bg-white/5 text-arv-ink-muted"
+                          : "border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink"
                       )}
                     >
                       Cancel
@@ -582,7 +581,7 @@ export const ProfileVerificationModal = memo(({
                       type="submit"
                       disabled={submitting || !statement.trim()}
                       style={{ background: BRAND_GRADIENT }}
-                      className="flex-1 py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-white font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="flex-1 py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-onmedia font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       {submitting ? (
                         <>

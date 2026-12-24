@@ -10,6 +10,7 @@ import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../Shared/LazyImage';
 import { isVibeExpired } from '../../config/vibeContracts.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 function formatArchiveDate(raw) {
   if (!raw) return '';
@@ -30,6 +31,7 @@ export default function VibeArchiveModal({
 }) {
   const [confirmId, setConfirmId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const { dialogRef, handleKeyDown } = useDialogA11y({ open, onClose });
 
   const handleConfirmDelete = async (id) => {
     if (!onDeleteArchived || deletingId) return;
@@ -49,33 +51,36 @@ export default function VibeArchiveModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
           onClick={onClose}
         >
           <motion.div
+            ref={dialogRef}
             initial={{ scale: 0.94, y: 16 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.94, y: 16 }}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={handleKeyDown}
             role="dialog"
             aria-modal="true"
             aria-label="Vibe memories archive"
+            tabIndex={-1}
             className={cn(
               'w-full max-w-lg rounded-3xl p-6 border shadow-2xl',
-              isDark ? 'bg-[#0A102D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+              isDark ? 'bg-arv-surface-inset border-white/10 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
             )}
           >
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2.5">
                 <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-onmedia"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Calendar className="w-4 h-4" aria-hidden="true" />
                 </div>
                 <div>
                   <h3 className="text-lg font-bold tracking-tight">Vibe Memories &amp; Archive</h3>
-                  <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                  <p className={cn('text-xs', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                     Saved Vibes preserved past their 24-hour feed window.
                   </p>
                 </div>
@@ -86,7 +91,7 @@ export default function VibeArchiveModal({
                 onClick={onClose}
                 className={cn(
                   'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer',
-                  isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+                  isDark ? 'hover:bg-white/10 text-arv-ink-muted' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                 )}
               >
                 <X className="w-5 h-5" />
@@ -100,20 +105,20 @@ export default function VibeArchiveModal({
                     key={i}
                     className={cn(
                       'aspect-[3/4] rounded-2xl animate-pulse',
-                      isDark ? 'bg-white/5' : 'bg-slate-100'
+                      isDark ? 'bg-white/5' : 'bg-arv-surface-inset'
                     )}
                   />
                 ))}
               </div>
             ) : archive.error ? (
               <div className="my-4 text-center py-8">
-                <p className={cn('text-xs mb-3', isDark ? 'text-rose-300' : 'text-rose-600')}>{archive.error}</p>
+                <p className={cn('text-xs mb-3', isDark ? 'text-[var(--arv-error)]' : 'text-[var(--arv-error)]')}>{archive.error}</p>
                 <button
                   type="button"
                   onClick={onRetry}
                   className={cn(
                     'min-h-[44px] text-xs font-bold px-4 py-2 rounded-full cursor-pointer',
-                    isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
+                    isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                   )}
                 >
                   Retry
@@ -123,14 +128,14 @@ export default function VibeArchiveModal({
               <div className="my-4 text-center py-8 px-4">
                 <div className={cn(
                   'w-12 h-12 rounded-2xl mx-auto flex items-center justify-center mb-3',
-                  isDark ? 'bg-white/5 text-slate-300' : 'bg-slate-100 text-slate-600'
+                  isDark ? 'bg-white/5 text-arv-ink-muted' : 'bg-arv-surface-inset text-arv-ink-secondary'
                 )}>
                   <Sparkles className="w-5 h-5" aria-hidden="true" />
                 </div>
-                <p className={cn('text-sm font-semibold', isDark ? 'text-white' : 'text-slate-900')}>
+                <p className={cn('text-sm font-semibold', isDark ? 'text-onmedia' : 'text-arv-ink')}>
                   No archived Vibes yet
                 </p>
-                <p className={cn('text-xs mt-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                <p className={cn('text-xs mt-1', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                   When auto-archive is enabled in Privacy Settings, published Vibes are saved here automatically.
                 </p>
               </div>
@@ -148,12 +153,12 @@ export default function VibeArchiveModal({
                       key={id}
                       className={cn(
                         'relative aspect-[3/4] rounded-2xl overflow-hidden border group',
-                        isDark ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-slate-100'
+                        isDark ? 'border-white/10 bg-white/5' : 'border-arv-line bg-arv-surface-inset'
                       )}
                     >
                       {st.type === 'text' || !url ? (
                         <div
-                          className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] font-bold text-white"
+                          className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] font-bold text-onmedia"
                           style={{ background: st.backgroundColor || BRAND_GRADIENT }}
                         >
                           <span className="line-clamp-4">{st.content || 'Text Vibe'}</span>
@@ -177,7 +182,7 @@ export default function VibeArchiveModal({
                       )}
 
                       <div className="absolute inset-x-0 top-0 p-1.5 flex items-center justify-between bg-gradient-to-b from-black/75 to-transparent">
-                        <span className="text-[10px] font-semibold text-white/90 truncate">
+                        <span className="text-[10px] font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] truncate">
                           {dateLabel || (expired ? 'Expired' : 'Active')}
                         </span>
                         {onPreviewArchived && (
@@ -185,7 +190,7 @@ export default function VibeArchiveModal({
                             type="button"
                             onClick={() => onPreviewArchived(st)}
                             aria-label="Open archived Vibe"
-                            className="w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                            className="w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 text-onmedia flex items-center justify-center cursor-pointer"
                           >
                             <Eye className="w-4 h-4" aria-hidden="true" />
                           </button>
@@ -199,7 +204,7 @@ export default function VibeArchiveModal({
                               <button
                                 type="button"
                                 onClick={() => setConfirmId(null)}
-                                className="flex-1 min-h-[44px] py-1 rounded-xl bg-white/20 text-white text-[11px] font-bold cursor-pointer"
+                                className="flex-1 min-h-[44px] py-1 rounded-xl bg-white/20 text-onmedia text-[11px] font-bold cursor-pointer"
                               >
                                 Keep
                               </button>
@@ -207,7 +212,7 @@ export default function VibeArchiveModal({
                                 type="button"
                                 disabled={deletingId === id}
                                 onClick={() => handleConfirmDelete(id)}
-                                className="flex-1 min-h-[44px] py-1 rounded-xl bg-rose-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                                className="flex-1 min-h-[44px] py-1 rounded-xl bg-[var(--arv-error)] text-onmedia text-[11px] font-bold cursor-pointer disabled:opacity-60"
                               >
                                 {deletingId === id ? '…' : 'Delete'}
                               </button>
@@ -217,7 +222,7 @@ export default function VibeArchiveModal({
                               type="button"
                               onClick={() => setConfirmId(id)}
                               aria-label="Delete archived Vibe"
-                              className="w-11 h-11 rounded-full bg-black/55 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-11 h-11 rounded-full bg-black/55 hover:bg-[var(--arv-error)] text-onmedia flex items-center justify-center transition-colors cursor-pointer"
                             >
                               {deletingId === id ? (
                                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -237,7 +242,7 @@ export default function VibeArchiveModal({
             <button
               type="button"
               onClick={onManageHighlights}
-              className="w-full min-h-[44px] py-3 rounded-2xl text-white font-bold text-sm shadow-lg active:scale-[0.98] transition-transform cursor-pointer"
+              className="w-full min-h-[44px] py-3 rounded-2xl text-onmedia font-bold text-sm shadow-lg active:scale-[0.98] transition-transform cursor-pointer"
               style={{ background: BRAND_GRADIENT }}
             >
               Manage Profile Highlights

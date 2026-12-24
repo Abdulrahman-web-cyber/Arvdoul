@@ -521,9 +521,9 @@ const formatCommentText = (text, navigate) => {
     <RichText
       text={text}
       onNavigate={navigate}
-      linkClassName="text-blue-500 hover:underline break-all"
-      mentionClassName="text-purple-500 font-medium hover:underline cursor-pointer"
-      hashtagClassName="text-sky-500 font-medium hover:underline cursor-pointer"
+      linkClassName="text-[var(--arv-info)] hover:underline break-all"
+      mentionClassName="text-[var(--arv-brand-violet)] font-medium hover:underline cursor-pointer"
+      hashtagClassName="text-[var(--arv-info)] font-medium hover:underline cursor-pointer"
       stopPropagation
     />
   );
@@ -781,36 +781,36 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
   };
 
   return (
-    <div className="flex items-center gap-3 p-2 bg-gray-100 dark:bg-white/10 rounded-full backdrop-blur-sm">
+    <div className="flex items-center gap-3 p-2 bg-arv-surface-inset rounded-full backdrop-blur-sm">
       <button
         type="button"
         ref={buttonRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        className="flex items-center justify-center w-12 h-12 rounded-full transition-all touch-none bg-arvdoul-gradient text-white shadow-md shadow-black/20 hover:scale-105 active:scale-95 focus:outline-none relative"
+        className="flex items-center justify-center w-12 h-12 rounded-full transition-all touch-none bg-arvdoul-gradient text-onmedia shadow-md shadow-black/20 hover:scale-105 active:scale-95 focus:outline-none relative"
         style={{ minWidth: '44px', minHeight: '44px' }}
         aria-label="Voice message"
       >
         {recording ? <StopCircle className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
         {recording && !locked && (
-          <div className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-black/70 text-white text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap">
+          <div className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-black/70 text-onmedia text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap">
             ↑ slide up to lock
           </div>
         )}
         {recording && locked && (
-          <div className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-green-600 text-white text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap inline-flex items-center gap-1">
+          <div className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-[var(--arv-success)] text-onmedia text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap inline-flex items-center gap-1">
             <Lock className="w-3 h-3" aria-hidden="true" />
             <span>Locked</span>
           </div>
         )}
         {recording && cancelZone && (
-          <div className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-red-600 text-white text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap">
+          <div className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-[var(--arv-error)] text-onmedia text-[10px] px-2 py-0.5 rounded-full whitespace-nowrap">
             ← swipe left to cancel
           </div>
         )}
       </button>
-      <span className="text-sm font-normal text-gray-700 dark:text-gray-300">
+      <span className="text-sm font-normal text-arv-ink-secondary">
         {recording ? `${duration}s` : 'Hold to record'}
       </span>
     </div>
@@ -909,18 +909,18 @@ const CommentComposer = memo(({
     <div
       className={`border-t transition-colors ${
         isDark
-          ? (blurEnabled ? 'border-white/10 bg-[#080F2E]/95 backdrop-blur-xl' : 'border-white/10 bg-[#080F2E]')
-          : (blurEnabled ? 'border-slate-200/80 bg-[#F6F8FC]/95 backdrop-blur-xl' : 'border-slate-200/80 bg-[#F6F8FC]')
+          ? (blurEnabled ? 'border-arv-line bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] backdrop-blur' : 'border-arv-line bg-arv-surface-raised')
+          : (blurEnabled ? 'border-arv-line bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] backdrop-blur' : 'border-arv-line bg-arv-canvas')
       }`}
     >
       {replyTarget && (
         <div
           className={`px-3.5 py-2 flex items-center justify-between gap-2 border-b text-xs ${
-            isDark ? 'border-white/[0.08] bg-purple-500/10 text-purple-200' : 'border-slate-200/80 bg-purple-50 text-purple-800'
+            isDark ? 'border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)]' : 'border-arv-line bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Reply className="w-3.5 h-3.5 text-purple-500 shrink-0" aria-hidden="true" />
+            <Reply className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
             <span className="font-semibold truncate">Replying to @{replyAuthorName}</span>
             {replyTarget.content && (
               <span className="truncate opacity-70 hidden sm:inline">· {replyTarget.content}</span>
@@ -931,7 +931,7 @@ const CommentComposer = memo(({
             onClick={() => onCancelReply?.()}
             aria-label="Cancel reply"
             className={`min-w-[44px] min-h-[44px] -my-2 -mr-1.5 flex items-center justify-center rounded-full transition-colors ${
-              isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+              isDark ? 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-onmedia' : 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
             }`}
           >
             <X className="w-4 h-4" />
@@ -943,7 +943,7 @@ const CommentComposer = memo(({
         <LazyImage
           src={getSafeAvatarUrl(currentUser?.photoURL, pickDisplayName([currentUser?.displayName], { fallback: 'You' }), currentUser?.uid)}
           alt=""
-          className="w-9 h-9 rounded-full object-cover ring-2 ring-purple-500/30 shrink-0 mb-0.5"
+          className="w-9 h-9 rounded-full object-cover ring-2 ring-[color-mix(in_srgb,var(--arv-focus-ring)_30%,transparent)] shrink-0 mb-0.5"
         />
 
         {isRecording ? (
@@ -953,7 +953,7 @@ const CommentComposer = memo(({
         ) : (
           <div
             className={`flex-1 flex items-end gap-1.5 rounded-2xl border px-2 py-1 transition-shadow focus-within:ring-2 focus-within:ring-arvdoul-purple/50 ${
-              isDark ? 'border-white/15 bg-white/[0.05]' : 'border-slate-200/90 bg-white shadow-2xs'
+              isDark ? 'border-arv-line bg-arv-surface-inset' : 'border-arv-line bg-arv-surface-raised shadow-2xs'
             }`}
           >
             <textarea
@@ -965,7 +965,7 @@ const CommentComposer = memo(({
               placeholder={effectivePlaceholder}
               rows={1}
               style={{ minHeight: '40px', maxHeight: '112px' }}
-              className="flex-1 min-w-0 bg-transparent px-2 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none overflow-y-auto"
+              className="flex-1 min-w-0 bg-transparent px-2 py-2 text-sm text-arv-ink placeholder:text-arv-ink-muted placeholder:text-arv-ink-muted resize-none focus:outline-none overflow-y-auto"
               onKeyDown={(e) => {
                 if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter' && !e.shiftKey) {
@@ -979,8 +979,8 @@ const CommentComposer = memo(({
               <button
                 type="button"
                 onClick={() => setIsRecording(true)}
-                className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                  isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--arv-focus-ring)] ${
+                  isDark ? 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-onmedia' : 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
                 }`}
                 aria-label="Start voice comment"
                 title="Voice comment"
@@ -992,7 +992,7 @@ const CommentComposer = memo(({
                 onClick={() => handleSubmit('text')}
                 disabled={!content.trim() || loading}
                 style={{ background: BRAND_GRADIENT }}
-                className="min-w-[44px] min-h-[44px] rounded-full text-white disabled:opacity-45 shadow-sm transition active:scale-95 hover:brightness-105 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                className="min-w-[44px] min-h-[44px] rounded-full text-onmedia disabled:opacity-45 shadow-sm transition active:scale-95 hover:brightness-105 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-[var(--arv-focus-ring)]"
                 aria-label="Send comment"
               >
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -1013,10 +1013,10 @@ const TypingIndicator = ({ typingUsers }) => {
   const names = typingUsers.map(u => u.displayName || u.username);
   const text = names.length === 1 ? `${names[0]} is typing...` : `${names.length} people are typing...`;
   return (
-    <div className="px-4 py-1.5 text-xs text-slate-500 dark:text-slate-400 italic flex items-center gap-1.5">
-      <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" />
-      <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce delay-75" />
-      <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce delay-150" />
+    <div className="px-4 py-1.5 text-xs text-arv-ink-muted italic flex items-center gap-1.5">
+      <div className="w-1.5 h-1.5 bg-[var(--arv-brand-violet)] rounded-full animate-bounce" />
+      <div className="w-1.5 h-1.5 bg-[var(--arv-brand-violet)] rounded-full animate-bounce delay-75" />
+      <div className="w-1.5 h-1.5 bg-[var(--arv-brand-violet)] rounded-full animate-bounce delay-150" />
       <span>{text}</span>
     </div>
   );
@@ -1032,7 +1032,7 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
   const [searching, setSearching] = useState(false);
   const handleSearch = async () => { setSearching(true); await onSearch(query, filterUser, dateRange); setSearching(false); };
   return (
-    <div className={`p-3 border-b ${isDark ? 'border-white/10 bg-[#080F2E]' : 'border-slate-200/80 bg-white'}`}>
+    <div className={`p-3 border-b ${isDark ? 'border-arv-line bg-arv-surface-raised' : 'border-arv-line bg-arv-surface-raised'}`}>
       <div className="flex flex-col sm:flex-row gap-2 mb-2">
         <input
           aria-label="Search comments..."
@@ -1044,8 +1044,8 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
             if (e.key === 'Enter') handleSearch();
             else if (e.key === 'Escape') onClose?.();
           }}
-          className={`flex-1 min-h-[44px] px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
-            isDark ? 'border-white/15 bg-white/5 text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400'
+          className={`flex-1 min-h-[44px] px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--arv-focus-ring)_50%,transparent)] ${
+            isDark ? 'border-arv-line bg-arv-surface-inset text-arv-ink placeholder:text-arv-ink-muted' : 'border-arv-line bg-arv-surface-inset text-arv-ink placeholder:text-arv-ink-muted'
           }`}
           autoFocus
         />
@@ -1055,7 +1055,7 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
             onClick={handleSearch}
             disabled={searching}
             style={{ background: BRAND_GRADIENT }}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-white text-sm font-semibold flex-1 hover:brightness-105 transition-all"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-onmedia text-sm font-semibold flex-1 hover:brightness-105 transition-all"
           >
             {searching ? 'Searching…' : 'Search'}
           </button>
@@ -1064,7 +1064,7 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
             onClick={onClose}
             aria-label="Close comment search"
             className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center ${
-              isDark ? 'border-white/15 text-slate-300 hover:bg-white/10' : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+              isDark ? 'border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]' : 'border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
             }`}
           >
             <X className="w-4 h-4" />
@@ -1083,7 +1083,7 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
             else if (e.key === 'Escape') onClose?.();
           }}
           className={`flex-1 min-h-[44px] px-3 rounded-xl border ${
-            isDark ? 'border-white/15 bg-white/5 text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400'
+            isDark ? 'border-arv-line bg-arv-surface-inset text-arv-ink placeholder:text-arv-ink-muted' : 'border-arv-line bg-arv-surface-inset text-arv-ink placeholder:text-arv-ink-muted'
           }`}
         />
         <select
@@ -1091,7 +1091,7 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
           value={dateRange}
           onChange={(e) => setDateRange(e.target.value)}
           className={`min-h-[44px] px-3 rounded-xl border ${
-            isDark ? 'border-white/15 bg-[#0A1338] text-white' : 'border-slate-200 bg-slate-50 text-slate-900'
+            isDark ? 'border-arv-line bg-[var(--arv-surface-input)] text-onmedia' : 'border-arv-line bg-arv-surface-inset text-arv-ink'
           }`}
         >
           <option value="all">All time</option>
@@ -1132,24 +1132,24 @@ const EditHistoryModal = ({ comment, onClose, blurEnabled = true, isDark = true 
     return () => { cancelled = true; };
   }, [comment.id]);
   return (
-    <div className={`fixed inset-0 z-[200] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-black/80'}`} onClick={onClose}>
+    <div className={`fixed inset-0 z-[200] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur' : 'bg-black/80'}`} onClick={onClose}>
       <div
         className={`rounded-2xl max-w-md w-full max-h-[80vh] overflow-auto p-5 border shadow-2xl ${
-          isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+          isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-surface-raised border-arv-line text-arv-ink'
         }`}
         onClick={e => e.stopPropagation()}
       >
         <h3 className="text-lg font-bold mb-3">Edit History</h3>
         {loading && <LoadingSpinner size="sm" color="purple" />}
         {!loading && error && (
-          <p className="text-sm text-rose-500 py-2">{error}</p>
+          <p className="text-sm text-[var(--arv-error)] py-2">{error}</p>
         )}
         {!loading && !error && history.length === 0 && (
-          <p className="text-sm text-slate-500 dark:text-slate-400 py-2">No previous versions recorded.</p>
+          <p className="text-sm text-arv-ink-muted py-2">No previous versions recorded.</p>
         )}
         {!loading && !error && history.map((edit, idx) => (
-          <div key={edit.id || idx} className="mb-3 p-2.5 border-l-2 border-purple-500 rounded-r-xl bg-slate-50 dark:bg-white/[0.04]">
-            <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">
+          <div key={edit.id || idx} className="mb-3 p-2.5 border-l-2 border-[var(--arv-brand-violet)] rounded-r-xl bg-arv-surface-inset dark:bg-arv-surface-inset">
+            <div className="text-xs text-arv-ink-muted mb-1">
               Version {edit.version ?? (history.length - idx)}
               {edit.editedAt ? ` - ${formatDistanceToNow(new Date(edit.editedAt), { addSuffix: true, locale: enUS })}` : ''}
             </div>
@@ -1160,7 +1160,7 @@ const EditHistoryModal = ({ comment, onClose, blurEnabled = true, isDark = true 
           type="button"
           onClick={onClose}
           style={{ background: BRAND_GRADIENT }}
-          className="mt-4 w-full min-h-[44px] py-2 rounded-xl text-white font-semibold hover:brightness-105 transition-all"
+          className="mt-4 w-full min-h-[44px] py-2 rounded-xl text-onmedia font-semibold hover:brightness-105 transition-all"
         >
           Close
         </button>
@@ -1173,23 +1173,23 @@ const EditHistoryModal = ({ comment, onClose, blurEnabled = true, isDark = true 
    MANUAL COPY MODAL
    ═══════════════════════════════════════════════════════════ */
 const ManualCopyModal = ({ text, onClose, blurEnabled = true, isDark = true }) => (
-  <div className={`fixed inset-0 z-[250] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/70 backdrop-blur-md' : 'bg-black/85'}`} onClick={onClose}>
+  <div className={`fixed inset-0 z-[250] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/70 backdrop-blur' : 'bg-black/85'}`} onClick={onClose}>
     <div
       className={`rounded-2xl max-w-sm w-full p-5 shadow-2xl border ${
-        isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+        isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-surface-raised border-arv-line text-arv-ink'
       }`}
       onClick={e => e.stopPropagation()}
     >
       <h3 className="font-bold mb-2">Copy link</h3>
-      <p className="text-sm text-slate-500 dark:text-slate-300 mb-3">Select and copy this comment link:</p>
+      <p className="text-sm text-arv-ink-secondary mb-3">Select and copy this comment link:</p>
       <div className={`p-2.5 rounded-xl text-xs break-all mb-4 select-all border ${
-        isDark ? 'bg-white/5 border-white/10 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-800'
+        isDark ? 'bg-arv-surface-inset border-arv-line text-arv-ink' : 'bg-arv-surface-inset border-arv-line text-arv-ink'
       }`}>{text}</div>
       <button
         type="button"
         onClick={onClose}
         style={{ background: BRAND_GRADIENT }}
-        className="w-full min-h-[44px] py-2 rounded-xl text-white font-semibold hover:brightness-105 transition-all"
+        className="w-full min-h-[44px] py-2 rounded-xl text-onmedia font-semibold hover:brightness-105 transition-all"
       >
         Close
       </button>
@@ -1225,7 +1225,7 @@ const CommentVoicePlayer = memo(({ src, isDark = true }) => {
   return (
     <div
       className={`flex items-center gap-2.5 px-2.5 py-2 rounded-2xl border max-w-xs ${
-        isDark ? 'bg-white/[0.06] border-white/10 text-white' : 'bg-slate-100 border-slate-200/90 text-slate-900'
+        isDark ? 'bg-arv-surface-inset border-arv-line text-onmedia' : 'bg-arv-surface-inset border-arv-line text-arv-ink'
       }`}
     >
       <audio
@@ -1254,19 +1254,19 @@ const CommentVoicePlayer = memo(({ src, isDark = true }) => {
         onClick={togglePlay}
         aria-label={playing ? 'Pause voice comment' : 'Play voice comment'}
         style={{ background: BRAND_GRADIENT }}
-        className="min-w-[44px] min-h-[44px] rounded-full text-white flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 transition"
+        className="min-w-[44px] min-h-[44px] rounded-full text-onmedia flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 transition"
       >
         {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
       </button>
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between text-[11px] font-medium mb-1">
           <span className="inline-flex items-center gap-1 opacity-80">
-            <Volume2 className="w-3 h-3 text-purple-400" aria-hidden="true" />
+            <Volume2 className="w-3 h-3 text-[var(--arv-brand-violet)]" aria-hidden="true" />
             Voice note
           </span>
           <span className="tabular-nums opacity-70">{duration > 0 ? formatAudioTime(duration) : 'Audio'}</span>
         </div>
-        <div className={`h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/15' : 'bg-slate-300'}`}>
+        <div className={`h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-arv-surface-inset' : 'bg-[var(--arv-surface-hover)]'}`}>
           <div
             className="h-full rounded-full transition-all"
             style={{ width: `${progress}%`, background: BRAND_GRADIENT }}
@@ -1282,13 +1282,13 @@ const CommentVoicePlayer = memo(({ src, isDark = true }) => {
    ═══════════════════════════════════════════════════════════ */
 const CommentsErrorFallback = ({ resetErrorBoundary }) => (
   <div className="p-8 text-center">
-    <AlertTriangle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
-    <p className="text-slate-600 dark:text-slate-300 mb-4">Something went wrong rendering comments.</p>
+    <AlertTriangle className="w-12 h-12 text-[var(--arv-error)] mx-auto mb-3" />
+    <p className="text-arv-ink-secondary mb-4">Something went wrong rendering comments.</p>
     <button
       type="button"
       onClick={resetErrorBoundary}
       style={{ background: BRAND_GRADIENT }}
-      className="min-h-[44px] px-5 py-2 text-white rounded-full font-semibold hover:brightness-105 transition-all"
+      className="min-h-[44px] px-5 py-2 text-onmedia rounded-full font-semibold hover:brightness-105 transition-all"
     >
       Try again
     </button>
@@ -1443,11 +1443,11 @@ const CommentItem = memo(({
 
   if (depth >= MAX_REPLY_DEPTH && comment.repliesCount > 0) {
     return (
-      <div className={`relative ${depth > 0 ? 'pl-4 border-l-2 border-purple-500/30' : ''}`} style={{ marginLeft: `${indent}px` }}>
+      <div className={`relative ${depth > 0 ? 'pl-4 border-l-2 border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)]' : ''}`} style={{ marginLeft: `${indent}px` }}>
         <button
           type="button"
           onClick={() => onLoadReplies(commentId)}
-          className="mt-2 min-h-[36px] px-2 -ml-2 rounded-lg text-xs text-purple-500 dark:text-purple-400 flex items-center gap-1 hover:text-purple-600 transition-colors cursor-pointer"
+          className="mt-2 min-h-[36px] px-2 -ml-2 rounded-lg text-xs text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] flex items-center gap-1 hover:text-[var(--arv-brand-violet)] transition-colors cursor-pointer"
         >
           <ChevronsDown className="w-3 h-3" /> View more replies
         </button>
@@ -1457,7 +1457,7 @@ const CommentItem = memo(({
 
   return (
     <motion.div
-      className={`relative ${depth > 0 ? 'pl-3.5 border-l-2 border-purple-500/25' : ''}`}
+      className={`relative ${depth > 0 ? 'pl-3.5 border-l-2 border-[color-mix(in_srgb,var(--arv-brand-violet)_25%,transparent)]' : ''}`}
       style={{ marginLeft: `${indent}px` }}
       animate={{ x: swipeOffset }}
       transition={{ type: 'spring', damping: 20 }}
@@ -1471,42 +1471,42 @@ const CommentItem = memo(({
           type="button"
           onClick={() => navigate(`/profile/${encodeURIComponent(comment.userId)}`)}
           aria-label={`Visit ${commentDisplayName}'s profile`}
-          className="shrink-0 self-start rounded-full focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+          className="shrink-0 self-start rounded-full focus:outline-none focus:ring-2 focus:ring-[var(--arv-focus-ring)]"
         >
           <LazyImage
             src={getSafeAvatarUrl(avatarUrl, commentDisplayName, comment.userId)}
             alt=""
-            className="w-9 h-9 rounded-full object-cover ring-1 ring-purple-300/50 dark:ring-purple-500/30"
+            className="w-9 h-9 rounded-full object-cover ring-1 ring-[color-mix(in_srgb,var(--arv-focus-ring)_50%,transparent)] dark:ring-[color-mix(in_srgb,var(--arv-focus-ring)_30%,transparent)]"
             onError={(e) => { e.target.src = generateDefaultAvatarSvg(comment.userId, comment.userName); }}
           />
         </button>
 
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-bold text-sm text-slate-900 dark:text-white truncate">{commentDisplayName}</span>
+            <span className="font-bold text-sm text-arv-ink truncate">{commentDisplayName}</span>
             {isPostCreator && (
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-300">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-violet)]">
                 Creator
               </span>
             )}
             {isPinned && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                 <Pin className="w-3 h-3" aria-hidden="true" />
                 Pinned
               </span>
             )}
-            {timeAgo && <span className="text-xs text-slate-500 dark:text-slate-400">{timeAgo}</span>}
+            {timeAgo && <span className="text-xs text-arv-ink-muted">{timeAgo}</span>}
             {comment.isEdited && (
               isAuthor ? (
                 <button
                   type="button"
                   onClick={() => onToggleHistory(comment)}
-                  className="min-h-[28px] px-1 text-[11px] text-purple-500 dark:text-purple-400 underline hover:opacity-80 transition-opacity cursor-pointer"
+                  className="min-h-[28px] px-1 text-[11px] text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] underline hover:opacity-80 transition-opacity cursor-pointer"
                 >
                   edited
                 </button>
               ) : (
-                <span className="text-[11px] text-slate-400">edited</span>
+                <span className="text-[11px] text-arv-ink-muted">edited</span>
               )
             )}
           </div>
@@ -1527,8 +1527,8 @@ const CommentItem = memo(({
                     handleSaveEdit();
                   }
                 }}
-                className={`w-full p-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
-                  isDark ? 'border-white/15 bg-white/5 text-white' : 'border-slate-200 bg-white text-slate-900'
+                className={`w-full p-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--arv-focus-ring)_50%,transparent)] ${
+                  isDark ? 'border-arv-line bg-arv-surface-inset text-arv-ink' : 'border-arv-line bg-arv-surface-raised text-arv-ink'
                 }`}
                 rows={2}
                 autoFocus
@@ -1539,7 +1539,7 @@ const CommentItem = memo(({
                   onClick={handleSaveEdit}
                   disabled={!editContent.trim()}
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[44px] px-4 py-1.5 rounded-xl text-white text-xs font-semibold hover:brightness-105 transition disabled:opacity-45"
+                  className="min-h-[44px] px-4 py-1.5 rounded-xl text-onmedia text-xs font-semibold hover:brightness-105 transition disabled:opacity-45"
                 >
                   Save
                 </button>
@@ -1550,7 +1550,7 @@ const CommentItem = memo(({
                     setEditContent(comment.content || '');
                   }}
                   className={`min-h-[44px] px-4 py-1.5 rounded-xl border text-xs font-semibold transition ${
-                    isDark ? 'border-white/15 text-slate-300 hover:bg-white/10' : 'border-slate-200 text-slate-700 hover:bg-slate-100'
+                    isDark ? 'border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]' : 'border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                   }`}
                 >
                   Cancel
@@ -1561,7 +1561,7 @@ const CommentItem = memo(({
             <div className="mt-1 break-words">
               {isVoice && <CommentVoicePlayer src={comment.mediaUrl} isDark={isDark} />}
               {!isVoice && (
-                <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words leading-relaxed">
+                <p className="text-sm text-arv-ink whitespace-pre-wrap break-words leading-relaxed">
                   {formatCommentText(comment.content || '', navigate)}
                 </p>
               )}
@@ -1584,8 +1584,8 @@ const CommentItem = memo(({
                       aria-pressed={active}
                       className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
                         active
-                          ? (isDark ? 'bg-purple-500/20 border-purple-400/60 text-purple-200' : 'bg-purple-50 border-purple-300 text-purple-700')
-                          : (isDark ? 'bg-white/[0.06] border-white/12 text-slate-200 hover:border-purple-400/40' : 'bg-white border-slate-200 text-slate-700 hover:border-purple-300')
+                          ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]')
+                          : (isDark ? 'bg-arv-surface-inset border-arv-line text-arv-ink hover:border-arv-line-strong' : 'bg-arv-surface-raised border-arv-line text-arv-ink hover:border-arv-line-strong')
                       }`}
                     >
                       <span>{emoji}</span>
@@ -1605,11 +1605,11 @@ const CommentItem = memo(({
               aria-pressed={isCommentLiked}
               className={`min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl transition-colors ${
                 isCommentLiked
-                  ? 'text-rose-500 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-rose-500'
+                  ? 'text-[var(--arv-error)] font-semibold'
+                  : 'text-arv-ink-muted hover:text-[var(--arv-error)]'
               }`}
             >
-              <Heart className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
+              <Heart className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-[var(--arv-error)] text-[var(--arv-error)]' : ''}`} />
               <span className="tabular-nums">{formatCount(comment.likes)}</span>
             </button>
 
@@ -1620,11 +1620,11 @@ const CommentItem = memo(({
               aria-pressed={isCommentDisliked}
               className={`min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl transition-colors ${
                 isCommentDisliked
-                  ? 'text-amber-500 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-amber-500'
+                  ? 'text-[var(--arv-warning)] font-semibold'
+                  : 'text-arv-ink-muted hover:text-[var(--arv-warning)]'
               }`}
             >
-              <ThumbsDown className={`w-3.5 h-3.5 ${isCommentDisliked ? 'fill-amber-500 text-amber-500' : ''}`} />
+              <ThumbsDown className={`w-3.5 h-3.5 ${isCommentDisliked ? 'fill-[var(--arv-warning)] text-[var(--arv-warning)]' : ''}`} />
               <span className="tabular-nums">{formatCount(comment.dislikes)}</span>
             </button>
 
@@ -1637,8 +1637,8 @@ const CommentItem = memo(({
                 aria-haspopup="menu"
                 className={`min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl transition-colors ${
                   comment.userReaction
-                    ? 'text-purple-500 dark:text-purple-300 font-semibold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-purple-500'
+                    ? 'text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-violet)] font-semibold'
+                    : 'text-arv-ink-muted hover:text-[var(--arv-brand-violet)]'
                 }`}
               >
                 {comment.userReaction ? <span>{comment.userReaction}</span> : <SmilePlus className="w-3.5 h-3.5" />}
@@ -1650,7 +1650,7 @@ const CommentItem = memo(({
                   role="menu"
                   aria-label="Choose a reaction"
                   className={`absolute left-0 bottom-full mb-1.5 z-30 flex items-center gap-1 p-1.5 rounded-2xl border shadow-xl ${
-                    isDark ? 'bg-[#090F2D] border-white/15' : 'bg-white border-slate-200'
+                    isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-arv-surface-raised border-arv-line'
                   }`}
                 >
                   {['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉'].map((emoji) => {
@@ -1668,8 +1668,8 @@ const CommentItem = memo(({
                         aria-label={`React ${emoji}`}
                         className={`min-h-[44px] min-w-[38px] sm:min-h-[36px] sm:min-w-[34px] flex items-center justify-center rounded-xl text-base transition-transform hover:scale-110 ${
                           isSelectedReaction
-                            ? (isDark ? 'bg-purple-500/25 ring-1 ring-purple-400/60' : 'bg-purple-100 ring-1 ring-purple-400/60')
-                            : (isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')
+                            ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_25%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--arv-focus-ring)_60%,transparent)]' : 'bg-[var(--arv-surface-selected)] ring-1 ring-[color-mix(in_srgb,var(--arv-focus-ring)_60%,transparent)]')
+                            : (isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]')
                         }`}
                       >
                         {emoji}
@@ -1683,7 +1683,7 @@ const CommentItem = memo(({
             <button
               type="button"
               onClick={() => onReply(comment)}
-              className="min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl text-slate-500 dark:text-slate-400 hover:text-purple-500 transition-colors"
+              className="min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl text-arv-ink-muted hover:text-[var(--arv-brand-violet)] transition-colors"
             >
               <Reply className="w-3.5 h-3.5" />
               <span>Reply</span>
@@ -1693,7 +1693,7 @@ const CommentItem = memo(({
               type="button"
               onClick={() => setShowActionSheet(true)}
               aria-label="More comment actions"
-              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-purple-500 transition-colors ml-auto"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-xl text-arv-ink-muted hover:text-[var(--arv-brand-violet)] transition-colors ml-auto"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
@@ -1707,7 +1707,7 @@ const CommentItem = memo(({
                 setShowReplies(next);
                 if (next && replies.length === 0) onLoadReplies(commentId);
               }}
-              className="min-h-[44px] sm:min-h-[36px] px-1 text-xs font-semibold text-purple-500 dark:text-purple-400 flex items-center gap-1 hover:opacity-80 transition-opacity"
+              className="min-h-[44px] sm:min-h-[36px] px-1 text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] flex items-center gap-1 hover:opacity-80 transition-opacity"
             >
               {showReplies ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               <span className="tabular-nums">{comment.repliesCount} {comment.repliesCount === 1 ? 'reply' : 'replies'}</span>
@@ -1748,7 +1748,7 @@ const CommentItem = memo(({
                 <button
                   type="button"
                   onClick={() => onLoadReplies(commentId, true)}
-                  className="min-h-[44px] px-2 text-xs font-semibold text-purple-500 dark:text-purple-400 hover:opacity-80 transition-opacity"
+                  className="min-h-[44px] px-2 text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:opacity-80 transition-opacity"
                 >
                   Load more replies
                 </button>
@@ -1765,7 +1765,7 @@ const CommentItem = memo(({
         >
           <div
             className={`rounded-t-2xl w-full max-w-md p-4 animate-slide-up shadow-2xl border-t space-y-1 ${
-              isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+              isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-surface-raised border-arv-line text-arv-ink'
             }`}
             onClick={e => e.stopPropagation()}
           >
@@ -1774,10 +1774,10 @@ const CommentItem = memo(({
                 type="button"
                 onClick={() => { onPin(commentId, !isPinned); setShowActionSheet(false); }}
                 className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
-                  isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                  isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]'
                 }`}
               >
-                <Pin className="w-5 h-5 text-amber-500" />
+                <Pin className="w-5 h-5 text-[var(--arv-warning)]" />
                 <span>{isPinned ? 'Unpin comment' : 'Pin comment'}</span>
               </button>
             )}
@@ -1786,7 +1786,7 @@ const CommentItem = memo(({
                 type="button"
                 onClick={() => { setIsEditing(true); setShowActionSheet(false); }}
                 className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
-                  isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                  isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]'
                 }`}
               >
                 <Edit3 className="w-5 h-5" />
@@ -1798,7 +1798,7 @@ const CommentItem = memo(({
                 type="button"
                 onClick={() => { onToggleHistory(comment); setShowActionSheet(false); }}
                 className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
-                  isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                  isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]'
                 }`}
               >
                 <RefreshCw className="w-5 h-5" />
@@ -1809,7 +1809,7 @@ const CommentItem = memo(({
               type="button"
               onClick={() => { onCopyLink(commentId); setShowActionSheet(false); }}
               className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
-                isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]'
               }`}
             >
               <Link className="w-5 h-5" />
@@ -1819,8 +1819,8 @@ const CommentItem = memo(({
               <button
                 type="button"
                 onClick={() => { onDelete(commentId); setShowActionSheet(false); }}
-                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors text-rose-500 ${
-                  isDark ? 'hover:bg-rose-500/10' : 'hover:bg-rose-50'
+                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors text-[var(--arv-error)] ${
+                  isDark ? 'hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]' : 'hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]'
                 }`}
               >
                 <Trash2 className="w-5 h-5" />
@@ -1830,8 +1830,8 @@ const CommentItem = memo(({
               <button
                 type="button"
                 onClick={() => { onReport(comment); setShowActionSheet(false); }}
-                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors text-rose-500 ${
-                  isDark ? 'hover:bg-rose-500/10' : 'hover:bg-rose-50'
+                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors text-[var(--arv-error)] ${
+                  isDark ? 'hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]' : 'hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]'
                 }`}
               >
                 <Flag className="w-5 h-5" />
@@ -1842,7 +1842,7 @@ const CommentItem = memo(({
               type="button"
               onClick={() => setShowActionSheet(false)}
               className={`w-full min-h-[44px] text-center py-2.5 mt-2 border-t font-semibold ${
-                isDark ? 'border-white/10 text-slate-300 hover:bg-white/5' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                isDark ? 'border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]' : 'border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
               }`}
             >
               Cancel
@@ -2881,7 +2881,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={onClose}
-            className={`fixed inset-0 z-[90] ${blurEnabled ? 'bg-black/55 backdrop-blur-md' : 'bg-black/75'}`}
+            className={`fixed inset-0 z-[90] ${blurEnabled ? 'bg-black/55 backdrop-blur' : 'bg-black/75'}`}
           />
           <motion.div
             drag="y"
@@ -2896,9 +2896,9 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             data-material-tier={materialTier}
             className={`fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-[91] rounded-t-3xl shadow-2xl flex flex-col ${
               blurEnabled
-                ? (isDark ? 'bg-[#03071B]/95 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 text-slate-900 backdrop-blur-2xl')
-                : (isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')
-            } border-t sm:border-x border-slate-200/80 dark:border-white/10`}
+                ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] text-onmedia backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] text-arv-ink backdrop-blur')
+                : ('arv-page')
+            } border-t sm:border-x border-arv-line dark:border-arv-line`}
             style={{
               height: viewportHeight
                 ? `${Math.min(Math.round((drawerHeight / 100) * viewportHeight), viewportHeight)}px`
@@ -2916,22 +2916,22 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             </div>
 
             {/* Header */}
-            <div className="px-4 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex justify-between items-center gap-2">
+            <div className="px-4 py-2.5 border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-arv-line flex justify-between items-center gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-2xl flex items-center justify-center shadow-sm shrink-0" style={{ background: BRAND_GRADIENT }}>
-                  <MessageCircle className="w-4 h-4 text-white" aria-hidden="true" />
+                  <MessageCircle className="w-4 h-4 text-onmedia" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-base sm:text-lg tracking-tight text-slate-900 dark:text-white truncate">Comments</h3>
+                    <h3 className="font-bold text-base sm:text-lg tracking-tight text-arv-ink truncate">Comments</h3>
                     {isSyncing && displayComments.length > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-white/55">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-arv-ink-muted">
                         <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                         <span>Syncing</span>
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <p className="text-xs text-arv-ink-muted tabular-nums">
                     {(() => {
                       const rawStat = post?.stats?.comments;
                       const loadedLen = rootIds.length;
@@ -2947,7 +2947,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   role="group"
                   aria-label="Sort comments"
                   className={`hidden sm:flex items-center p-0.5 rounded-xl border ${
-                    isDark ? 'bg-white/[0.06] border-white/10' : 'bg-white border-slate-200/90 shadow-2xs'
+                    isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-arv-surface-raised border-arv-line shadow-2xs'
                   }`}
                 >
                   {[
@@ -2964,10 +2964,10 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                         aria-pressed={active}
                         className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                           active
-                            ? 'text-white shadow-xs'
+                            ? 'text-onmedia shadow-xs'
                             : isDark
-                              ? 'text-slate-300 hover:text-white'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'text-arv-ink-secondary hover:text-onmedia'
+                              : 'text-arv-ink-secondary hover:text-arv-ink'
                         }`}
                         style={active ? { background: BRAND_GRADIENT } : undefined}
                       >
@@ -2980,8 +2980,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   aria-label="Sort comments"
                   value={ranking}
                   onChange={(e) => setRanking(e.target.value)}
-                  className={`sm:hidden min-h-[44px] text-xs font-semibold rounded-xl px-2.5 py-1 border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                    isDark ? 'bg-white/[0.08] border-white/15 text-white' : 'bg-white border-slate-200 text-slate-900'
+                  className={`sm:hidden min-h-[44px] text-xs font-semibold rounded-xl px-2.5 py-1 border focus:outline-none focus:ring-2 focus:ring-[var(--arv-focus-ring)] ${
+                    isDark ? 'bg-arv-surface-inset border-arv-line text-onmedia' : 'bg-arv-surface-raised border-arv-line text-arv-ink'
                   }`}
                 >
                   <option value="best">Best</option>
@@ -2993,10 +2993,10 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   onClick={() => setShowSearch(!showSearch)}
                   aria-label="Toggle comment search"
                   aria-pressed={showSearch}
-                  className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                  className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--arv-focus-ring)] ${
                     showSearch
-                      ? (isDark ? 'bg-purple-500/20 text-purple-200' : 'bg-purple-50 text-purple-700')
-                      : 'hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300'
+                      ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]')
+                      : 'hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
                   }`}
                 >
                   <Search className="w-4 h-4" />
@@ -3005,7 +3005,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   type="button"
                   onClick={onClose}
                   aria-label="Close comments"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--arv-focus-ring)]"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -3029,8 +3029,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
               <div
                 className={`px-4 py-2 border-b flex items-center justify-between gap-2 text-xs ${
                   isDark
-                    ? 'border-white/10 bg-white/[0.04] text-slate-200'
-                    : 'border-slate-200/80 bg-slate-100/80 text-slate-700'
+                    ? 'border-arv-line bg-arv-surface-inset text-arv-ink'
+                    : 'border-arv-line bg-arv-surface-inset text-arv-ink'
                 }`}
               >
                 <span className="truncate font-medium">
@@ -3043,7 +3043,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                     type="button"
                     onClick={() => setShowSearch(true)}
                     className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold cursor-pointer ${
-                      isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-white text-purple-700'
+                      isDark ? 'hover:bg-[var(--arv-surface-hover)] text-[var(--arv-brand-violet)]' : 'hover:bg-[var(--arv-surface-hover)] text-[var(--arv-brand-violet)]'
                     }`}
                   >
                     Edit
@@ -3056,7 +3056,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                       setShowSearch(false);
                     }}
                     className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold cursor-pointer ${
-                      isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-900'
+                      isDark ? 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-onmedia' : 'bg-arv-surface-raised border border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                     }`}
                   >
                     Clear
@@ -3094,7 +3094,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                         <button
                           type="button"
                           onClick={() => { initialLoadLockRef.current = false; loadComments(true, { forceFresh: true }); }}
-                          className="min-h-[44px] px-5 py-2 rounded-full bg-arvdoul-gradient text-white text-xs font-semibold shadow-sm cursor-pointer hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                          className="min-h-[44px] px-5 py-2 rounded-full bg-arvdoul-gradient text-onmedia text-xs font-semibold shadow-sm cursor-pointer hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[var(--arv-focus-ring)]"
                         >
                           Refresh comments
                         </button>
@@ -3153,13 +3153,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                             }
                             if (loadMoreError) return (
                               <div className="flex justify-center py-4">
-                                <button type="button" onClick={handleLoadMore} className="min-h-[44px] px-4 flex items-center gap-2 text-purple-500 text-sm hover:text-purple-600 transition-colors">
+                                <button type="button" onClick={handleLoadMore} className="min-h-[44px] px-4 flex items-center gap-2 text-[var(--arv-brand-violet)] text-sm hover:text-[var(--arv-brand-violet)] transition-colors">
                                   <RefreshCw className="w-4 h-4" /> Retry
                                 </button>
                               </div>
                             );
                             if (!postState.hasMore && displayComments.length > 0 && !searchResults)
-                              return <p className="text-center text-gray-400 text-xs py-4">End of comments</p>;
+                              return <p className="text-center text-arv-ink-muted text-xs py-4">End of comments</p>;
                             return null;
                           },
                         }}
@@ -3175,7 +3175,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
             {/* Unified sticky composer */}
             {!commentAccessAllowed ? (
-              <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="px-4 py-3 border-t border-arv-line dark:border-arv-line text-center text-xs text-arv-ink-muted">
                 {commentAccessNotice || 'Comments are turned off for this post.'}
               </div>
             ) : (
@@ -3194,14 +3194,14 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
             {/* Modals */}
             {reportingComment && (
-              <div className={`fixed inset-0 z-[100] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-black/80'}`}>
-                <div className={`p-6 rounded-3xl shadow-2xl max-w-sm w-full border ${isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-[#F6F8FC] border-slate-200 text-slate-900'}`}>
+              <div className={`fixed inset-0 z-[100] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur' : 'bg-black/80'}`}>
+                <div className={`p-6 rounded-3xl shadow-2xl max-w-sm w-full border ${isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink'}`}>
                   <h3 className="text-lg font-bold mb-4">Report comment</h3>
                   <select aria-label="Report comment"
                     value={reportReason}
                     onChange={(e) => setReportReason(e.target.value)}
-                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl border mb-4 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
-                      isDark ? 'border-white/15 bg-[#0A1338] text-white' : 'border-slate-300 bg-white text-slate-900'
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl border mb-4 focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--arv-focus-ring)_50%,transparent)] ${
+                      isDark ? 'border-arv-line bg-[var(--arv-surface-input)] text-onmedia' : 'border-arv-line-strong bg-arv-surface-raised text-arv-ink'
                     }`}
                   >
                     <option value="">Select reason...</option>
@@ -3215,7 +3215,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                       type="button"
                       onClick={() => setReportingComment(null)}
                       className={`min-h-[44px] px-4 py-2 rounded-xl border font-semibold transition-colors ${
-                        isDark ? 'border-white/15 text-slate-300 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                        isDark ? 'border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]' : 'border-arv-line-strong text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                       }`}
                     >
                       Cancel
@@ -3224,7 +3224,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                       type="button"
                       onClick={() => handleReport(reportingComment)}
                       disabled={!reportReason}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-500 text-white font-semibold disabled:opacity-50 hover:bg-rose-600 transition-colors"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] text-onmedia font-semibold disabled:opacity-50 hover:bg-[var(--arv-error)] transition-colors"
                     >
                       Submit
                     </button>

@@ -69,6 +69,10 @@ describe('profileReadModel - display name', () => {
     expect(pickDisplayName([undefined, 'Creator'], { fallback: null })).toBeNull();
   });
 
+  it('defaults to an unavailable marker, never a fabricated identity', () => {
+    expect(pickDisplayName([undefined, 'User'])).toBe('—');
+  });
+
   it('isPlaceholderName is case-insensitive and trims', () => {
     expect(isPlaceholderName('  creator ')).toBe(true);
     expect(isPlaceholderName('Elena')).toBe(false);

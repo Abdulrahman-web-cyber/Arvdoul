@@ -13,8 +13,9 @@ import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useAppStore } from '../../store/appStore';
 import spacesService from '../../services/spacesService';
+import { resolveActorName } from '../../services/profileReadModel.js';
 import { createRealtimeRoomClient } from '../../services/realtimeRoomClient';
-import { useEscapeClose } from '../../hooks/useEscapeClose';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { LazyImage } from '../../components/Shared/LazyImage';
@@ -29,7 +30,7 @@ export default function SpacesScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const { currentUser, setAppState } = useAppStore();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark';
 
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -55,7 +56,8 @@ export default function SpacesScreen() {
 
   // Create Space modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  useEscapeClose(isCreateModalOpen, () => setIsCreateModalOpen(false));
+  const tipDialog = useDialogA11y({ open: Boolean(tipModalSpeaker), onClose: () => setTipModalSpeaker(null) });
+  const createDialog = useDialogA11y({ open: isCreateModalOpen, onClose: () => setIsCreateModalOpen(false) });
   const [newSpaceTitle, setNewSpaceTitle] = useState('');
   const [newSpaceCategory, setNewSpaceCategory] = useState('Tech & AI');
 
@@ -119,7 +121,7 @@ export default function SpacesScreen() {
 
     client.joinRoom(`space:${activeSpace.id}`, {
       userId: user.uid,
-      displayName: user.displayName || user.username || 'Listener',
+      displayName: resolveActorName([user.displayName, user.username], user.uid),
       role: activeSpace.host?.id === user.uid ? 'speaker' : 'listener',
     });
 
@@ -332,17 +334,17 @@ export default function SpacesScreen() {
   };
 
   return (
-    <div className="min-h-screen pb-32 pt-2 max-w-6xl mx-auto px-3 sm:px-6">
+    <div className="min-h-[100dvh] pb-32 pt-2 max-w-6xl mx-auto px-3 sm:px-6">
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
         <div>
-          <span className="text-xs font-semibold text-rose-500 uppercase tracking-wider block mb-1">
+          <span className="text-xs font-semibold text-[var(--arv-error)] uppercase tracking-wider block mb-1">
             Live Voice Lounges
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2 font-display">
             Arvdoul Audio Spaces <Headphones className="w-6 h-6 text-arvdoul-purple" />
           </h1>
-          <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-1">
+          <p className="text-arv-ink-secondary dark:text-arv-ink-secondary text-xs sm:text-sm mt-1">
             Drop into live conversations, speak on stage with real WebRTC audio, and tip creators in real time.
           </p>
         </div>
@@ -350,7 +352,7 @@ export default function SpacesScreen() {
         <button
           type="button"
           onClick={() => setIsCreateModalOpen(true)}
-          className="min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-xl bg-arvdoul-gradient text-white font-semibold text-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia font-semibold text-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
         >
           <Plus className="w-4 h-4" /> Start a Live Space
         </button>
@@ -366,10 +368,10 @@ export default function SpacesScreen() {
             className={cn(
               'min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               selectedCategory === cat
-                ? 'bg-arvdoul-purple text-white'
+                ? 'bg-arvdoul-purple text-onmedia'
                 : isDark
-                ? 'bg-[#080F2E] text-slate-400 border border-white/10 hover:text-white'
-                : 'bg-white text-slate-700 border border-slate-200 hover:text-slate-900'
+                ? 'bg-arv-surface-raised text-arv-ink-muted border border-white/10 hover:text-onmedia'
+                : 'bg-white text-arv-ink border border-arv-line hover:text-arv-ink'
             )}
           >
             {cat}
@@ -384,7 +386,7 @@ export default function SpacesScreen() {
             <div
               className={cn(
                 'relative overflow-hidden rounded-2xl border p-6 sm:p-8',
-                isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+                isDark ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
               )}
             >
               {/* Floating Emojis */}
@@ -405,10 +407,10 @@ export default function SpacesScreen() {
               )}
 
               {/* Room Top Bar */}
-              <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-200 dark:border-white/10">
+              <div className="flex items-start justify-between gap-4 pb-5 border-b border-arv-line dark:border-white/10">
                 <div>
-                  <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-                    <span className="text-rose-500 font-semibold flex items-center gap-1">
+                  <div className="flex items-center gap-2 text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-1.5">
+                    <span className="text-[var(--arv-error)] font-semibold flex items-center gap-1">
                       <Radio className="w-3.5 h-3.5" /> LIVE
                     </span>
                     <span aria-hidden="true">·</span>
@@ -418,14 +420,14 @@ export default function SpacesScreen() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-700 dark:text-amber-300 text-xs font-semibold tabular-nums">
+                  <div className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] rounded-xl text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-xs font-semibold tabular-nums">
                     <Coins className="w-4 h-4" /> {unknownNumber(activeSpace.tipsTotalCoins) ?? '—'} Tips
                   </div>
                   {activeSpace.host?.id === user?.uid && (
                     <button
                       type="button"
                       onClick={handleEndSpace}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-500/25 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] text-xs font-semibold hover:bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       End Space
                     </button>
@@ -435,7 +437,7 @@ export default function SpacesScreen() {
 
               {/* STAGE: Host & Speakers Grid */}
               <div className="py-6">
-                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block mb-4">
+                <span className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary block mb-4">
                   Speakers on Stage
                 </span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -445,15 +447,15 @@ export default function SpacesScreen() {
                       <div
                         className={cn(
                           'w-16 h-16 rounded-full p-0.5 overflow-hidden transition-all',
-                          activeSpeakers[activeSpace.host?.id] ? 'ring-4 ring-emerald-500' : 'ring-2 ring-arvdoul-purple'
+                          activeSpeakers[activeSpace.host?.id] ? 'ring-4 ring-[var(--arv-success)]' : 'ring-2 ring-arvdoul-purple'
                         )}
                       >
                         <LazyImage src={activeSpace.host.avatar} alt="" className="w-full h-full object-cover" />
                       </div>
-                      <Crown className="w-5 h-5 text-amber-400 absolute -top-2 -right-1" />
+                      <Crown className="w-5 h-5 text-[var(--arv-warning)] absolute -top-2 -right-1" />
                     </div>
                     <span className="text-xs font-semibold truncate max-w-full flex items-center gap-1">
-                      {activeSpace.host.name}
+                      {resolveActorName([activeSpace.host.name, activeSpace.host.username], activeSpace.host.id)}
                       {activeSpace.host.isVerified === true && (
                         <CheckCircle className="w-3.5 h-3.5 text-arvdoul-blue" role="img" aria-label="Verified" />
                       )}
@@ -462,7 +464,7 @@ export default function SpacesScreen() {
                     <button
                       type="button"
                       onClick={() => setTipModalSpeaker(activeSpace.host)}
-                      className="mt-2 min-h-[36px] px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="mt-2 min-h-[36px] px-3 py-1 bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       <Coins className="w-3 h-3" /> Tip Coins
                     </button>
@@ -474,30 +476,30 @@ export default function SpacesScreen() {
                       key={sp.id}
                       className={cn(
                         'flex flex-col items-center text-center p-4 rounded-xl border relative',
-                        isDark ? 'bg-[#03071B] border-white/10' : 'bg-slate-50 border-slate-200'
+                        isDark ? 'bg-arv-canvas border-white/10' : 'bg-arv-canvas-elevated border-arv-line'
                       )}
                     >
                       <div className="relative mb-2">
                         <div
                           className={cn(
                             'w-16 h-16 rounded-full p-0.5 overflow-hidden',
-                            (sp.isSpeaking || activeSpeakers[sp.id]) ? 'ring-4 ring-emerald-500' : 'ring-2 ring-slate-600'
+                            (sp.isSpeaking || activeSpeakers[sp.id]) ? 'ring-4 ring-[var(--arv-success)]' : 'ring-2 ring-[var(--arv-focus-ring)]'
                           )}
                         >
                           <LazyImage src={sp.avatar} alt="" className="w-full h-full object-cover" />
                         </div>
                         {sp.isMuted ? (
-                          <MicOff className="w-4 h-4 text-rose-400 bg-slate-900 rounded-full p-0.5 absolute -bottom-1 -right-1" />
+                          <MicOff className="w-4 h-4 text-[var(--arv-error)] bg-[var(--arv-bg-dark)] rounded-full p-0.5 absolute -bottom-1 -right-1" />
                         ) : (
-                          <Mic className="w-4 h-4 text-emerald-400 bg-slate-900 rounded-full p-0.5 absolute -bottom-1 -right-1" />
+                          <Mic className="w-4 h-4 text-[var(--arv-success)] bg-[var(--arv-bg-dark)] rounded-full p-0.5 absolute -bottom-1 -right-1" />
                         )}
                       </div>
                       <span className="text-xs font-semibold truncate max-w-full">{sp.name}</span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">Speaker</span>
+                      <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary font-medium mt-0.5">Speaker</span>
                       <button
                         type="button"
                         onClick={() => setTipModalSpeaker(sp)}
-                        className="mt-2 min-h-[36px] px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="mt-2 min-h-[36px] px-3 py-1 bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <Coins className="w-3 h-3" /> Tip Coins
                       </button>
@@ -507,26 +509,26 @@ export default function SpacesScreen() {
               </div>
 
               {/* AUDIENCE LISTENERS */}
-              <div className="pt-4 border-t border-slate-200 dark:border-white/10">
+              <div className="pt-4 border-t border-arv-line dark:border-white/10">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 tabular-nums">
+                  <span className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary flex items-center gap-1.5 tabular-nums">
                     <Users className="w-4 h-4 text-arvdoul-purple" /> Listeners in Room ({activeSpace.audienceCount})
                   </span>
                 </div>
                 <div className="flex items-center gap-3 overflow-x-auto pb-2 scrollbar-none">
                   {activeSpace.listeners.map((l) => (
                     <div key={l.id} className="flex flex-col items-center shrink-0">
-                      <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-300 dark:border-white/15">
+                      <div className="w-10 h-10 rounded-full overflow-hidden border border-arv-line dark:border-white/15">
                         <LazyImage src={l.avatar} alt="" className="w-full h-full object-cover" />
                       </div>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[60px] truncate">{l.name}</span>
+                      <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary mt-1 max-w-[60px] truncate">{l.name}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
               {/* BOTTOM CONTROLS & REACTIONS */}
-              <div className="mt-6 pt-5 border-t border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-4">
+              <div className="mt-6 pt-5 border-t border-arv-line dark:border-white/10 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -535,13 +537,13 @@ export default function SpacesScreen() {
                     className={cn(
                       'min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isMicLive
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-[var(--arv-success)] text-onmedia'
                         : isDark
-                        ? 'bg-white/10 text-slate-200 hover:bg-white/15'
-                        : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                        ? 'bg-white/10 text-arv-ink-muted hover:bg-white/15'
+                        : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                     )}
                   >
-                    {isMicLive ? <><Mic className="w-4 h-4" /> Live Mic</> : <><MicOff className="w-4 h-4 text-rose-500" /> Join Mic</>}
+                    {isMicLive ? <><Mic className="w-4 h-4" /> Live Mic</> : <><MicOff className="w-4 h-4 text-[var(--arv-error)]" /> Join Mic</>}
                   </button>
 
                   <button
@@ -550,10 +552,10 @@ export default function SpacesScreen() {
                     className={cn(
                       'min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isHandRaised
-                        ? 'bg-amber-500 text-black'
+                        ? 'bg-[var(--arv-warning)] text-onaccent'
                         : isDark
-                        ? 'bg-white/10 text-slate-200 hover:bg-white/15'
-                        : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                        ? 'bg-white/10 text-arv-ink-muted hover:bg-white/15'
+                        : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                     )}
                   >
                     <Hand className="w-4 h-4" /> {isHandRaised ? 'Hand Raised' : 'Raise Hand'}
@@ -563,7 +565,7 @@ export default function SpacesScreen() {
                 <div
                   className={cn(
                     'flex items-center gap-1 p-1 rounded-xl border',
-                    isDark ? 'bg-[#03071B] border-white/10' : 'bg-slate-50 border-slate-200'
+                    isDark ? 'bg-arv-canvas border-white/10' : 'bg-arv-canvas-elevated border-arv-line'
                   )}
                 >
                   {EMOJI_REACTIONS.map((emoji) => (
@@ -582,7 +584,7 @@ export default function SpacesScreen() {
               <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
             </div>
           ) : (
-            <div className="p-12 text-center text-slate-500 border border-dashed border-slate-300 dark:border-white/15 rounded-2xl">
+            <div className="p-12 text-center text-arv-ink-secondary border border-dashed border-arv-line dark:border-white/15 rounded-2xl">
               <Headphones className="w-12 h-12 text-arvdoul-purple/40 mx-auto mb-3" />
               <p className="text-sm font-semibold">Select a live space from the directory to tune in.</p>
             </div>
@@ -602,11 +604,11 @@ export default function SpacesScreen() {
                   key={i}
                   className={cn(
                     'p-4 rounded-xl border space-y-2 animate-pulse',
-                    isDark ? 'bg-[#080F2E] border-white/10' : 'bg-white border-slate-200'
+                    isDark ? 'bg-arv-surface-raised border-white/10' : 'bg-white border-arv-line'
                   )}
                 >
-                  <div className="w-40 h-4 rounded-lg bg-slate-200 dark:bg-white/10" />
-                  <div className="w-24 h-3 rounded-lg bg-slate-200 dark:bg-white/5" />
+                  <div className="w-40 h-4 rounded-lg bg-arv-surface-secondary dark:bg-white/10" />
+                  <div className="w-24 h-3 rounded-lg bg-arv-surface-secondary dark:bg-white/5" />
                 </div>
               ))}
             </div>
@@ -617,7 +619,7 @@ export default function SpacesScreen() {
               onRetry={() => loadSpaces()}
             />
           ) : spaces.length === 0 ? (
-            <div className={cn('p-6 rounded-xl border text-center text-xs text-slate-500', isDark ? 'border-white/10 bg-[#080F2E]' : 'border-slate-200 bg-white')}>
+            <div className={cn('p-6 rounded-xl border text-center text-xs text-arv-ink-secondary', isDark ? 'border-white/10 bg-arv-surface-raised' : 'border-arv-line bg-white')}>
               No active lounges in {selectedCategory}. Start one above!
             </div>
           ) : (
@@ -633,21 +635,21 @@ export default function SpacesScreen() {
                     isCurrent
                       ? 'bg-arvdoul-purple/15 border-arvdoul-purple'
                       : isDark
-                      ? 'bg-[#080F2E] border-white/10 hover:border-white/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300'
+                      ? 'bg-arv-surface-raised border-white/10 hover:border-white/20'
+                      : 'bg-white border-arv-line hover:border-arv-line'
                   )}
                 >
                   <div className="flex items-center justify-between mb-1.5 text-xs">
                     <span className="font-semibold text-arvdoul-purple">{sp.category}</span>
-                    <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1 tabular-nums">
+                    <span className="text-arv-ink-secondary dark:text-arv-ink-secondary flex items-center gap-1 tabular-nums">
                       <Users className="w-3 h-3" /> {sp.audienceCount}
                     </span>
                   </div>
                   <h4 className="text-sm font-bold line-clamp-2 mb-3">{sp.title}</h4>
                   <div className="flex items-center gap-2">
                     <LazyImage src={sp.host.avatar} alt="" className="w-6 h-6 rounded-full object-cover" />
-                    <span className="text-xs text-slate-500 dark:text-slate-300 font-medium truncate">
-                      {sp.host.name} · Host
+                    <span className="text-xs text-arv-ink-secondary dark:text-arv-ink font-medium truncate">
+                      {resolveActorName([sp.host.name, sp.host.username], sp.host.id)} · Host
                     </span>
                   </div>
                 </button>
@@ -665,29 +667,33 @@ export default function SpacesScreen() {
             animate={{ opacity: 1 }}
             exit={motionEnabled ? { opacity: 0 } : undefined}
             transition={motionEnabled ? undefined : { duration: 0 }}
-            className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-sm' : 'bg-black/80')}
+            className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', 'arv-media-overlay')}
           >
             <motion.div
               initial={motionEnabled ? { scale: 0.95 } : false}
               animate={{ scale: 1 }}
               exit={motionEnabled ? { scale: 0.95 } : undefined}
               transition={motionEnabled ? undefined : { duration: 0 }}
+              ref={tipDialog.dialogRef}
+              onKeyDown={tipDialog.handleKeyDown}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
+              aria-labelledby="space-tip-title"
               className={cn(
                 'w-full max-w-sm p-6 rounded-2xl border space-y-5',
-                isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+                isDark ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
               )}
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold flex items-center gap-2">
-                  <Coins className="w-5 h-5 text-amber-500" /> Tip {tipModalSpeaker.name}
+                <h3 id="space-tip-title" className="text-base font-bold flex items-center gap-2">
+                  <Coins className="w-5 h-5 text-[var(--arv-warning)]" /> Tip {tipModalSpeaker.name}
                 </h3>
                 <button
                   type="button"
                   aria-label="Close tip modal"
                   onClick={() => setTipModalSpeaker(null)}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-arv-ink-secondary hover:text-arv-ink dark:text-arv-ink-secondary dark:hover:text-onmedia hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -702,10 +708,10 @@ export default function SpacesScreen() {
                     className={cn(
                       'min-h-[44px] py-2.5 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       tipAmount === amt
-                        ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        ? 'border-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
                         : isDark
-                        ? 'border-white/10 bg-[#03071B] text-slate-300 hover:border-white/25'
-                        : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300'
+                        ? 'border-white/10 bg-arv-canvas text-arv-ink-muted hover:border-white/25'
+                        : 'border-arv-line bg-arv-canvas-elevated text-arv-ink hover:border-arv-line'
                     )}
                   >
                     {amt} coins
@@ -716,7 +722,7 @@ export default function SpacesScreen() {
               <button
                 type="button"
                 onClick={handleSendTip}
-                className="w-full min-h-[44px] py-3 rounded-xl font-semibold bg-amber-500 hover:bg-amber-400 text-black flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-full min-h-[44px] py-3 rounded-xl font-semibold bg-[var(--arv-warning)] hover:bg-[var(--arv-warning)] text-onaccent flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Send {tipAmount} Coins
               </button>
@@ -733,29 +739,33 @@ export default function SpacesScreen() {
             animate={{ opacity: 1 }}
             exit={motionEnabled ? { opacity: 0 } : undefined}
             transition={motionEnabled ? undefined : { duration: 0 }}
-            className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-sm' : 'bg-black/80')}
+            className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', 'arv-media-overlay')}
           >
             <motion.div
               initial={motionEnabled ? { scale: 0.95 } : false}
               animate={{ scale: 1 }}
               exit={motionEnabled ? { scale: 0.95 } : undefined}
               transition={motionEnabled ? undefined : { duration: 0 }}
+              ref={createDialog.dialogRef}
+              onKeyDown={createDialog.handleKeyDown}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
+              aria-labelledby="space-create-title"
               className={cn(
                 'w-full max-w-md p-6 rounded-2xl border space-y-4',
-                isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+                isDark ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
               )}
             >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
-                <h3 className="text-base font-bold flex items-center gap-2">
+              <div className="flex items-center justify-between pb-3 border-b border-arv-line dark:border-white/10">
+                <h3 id="space-create-title" className="text-base font-bold flex items-center gap-2">
                   <Radio className="w-5 h-5 text-arvdoul-purple" /> Start Live Voice Lounge
                 </h3>
                 <button
                   type="button"
                   aria-label="Close create space modal"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-arv-ink-secondary hover:text-arv-ink dark:text-arv-ink-secondary dark:hover:text-onmedia hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -763,7 +773,7 @@ export default function SpacesScreen() {
 
               <form onSubmit={handleCreateSpace} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                     Space Title / Topic
                   </label>
                   <input
@@ -775,13 +785,13 @@ export default function SpacesScreen() {
                     onChange={(e) => setNewSpaceTitle(e.target.value)}
                     className={cn(
                       'w-full min-h-[44px] p-3 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none',
-                      isDark ? 'bg-[#03071B] border-white/10 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                      isDark ? 'bg-arv-canvas border-white/10 text-onmedia' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink'
                     )}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                     Category
                   </label>
                   <select
@@ -790,7 +800,7 @@ export default function SpacesScreen() {
                     onChange={(e) => setNewSpaceCategory(e.target.value)}
                     className={cn(
                       'w-full min-h-[44px] p-3 rounded-xl text-xs border focus:ring-2 focus:ring-arvdoul-purple outline-none',
-                      isDark ? 'bg-[#03071B] border-white/10 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                      isDark ? 'bg-arv-canvas border-white/10 text-onmedia' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink'
                     )}
                   >
                     {CATEGORIES.filter((c) => c !== 'All').map((cat) => (
@@ -801,7 +811,7 @@ export default function SpacesScreen() {
 
                 <button
                   type="submit"
-                  className="w-full min-h-[44px] py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="w-full min-h-[44px] py-3 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia hover:opacity-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Go Live with Voice Space
                 </button>

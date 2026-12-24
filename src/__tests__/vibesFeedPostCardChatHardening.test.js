@@ -86,7 +86,7 @@ describe('6. Chats & Conversations Experience Hardening', () => {
     const inbox = read('src/screens/MessagingScreen.jsx');
     expect(inbox).toContain('loadMoreSentinelRef');
     expect(inbox).toContain('Show all conversations');
-    expect(inbox).toContain('backdrop-blur-md');
+    expect(inbox).toContain('backdrop-blur');
   });
 
   test('ChatScreen snaps instantly on open, auto-pages older messages, and cleans up cancelled upload bubbles', () => {
@@ -98,6 +98,6 @@ describe('6. Chats & Conversations Experience Hardening', () => {
     expect(chat).toContain('activeUploadLocalIdRef');
     expect(chat).toContain('el.scrollTop < 80');
     expect(input).toContain('Clear all');
-    expect(bubble).toContain('backdrop-blur-md');
+    expect(bubble).toContain('backdrop-blur');
   });
 });

@@ -656,13 +656,6 @@ export function validateProfileUpdate(rawUpdates = {}) {
         break;
       }
 
-      case 'crestAura': {
-        if (typeof val === 'string' && ['gold', 'purple', 'royal', 'cyan', 'emerald'].includes(val)) {
-          sanitized.crestAura = val;
-        }
-        break;
-      }
-
       case 'showLevel':
       case 'showReputation':
       case 'showStreak': {

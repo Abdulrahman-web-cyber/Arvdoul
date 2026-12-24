@@ -1,5 +1,6 @@
 // src/screens/Admin/AdminAuditLogsScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -8,6 +9,7 @@ import { Search, Download, ShieldCheck, Clock, User, ChevronDown, ChevronRight, 
 import { useAuth } from '../../context/AuthContext';
 import { fetchAdminStatus } from '../../services/callableService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
+import ErrorState from '../../design-system/ErrorState.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 
 const formatTimestamp = (value) => {
@@ -26,6 +28,7 @@ const AdminAuditLogsScreen = () => {
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [logs, setLogs] = useState([]);
+  const [loadError, setLoadError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAction, setSelectedAction] = useState('all');
   const [expandedLogId, setExpandedLogId] = useState(null);
@@ -33,6 +36,7 @@ const AdminAuditLogsScreen = () => {
   const fetchLogs = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       if (!user?.uid || !(await fetchAdminStatus())) {
         setDenied(true);
         setLoading(false);
@@ -41,9 +45,11 @@ const AdminAuditLogsScreen = () => {
       const { getAdminService } = await import('../../services/adminService.js');
       const rows = await getAdminService().listAuditLogs(100);
       setLogs(rows);
-    } catch {
+    } catch (err) {
+      __log.warn('Failed to load audit trail:', err);
       toast.error('Could not load the audit trail.');
       setLogs([]);
+      setLoadError('The audit trail could not be read. No entries were deleted.');
     } finally {
       setLoading(false);
     }
@@ -85,7 +91,7 @@ const AdminAuditLogsScreen = () => {
   }
 
   return (
-    <div id="admin-audit-logs-screen" className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div id="admin-audit-logs-screen" className="min-h-[100dvh] bg-arv-surface-inset text-arv-ink dark:text-arv-ink">
       <AdminNavHeader
         title="Security Audit Logs"
         subtitle="Immutable record of administrative interventions, financial mutations, and security events"
@@ -95,16 +101,16 @@ const AdminAuditLogsScreen = () => {
               id="refresh-logs-btn"
               type="button"
               onClick={fetchLogs}
-              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
+              className="p-2 rounded-lg bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-[var(--arv-bg-dark-glass)] transition cursor-pointer"
               aria-label="Refresh Logs"
             >
-              <RefreshCw className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+              <RefreshCw className="w-4 h-4 text-arv-ink-secondary dark:text-arv-ink" />
             </button>
             <button
               id="export-audit-btn"
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 rounded-lg transition whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-[var(--arv-bg-dark)] dark:bg-white text-onmedia dark:text-arv-ink-muted hover:opacity-90 rounded-lg transition whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export Trail</span>
@@ -116,18 +122,18 @@ const AdminAuditLogsScreen = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-arv-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               aria-label="Search audit logs"
               type="text"
               placeholder="Search action, actor, or ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+              className="w-full pl-10 pr-4 py-2 text-sm bg-arv-surface-raised border border-arv-line dark:border-arv-line rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 bg-arv-surface-inset border border-arv-line dark:border-arv-line rounded-lg overflow-x-auto">
             {['all', 'withdrawal', 'community', 'verification', 'report', 'user'].map((cat) => (
               <button
                 key={cat}
@@ -135,8 +141,8 @@ const AdminAuditLogsScreen = () => {
                 onClick={() => setSelectedAction(cat)}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize whitespace-nowrap shrink-0 transition cursor-pointer ${
                   selectedAction === cat
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-arv-surface-raised text-arv-ink dark:text-onmedia shadow-xs'
+                    : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia'
                 }`}
               >
                 {cat}
@@ -145,14 +151,22 @@ const AdminAuditLogsScreen = () => {
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        {!loading && loadError && (
+          <ErrorState
+            title="Could not load the audit trail"
+            message={loadError}
+            onRetry={fetchLogs}
+          />
+        )}
+
+        <div className="bg-arv-surface-raised rounded-xl border border-arv-line dark:border-arv-line overflow-hidden">
+          <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-[var(--arv-border-subtle)]">
             {loading && (
-              <div className="p-10 text-center text-sm text-slate-500">Loading audit logs…</div>
+              <div className="p-10 text-center text-sm text-arv-ink-secondary">Loading audit logs…</div>
             )}
-            {!loading && filteredLogs.length === 0 && (
-              <div className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">
-                <ShieldCheck className="w-8 h-8 mx-auto text-slate-400 mb-2" />
+            {!loading && !loadError && filteredLogs.length === 0 && (
+              <div className="p-12 text-center text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
+                <ShieldCheck className="w-8 h-8 mx-auto text-arv-ink-muted mb-2" />
                 {logs.length === 0
                   ? 'No administrative actions have been recorded yet.'
                   : 'No log entries match this filter.'}
@@ -161,7 +175,7 @@ const AdminAuditLogsScreen = () => {
             {filteredLogs.map((log) => {
               const isExpanded = expandedLogId === log.id;
               return (
-                <div key={log.id} className="p-4 sm:p-5 hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
+                <div key={log.id} className="p-4 sm:p-5 hover:bg-[color-mix(in_srgb,var(--arv-surface-hover)_60%,transparent)] dark:hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_40%,transparent)] transition">
                   <button
                     type="button"
                     onClick={() => setExpandedLogId(isExpanded ? null : log.id)}
@@ -169,35 +183,35 @@ const AdminAuditLogsScreen = () => {
                     className="w-full text-left flex items-center justify-between gap-4 cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-slate-400 shrink-0" aria-hidden="true">
+                      <span className="text-arv-ink-muted shrink-0" aria-hidden="true">
                         {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-slate-900 dark:text-white font-mono">
+                          <span className="font-semibold text-sm text-arv-ink dark:text-onmedia font-mono">
                             {log.action || 'unknown_action'}
                           </span>
                           {log.targetType && (
                             <>
-                              <span aria-hidden="true" className="text-slate-400">·</span>
-                              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                              <span aria-hidden="true" className="text-arv-ink-muted">·</span>
+                              <span className="text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary uppercase tracking-wide">
                                 {log.targetType}
                               </span>
                             </>
                           )}
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5 flex-wrap tabular-nums">
-                          <User className="w-3 h-3 text-slate-400 shrink-0" />
+                        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1 flex items-center gap-1.5 flex-wrap tabular-nums">
+                          <User className="w-3 h-3 text-arv-ink-muted shrink-0" />
                           <span>{log.actorId || log.actorUid || 'unknown actor'}</span>
                           <span aria-hidden="true">·</span>
-                          <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                          <Clock className="w-3 h-3 text-arv-ink-muted shrink-0" />
                           <span>{formatTimestamp(log.createdAt)}</span>
                         </p>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
-                      <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                      <span className="text-xs font-mono text-arv-ink-secondary dark:text-arv-ink tabular-nums">
                         {log.targetId || log.id}
                       </span>
                     </div>
@@ -207,13 +221,13 @@ const AdminAuditLogsScreen = () => {
                     <motion.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
-                      className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800"
+                      className="mt-4 pt-3 border-t border-arv-line dark:border-arv-line"
                     >
-                      <div className="text-xs font-semibold text-slate-500 mb-1.5 flex items-center gap-1">
+                      <div className="text-xs font-semibold text-arv-ink-secondary mb-1.5 flex items-center gap-1">
                         <Code className="w-3.5 h-3.5" />
                         <span>Forensic Payload Data</span>
                       </div>
-                      <pre className="p-3 bg-slate-950 text-slate-100 rounded-lg text-xs font-mono overflow-x-auto">
+                      <pre className="p-3 bg-[var(--arv-bg-dark)] text-arv-ink-muted rounded-lg text-xs font-mono overflow-x-auto">
                         {JSON.stringify(log.details || {}, null, 2)}
                       </pre>
                     </motion.div>

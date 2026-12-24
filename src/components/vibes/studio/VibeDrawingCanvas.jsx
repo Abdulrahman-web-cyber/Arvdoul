@@ -118,7 +118,7 @@ export function VibeDrawingToolbar({
   onDone,
 }) {
   return (
-    <div className="p-3.5 rounded-2xl bg-[#03071B]/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3">
+    <div className="p-3.5 rounded-2xl bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] backdrop-blur border border-white/20 text-onmedia shadow-2xl space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5">
           <button
@@ -128,7 +128,7 @@ export function VibeDrawingToolbar({
             aria-pressed={brushMode === 'draw'}
             className={cn(
               'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              brushMode === 'draw' ? 'text-white' : 'bg-white/10 text-white/75 hover:bg-white/15'
+              brushMode === 'draw' ? 'text-onmedia' : 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:bg-white/15'
             )}
             style={brushMode === 'draw' ? { background: BRAND_GRADIENT } : undefined}
           >
@@ -143,7 +143,7 @@ export function VibeDrawingToolbar({
             aria-pressed={brushMode === 'eraser'}
             className={cn(
               'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              brushMode === 'eraser' ? 'text-white' : 'bg-white/10 text-white/75 hover:bg-white/15'
+              brushMode === 'eraser' ? 'text-onmedia' : 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:bg-white/15'
             )}
             style={brushMode === 'eraser' ? { background: BRAND_GRADIENT } : undefined}
           >
@@ -176,7 +176,7 @@ export function VibeDrawingToolbar({
             onClick={onClear}
             disabled={!hasPaths}
             aria-label="Clear drawing"
-            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-rose-600/80 disabled:opacity-35 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-[color-mix(in_srgb,var(--arv-error)_80%,transparent)] disabled:opacity-35 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Trash2 className="w-4 h-4" />
           </button>
@@ -184,7 +184,7 @@ export function VibeDrawingToolbar({
             type="button"
             onClick={onDone}
             aria-label="Finish drawing"
-            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white text-onaccent text-xs font-bold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Done</span>
@@ -194,7 +194,7 @@ export function VibeDrawingToolbar({
 
       {/* Size selector */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-white/70">Size</span>
+        <span className="text-[11px] font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">Size</span>
         <div className="flex items-center gap-1.5">
           {BRUSH_SIZES.map((b) => (
             <button
@@ -205,8 +205,8 @@ export function VibeDrawingToolbar({
               className={cn(
                 'min-h-[44px] px-3 py-1 rounded-xl text-[11px] font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 brushSize === b.size
-                  ? 'border-white bg-white/20 text-white'
-                  : 'border-white/15 bg-white/5 text-white/70 hover:bg-white/10'
+                  ? 'border-white bg-white/20 text-onmedia'
+                  : 'border-white/15 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)] hover:bg-white/10'
               )}
             >
               {b.label}

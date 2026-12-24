@@ -57,21 +57,21 @@ export default function CreatorProgramsSection() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center font-bold text-xs tabular-nums">
             06
           </span>
           <div>
-            <h3 id="heading-programs" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 id="heading-programs" className="text-sm font-semibold text-arv-ink dark:text-arv-ink">
               Creator Monetization &amp; Eligibility
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
               Server-verified revenue eligibility separated across Arvdoul&apos;s three financial ledgers
             </p>
           </div>
         </div>
         <span
           className={`text-xs font-semibold ${
-            isCreator ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+            isCreator ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]' : 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
           }`}
         >
           {isCreator ? 'Creator Eligible' : 'Creator Onboarding Required for Ad Share'}
@@ -88,11 +88,11 @@ export default function CreatorProgramsSection() {
           return (
             <label
               key={item.key}
-              className={`flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] ${
+              className={`flex items-center justify-between gap-3 p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_75%,transparent)] dark:bg-arv-surface-raised ${
                 disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
               }`}
             >
-              <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              <span className="text-xs font-medium text-arv-ink dark:text-arv-ink">
                 {item.label}
               </span>
               <input
@@ -100,7 +100,7 @@ export default function CreatorProgramsSection() {
                 disabled={disabled}
                 checked={disabled ? false : checked}
                 onChange={() => toggleProgram(item.key)}
-                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
+                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] rounded"
               />
             </label>
           );
@@ -111,25 +111,25 @@ export default function CreatorProgramsSection() {
         <button
           type="button"
           onClick={() => navigate('/wallet')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors"
+          className="p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-white dark:bg-arv-surface-raised text-left hover:border-arvdoul-indigo/40 dark:hover:border-[color-mix(in_srgb,var(--arv-brand-electric)_40%,transparent)] transition-colors"
         >
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
+          <div className="flex items-center justify-between text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">
             <span>Virtual Coins Wallet</span>
-            <Coins className="w-3.5 h-3.5 text-amber-500" />
+            <Coins className="w-3.5 h-3.5 text-[var(--arv-warning)]" />
           </div>
-          <p className="font-semibold text-slate-900 dark:text-slate-100">Gifts, Tips &amp; Purchases</p>
+          <p className="font-semibold text-arv-ink dark:text-arv-ink">Gifts, Tips &amp; Purchases</p>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('/creator-payout')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors"
+          className="p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-white dark:bg-arv-surface-raised text-left hover:border-arvdoul-indigo/40 dark:hover:border-[color-mix(in_srgb,var(--arv-brand-electric)_40%,transparent)] transition-colors"
         >
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
+          <div className="flex items-center justify-between text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">
             <span>Creator Earnings Ledger</span>
-            <Banknote className="w-3.5 h-3.5 text-emerald-500" />
+            <Banknote className="w-3.5 h-3.5 text-[var(--arv-success)]" />
           </div>
-          <p className="font-semibold text-slate-900 dark:text-slate-100">
+          <p className="font-semibold text-arv-ink dark:text-arv-ink">
             {payoutReady ? 'Payouts Connected' : 'Manage Creator Payouts'}
           </p>
         </button>
@@ -137,13 +137,13 @@ export default function CreatorProgramsSection() {
         <button
           type="button"
           onClick={() => navigate('/ads/billing')}
-          className="p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-left hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors"
+          className="p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-white dark:bg-arv-surface-raised text-left hover:border-arvdoul-indigo/40 dark:hover:border-[color-mix(in_srgb,var(--arv-brand-electric)_40%,transparent)] transition-colors"
         >
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
+          <div className="flex items-center justify-between text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">
             <span>Advertiser Billing</span>
-            <CreditCard className="w-3.5 h-3.5 text-blue-500" />
+            <CreditCard className="w-3.5 h-3.5 text-[var(--arv-info)]" />
           </div>
-          <p className="font-semibold text-slate-900 dark:text-slate-100">Separate Ad Spend Ledger</p>
+          <p className="font-semibold text-arv-ink dark:text-arv-ink">Separate Ad Spend Ledger</p>
         </button>
       </div>
     </section>

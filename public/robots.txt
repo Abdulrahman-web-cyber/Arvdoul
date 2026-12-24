@@ -4,12 +4,13 @@ Allow: /
 
 User-agent: Googlebot
 Allow: /
+Allow: /intro
 Allow: /about
+Allow: /help
+Allow: /contact
 Allow: /privacy
 Allow: /terms
 Allow: /cookies
-Allow: /contact
-Allow: /help
 Disallow: /admin
 Disallow: /messages
 Disallow: /chat
@@ -19,7 +20,11 @@ Disallow: /wallet
 Disallow: /subscription
 Disallow: /creator-payout
 Disallow: /settings
-Disallow: /api/
+Disallow: /explore
+Disallow: /create
+Disallow: /profile
+Disallow: /notifications
+Disallow: /api
 
 User-agent: *
 Allow: /
@@ -32,6 +37,10 @@ Disallow: /wallet
 Disallow: /subscription
 Disallow: /creator-payout
 Disallow: /settings
-Disallow: /api/
+Disallow: /explore
+Disallow: /create
+Disallow: /profile
+Disallow: /notifications
+Disallow: /api
 
 Sitemap: https://arvdoul-8057b.web.app/sitemap.xml

@@ -3,7 +3,7 @@
  *
  * Brand-violet decimal ratchet (design-system consolidation).
  *
- * The brand violet `#8B1EF3` is `rgb(139, 30, 243)`. The hex ratchet
+ * The brand violet `#982CE8` is `rgb(152, 44, 232)`. The hex ratchet
  * (`brandHexRatchetGuard.test.js`) already pins the canonical hexes at zero, but
  * 73 occurrences of the brand violet were still written in DECIMAL form —
  * `rgba(139,30,243,0.4)` — scattered across shadows, glows and gradients. A
@@ -25,8 +25,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SRC = path.join(root, 'src');
 
-// `rgba(139, 30, 243` / `rgb(139,30,243` — the brand violet in decimal form.
-const BRAND_VIOLET_RGB = /rgba?\(\s*139\s*,\s*30\s*,\s*243/g;
+// `rgba(152, 44, 232` / `rgb(152,44,232` — the brand violet in decimal form.
+const BRAND_VIOLET_RGB = /rgba?\(\s*152\s*,\s*44\s*,\s*232/g;
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

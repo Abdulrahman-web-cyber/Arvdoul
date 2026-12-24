@@ -1,12 +1,13 @@
 // src/layouts/MainLayout.jsx
 
 import { useEffect, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useTheme } from "@context/ThemeContext";
 import TopAppBar from "@components/Shared/TopAppBar";
 import BottomNav from "@components/Shared/BottomNav";
 import DesktopNavRail from "@components/Shared/DesktopNavRail";
 import useScreenView from "../hooks/useScreenView.js";
+import useRouteHeadingTitle from "../hooks/useRouteHeadingTitle.js";
 import { LayoutChromeProvider, useLayoutChrome } from "../context/LayoutChromeContext.jsx";
 import { UnifiedSyncProgressBar } from "../components/Navigation/RouteProgressBar.jsx";
 import { cn } from "../lib/utils";
@@ -29,12 +30,59 @@ function MainLayoutShell({ children }) {
   const { theme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const isDark = theme === "dark";
   const mainContentRef = useRef(null);
+  const scrollPositionsRef = useRef(new Map());
   const { hasTopAppBar, bottomNavSuppressed } = useLayoutChrome();
 
   // Screen-view analytics + RUM route timing for every routed screen
   useScreenView();
+  const routeAnnouncement = useRouteHeadingTitle();
+
+  // The shell renders its own scroll container, so capture the offset for each
+  // history entry and restore it on back/forward. A new push starts at the top.
+  useEffect(() => {
+    const el = mainContentRef.current;
+    if (!el) return undefined;
+    const positions = scrollPositionsRef.current;
+    const key = location.key;
+    let latest = el.scrollTop;
+    const handleScroll = () => { latest = el.scrollTop; };
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      positions.set(key, latest);
+      el.removeEventListener("scroll", handleScroll);
+    };
+  }, [location.key]);
+
+  useEffect(() => {
+    if (location.hash) return undefined;
+    const target = navigationType === "POP" ? (scrollPositionsRef.current.get(location.key) ?? 0) : 0;
+    let cancelled = false;
+    let attempts = 0;
+    let timer = null;
+
+    const apply = () => {
+      if (cancelled) return;
+      const el = mainContentRef.current;
+      if (el) el.scrollTop = target;
+      if (typeof window !== "undefined") window.scrollTo(0, target);
+      // A restored screen can mount before its feed/list has height. Retry
+      // briefly as content arrives instead of silently snapping to the top.
+      if (target > 0 && el && Math.abs(el.scrollTop - target) > 1 && attempts < 12) {
+        attempts += 1;
+        timer = setTimeout(apply, 150);
+      }
+    };
+
+    const frame = requestAnimationFrame(() => requestAnimationFrame(apply));
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      if (timer) clearTimeout(timer);
+    };
+  }, [location.key, location.pathname, location.hash, navigationType]);
 
   // Deep links from a foreground notification click. notificationsService
   // dispatches `arvdoul:navigate` with the target URL; without this listener
@@ -122,10 +170,13 @@ function MainLayoutShell({ children }) {
       >
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[300] focus:rounded-xl focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-arvdoul-purple focus:shadow-lg dark:focus:bg-[#0b1020] dark:focus:text-white"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[300] focus:rounded-xl focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-arvdoul-purple focus:shadow-lg dark:focus:bg-arv-canvas-elevated dark:focus:text-onmedia"
         >
           Skip to content
         </a>
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {routeAnnouncement}
+        </p>
 
         <div className="flex flex-1 min-h-0 w-full overflow-hidden">
           {showDesktopRail && <DesktopNavRail />}

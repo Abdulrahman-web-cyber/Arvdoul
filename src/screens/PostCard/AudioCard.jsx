@@ -388,6 +388,8 @@ const AudioCard = React.memo(({
   const [isLoading, setIsLoading] = useState(false);
   const [muted, setMuted] = useState(false);
   const [displayTime, setDisplayTime] = useState(0); // for UI label (throttled)
+  const currentTimeRef = useRef(currentTime);
+  useEffect(() => { currentTimeRef.current = currentTime; }, [currentTime]);
   const [isDraggingSeek, setIsDraggingSeek] = useState(false);
 
   // Waveform data (cached by audio id). data only: when the audio has no
@@ -409,13 +411,14 @@ const AudioCard = React.memo(({
     return `${m}:${s}`;
   };
 
-  // Throttle display time (once per second)
+  // Throttle display time (once per second). Depending on `currentTime` reset
+  // the interval on every timeupdate, so the label could never reach one tick.
   useEffect(() => {
     const interval = setInterval(() => {
-      setDisplayTime(currentTime);
+      setDisplayTime(currentTimeRef.current);
     }, 1000);
     return () => clearInterval(interval);
-  }, [currentTime]);
+  }, []);
 
   // Smart preload. `isVisible` is the feed row's active-card signal (PostCard
   // passes it); the old `isNearViewport` prop was never supplied by any caller,
@@ -792,7 +795,7 @@ const AudioCard = React.memo(({
                   ))}
                 </div>
               ) : (
-                !audio?.coverUrl && <Music className="w-7 h-7 text-white" />
+                !audio?.coverUrl && <Music className="w-7 h-7 text-onmedia" />
               )}
             </div>
           </div>
@@ -861,11 +864,11 @@ const AudioCard = React.memo(({
             disabled={isLoading}
           >
             {isLoading ? (
-              <Loader2 className="w-5 h-5 text-white animate-spin" />
+              <Loader2 className="w-5 h-5 text-onmedia animate-spin" />
             ) : isActuallyPlaying ? (
-              <Pause className="w-5 h-5 text-white" />
+              <Pause className="w-5 h-5 text-onmedia" />
             ) : (
-              <Play className="w-5 h-5 text-white" />
+              <Play className="w-5 h-5 text-onmedia" />
             )}
           </button>
 

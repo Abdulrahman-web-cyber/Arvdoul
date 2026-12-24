@@ -24,18 +24,18 @@ export default function TimelineToolbar({
   const { isDark } = useTheme();
   const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const neutralBtn = isDark
-    ? 'text-gray-300 hover:text-white hover:bg-white/10'
-    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100';
+    ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10'
+    : 'text-arv-ink hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]';
   const disabledBtn = isDark
-    ? 'text-gray-600 cursor-not-allowed opacity-50'
-    : 'text-slate-400 cursor-not-allowed opacity-50';
+    ? 'text-arv-ink-secondary cursor-not-allowed opacity-50'
+    : 'text-arv-ink-muted cursor-not-allowed opacity-50';
 
   return (
     <div
       role="toolbar"
       aria-label="Timeline actions"
-      className={`flex items-center justify-between px-2.5 sm:px-3 py-1.5 rounded-2xl border backdrop-blur-md overflow-x-auto scrollbar-none gap-2 ${
-        isDark ? 'bg-[#080F2E]/85 border-white/10' : 'bg-white/95 border-slate-200'
+      className={`flex items-center justify-between px-2.5 sm:px-3 py-1.5 rounded-2xl border backdrop-blur overflow-x-auto scrollbar-none gap-2 ${
+        isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_85%,transparent)] border-white/10' : 'bg-white/95 border-arv-line'
       }`}
     >
       {/* Left Editing Tools */}
@@ -62,7 +62,7 @@ export default function TimelineToolbar({
           <Redo2 className="w-4 h-4" />
         </button>
 
-        <div className={`w-[1px] h-5 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-slate-200'}`} />
+        <div className={`w-[1px] h-5 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-arv-surface-secondary'}`} />
 
         {/* Delete Selection */}
         <button
@@ -73,7 +73,7 @@ export default function TimelineToolbar({
           title="Delete selected clip (Delete/Backspace)"
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${
             hasSelection
-              ? 'text-rose-500 hover:bg-rose-500/20'
+              ? 'text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)]'
               : disabledBtn
           }`}
         >
@@ -91,8 +91,8 @@ export default function TimelineToolbar({
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors active:scale-95 ${focusRing} ${
             hasSelection
               ? isDark
-                ? 'text-indigo-300 hover:text-white hover:bg-indigo-600/30'
-                : 'text-indigo-600 hover:text-indigo-800 hover:bg-indigo-100'
+                ? 'text-[var(--arv-info)] hover:text-onmedia hover:bg-[color-mix(in_srgb,var(--arv-info)_30%,transparent)]'
+                : 'text-[var(--arv-info)] hover:text-[var(--arv-info)] hover:bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)]'
               : disabledBtn
           }`}
         >
@@ -109,8 +109,8 @@ export default function TimelineToolbar({
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${
             hasSelection
               ? isDark
-                ? 'text-cyan-300 hover:bg-cyan-500/20'
-                : 'text-cyan-700 hover:bg-cyan-100'
+                ? 'text-[var(--arv-info)] hover:bg-[color-mix(in_srgb,var(--arv-info)_20%,transparent)]'
+                : 'text-[var(--arv-info)] hover:bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)]'
               : disabledBtn
           }`}
         >
@@ -129,7 +129,7 @@ export default function TimelineToolbar({
           title={isMagnetOn ? 'Snapping Enabled (M)' : 'Snapping Disabled'}
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors ${focusRing} ${
             isMagnetOn
-              ? 'text-purple-400 bg-arvdoul-purple/20 ring-1 ring-arvdoul-purple/30'
+              ? 'text-[var(--arv-brand-violet)] bg-arvdoul-purple/20 ring-1 ring-arvdoul-purple/30'
               : neutralBtn
           }`}
         >
@@ -157,7 +157,7 @@ export default function TimelineToolbar({
           value={zoomLevel}
           onChange={(e) => onZoomChange?.(parseFloat(e.target.value))}
           className={`w-16 sm:w-28 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${
-            isDark ? 'bg-white/20' : 'bg-slate-200'
+            isDark ? 'bg-white/20' : 'bg-arv-surface-secondary'
           }`}
         />
 
@@ -175,7 +175,7 @@ export default function TimelineToolbar({
         <span
           aria-label="Timeline zoom percentage"
           className={`hidden sm:inline-block min-w-[3.25rem] text-right text-[11px] font-mono tabular-nums font-semibold ${
-            isDark ? 'text-gray-400' : 'text-slate-600'
+            isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
           }`}
         >
           {Math.round(zoomLevel * 100)}%

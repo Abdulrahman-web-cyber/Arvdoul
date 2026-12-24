@@ -5,6 +5,7 @@
 // Sharded rate limiting, cursor recovery, and stale-task cleanup.
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { logger } = require('./logger');
 const admin = require('firebase-admin');
 
@@ -488,7 +489,7 @@ exports.feedInvalidationOnPostUpdate = functions.firestore
 // ----------------------------------------------------------------------
 // 7. GET PERSONALIZED FEED (Callable) – fixed cursors, affinity boost
 // ----------------------------------------------------------------------
-exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
+exports.getPersonalizedFeed = functions.https.onCall(callableOptions(), async (data, context) => {
   const startTime = Date.now();
   const userId = getUserIdFromContext(context);
   await checkFeedRateLimit(userId);
@@ -756,7 +757,7 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
 // and derived from real signals (engagement + recency + topic/author affinity
 // from the caller's own user_events, profile interests, and follows).
 // ----------------------------------------------------------------------
-exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => {
+exports.getPersonalizedFeedML = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   await checkFeedRateLimit(userId);
 
@@ -902,7 +903,7 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
 // 30 `in` queries). Beyond it the newest follows win.
 const FOLLOWING_FEED_MAX_FOLLOWS = 300;
 
-exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
+exports.getFollowingFeed = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   await checkFeedRateLimit(userId);
 
@@ -1001,7 +1002,7 @@ exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 9. FEED HEALTH CHECK
 // ----------------------------------------------------------------------
-exports.feedHealthCheck = functions.https.onCall(async (data, context) => {
+exports.feedHealthCheck = functions.https.onCall(callableOptions(), async (data, context) => {
   // Operational telemetry over server-only `fanout_tasks`: admin-only. It was
   // callable by anyone (signed in or not) and leaked queue health.
   await assertAdmin(context);

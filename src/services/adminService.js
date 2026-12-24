@@ -9,6 +9,7 @@
 // `fetchAdminStatus()` and the firestore.rules admin branch is the real boundary.
 
 import { logIgnored } from '../utils/logIgnored.js';
+import { resolveActorName } from './profileReadModel.js';
 
 class AdminService {
   async _firestore() {
@@ -89,7 +90,7 @@ class AdminService {
       const author = byId.get(row.authorId);
       return {
         ...row,
-        authorName: author?.displayName || author?.username || row.authorName || null,
+        authorName: resolveActorName([author?.displayName, author?.username, row.authorName], row.authorId),
       };
     });
   }

@@ -52,7 +52,7 @@ export function highlightText(text, query) {
   const parts = text.split(new RegExp(`(${escapeRegex(query)})`, 'gi'));
   return parts.map((part, i) => 
     part.toLowerCase() === query.toLowerCase() 
-      ? <mark key={i} className="rounded px-0.5 bg-purple-500/20 text-purple-700 dark:bg-purple-500/25 dark:text-purple-200 font-semibold">{part}</mark>
+      ? <mark key={i} className="rounded px-0.5 bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)] dark:bg-[color-mix(in_srgb,var(--arv-surface-selected)_25%,transparent)] dark:text-[var(--arv-brand-soft-violet)] font-semibold">{part}</mark>
       : part
   );
 }
@@ -125,24 +125,24 @@ export function getResultIcon(type) {
  */
 export function getResultColor(type) {
   const colors = {
-    user: 'from-blue-400 to-cyan-400',
-    users: 'from-blue-400 to-cyan-400',
-    people: 'from-blue-400 to-cyan-400',
-    post: 'from-purple-400 to-pink-400',
-    posts: 'from-purple-400 to-pink-400',
-    video: 'from-red-400 to-orange-400',
-    videos: 'from-red-400 to-orange-400',
-    image: 'from-green-400 to-emerald-400',
-    images: 'from-green-400 to-emerald-400',
-    community: 'from-yellow-400 to-amber-400',
-    communities: 'from-yellow-400 to-amber-400',
-    live: 'from-red-500 to-rose-500',
-    event: 'from-indigo-400 to-violet-400',
-    poll: 'from-teal-400 to-cyan-400',
-    question: 'from-orange-400 to-red-400',
-    hashtag: 'from-pink-400 to-rose-400',
-    audio: 'from-violet-400 to-purple-400',
-    place: 'from-emerald-400 to-green-400',
+    user: 'from-[var(--arv-info)] to-[var(--arv-info)]',
+    users: 'from-[var(--arv-info)] to-[var(--arv-info)]',
+    people: 'from-[var(--arv-info)] to-[var(--arv-info)]',
+    post: 'from-[var(--arv-brand-violet)] to-[var(--arv-brand-violet)]',
+    posts: 'from-[var(--arv-brand-violet)] to-[var(--arv-brand-violet)]',
+    video: 'from-[var(--arv-error)] to-[var(--arv-warning)]',
+    videos: 'from-[var(--arv-error)] to-[var(--arv-warning)]',
+    image: 'from-[var(--arv-success)] to-[var(--arv-success)]',
+    images: 'from-[var(--arv-success)] to-[var(--arv-success)]',
+    community: 'from-[var(--arv-warning)] to-[var(--arv-warning)]',
+    communities: 'from-[var(--arv-warning)] to-[var(--arv-warning)]',
+    live: 'from-[var(--arv-error)] to-[var(--arv-error)]',
+    event: 'from-[var(--arv-info)] to-[var(--arv-brand-violet)]',
+    poll: 'from-[var(--arv-success)] to-[var(--arv-info)]',
+    question: 'from-[var(--arv-warning)] to-[var(--arv-error)]',
+    hashtag: 'from-[var(--arv-brand-violet)] to-[var(--arv-error)]',
+    audio: 'from-[var(--arv-brand-violet)] to-[var(--arv-brand-violet)]',
+    place: 'from-[var(--arv-success)] to-[var(--arv-success)]',
   };
   return colors[type?.toLowerCase()] || 'from-arvdoul-purple to-arvdoul-blue';
 }

@@ -782,12 +782,8 @@ const MessageInput = React.memo(
         className={cn(
           'border-t px-3 sm:px-4 pt-2.5 space-y-2.5 transition-colors duration-200',
           keyboardOpen ? 'pb-2' : 'pb-[max(0.625rem,env(safe-area-inset-bottom))]',
-          (blurEnabled || hasCustomBackdrop) ? 'backdrop-blur-2xl' : '',
-          hasCustomBackdrop
-            ? (isDark ? 'border-white/[0.12] bg-[#03071B]/68' : 'border-slate-200/75 bg-[#F6F8FC]/78')
-            : isDark
-              ? (blurEnabled ? 'border-white/[0.08] bg-[#03071B]/95' : 'border-white/[0.08] bg-[#03071B]')
-              : (blurEnabled ? 'border-slate-200/80 bg-[#F6F8FC]/95' : 'border-slate-200/80 bg-[#F6F8FC]')
+          (blurEnabled || hasCustomBackdrop) ? 'backdrop-blur' : '',
+          'border-arv-line bg-arv-canvas'
         )}
       >
         {/* Inline Edit Banner */}
@@ -795,12 +791,12 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'flex items-center gap-2 rounded-2xl border px-3 py-2',
-              isDark ? 'bg-[#090F2D] border-arvdoul-purple/40' : 'bg-white border-arvdoul-purple/30 shadow-xs'
+              'bg-arv-surface-inset border-arvdoul-purple/40'
             )}
           >
-            <Edit3 className="w-4 h-4 text-purple-400 shrink-0" aria-hidden="true" />
+            <Edit3 className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
             <div className="flex-1 min-w-0">
-              <p className="text-[11px] font-bold text-purple-500 dark:text-purple-300">Editing message</p>
+              <p className="text-[11px] font-bold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">Editing message</p>
               <p className="text-[11px] truncate opacity-75">{editingMessage.content}</p>
             </div>
             <button
@@ -809,7 +805,7 @@ const MessageInput = React.memo(
               aria-label="Cancel editing"
               className={cn(
                 'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'hover:bg-white/10 text-slate-400' : 'hover:bg-slate-200 text-slate-600'
+                'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -822,18 +818,18 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border',
-              isDark ? 'bg-[#090F2D] border-white/10' : 'bg-white border-slate-200 shadow-xs'
+              'bg-arv-surface-raised border-arv-line'
             )}
           >
-            <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" aria-hidden="true" />
+            <Loader2 className="w-4 h-4 animate-spin text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
             <div className="flex-1 min-w-0 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-medium">
                 <span className="truncate">{uploadProgress.fileName || 'Uploading attachment…'}</span>
-                <span className="tabular-nums text-purple-400">
+                <span className="tabular-nums text-[var(--arv-brand-violet)]">
                   {Math.min(100, Math.max(0, Math.round((uploadProgress.percent || 0) * 100)))}%
                 </span>
               </div>
-              <div className={cn('h-1.5 rounded-full overflow-hidden', isDark ? 'bg-white/10' : 'bg-slate-200')}>
+              <div className={cn('h-1.5 rounded-full overflow-hidden', 'bg-arv-surface-inset')}>
                 <div
                   className="h-full transition-all duration-150"
                   style={{
@@ -849,7 +845,7 @@ const MessageInput = React.memo(
                 onClick={onCancelUpload}
                 className={cn(
                   'min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'text-red-300 hover:bg-red-500/20' : 'text-red-600 hover:bg-red-100'
+                  'text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] dark:text-[var(--arv-error)]'
                 )}
               >
                 Cancel
@@ -864,16 +860,16 @@ const MessageInput = React.memo(
             role="alert"
             className={cn(
               'flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border text-xs',
-              isDark ? 'bg-red-950/35 border-red-800/50 text-red-200' : 'bg-red-50 border-red-200 text-red-800'
+              'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]'
             )}
           >
-            <AlertCircle className="w-4 h-4 text-red-500 shrink-0" aria-hidden="true" />
+            <AlertCircle className="w-4 h-4 text-[var(--arv-error)] shrink-0" aria-hidden="true" />
             <p className="flex-1 min-w-0 leading-snug">{micError}</p>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleStartRecording}
-                className="min-h-[44px] px-3 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3 rounded-xl bg-[var(--arv-error)] text-onmedia text-xs font-semibold hover:bg-[var(--arv-error)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Retry
               </button>
@@ -893,7 +889,7 @@ const MessageInput = React.memo(
         {attachedFiles.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center justify-between px-1 text-[11px]">
-              <span className={cn('font-semibold tabular-nums', isDark ? 'text-slate-300' : 'text-slate-600')}>
+              <span className={cn('font-semibold tabular-nums', 'text-arv-ink-secondary')}>
                 {attachedFiles.length} attachment{attachedFiles.length === 1 ? '' : 's'} ready
               </span>
               <button
@@ -904,7 +900,7 @@ const MessageInput = React.memo(
                 }}
                 className={cn(
                   'px-2 py-1 rounded-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70'
+                  'text-arv-ink-muted hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 Clear all
@@ -916,7 +912,7 @@ const MessageInput = React.memo(
                   key={`${file.name}-${index}`}
                   className={cn(
                     'relative flex-shrink-0 rounded-2xl overflow-hidden border',
-                    isDark ? 'bg-[#090F2D] border-white/10' : 'bg-white border-slate-200'
+                    'bg-arv-surface-raised border-arv-line'
                   )}
                 >
                   {file.type?.startsWith('image/') && previewUrls[index] ? (
@@ -925,7 +921,7 @@ const MessageInput = React.memo(
                     <video src={previewUrls[index]} className="h-20 w-20 object-cover" />
                   ) : (
                     <div className="h-20 w-20 flex flex-col items-center justify-center p-2 text-center">
-                      <File className="w-6 h-6 text-purple-400 mb-1" aria-hidden="true" />
+                      <File className="w-6 h-6 text-[var(--arv-brand-violet)] mb-1" aria-hidden="true" />
                       <span className="text-[10px] truncate max-w-full opacity-75">{file.name}</span>
                     </div>
                   )}
@@ -933,7 +929,7 @@ const MessageInput = React.memo(
                     type="button"
                     aria-label={`Remove ${file.name}`}
                     onClick={() => removeAttachedFile(index)}
-                    className="absolute top-1 right-1 w-7 h-7 bg-black/75 text-white rounded-full flex items-center justify-center hover:bg-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="absolute top-1 right-1 w-7 h-7 bg-black/75 text-onmedia rounded-full flex items-center justify-center hover:bg-[var(--arv-error)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -949,10 +945,8 @@ const MessageInput = React.memo(
                   className={cn(
                     'min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-full text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     viewOnce
-                      ? 'text-white border-transparent shadow-sm'
-                      : isDark
-                        ? 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                      ? 'text-onmedia border-transparent shadow-sm'
+                      : 'bg-arv-surface-inset border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
                   )}
                   style={viewOnce ? { background: BRAND_GRADIENT } : undefined}
                 >
@@ -969,14 +963,14 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'flex flex-wrap items-center gap-3 px-3.5 py-2.5 rounded-2xl border',
-              isDark ? 'bg-red-950/30 border-red-800/40' : 'bg-red-50 border-red-200'
+              'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)]'
             )}
           >
-            <Mic className={cn('w-4 h-4 text-red-500 shrink-0', !isRecordingPaused && 'animate-pulse')} aria-hidden="true" />
+            <Mic className={cn('w-4 h-4 text-[var(--arv-error)] shrink-0', !isRecordingPaused && 'animate-pulse')} aria-hidden="true" />
             <span
               className={cn(
                 'text-xs font-semibold tabular-nums shrink-0',
-                isDark ? 'text-red-300' : 'text-red-700'
+                'text-[var(--arv-error)] dark:text-[var(--arv-error)]'
               )}
             >
               {isRecordingPaused ? 'Paused' : 'Recording'} · {formatClock(recordingDuration)} / {formatClock(MESSAGING_PART1_LIMITS.VOICE_MAX_SECONDS)}
@@ -985,7 +979,7 @@ const MessageInput = React.memo(
               {voiceLevels.map((lvl, idx) => (
                 <span
                   key={idx}
-                  className="flex-1 rounded-full bg-red-500/80 transition-all duration-100"
+                  className="flex-1 rounded-full bg-[color-mix(in_srgb,var(--arv-error)_80%,transparent)] transition-all duration-100"
                   style={{ height: `${Math.max(15, lvl)}%` }}
                 />
               ))}
@@ -997,7 +991,7 @@ const MessageInput = React.memo(
                 aria-label={isRecordingPaused ? 'Resume recording' : 'Pause recording'}
                 className={cn(
                   'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'bg-white/10 text-white hover:bg-white/15' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  'bg-arv-surface-raised text-arv-ink border border-arv-line hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 {isRecordingPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
@@ -1007,7 +1001,7 @@ const MessageInput = React.memo(
                 onClick={handleCancelRecording}
                 className={cn(
                   'min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-200'
+                  'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 Discard
@@ -1015,7 +1009,7 @@ const MessageInput = React.memo(
               <button
                 type="button"
                 onClick={handleStopRecording}
-                className="min-h-[44px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[var(--arv-error)] text-onmedia text-xs font-semibold hover:bg-[var(--arv-error)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Done
               </button>
@@ -1028,7 +1022,7 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'flex flex-col sm:flex-row sm:items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border',
-              isDark ? 'bg-[#090F2D] border-arvdoul-purple/35' : 'bg-white border-arvdoul-purple/30 shadow-xs'
+              'bg-arv-surface-inset border-arvdoul-purple/40'
             )}
           >
             <audio
@@ -1054,7 +1048,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={handleTogglePreviewPlayback}
                 aria-label={isPlayingPreview ? 'Pause recorded voice note' : 'Play recorded voice note'}
-                className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full text-white flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full text-onmedia flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {isPlayingPreview ? (
@@ -1088,8 +1082,8 @@ const MessageInput = React.memo(
                       className={cn(
                         'flex-1 rounded-full transition-colors duration-100',
                         isPlayed
-                          ? 'bg-purple-500 dark:bg-purple-400'
-                          : isDark ? 'bg-white/15' : 'bg-slate-300'
+                          ? 'bg-[var(--arv-brand-violet)] dark:bg-[var(--arv-surface-selected)]'
+                          : 'bg-arv-surface-inset'
                       )}
                       style={{ height: `${barHeight}%` }}
                     />
@@ -1106,7 +1100,7 @@ const MessageInput = React.memo(
                 onClick={clearRecordedVoice}
                 className={cn(
                   'min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'
+                  'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 Discard
@@ -1119,7 +1113,7 @@ const MessageInput = React.memo(
                 }}
                 className={cn(
                   'min-h-[44px] px-3 rounded-xl text-xs font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200'
+                  'bg-arv-surface-inset text-arv-ink border border-arv-line hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1129,7 +1123,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={handleSendRecordedVoice}
                 disabled={isSending || disabled}
-                className="min-h-[44px] px-3.5 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 rounded-xl text-onmedia text-xs font-semibold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {isSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -1161,7 +1155,7 @@ const MessageInput = React.memo(
               aria-label="Mention participant"
               className={cn(
                 'mb-1.5 flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border overflow-x-auto scrollbar-hide',
-                isDark ? 'bg-[#090F2D] border-white/10' : 'bg-white border-slate-200 shadow-sm'
+                'bg-arv-surface-raised border-arv-line shadow-sm'
               )}
             >
               {filtered.map((candidate) => {
@@ -1177,12 +1171,10 @@ const MessageInput = React.memo(
                     }}
                     className={cn(
                       'inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium shrink-0 transition-colors cursor-pointer',
-                      isDark
-                        ? 'bg-white/5 hover:bg-white/15 text-white border border-white/10'
-                        : 'bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200'
+                      'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink border border-arv-line'
                     )}
                   >
-                    <span className="font-semibold text-purple-500">@{cleanHandle}</span>
+                    <span className="font-semibold text-[var(--arv-brand-violet)]">@{cleanHandle}</span>
                     {candidate.displayName && (
                       <span className="opacity-70 truncate max-w-[110px]">{candidate.displayName}</span>
                     )}
@@ -1208,14 +1200,8 @@ const MessageInput = React.memo(
               className={cn(
                 'min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 showAttachments
-                  ? 'bg-arvdoul-purple/20 border-arvdoul-purple/40 text-purple-400'
-                  : hasCustomBackdrop
-                    ? (isDark
-                      ? 'bg-[#090F2D]/75 border-white/15 hover:bg-white/15 text-slate-200 hover:text-white disabled:opacity-40 backdrop-blur-md'
-                      : 'bg-white/85 border-slate-200/90 hover:bg-white text-slate-700 hover:text-slate-900 disabled:opacity-40 shadow-xs backdrop-blur-md')
-                    : isDark
-                      ? 'bg-[#090F2D] border-white/10 hover:bg-white/10 text-slate-300 hover:text-white disabled:opacity-40'
-                      : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-600 hover:text-slate-900 disabled:opacity-40 shadow-xs'
+                  ? 'bg-arvdoul-purple/20 border-arvdoul-purple/40 text-[var(--arv-brand-violet)]'
+                  : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:text-arv-ink disabled:opacity-40'
               )}
               aria-label="Attach media"
               title="Attach media"
@@ -1227,12 +1213,8 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'flex-1 flex items-end rounded-[24px] border transition-colors focus-within:ring-2 focus-within:ring-arvdoul-purple/60 min-w-0',
-              (blurEnabled || hasCustomBackdrop) && 'backdrop-blur-md',
-              hasCustomBackdrop
-                ? (isDark ? 'bg-[#090F2D]/78 border-white/15' : 'bg-white/88 border-slate-200/90 shadow-xs')
-                : isDark
-                  ? 'bg-[#090F2D]/90 border-white/10'
-                  : 'bg-white/95 border-slate-200/90 shadow-xs'
+              (blurEnabled || hasCustomBackdrop) && 'backdrop-blur',
+              'bg-arv-surface-inset border-arv-line shadow-xs'
             )}
           >
             <textarea
@@ -1272,9 +1254,7 @@ const MessageInput = React.memo(
               disabled={disabled || isVoiceMode}
               className={cn(
                 'flex-1 bg-transparent pl-4 pr-2 py-2.5 resize-none focus:outline-none text-base sm:text-sm max-h-[120px] disabled:opacity-50 disabled:cursor-not-allowed min-w-0',
-                isDark
-                  ? 'text-white placeholder-slate-500'
-                  : 'text-slate-900 placeholder-slate-400'
+                'text-arv-ink placeholder:text-arv-ink-muted'
               )}
               rows={1}
               style={{
@@ -1297,10 +1277,8 @@ const MessageInput = React.memo(
                 className={cn(
                   'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   showEmoji
-                    ? 'text-purple-400'
-                    : isDark
-                      ? 'hover:bg-white/10 text-slate-400 hover:text-white disabled:opacity-40'
-                      : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-40'
+                    ? 'text-[var(--arv-brand-violet)]'
+                    : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-muted hover:text-arv-ink disabled:opacity-40'
                 )}
                 aria-label="Emoji"
                 title="Emoji"
@@ -1321,10 +1299,8 @@ const MessageInput = React.memo(
                   className={cn(
                     'min-h-[44px] min-w-[44px] px-2 rounded-full transition-colors text-xs font-bold tracking-tight flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     showGIFPicker
-                      ? 'text-purple-400'
-                      : isDark
-                        ? 'hover:bg-white/10 text-slate-400 hover:text-white disabled:opacity-40'
-                        : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-40'
+                      ? 'text-[var(--arv-brand-violet)]'
+                      : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-muted hover:text-arv-ink disabled:opacity-40'
                   )}
                   aria-label="GIF Reactions"
                   title="GIF"
@@ -1361,10 +1337,8 @@ const MessageInput = React.memo(
                   className={cn(
                     'min-h-[44px] min-w-[44px] rounded-full transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     showAiBar
-                      ? 'text-purple-400'
-                      : isDark
-                        ? 'hover:bg-white/10 text-slate-400 hover:text-white disabled:opacity-40'
-                        : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-40'
+                      ? 'text-[var(--arv-brand-violet)]'
+                      : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-muted hover:text-arv-ink disabled:opacity-40'
                   )}
                   aria-label="AI message assist"
                   title="AI Assist"
@@ -1380,7 +1354,7 @@ const MessageInput = React.memo(
               type="button"
               onClick={handleSendMessage}
               disabled={disabled || isSending || (editingMessage && !text.trim())}
-              className="min-h-[44px] min-w-[44px] rounded-full transition-all text-white hover:brightness-105 active:scale-95 flex items-center justify-center shadow-md shrink-0 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] min-w-[44px] rounded-full transition-all text-onmedia hover:brightness-105 active:scale-95 flex items-center justify-center shadow-md shrink-0 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
               aria-label={editingMessage ? 'Save edited message' : 'Send message'}
               title={editingMessage ? 'Save edit' : 'Send message'}
@@ -1397,8 +1371,8 @@ const MessageInput = React.memo(
               onClick={isRecording ? handleStopRecording : handleStartRecording}
               disabled={disabled || Boolean(recordedVoice)}
               className={cn(
-                'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center transition-all text-white shadow-md shrink-0 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isRecording ? 'bg-red-600 hover:bg-red-500' : 'hover:brightness-105'
+                'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center transition-all text-onmedia shadow-md shrink-0 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isRecording ? 'bg-[var(--arv-error)] hover:bg-[var(--arv-error)]' : 'hover:brightness-105'
               )}
               style={!isRecording ? { background: BRAND_GRADIENT } : undefined}
               aria-label={isRecording ? 'Stop recording' : 'Record voice message'}
@@ -1418,8 +1392,8 @@ const MessageInput = React.memo(
               className={cn(
                 'text-[10px] font-semibold tabular-nums',
                 text.length >= MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH
-                  ? 'text-rose-500'
-                  : isDark ? 'text-slate-400' : 'text-slate-500'
+                  ? 'text-[var(--arv-error)]'
+                  : 'text-arv-ink-muted'
               )}
             >
               {text.length} / {MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH}
@@ -1464,16 +1438,14 @@ const MessageInput = React.memo(
                   }}
                   className={cn(
                     'min-h-[32px] px-2.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50',
-                    isDark
-                      ? 'border-white/10 bg-white/5 text-slate-200 hover:border-purple-400'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-500'
+                    'border-arv-line bg-arv-surface-inset text-arv-ink hover:border-[var(--arv-brand-violet)]'
                   )}
                 >
                   {aiAssistBusy ? 'Refining...' : preset.label}
                 </button>
               ))
             ) : aiAssistBusy ? (
-              <span className="text-xs text-slate-400 px-2 py-1">Suggesting replies...</span>
+              <span className="text-xs text-arv-ink-muted px-2 py-1">Suggesting replies...</span>
             ) : aiSuggestedReplies.length > 0 ? (
               aiSuggestedReplies.map((reply) => (
                 <button
@@ -1487,16 +1459,14 @@ const MessageInput = React.memo(
                   }}
                   className={cn(
                     'min-h-[32px] px-2.5 rounded-lg text-xs font-medium border transition-colors',
-                    isDark
-                      ? 'border-white/10 bg-white/5 text-slate-200 hover:border-purple-400'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-500'
+                    'border-arv-line bg-arv-surface-inset text-arv-ink hover:border-[var(--arv-brand-violet)]'
                   )}
                 >
                   {reply}
                 </button>
               ))
             ) : (
-              <span className="text-xs text-slate-400 px-2 py-1">Type a draft to polish or shorten with AI.</span>
+              <span className="text-xs text-arv-ink-muted px-2 py-1">Type a draft to polish or shorten with AI.</span>
             )}
           </div>
         )}
@@ -1506,7 +1476,7 @@ const MessageInput = React.memo(
           <div
             className={cn(
               'grid grid-cols-3 sm:grid-cols-6 gap-2 p-2.5 rounded-2xl border',
-              isDark ? 'bg-[#090F2D] border-white/10' : 'bg-white border-slate-200 shadow-sm'
+              'bg-arv-surface-raised border-arv-line shadow-sm'
             )}
           >
             <button
@@ -1514,10 +1484,10 @@ const MessageInput = React.memo(
               onClick={() => mediaInputRef.current?.click()}
               className={cn(
                 'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-slate-200' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
-              <ImageIcon className="w-5 h-5 text-blue-500" aria-hidden="true" />
+              <ImageIcon className="w-5 h-5 text-[var(--arv-info)]" aria-hidden="true" />
               <span>Photo</span>
             </button>
             <button
@@ -1525,10 +1495,10 @@ const MessageInput = React.memo(
               onClick={() => mediaInputRef.current?.click()}
               className={cn(
                 'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-slate-200' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
-              <Video className="w-5 h-5 text-red-500" aria-hidden="true" />
+              <Video className="w-5 h-5 text-[var(--arv-error)]" aria-hidden="true" />
               <span>Video</span>
             </button>
             <button
@@ -1536,10 +1506,10 @@ const MessageInput = React.memo(
               onClick={() => fileInputRef.current?.click()}
               className={cn(
                 'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-slate-200' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
-              <File className="w-5 h-5 text-amber-500" aria-hidden="true" />
+              <File className="w-5 h-5 text-[var(--arv-warning)]" aria-hidden="true" />
               <span>File</span>
             </button>
             <button
@@ -1571,10 +1541,10 @@ const MessageInput = React.memo(
               }}
               className={cn(
                 'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-slate-200' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
-              <MapPin className="w-5 h-5 text-emerald-500" aria-hidden="true" />
+              <MapPin className="w-5 h-5 text-[var(--arv-success)]" aria-hidden="true" />
               <span>Location</span>
             </button>
             <button
@@ -1601,10 +1571,10 @@ const MessageInput = React.memo(
               }}
               className={cn(
                 'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-slate-200' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
-              <User className="w-5 h-5 text-purple-400" aria-hidden="true" />
+              <User className="w-5 h-5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <span>Contact</span>
             </button>
             <button
@@ -1615,10 +1585,10 @@ const MessageInput = React.memo(
               }}
               className={cn(
                 'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-slate-200' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
-              <span className="h-5 flex items-center justify-center font-bold text-xs text-purple-400">
+              <span className="h-5 flex items-center justify-center font-bold text-xs text-[var(--arv-brand-violet)]">
                 GIF
               </span>
               <span>GIF</span>
@@ -1632,7 +1602,7 @@ const MessageInput = React.memo(
                 }}
                 className={cn(
                   'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-amber-300' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-amber-600'
+                  'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
                 )}
               >
                 <Gift className="w-5 h-5" aria-hidden="true" />
@@ -1647,7 +1617,7 @@ const MessageInput = React.memo(
               }}
               className={cn(
                 'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-indigo-300' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-indigo-600'
+                'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-[var(--arv-info)] dark:text-[var(--arv-info)]'
               )}
             >
               <BarChart3 className="w-5 h-5" aria-hidden="true" />
@@ -1665,7 +1635,7 @@ const MessageInput = React.memo(
                 }}
                 className={cn(
                   'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-sky-300' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-sky-600'
+                  'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-[var(--arv-info)] dark:text-[var(--arv-info)]'
                 )}
               >
                 <Clock className="w-5 h-5" aria-hidden="true" />
@@ -1677,8 +1647,8 @@ const MessageInput = React.memo(
 
         {/* Poll Creator Modal */}
         {showPollModal && (
-          <div className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-xs' : 'bg-black/80')}>
-            <div className={cn('w-full max-w-md rounded-2xl border p-4 space-y-3', isDark ? 'bg-[#090F2D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900')}>
+          <div className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', 'arv-media-overlay')}>
+            <div className={cn('w-full max-w-md rounded-2xl border p-4 space-y-3', 'bg-arv-surface-raised border-arv-line text-arv-ink')}>
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm">Create Poll</h3>
                 <button
@@ -1687,7 +1657,7 @@ const MessageInput = React.memo(
                   onClick={() => setShowPollModal(false)}
                   className={cn(
                     'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                    'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
                   )}
                 >
                   <X className="w-4 h-4" />
@@ -1700,7 +1670,7 @@ const MessageInput = React.memo(
                 onChange={(e) => setPollQuestion(e.target.value)}
                 placeholder="Ask a question..."
                 maxLength={240}
-                className={cn('w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
+                className={cn('w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple', 'bg-arv-surface-inset border-arv-line text-arv-ink')}
               />
               <div className="space-y-2 max-h-56 overflow-y-auto">
                 {pollOptions.map((opt, idx) => (
@@ -1712,14 +1682,14 @@ const MessageInput = React.memo(
                       onChange={(e) => setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
                       placeholder={`Option ${idx + 1}`}
                       maxLength={120}
-                      className={cn('flex-1 min-h-[44px] px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
+                      className={cn('flex-1 min-h-[44px] px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple', 'bg-arv-surface-inset border-arv-line text-arv-ink')}
                     />
                     {pollOptions.length > 2 && (
                       <button
                         type="button"
                         aria-label={`Remove option ${idx + 1}`}
                         onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1730,7 +1700,7 @@ const MessageInput = React.memo(
                   <button
                     type="button"
                     onClick={() => setPollOptions((prev) => [...prev, ''])}
-                    className="min-h-[44px] px-2 -ml-2 rounded-xl text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1.5"
+                    className="min-h-[44px] px-2 -ml-2 rounded-xl text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add option
                   </button>
@@ -1739,11 +1709,11 @@ const MessageInput = React.memo(
               <div className="flex flex-col gap-2 pt-1 text-xs">
                 <label className="flex items-center justify-between cursor-pointer">
                   <span>Allow multiple answers</span>
-                  <input type="checkbox" checked={pollAllowMultiple} onChange={(e) => setPollAllowMultiple(e.target.checked)} className="w-4 h-4 accent-purple-600" />
+                  <input type="checkbox" checked={pollAllowMultiple} onChange={(e) => setPollAllowMultiple(e.target.checked)} className="w-4 h-4 accent-[var(--arv-brand-violet)]" />
                 </label>
                 <label className="flex items-center justify-between cursor-pointer">
                   <span>Anonymous votes</span>
-                  <input type="checkbox" checked={pollAnonymous} onChange={(e) => setPollAnonymous(e.target.checked)} className="w-4 h-4 accent-purple-600" />
+                  <input type="checkbox" checked={pollAnonymous} onChange={(e) => setPollAnonymous(e.target.checked)} className="w-4 h-4 accent-[var(--arv-brand-violet)]" />
                 </label>
               </div>
               <button
@@ -1778,7 +1748,7 @@ const MessageInput = React.memo(
                     setIsSending(false);
                   }
                 }}
-                className="w-full min-h-[44px] rounded-xl text-white text-xs font-bold shadow-md hover:brightness-105 disabled:opacity-50"
+                className="w-full min-h-[44px] rounded-xl text-onmedia text-xs font-bold shadow-md hover:brightness-105 disabled:opacity-50"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Send Poll
@@ -1789,8 +1759,8 @@ const MessageInput = React.memo(
 
         {/* Schedule Message Modal */}
         {showScheduleModal && onScheduleMessage && (
-          <div className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-xs' : 'bg-black/80')}>
-            <div className={cn('w-full max-w-sm rounded-2xl border p-4 space-y-3', isDark ? 'bg-[#090F2D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900')}>
+          <div className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', 'arv-media-overlay')}>
+            <div className={cn('w-full max-w-sm rounded-2xl border p-4 space-y-3', 'bg-arv-surface-raised border-arv-line text-arv-ink')}>
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm">Schedule Message</h3>
                 <button
@@ -1799,7 +1769,7 @@ const MessageInput = React.memo(
                   onClick={() => setShowScheduleModal(false)}
                   className={cn(
                     'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                    'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
                   )}
                 >
                   <X className="w-4 h-4" />
@@ -1808,7 +1778,7 @@ const MessageInput = React.memo(
               {!text.trim() ? (
                 <p className="text-xs opacity-75">Type a message in the composer first, then choose when to deliver it.</p>
               ) : (
-                <p className={cn('text-xs px-3 py-2 rounded-xl truncate', isDark ? 'bg-white/5' : 'bg-slate-100')}>{text}</p>
+                <p className={cn('text-xs px-3 py-2 rounded-xl truncate', 'bg-arv-surface-inset')}>{text}</p>
               )}
               <div className="grid grid-cols-3 gap-1.5">
                 {[
@@ -1831,7 +1801,7 @@ const MessageInput = React.memo(
                       const pad = (n) => String(n).padStart(2, '0');
                       setScheduleAtValue(`${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`);
                     }}
-                    className={cn('min-h-[44px] px-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200')}
+                    className={cn('min-h-[44px] px-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)]')}
                   >
                     {preset.label}
                   </button>
@@ -1842,7 +1812,7 @@ const MessageInput = React.memo(
                 aria-label="Scheduled delivery date and time"
                 value={scheduleAtValue}
                 onChange={(e) => setScheduleAtValue(e.target.value)}
-                className={cn('w-full px-3 py-2 rounded-xl border text-sm', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
+                className={cn('w-full px-3 py-2 rounded-xl border text-sm', 'bg-arv-surface-inset border-arv-line text-arv-ink')}
               />
               <button
                 type="button"
@@ -1865,7 +1835,7 @@ const MessageInput = React.memo(
                     setIsSending(false);
                   }
                 }}
-                className="w-full min-h-[44px] rounded-xl text-white text-xs font-bold shadow-md hover:brightness-105 disabled:opacity-50"
+                className="w-full min-h-[44px] rounded-xl text-onmedia text-xs font-bold shadow-md hover:brightness-105 disabled:opacity-50"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Schedule Send
@@ -1905,7 +1875,6 @@ const MessageInput = React.memo(
         {showEmoji && (
           <EmojiDrawer
             isDark={isDark}
-            blurEnabled={blurEnabled}
             recentEmojis={recentEmojis}
             keepOpen={keepEmojiOpen}
             onToggleKeepOpen={() => setKeepEmojiOpen((prev) => !prev)}

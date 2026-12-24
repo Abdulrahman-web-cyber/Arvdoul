@@ -1,7 +1,7 @@
 // src/screens/CoinsScreen.jsx
 //
 // Real flows only: live balance, CF-verified purchases, peer transfers,
-// transaction history and withdrawal requests. No demo/simulated paths.
+// transaction history and a handoff to creator cash payouts. No demo/simulated paths.
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
@@ -31,16 +31,17 @@ import { logger } from '../utils/Logger.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
+import { useDialogA11y } from '../hooks/useDialogA11y.js';
 // Presentation-only icon/accent, keyed by the canonical package id. Amounts and
 // prices come from COIN_PACKAGES in the shared levelConfig (same table the
 // server prices from), so the client can never advertise a price or coin amount
 // the server will not honour.
 const PACKAGE_STYLE = {
-  coins_100:  { icon: Coins,  iconTone: 'bg-amber-500/15 text-amber-500 dark:text-amber-400' },
-  coins_500:  { icon: Crown,  iconTone: 'bg-purple-500/15 text-purple-600 dark:text-purple-300', popular: true },
-  coins_1200: { icon: Star,   iconTone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300' },
-  coins_2500: { icon: Rocket, iconTone: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' },
-  coins_5000: { icon: Zap,    iconTone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
+  coins_100:  { icon: Coins,  iconTone: 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]' },
+  coins_500:  { icon: Crown,  iconTone: 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]', popular: true },
+  coins_1200: { icon: Star,   iconTone: 'bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-[var(--arv-info)] dark:text-[var(--arv-info)]' },
+  coins_2500: { icon: Rocket, iconTone: 'bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-[var(--arv-info)] dark:text-[var(--arv-info)]' },
+  coins_5000: { icon: Zap,    iconTone: 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] dark:text-[var(--arv-success)]' },
 };
 const COIN_PACKAGES = COIN_PACKAGES_CANONICAL.map((pkg) => ({
   ...pkg,
@@ -53,7 +54,7 @@ export default function CoinsScreen() {
   const navigate = useNavigate();
   const { theme } = useTheme();
   const { user } = useAuth();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
   const monetizationSvcRef = useRef(null);
   const mountedRef = useRef(true);
@@ -85,6 +86,7 @@ export default function CoinsScreen() {
   const [cancelingSub, setCancelingSub] = useState(false);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const shareDialog = useDialogA11y({ open: shareModalOpen, onClose: () => setShareModalOpen(false) });
   const [recipientQuery, setRecipientQuery] = useState('');
   const [recipientResults, setRecipientResults] = useState([]);
   const [recipientSearching, setRecipientSearching] = useState(false);
@@ -120,11 +122,11 @@ export default function CoinsScreen() {
 
   const isDark = theme === 'dark' || theme === 'midnight';
   const colors = {
-    bg: isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]',
-    card: isDark ? 'bg-[#0B1435]' : 'bg-white shadow-sm',
-    border: isDark ? 'border-white/[0.11]' : 'border-slate-200/90',
-    text: isDark ? 'text-white' : 'text-slate-900',
-    secondary: isDark ? 'text-slate-300' : 'text-slate-600',
+    bg: 'arv-page',
+    card: isDark ? 'bg-arv-surface-raised' : 'bg-white shadow-sm',
+    border: isDark ? 'border-white/[0.11]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)]',
+    text: isDark ? 'text-onmedia' : 'text-arv-ink',
+    secondary: isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary',
   };
 
   const balanceSeqRef = useRef(0);
@@ -531,7 +533,7 @@ export default function CoinsScreen() {
 
 
   return (
-    <div className={cn("min-h-screen pb-24 transition-colors", colors.bg, colors.text)}>
+    <div className={cn("min-h-[100dvh] pb-24 transition-colors", colors.bg, colors.text)}>
       <main className="max-w-6xl mx-auto px-4 py-4 sm:py-6 space-y-8">
         {/* Balance Card */}
         <motion.div
@@ -542,7 +544,7 @@ export default function CoinsScreen() {
         >
           <div className="flex flex-col md:flex-row items-center justify-between gap-6 relative">
             <div className="text-center md:text-left">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-500 dark:text-amber-400 block mb-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--arv-warning)] dark:text-[var(--arv-warning)] block mb-1">
                 Treasury &amp; Balance
               </span>
               <h2 className={cn("text-2xl sm:text-3xl font-black tracking-tight mb-3", colors.text)}>Your Coin Vault</h2>
@@ -551,8 +553,12 @@ export default function CoinsScreen() {
                   <CoinStackIcon size={52} />
                 </div>
                 <div>
-                  <div className="text-4xl sm:text-5xl font-black text-amber-500 dark:text-amber-400 tracking-tight tabular-nums">
-                    {balanceLoading ? '…' : balance === null ? '—' : balance.toLocaleString()}
+                  <div className="text-4xl sm:text-5xl font-black text-[var(--arv-warning)] dark:text-[var(--arv-warning)] tracking-tight tabular-nums">
+                    {balanceLoading
+                      ? '…'
+                      : balance === null
+                        ? <span className="text-lg font-semibold text-arv-ink-muted dark:text-arv-ink-secondary">Balance unavailable</span>
+                        : balance.toLocaleString()}
                   </div>
                   <p className={cn("text-sm font-medium mt-0.5", colors.secondary)}>Arvdoul Golden Coins</p>
                 </div>
@@ -561,12 +567,12 @@ export default function CoinsScreen() {
 
             <div className="flex flex-col gap-3 w-full md:w-auto">
               <div className="grid grid-cols-2 gap-3 w-full md:w-auto">
-                <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                  <div className="text-xl sm:text-2xl font-extrabold text-emerald-500 tabular-nums">Stripe</div>
+                <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-arv-canvas-elevated border-arv-line")}>
+                  <div className="text-xl sm:text-2xl font-extrabold text-[var(--arv-success)] tabular-nums">Stripe</div>
                   <div className={cn("text-xs mt-0.5", colors.secondary)}>Verified treasury ledger</div>
                 </div>
-                <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                  <div className="text-xl sm:text-2xl font-extrabold text-purple-500 dark:text-purple-400 tabular-nums">${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}+</div>
+                <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-arv-canvas-elevated border-arv-line")}>
+                  <div className="text-xl sm:text-2xl font-extrabold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] tabular-nums">${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}+</div>
                   <div className={cn("text-xs mt-0.5", colors.secondary)}>Cash payout minimum</div>
                 </div>
               </div>
@@ -574,7 +580,7 @@ export default function CoinsScreen() {
                 <button
                   type="button"
                   onClick={openShareModal}
-                  className="flex-1 min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+                  className="flex-1 min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-bold text-onmedia flex items-center justify-center gap-2 shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Send className="w-4 h-4 shrink-0" />
@@ -586,7 +592,7 @@ export default function CoinsScreen() {
                   className={cn(
                     "min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-bold border flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap",
                     colors.border,
-                    isDark ? "bg-white/[0.06] text-white hover:bg-white/[0.12]" : "bg-slate-100 text-slate-900 hover:bg-slate-200"
+                    isDark ? "bg-white/[0.06] text-onmedia hover:bg-white/[0.12]" : "bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]"
                   )}
                 >
                   <History className="w-4 h-4 shrink-0" />
@@ -598,25 +604,25 @@ export default function CoinsScreen() {
 
           {billingHistory?.walletBreakdown && (
             <div className={cn("mt-5 pt-4 border-t grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums", colors.border)}>
-              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
+              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]")}>
                 <span className={cn("block text-[11px]", colors.secondary)}>Purchased-Allocated</span>
-                <span className="text-base font-bold text-emerald-600 dark:text-emerald-400">
+                <span className="text-base font-bold text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                   {unknownNumber(billingHistory.walletBreakdown.purchasedAllocatedCoins)?.toLocaleString() ?? '—'} Coins
                 </span>
                 <span className={cn("block text-[11px]", colors.secondary)}>
                   {formatMoneyMinor(billingHistory.walletBreakdown.purchasedRemainingValueMinor)} Stripe-backed
                 </span>
               </div>
-              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
+              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]")}>
                 <span className={cn("block text-[11px]", colors.secondary)}>Promo / Unallocated</span>
                 <span className={cn("text-base font-bold", colors.text)}>
                   {unknownNumber(billingHistory.walletBreakdown.promotionalOrUnallocatedCoins)?.toLocaleString() ?? '—'} Coins
                 </span>
                 <span className={cn("block text-[11px]", colors.secondary)}>Non-cash utility balance</span>
               </div>
-              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
+              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]")}>
                 <span className={cn("block text-[11px]", colors.secondary)}>Locked / Escrow</span>
-                <span className="text-base font-bold text-amber-500">
+                <span className="text-base font-bold text-[var(--arv-warning)]">
                   {unknownNumber(billingHistory.walletBreakdown.lockedCoins)?.toLocaleString() ?? '—'} Coins
                 </span>
                 <span className={cn("block text-[11px]", colors.secondary)}>Pending holds &amp; milestones</span>
@@ -627,9 +633,9 @@ export default function CoinsScreen() {
           {(billingHistory?.subscription?.status === 'past_due' ||
             billingHistory?.subscription?.status === 'unpaid' ||
             billingHistory?.subscription?.lastFailedInvoice) && (
-            <div className="mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="mt-4 rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_35%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] px-4 py-3 text-xs text-[var(--arv-error)] dark:text-[var(--arv-error)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                <AlertTriangle className="w-4 h-4 text-[var(--arv-error)] shrink-0" />
                 <span>
                   Your membership renewal is <strong>{billingHistory.subscription.status || 'past_due'}</strong>
                   {billingHistory.subscription.lastFailedInvoice ? ` (invoice #${billingHistory.subscription.lastFailedInvoice})` : ''}.
@@ -638,7 +644,7 @@ export default function CoinsScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/subscription')}
-                className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white font-semibold cursor-pointer shrink-0"
+                className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-[var(--arv-error)] text-onmedia font-semibold cursor-pointer shrink-0"
               >
                 Review Billing
               </button>
@@ -653,14 +659,14 @@ export default function CoinsScreen() {
               <h2 className={cn("text-xl font-extrabold tracking-tight", colors.text)}>Buy Coins</h2>
               <p className={cn("text-xs", colors.secondary)}>Server-verified Stripe checkout</p>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--arv-success)] dark:text-[var(--arv-success)]">
               <Shield className="w-4 h-4 shrink-0" />
               <span>Secure Payment</span>
             </div>
           </div>
 
           {!coinPurchasesEnabled && (
-            <div className="mb-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300">
+            <div className="mb-4 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] px-4 py-3 text-xs font-medium text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
               Coin and membership checkouts are temporarily paused by platform controls. Your existing coin balance remains available.
             </div>
           )}
@@ -686,7 +692,7 @@ export default function CoinsScreen() {
                   className={cn(
                     "rounded-2xl p-5 cursor-pointer transition-all border flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isSelected
-                      ? "border-purple-500 shadow-lg ring-1 ring-purple-500/30"
+                      ? "border-[var(--arv-brand-violet)] shadow-lg ring-1 ring-[color-mix(in_srgb,var(--arv-focus-ring)_30%,transparent)]"
                       : colors.border,
                     colors.card
                   )}
@@ -697,7 +703,7 @@ export default function CoinsScreen() {
                         <Icon className="w-5 h-5" />
                       </div>
                       {pkg.popular && (
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-500 dark:text-amber-400">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                           Popular
                         </span>
                       )}
@@ -715,10 +721,10 @@ export default function CoinsScreen() {
                       className={cn(
                         "w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap disabled:opacity-60",
                         isSelected
-                          ? "text-white shadow-sm hover:opacity-95"
+                          ? "text-onmedia shadow-sm hover:opacity-95"
                           : isDark
-                          ? "bg-white/[0.08] text-slate-200 hover:bg-white/[0.14]"
-                          : "bg-slate-100 text-slate-800 hover:bg-slate-200"
+                          ? "bg-white/[0.08] text-arv-ink-muted hover:bg-white/[0.14]"
+                          : "bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]"
                       )}
                       style={isSelected ? { background: BRAND_GRADIENT } : undefined}
                     >
@@ -740,14 +746,14 @@ export default function CoinsScreen() {
             </div>
             {currentSub && (
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 capitalize">
+                <span className="text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] capitalize">
                   Active · {currentSub.tier}{currentSub.cancelAtPeriodEnd ? ' (Ends this period)' : ''}
                 </span>
                 {!currentSub.cancelAtPeriodEnd && !confirmingCancelSub && (
                   <button
                     type="button"
                     onClick={() => setConfirmingCancelSub(true)}
-                    className="min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                    className="min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] transition cursor-pointer"
                   >
                     Cancel renewal
                   </button>
@@ -758,7 +764,7 @@ export default function CoinsScreen() {
                       type="button"
                       disabled={cancelingSub}
                       onClick={handleCancelSubscription}
-                      className="min-h-[44px] text-xs font-bold px-3.5 py-2 rounded-xl bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[44px] text-xs font-bold px-3.5 py-2 rounded-xl bg-[var(--arv-error)] text-onmedia hover:bg-[var(--arv-error)] disabled:opacity-50 cursor-pointer"
                     >
                       {cancelingSub ? 'Canceling…' : 'Confirm cancel'}
                     </button>
@@ -784,17 +790,17 @@ export default function CoinsScreen() {
                   className={cn(
                     "rounded-2xl p-6 border flex flex-col justify-between transition-all",
                     colors.card,
-                    tier.popular ? "border-purple-500/70 shadow-md" : colors.border
+                    tier.popular ? "border-[color-mix(in_srgb,var(--arv-brand-violet)_70%,transparent)] shadow-md" : colors.border
                   )}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
                       <div className="flex items-center gap-2">
-                        <Sparkles className="w-5 h-5 text-purple-500" />
+                        <Sparkles className="w-5 h-5 text-[var(--arv-brand-violet)]" />
                         <h3 className={cn("text-lg font-bold", colors.text)}>{tier.name}</h3>
                       </div>
                       {tier.popular && (
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">
                           Recommended
                         </span>
                       )}
@@ -803,7 +809,7 @@ export default function CoinsScreen() {
                     <ul className={cn("text-sm space-y-2 mb-6", colors.secondary)}>
                       {tier.perks.map((perk) => (
                         <li key={perk} className="flex items-center gap-2">
-                          <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+                          <CheckCircle className="w-4 h-4 text-[var(--arv-success)] shrink-0" />
                           <span>{perk}</span>
                         </li>
                       ))}
@@ -816,10 +822,10 @@ export default function CoinsScreen() {
                     className={cn(
                       "w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold transition disabled:opacity-50 cursor-pointer whitespace-nowrap",
                       tier.popular
-                        ? "text-white shadow-sm hover:opacity-95"
+                        ? "text-onmedia shadow-sm hover:opacity-95"
                         : isDark
-                        ? "bg-white/[0.08] text-slate-200 hover:bg-white/[0.14]"
-                        : "bg-slate-100 text-slate-800 hover:bg-slate-200"
+                        ? "bg-white/[0.08] text-arv-ink-muted hover:bg-white/[0.14]"
+                        : "bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]"
                     )}
                     style={tier.popular ? { background: BRAND_GRADIENT } : undefined}
                   >
@@ -846,7 +852,7 @@ export default function CoinsScreen() {
             <div>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <h2 className={cn("text-lg font-bold flex items-center gap-2", colors.text)}>
-                  <Megaphone className="w-5 h-5 text-emerald-500 shrink-0" />
+                  <Megaphone className="w-5 h-5 text-[var(--arv-success)] shrink-0" />
                   <span>Advertise &amp; Promote</span>
                 </h2>
                 <span className={cn("text-xs font-semibold", colors.secondary)}>Ad Manager</span>
@@ -860,7 +866,7 @@ export default function CoinsScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/ads')}
-                className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5"
+                className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-onmedia bg-[var(--arv-success)] hover:bg-[var(--arv-success)] transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5"
               >
                 <Megaphone className="w-3.5 h-3.5 shrink-0" />
                 <span>Open Ad Center</span>
@@ -872,7 +878,7 @@ export default function CoinsScreen() {
                   "w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
                   colors.border,
                   colors.secondary,
-                  isDark ? "hover:bg-white/[0.06] hover:text-white" : "hover:bg-slate-100 hover:text-slate-900"
+                  isDark ? "hover:bg-white/[0.06] hover:text-onmedia" : "hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                 )}
               >
                 <TrendingUp className="w-3.5 h-3.5 shrink-0" />
@@ -885,7 +891,7 @@ export default function CoinsScreen() {
           <div className={cn("rounded-2xl p-6 border flex flex-col justify-between gap-4", colors.card, colors.border)}>
             <div>
               <h2 className={cn("text-lg font-bold flex items-center gap-2 mb-2", colors.text)}>
-                <Banknote className="w-5 h-5 text-purple-500 shrink-0" />
+                <Banknote className="w-5 h-5 text-[var(--arv-brand-violet)] shrink-0" />
                 <span>Withdraw Earnings</span>
               </h2>
               <p className={cn("text-xs leading-relaxed", colors.secondary)}>
@@ -896,7 +902,7 @@ export default function CoinsScreen() {
             <button
               type="button"
               onClick={() => navigate('/creator-payout')}
-              className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-onmedia hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
               style={{ background: BRAND_GRADIENT }}
             >
               Go to Payouts
@@ -910,12 +916,12 @@ export default function CoinsScreen() {
         {/* Transaction History (real) */}
         <section className={cn("rounded-2xl p-6 border", colors.card, colors.border)}>
           <h2 className={cn("text-lg font-bold flex items-center gap-2 mb-4", colors.text)}>
-            <History className="w-5 h-5 text-sky-500 shrink-0" />
+            <History className="w-5 h-5 text-[var(--arv-info)] shrink-0" />
             <span>Recent Transactions</span>
           </h2>
           {transactionsLoading ? (
             <div className="flex items-center justify-center py-8">
-              <Loader2 className="w-6 h-6 text-purple-500 animate-spin" />
+              <Loader2 className="w-6 h-6 text-[var(--arv-brand-violet)] animate-spin" />
             </div>
           ) : transactionsError ? (
             <div className="py-2">
@@ -937,11 +943,11 @@ export default function CoinsScreen() {
                 const sign = isCredit ? '+' : '-';
                 const amountLabel = amount == null ? '—' : `${sign}${amount.toLocaleString()}`;
                 return (
-                <div key={tx.id} className={cn("flex items-center justify-between p-3.5 rounded-xl border", isDark ? "bg-[#08102C] border-white/[0.1]" : "bg-slate-50/70 border-slate-200/80")}>
+                <div key={tx.id} className={cn("flex items-center justify-between p-3.5 rounded-xl border", isDark ? "bg-arv-surface-raised border-white/[0.1]" : "bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]")}>
                   <div className="flex items-center gap-3 min-w-0">
                     <div className={cn(
                       "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
-                      isCredit ? "bg-emerald-500/15 text-emerald-500" : "bg-rose-500/15 text-rose-500"
+                      isCredit ? "bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)]" : "bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)]"
                     )}>
                       {isCredit ? <TrendingUp className="w-4 h-4" /> : <Banknote className="w-4 h-4" />}
                     </div>
@@ -952,7 +958,7 @@ export default function CoinsScreen() {
                       </p>
                     </div>
                   </div>
-                  <div className={cn("font-bold tabular-nums shrink-0", isCredit ? "text-emerald-500" : "text-rose-500")}>
+                  <div className={cn("font-bold tabular-nums shrink-0", isCredit ? "text-[var(--arv-success)]" : "text-[var(--arv-error)]")}>
                     {amountLabel}
                   </div>
                 </div>
@@ -979,7 +985,7 @@ export default function CoinsScreen() {
         {billingHistory && ((billingHistory.paymentOrders || []).length > 0 || (billingHistory.subscriptionInvoices || []).length > 0) && (
           <section className={cn("rounded-2xl p-6 border", colors.card, colors.border)}>
             <h2 className={cn("text-lg font-bold flex items-center gap-2 mb-4", colors.text)}>
-              <Receipt className="w-5 h-5 text-emerald-500 shrink-0" />
+              <Receipt className="w-5 h-5 text-[var(--arv-success)] shrink-0" />
               <span>Verified Stripe Payment Receipts</span>
             </h2>
             <div className="space-y-2">
@@ -988,7 +994,7 @@ export default function CoinsScreen() {
                   key={ord.id}
                   className={cn(
                     "flex items-center justify-between p-3.5 rounded-xl border text-xs",
-                    isDark ? "bg-[#08102C] border-white/[0.1]" : "bg-slate-50/70 border-slate-200/80"
+                    isDark ? "bg-arv-surface-raised border-white/[0.1]" : "bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]"
                   )}
                 >
                   <div className="min-w-0">
@@ -1009,7 +1015,7 @@ export default function CoinsScreen() {
                   key={`inv-${inv.id}`}
                   className={cn(
                     "flex items-center justify-between p-3.5 rounded-xl border text-xs",
-                    isDark ? "bg-[#08102C] border-white/[0.1]" : "bg-slate-50/70 border-slate-200/80"
+                    isDark ? "bg-arv-surface-raised border-white/[0.1]" : "bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]"
                   )}
                 >
                   <div className="min-w-0">
@@ -1034,25 +1040,25 @@ export default function CoinsScreen() {
           <h2 className={cn("text-lg font-extrabold mb-6 text-center", colors.text)}>What Can You Do With Coins?</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="text-center">
-              <div className="w-12 h-12 rounded-2xl bg-purple-500/15 flex items-center justify-center mx-auto mb-3">
-                <Rocket className="w-6 h-6 text-purple-500" />
+              <div className="w-12 h-12 rounded-2xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] flex items-center justify-center mx-auto mb-3">
+                <Rocket className="w-6 h-6 text-[var(--arv-brand-violet)]" />
               </div>
               <h3 className={cn("text-base font-bold mb-1.5", colors.text)}>Boost Posts</h3>
               <p className={cn("text-xs leading-relaxed", colors.secondary)}>Increase your reach and get more engagement on your content</p>
             </div>
             <div className="text-center">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 flex items-center justify-center mx-auto mb-3">
-                <Gift className="w-6 h-6 text-amber-500" />
+              <div className="w-12 h-12 rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] flex items-center justify-center mx-auto mb-3">
+                <Gift className="w-6 h-6 text-[var(--arv-warning)]" />
               </div>
               <h3 className={cn("text-base font-bold mb-1.5", colors.text)}>Send Gifts</h3>
               <p className={cn("text-xs leading-relaxed", colors.secondary)}>Support your favorite creators with virtual gifts</p>
             </div>
             <div className="text-center">
-              <div className="w-12 h-12 rounded-2xl bg-sky-500/15 flex items-center justify-center mx-auto mb-3">
-                <Crown className="w-6 h-6 text-sky-500" />
+              <div className="w-12 h-12 rounded-2xl bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] flex items-center justify-center mx-auto mb-3">
+                <Crown className="w-6 h-6 text-[var(--arv-info)]" />
               </div>
               <h3 className={cn("text-base font-bold mb-1.5", colors.text)}>Marketplace &amp; Polls</h3>
-              <p className={cn("text-xs leading-relaxed", colors.secondary)}>Buy creator digital goods and back your predictions in community polls</p>
+              <p className={cn("text-xs leading-relaxed", colors.secondary)}>Buy creator digital goods and vote in community polls</p>
             </div>
           </div>
         </section>
@@ -1060,7 +1066,7 @@ export default function CoinsScreen() {
         {/* Trust & Verification Strip (inline, no collision with BottomNav) */}
         <div className={cn("rounded-2xl border p-4 flex flex-col sm:flex-row items-center justify-between gap-3", colors.card, colors.border)}>
           <div className="flex items-center gap-2.5 text-center sm:text-left">
-            <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+            <CheckCircle className="w-4 h-4 text-[var(--arv-success)] shrink-0" />
             <span className={cn("text-xs", colors.secondary)}>
               Secure Stripe payment • Coins credited after server verification • Support tickets
             </span>
@@ -1068,7 +1074,7 @@ export default function CoinsScreen() {
           <button
             type="button"
             onClick={() => navigate('/create-post')}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             style={{ background: BRAND_GRADIENT }}
           >
             Create Post with Coins
@@ -1097,10 +1103,10 @@ export default function CoinsScreen() {
       {/* Share / Send Coins Modal */}
       {shareModalOpen && (
         <div
-          className={cn(
-            "fixed inset-0 z-50 flex items-center justify-center p-4",
-            blurEnabled ? "bg-black/75 backdrop-blur-md" : "bg-black/80"
-          )}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 arv-media-overlay"
+          ref={shareDialog.dialogRef}
+          onKeyDown={shareDialog.handleKeyDown}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="share-coins-modal-title"
@@ -1109,14 +1115,14 @@ export default function CoinsScreen() {
           <div
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              "w-full max-w-md rounded-3xl border p-5 sm:p-6 shadow-2xl space-y-4",
-              isDark ? "bg-[#0B1435] border-white/[0.14] text-white" : "bg-white border-slate-200 text-slate-900"
+              "arv-glass-f w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-4",
+              isDark ? "text-onmedia" : "text-arv-ink"
             )}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <span
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-onmedia shrink-0"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Send className="w-4 h-4" />
@@ -1135,7 +1141,7 @@ export default function CoinsScreen() {
                 onClick={closeShareModal}
                 disabled={sharingCoins}
                 aria-label="Close share coins modal"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1150,7 +1156,7 @@ export default function CoinsScreen() {
                 {selectedRecipient ? (
                   <div className={cn(
                     "flex items-center justify-between gap-3 p-3 rounded-2xl border",
-                    isDark ? "bg-white/[0.04] border-white/15" : "bg-slate-50 border-slate-200"
+                    isDark ? "bg-white/[0.04] border-white/15" : "bg-arv-canvas-elevated border-arv-line"
                   )}>
                     <div className="flex items-center gap-2.5 min-w-0">
                       <LazyImage
@@ -1172,7 +1178,7 @@ export default function CoinsScreen() {
                     <button
                       type="button"
                       onClick={() => setSelectedRecipient(null)}
-                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 cursor-pointer"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] cursor-pointer"
                     >
                       Change
                     </button>
@@ -1189,12 +1195,12 @@ export default function CoinsScreen() {
                         placeholder="Search by name or @username..."
                         className={cn(
                           "w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-arvdoul-purple",
-                          isDark ? "bg-white/[0.04] border-white/12 text-white placeholder:text-slate-500" : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                          isDark ? "bg-white/[0.04] border-white/12 text-onmedia placeholder:text-arv-ink-secondary" : "bg-arv-canvas-elevated border-arv-line text-arv-ink placeholder:text-arv-ink-muted"
                         )}
                       />
                     </div>
                     {recipientSearching && (
-                      <div className="flex items-center gap-2 text-xs px-1 py-1 text-slate-400">
+                      <div className="flex items-center gap-2 text-xs px-1 py-1 text-arv-ink-muted">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         <span>Searching members...</span>
                       </div>
@@ -1205,7 +1211,7 @@ export default function CoinsScreen() {
                     {recipientResults.length > 0 && (
                       <div className={cn(
                         "max-h-44 overflow-y-auto rounded-2xl border divide-y",
-                        isDark ? "border-white/10 divide-white/10 bg-white/[0.03]" : "border-slate-200 divide-slate-100 bg-slate-50/70"
+                        isDark ? "border-white/10 divide-white/10 bg-white/[0.03]" : "border-arv-line divide-[var(--arv-border-subtle)] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)]"
                       )}>
                         {recipientResults.map((candidate) => {
                           const cid = candidate.uid || candidate.id;
@@ -1219,7 +1225,7 @@ export default function CoinsScreen() {
                                 setRecipientQuery('');
                                 setRecipientResults([]);
                               }}
-                              className="w-full min-h-[44px] px-3 py-2 flex items-center gap-2.5 text-left hover:bg-purple-500/10 transition-colors cursor-pointer"
+                              className="w-full min-h-[44px] px-3 py-2 flex items-center gap-2.5 text-left hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] transition-colors cursor-pointer"
                             >
                               <LazyImage
                                 src={getSafeAvatarUrl(candidate.photoURL, label, cid)}
@@ -1260,10 +1266,10 @@ export default function CoinsScreen() {
                         className={cn(
                           "min-h-[44px] px-3.5 rounded-xl text-xs font-bold border transition-all cursor-pointer tabular-nums",
                           active
-                            ? "text-white border-transparent shadow-sm"
+                            ? "text-onmedia border-transparent shadow-sm"
                             : isDark
-                            ? "bg-white/[0.06] border-white/[0.12] text-slate-200 hover:bg-white/10"
-                            : "bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200"
+                            ? "bg-white/[0.06] border-white/[0.12] text-arv-ink-muted hover:bg-white/10"
+                            : "bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]"
                         )}
                         style={active ? { background: BRAND_GRADIENT } : undefined}
                       >
@@ -1282,7 +1288,7 @@ export default function CoinsScreen() {
                   onChange={(e) => setShareAmount(e.target.value)}
                   className={cn(
                     "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold tabular-nums outline-none focus:ring-2 focus:ring-arvdoul-purple",
-                    isDark ? "bg-white/[0.04] border-white/12 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-white/[0.04] border-white/12 text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                 />
                 <p className={cn("text-[11px] leading-snug", colors.secondary)}>
@@ -1304,7 +1310,7 @@ export default function CoinsScreen() {
                   placeholder="Thanks for the great work!"
                   className={cn(
                     "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-arvdoul-purple",
-                    isDark ? "bg-white/[0.04] border-white/12 text-white placeholder:text-slate-500" : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                    isDark ? "bg-white/[0.04] border-white/12 text-onmedia placeholder:text-arv-ink-secondary" : "bg-arv-canvas-elevated border-arv-line text-arv-ink placeholder:text-arv-ink-muted"
                   )}
                 />
               </div>
@@ -1325,7 +1331,7 @@ export default function CoinsScreen() {
                 <button
                   type="submit"
                   disabled={sharingCoins || !selectedRecipient || !Number.isFinite(Number(shareAmount)) || Number(shareAmount) < 1}
-                  className="min-h-[44px] flex-1 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
+                  className="min-h-[44px] flex-1 rounded-xl text-xs font-bold text-onmedia shadow-md hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {sharingCoins ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

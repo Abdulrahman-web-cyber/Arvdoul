@@ -15,6 +15,7 @@ import { resolveActorName } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import ScreenHeader from '../../components/Shared/ScreenHeader';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import CommunityChannels from '../../components/Community/CommunityChannels';
 import { readWarmCommunity, removeWarmCommunity, writeWarmCommunity } from '../../utils/localContentCache.js';
 
@@ -24,6 +25,7 @@ const CommunityDetailScreen = () => {
   const { user, isAuthenticated } = useAuth();
   const { isDark } = useTheme();
   const { tier, blurEnabled } = useAdaptiveMaterial();
+  const { hasTopAppBar } = useLayoutChrome();
   const communityService = getCommunityService();
 
   // State. The uid-scoped warm snapshot paints the header/posts on frame 1;
@@ -293,13 +295,13 @@ const CommunityDetailScreen = () => {
   const getRoleBadgeColor = (role) => {
     switch (role) {
       case 'owner':
-        return 'bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300';
+        return 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] dark:bg-[color-mix(in_srgb,var(--arv-surface-selected)_50%,transparent)] dark:text-[var(--arv-brand-soft-violet)]';
       case 'admin':
-        return 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300';
+        return 'bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-[var(--arv-info)] dark:bg-[color-mix(in_srgb,var(--arv-info)_50%,transparent)] dark:text-[var(--arv-info)]';
       case 'moderator':
-        return 'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300';
+        return 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] dark:bg-[color-mix(in_srgb,var(--arv-success)_50%,transparent)] dark:text-[var(--arv-success)]';
       default:
-        return 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300';
+        return 'bg-arv-surface-inset text-arv-ink dark:bg-[var(--arv-bg-dark-glass)] dark:text-arv-ink';
     }
   };
 
@@ -309,28 +311,28 @@ const CommunityDetailScreen = () => {
 
   if (loading && !community) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-        <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-[100dvh] bg-arv-surface-inset flex items-center justify-center">
+        <div className="w-12 h-12 border-4 border-[var(--arv-info)] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
   if (accessDenied) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center px-4">
+      <div className="min-h-[100dvh] bg-arv-surface-inset flex items-center justify-center px-4">
         <div className="text-center max-w-sm">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-            <Shield className="w-8 h-8 text-gray-500 dark:text-gray-400" />
+          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-arv-surface-inset flex items-center justify-center">
+            <Shield className="w-8 h-8 text-arv-ink-secondary dark:text-arv-ink-secondary" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
+          <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia mb-2">
             This community is private
           </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
+          <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary mb-6">
             Secret communities are visible only to their members. Ask a member to invite you.
           </p>
-          <button
+          <button type="button"
             onClick={() => navigate('/community')}
-            className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 transition-colors"
+            className="px-4 py-2 rounded-xl bg-[var(--arv-info)] text-onmedia text-sm font-medium hover:bg-[var(--arv-info)] transition-colors"
           >
             Back to Communities
           </button>
@@ -341,14 +343,14 @@ const CommunityDetailScreen = () => {
 
   if (!community) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
+      <div className="min-h-[100dvh] bg-arv-surface-inset flex items-center justify-center">
         <div className="text-center">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
+          <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia mb-2">
             Community not found
           </h2>
-          <button
+          <button type="button"
             onClick={() => navigate('/community')}
-            className="text-indigo-600 hover:text-indigo-700"
+            className="text-[var(--arv-info)] hover:text-[var(--arv-info)]"
           >
             Back to Communities
           </button>
@@ -358,7 +360,7 @@ const CommunityDetailScreen = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+    <div className="min-h-[100dvh] bg-arv-surface-inset">
       {/* Header */}
       <ScreenHeader
         title={community.name}
@@ -375,7 +377,7 @@ const CommunityDetailScreen = () => {
             </span>
           </span>
         }
-        onBack={() => navigate(-1)}
+        onBack={hasTopAppBar ? undefined : () => navigate(-1)}
         actions={
           <div className="flex items-center gap-2 shrink-0">
             {isMember && (
@@ -383,9 +385,9 @@ const CommunityDetailScreen = () => {
                 type="button"
                 onClick={handleShareCommunity}
                 aria-label="Share community"
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors cursor-pointer"
+                className="p-2 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-bg-dark-glass)] rounded-xl transition-colors cursor-pointer"
               >
-                <Share2 className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                <Share2 className="w-5 h-5 text-arv-ink dark:text-arv-ink" />
               </button>
             )}
             {isAdmin && (
@@ -393,16 +395,16 @@ const CommunityDetailScreen = () => {
                 type="button"
                 onClick={() => navigate(`/community/${communityId}/settings`)}
                 aria-label="Community settings"
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors cursor-pointer"
+                className="p-2 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-bg-dark-glass)] rounded-xl transition-colors cursor-pointer"
               >
-                <Settings className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                <Settings className="w-5 h-5 text-arv-ink dark:text-arv-ink" />
               </button>
             )}
             {isMember ? (
               <button
                 type="button"
                 onClick={handleJoinLeave}
-                className="flex items-center gap-2 px-3.5 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-xl text-sm font-medium transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-3.5 py-2 bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-[var(--arv-bg-dark-accent)] text-arv-ink dark:text-arv-ink rounded-xl text-sm font-medium transition-colors cursor-pointer"
               >
                 <UserMinus className="w-4 h-4" />
                 <span>Leave</span>
@@ -411,7 +413,7 @@ const CommunityDetailScreen = () => {
               <button
                 type="button"
                 onClick={handleJoinLeave}
-                className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-3.5 py-2 bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia rounded-xl text-sm font-medium transition-colors cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>{community.privacy === 'public' ? 'Join' : 'Request'}</span>
@@ -425,15 +427,15 @@ const CommunityDetailScreen = () => {
       <div
         data-material-tier={tier}
         className={`border-b ${
-          blurEnabled ? 'backdrop-blur-lg' : ''
+          blurEnabled ? 'backdrop-blur' : ''
         } ${
           isDark
             ? blurEnabled
-              ? 'bg-gray-800/80 border-gray-700'
-              : 'bg-gray-800 border-gray-700'
+              ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_80%,transparent)] border-arv-line-strong'
+              : 'bg-[var(--arv-bg-dark-elevated)] border-arv-line-strong'
             : blurEnabled
-              ? 'bg-white/80 border-gray-200'
-              : 'bg-white border-gray-200'
+              ? 'bg-white/80 border-arv-line'
+              : 'bg-white border-arv-line'
         }`}
       >
         <div className="max-w-4xl mx-auto px-4">
@@ -446,8 +448,8 @@ const CommunityDetailScreen = () => {
                 className={`
                   py-3 text-sm font-medium border-b-2 transition-colors capitalize shrink-0 cursor-pointer
                   ${activeTab === tab
-                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}
+                    ? 'border-[var(--arv-info)] text-[var(--arv-info)] dark:text-[var(--arv-info)]'
+                    : 'border-transparent text-arv-ink-secondary hover:text-arv-ink dark:hover:text-arv-ink-muted'}
                 `}
               >
                 {tab}
@@ -460,13 +462,13 @@ const CommunityDetailScreen = () => {
                 className={`
                   py-3 text-sm font-medium border-b-2 transition-colors shrink-0 cursor-pointer
                   ${activeTab === 'moderation'
-                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}
+                    ? 'border-[var(--arv-info)] text-[var(--arv-info)] dark:text-[var(--arv-info)]'
+                    : 'border-transparent text-arv-ink-secondary hover:text-arv-ink dark:hover:text-arv-ink-muted'}
                 `}
               >
                 Moderation
                 {pendingRequests.length > 0 && (
-                  <span className="ml-2 px-2 py-0.5 bg-red-500 text-white text-xs rounded-full">
+                  <span className="ml-2 px-2 py-0.5 bg-[var(--arv-error)] text-onmedia text-xs rounded-full">
                     {pendingRequests.length}
                   </span>
                 )}
@@ -492,41 +494,41 @@ const CommunityDetailScreen = () => {
                   <button
                     type="button"
                     onClick={() => navigate(`/create-post?community=${communityId}`)}
-                    className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="px-4 py-2.5 bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia rounded-xl text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     Create Post
                   </button>
                 </div>
               )}
               {!isMember && community.privacy !== 'public' ? (
-                <div className="text-center py-16 bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-                  <Lock className="w-16 h-16 mx-auto mb-4 text-gray-400" />
-                  <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">
+                <div className="arv-glass-c text-center py-16 rounded-2xl">
+                  <Lock className="w-16 h-16 mx-auto mb-4 text-arv-ink-muted" />
+                  <h3 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-2">
                     Private Community
                   </h3>
-                  <p className="text-gray-500 dark:text-gray-400 mb-6">
+                  <p className="text-arv-ink-secondary dark:text-arv-ink-secondary mb-6">
                     Join this community to see posts and content
                   </p>
-                  <button
+                  <button type="button"
                     onClick={handleJoinLeave}
-                    className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium"
+                    className="px-6 py-3 bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia rounded-xl font-medium"
                   >
                     Request to Join
                   </button>
                 </div>
               ) : posts.length === 0 ? (
-                <div className="text-center py-16 bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-                  <MessageCircle className="w-16 h-16 mx-auto mb-4 text-gray-400" />
-                  <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">
+                <div className="arv-glass-c text-center py-16 rounded-2xl">
+                  <MessageCircle className="w-16 h-16 mx-auto mb-4 text-arv-ink-muted" />
+                  <h3 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-2">
                     No posts yet
                   </h3>
-                  <p className="text-gray-500 dark:text-gray-400 mb-6">
+                  <p className="text-arv-ink-secondary dark:text-arv-ink-secondary mb-6">
                     Be the first to post in this community!
                   </p>
                   {isMember && (
-                    <button
+                    <button type="button"
                       onClick={() => navigate(`/create-post?community=${communityId}`)}
-                      className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium"
+                      className="px-6 py-3 bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia rounded-xl font-medium"
                     >
                       Create Post
                     </button>
@@ -535,27 +537,27 @@ const CommunityDetailScreen = () => {
               ) : (
                 <div className="space-y-4">
                   {posts.map((post) => (
-                    <div key={post.id} className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-4 border border-gray-200/60 dark:border-gray-700/60 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
+                    <div key={post.id} className="arv-glass-c rounded-2xl p-4">
                       <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-full bg-gray-200 overflow-hidden">
+                        <div className="w-10 h-10 rounded-full bg-arv-surface-secondary overflow-hidden">
                           {post.authorAvatar ? (
                             <LazyImage src={post.authorAvatar} alt="" className="w-full h-full object-cover" />
                           ) : (
-                            <div className="w-full h-full bg-gradient-to-br from-indigo-400 to-purple-500" />
+                            <div className="w-full h-full bg-gradient-to-br from-[var(--arv-info)] to-[var(--arv-brand-violet)]" />
                           )}
                         </div>
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-gray-900 dark:text-white">{post.authorName}</span>
-                            <span className="text-sm text-gray-500">
+                            <span className="font-bold text-arv-ink dark:text-onmedia">{post.authorName}</span>
+                            <span className="text-sm text-arv-ink-secondary">
                               {new Date(post.createdAt?.seconds * 1000).toLocaleDateString()}
                             </span>
                           </div>
-                          <p className="mt-1 text-gray-700 dark:text-gray-300">{post.content}</p>
+                          <p className="mt-1 text-arv-ink dark:text-arv-ink">{post.content}</p>
                           {post.media && post.media.length > 0 && (
                             <div className="mt-3 grid grid-cols-2 gap-2">
                               {post.media.slice(0, 4).map((media, i) => (
-                                <div key={i} className="aspect-video bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden">
+                                <div key={i} className="aspect-video bg-arv-surface-inset rounded-lg overflow-hidden">
                                   <LazyImage src={media.url} alt="" className="w-full h-full object-cover" />
                                 </div>
                               ))}
@@ -571,7 +573,7 @@ const CommunityDetailScreen = () => {
                         type="button"
                         onClick={loadMorePosts}
                         disabled={postsLoadingMore}
-                        className="px-5 py-2.5 rounded-xl border border-indigo-300 text-indigo-600 dark:text-indigo-300 dark:border-indigo-500/40 text-sm font-medium disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="px-5 py-2.5 rounded-xl border border-[var(--arv-info)] text-[var(--arv-info)] dark:text-[var(--arv-info)] dark:border-[color-mix(in_srgb,var(--arv-info)_40%,transparent)] text-sm font-medium disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         {postsLoadingMore ? 'Loading…' : 'Load more posts'}
                       </button>
@@ -606,7 +608,7 @@ const CommunityDetailScreen = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
             >
-              <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
+              <div className="arv-glass-c rounded-2xl p-6">
                 {/* Cover */}
                 {community.cover && (
                   <div className="h-40 -mx-6 -mt-6 mb-6 rounded-t-2xl overflow-hidden">
@@ -614,27 +616,27 @@ const CommunityDetailScreen = () => {
                   </div>
                 )}
 
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
+                <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia mb-4">
                   About
                 </h2>
                 
                 {community.description ? (
-                  <p className="text-gray-700 dark:text-gray-300 mb-6 whitespace-pre-wrap">
+                  <p className="text-arv-ink dark:text-arv-ink mb-6 whitespace-pre-wrap">
                     {community.description}
                   </p>
                 ) : (
-                  <p className="text-gray-500 dark:text-gray-400 mb-6 italic">
+                  <p className="text-arv-ink-secondary dark:text-arv-ink-secondary mb-6 italic">
                     No description provided
                   </p>
                 )}
 
                 {community.rules && (
                   <>
-                    <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-3">
+                    <h3 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-3">
                       Community Rules
                     </h3>
-                    <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-xl mb-6">
-                      <pre className="whitespace-pre-wrap text-gray-700 dark:text-gray-300 text-sm">
+                    <div className="p-4 bg-arv-surface-inset rounded-xl mb-6">
+                      <pre className="whitespace-pre-wrap text-arv-ink dark:text-arv-ink text-sm">
                         {community.rules}
                       </pre>
                     </div>
@@ -644,11 +646,11 @@ const CommunityDetailScreen = () => {
                 {/* Stats */}
                 <div className="grid grid-cols-3 gap-4">
                   {[['Members', community.stats?.memberCount], ['Posts', community.stats?.postCount], ['Events', community.stats?.eventCount]].map(([label, value]) => (
-                    <div key={label} className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
-                      <div className="text-2xl font-bold text-indigo-600">
+                    <div key={label} className="text-center p-4 bg-arv-surface-inset rounded-xl">
+                      <div className="text-2xl font-bold text-[var(--arv-info)]">
                         {typeof value === 'number' ? value : '—'}
                       </div>
-                      <div className="text-sm text-gray-500">{label}</div>
+                      <div className="text-sm text-arv-ink-secondary">{label}</div>
                     </div>
                   ))}
                 </div>
@@ -657,7 +659,7 @@ const CommunityDetailScreen = () => {
                   <button
                     type="button"
                     onClick={() => setActiveTab('members')}
-                    className="text-sm font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                    className="text-sm font-medium text-[var(--arv-info)] hover:text-[var(--arv-info)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                   >
                     See all members
                   </button>
@@ -666,12 +668,12 @@ const CommunityDetailScreen = () => {
                 {/* Tags */}
                 {community.tags && community.tags.length > 0 && (
                   <div className="mt-6">
-                    <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Tags</h3>
+                    <h3 className="text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">Tags</h3>
                     <div className="flex flex-wrap gap-2">
                       {community.tags.map((tag) => (
                         <span
                           key={tag}
-                          className="px-3 py-1 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-full text-sm"
+                          className="px-3 py-1 bg-arv-surface-inset text-arv-ink dark:text-arv-ink rounded-full text-sm"
                         >
                           {tag}
                         </span>
@@ -691,16 +693,16 @@ const CommunityDetailScreen = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
             >
-              <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
+              <div className="arv-glass-c rounded-2xl p-6">
                 <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+                  <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia">
                     Members ({typeof community.stats?.memberCount === 'number' ? community.stats.memberCount : '—'})
                   </h2>
                   {members.length > 12 && (
                     <button
                       type="button"
                       onClick={() => setShowAllMembers((value) => !value)}
-                      className="text-sm text-indigo-600 hover:text-indigo-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                      className="text-sm text-[var(--arv-info)] hover:text-[var(--arv-info)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                     >
                       {showAllMembers ? 'Show fewer' : `View all (${members.length})`}
                     </button>
@@ -713,13 +715,13 @@ const CommunityDetailScreen = () => {
                       type="button"
                       key={member.id}
                       aria-label={`View ${member.name || 'member'}'s profile`}
-                      className="p-4 bg-gray-50 dark:bg-gray-700 rounded-xl text-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                      className="p-4 bg-arv-surface-inset rounded-xl text-center cursor-pointer hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-bg-dark-accent)] transition-colors"
                       onClick={() => navigate(`/profile/${member.id}`)}
                     >
-                      <div className="w-16 h-16 mx-auto rounded-full bg-gray-200 overflow-hidden mb-3">
-                        <div className="w-full h-full bg-gradient-to-br from-indigo-400 to-purple-500" />
+                      <div className="w-16 h-16 mx-auto rounded-full bg-arv-surface-secondary overflow-hidden mb-3">
+                        <div className="w-full h-full bg-gradient-to-br from-[var(--arv-info)] to-[var(--arv-brand-violet)]" />
                       </div>
-                      <p className="font-medium text-gray-900 dark:text-white truncate">
+                      <p className="font-medium text-arv-ink dark:text-onmedia truncate">
                         {resolveActorName([member.displayName, member.username], member.id || member.uid)}
                       </p>
                       <span className={`inline-block mt-1 px-2 py-0.5 text-xs rounded-full ${getRoleBadgeColor(member.role)}`}>
@@ -742,19 +744,19 @@ const CommunityDetailScreen = () => {
             >
               {/* Pending Posts */}
               {pendingPosts.length > 0 && (
-                <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 mb-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
+                <div className="arv-glass-c rounded-2xl p-6 mb-6">
+                  <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia mb-4">
                     Pending Posts ({pendingPosts.length})
                   </h2>
                   <div className="space-y-3">
                     {pendingPosts.map((post) => (
-                      <div key={post.id} className="p-3 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                      <div key={post.id} className="p-3 bg-arv-surface-inset rounded-xl">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <p className="font-medium text-gray-900 dark:text-white truncate">
+                            <p className="font-medium text-arv-ink dark:text-onmedia truncate">
                               {resolveActorName([post.authorName, post.authorUsername], post.authorId)}
                             </p>
-                            <p className="text-sm text-gray-600 dark:text-gray-300 line-clamp-3">
+                            <p className="text-sm text-arv-ink-secondary dark:text-arv-ink line-clamp-3">
                               {post.content || post.title || 'Media post'}
                             </p>
                           </div>
@@ -762,14 +764,14 @@ const CommunityDetailScreen = () => {
                             <button
                               type="button"
                               onClick={() => handleModeratePost(post.id, 'approve')}
-                              className="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded-lg cursor-pointer"
+                              className="px-3 py-1 bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia text-sm rounded-lg cursor-pointer"
                             >
                               Approve
                             </button>
                             <button
                               type="button"
                               onClick={() => handleModeratePost(post.id, 'reject')}
-                              className="px-3 py-1 bg-red-500 hover:bg-red-600 text-white text-sm rounded-lg cursor-pointer"
+                              className="px-3 py-1 bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia text-sm rounded-lg cursor-pointer"
                             >
                               Reject
                             </button>
@@ -783,16 +785,16 @@ const CommunityDetailScreen = () => {
 
               {/* Pending Requests */}
               {pendingRequests.length > 0 && (
-                <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 mb-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
+                <div className="arv-glass-c rounded-2xl p-6 mb-6">
+                  <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia mb-4">
                     Pending Requests ({pendingRequests.length})
                   </h2>
                   <div className="space-y-3">
                     {pendingRequests.map((request) => (
-                      <div key={request.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                      <div key={request.id} className="flex items-center justify-between p-3 bg-arv-surface-inset rounded-xl">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-gray-200" />
-                          <span className="font-medium text-gray-900 dark:text-white">
+                          <div className="w-10 h-10 rounded-full bg-arv-surface-secondary" />
+                          <span className="font-medium text-arv-ink dark:text-onmedia">
                             {resolveActorName([request.displayName, request.userName], request.id)}
                           </span>
                         </div>
@@ -800,14 +802,14 @@ const CommunityDetailScreen = () => {
                           <button
                             type="button"
                             onClick={() => handleJoinRequest(request.id, 'approve')}
-                            className="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded-lg cursor-pointer"
+                            className="px-3 py-1 bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia text-sm rounded-lg cursor-pointer"
                           >
                             Approve
                           </button>
                           <button
                             type="button"
                             onClick={() => handleJoinRequest(request.id, 'reject')}
-                            className="px-3 py-1 bg-red-500 hover:bg-red-600 text-white text-sm rounded-lg cursor-pointer"
+                            className="px-3 py-1 bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia text-sm rounded-lg cursor-pointer"
                           >
                             Reject
                           </button>
@@ -819,19 +821,19 @@ const CommunityDetailScreen = () => {
               )}
 
               {/* Moderation Actions */}
-              <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
+              <div className="arv-glass-c rounded-2xl p-6">
+                <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia mb-4">
                   Moderation Tools
                 </h2>
 
                 <div className="space-y-4">
                   {/* Content Approval */}
-                  <label className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-xl cursor-pointer">
+                  <label className="flex items-center justify-between p-4 bg-arv-surface-inset rounded-xl cursor-pointer">
                     <div className="flex items-center gap-3">
-                      <FileText className="w-5 h-5 text-gray-500" />
+                      <FileText className="w-5 h-5 text-arv-ink-secondary" />
                       <div>
-                        <p className="font-medium text-gray-900 dark:text-white">Content Approval</p>
-                        <p className="text-sm text-gray-500">Posts require approval before going live</p>
+                        <p className="font-medium text-arv-ink dark:text-onmedia">Content Approval</p>
+                        <p className="text-sm text-arv-ink-secondary">Posts require approval before going live</p>
                       </div>
                     </div>
                     <input
@@ -845,17 +847,17 @@ const CommunityDetailScreen = () => {
                         }
                         loadCommunity();
                       }}
-                      className="w-5 h-5 rounded text-indigo-600"
+                      className="w-5 h-5 rounded text-[var(--arv-info)]"
                     />
                   </label>
 
                   {/* Slow Mode */}
-                  <label className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-xl cursor-pointer">
+                  <label className="flex items-center justify-between p-4 bg-arv-surface-inset rounded-xl cursor-pointer">
                     <div className="flex items-center gap-3">
-                      <MessageCircle className="w-5 h-5 text-gray-500" />
+                      <MessageCircle className="w-5 h-5 text-arv-ink-secondary" />
                       <div>
-                        <p className="font-medium text-gray-900 dark:text-white">Slow Mode</p>
-                        <p className="text-sm text-gray-500">Limit message frequency</p>
+                        <p className="font-medium text-arv-ink dark:text-onmedia">Slow Mode</p>
+                        <p className="text-sm text-arv-ink-secondary">Limit message frequency</p>
                       </div>
                     </div>
                     <input
@@ -869,18 +871,18 @@ const CommunityDetailScreen = () => {
                         }
                         loadCommunity();
                       }}
-                      className="w-5 h-5 rounded text-indigo-600"
+                      className="w-5 h-5 rounded text-[var(--arv-info)]"
                     />
                   </label>
 
                   {/* Banned Users */}
-                  <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                  <div className="p-4 bg-arv-surface-inset rounded-xl">
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-3">
-                        <Shield className="w-5 h-5 text-gray-500" />
+                        <Shield className="w-5 h-5 text-arv-ink-secondary" />
                         <div>
-                          <p className="font-medium text-gray-900 dark:text-white">Banned Users</p>
-                          <p className="text-sm text-gray-500">
+                          <p className="font-medium text-arv-ink dark:text-onmedia">Banned Users</p>
+                          <p className="text-sm text-arv-ink-secondary">
                             {unknownNumber(community.moderation?.bannedUsers?.length) ?? '—'} banned
                           </p>
                         </div>
@@ -888,7 +890,7 @@ const CommunityDetailScreen = () => {
                       <button
                         type="button"
                         onClick={() => setShowBannedUsers((visible) => !visible)}
-                        className="text-sm text-indigo-600 hover:text-indigo-700"
+                        className="text-sm text-[var(--arv-info)] hover:text-[var(--arv-info)]"
                       >
                         {showBannedUsers ? 'Hide' : 'Manage'}
                       </button>
@@ -896,17 +898,17 @@ const CommunityDetailScreen = () => {
                     {showBannedUsers && (
                       <div className="space-y-2">
                         {(community.moderation?.bannedUsers || []).length === 0 ? (
-                          <p className="text-sm text-gray-500">No banned users.</p>
+                          <p className="text-sm text-arv-ink-secondary">No banned users.</p>
                         ) : (
                           (community.moderation?.bannedUsers || []).map((bannedId) => (
-                            <div key={bannedId} className="flex items-center justify-between gap-3 p-2 bg-white dark:bg-gray-800 rounded-lg">
-                              <span className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                            <div key={bannedId} className="flex items-center justify-between gap-3 p-2 bg-arv-surface-raised rounded-lg">
+                              <span className="text-sm font-medium text-arv-ink dark:text-onmedia truncate">
                                 {resolveActorName([], bannedId)}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => handleUnban(bannedId)}
-                                className="px-3 py-1 bg-green-500 hover:bg-green-600 text-white text-sm rounded-lg cursor-pointer"
+                                className="px-3 py-1 bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia text-sm rounded-lg cursor-pointer"
                               >
                                 Unban
                               </button>

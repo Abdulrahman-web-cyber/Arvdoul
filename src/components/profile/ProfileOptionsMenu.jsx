@@ -21,6 +21,7 @@ import { toast as sonnerToast } from 'sonner';
 import { shareProfile, getProfileUrl, copyToClipboard } from '../../utils/shareUtils.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 import { getAdaptiveTuning } from '../../utils/deviceCapabilities.js';
 import { pickHandle } from '../../services/profileReadModel.js';
 
@@ -44,21 +45,21 @@ const ActionRow = ({
 }) => {
   const toneIcon =
     tone === 'danger'
-      ? (isDark ? 'text-rose-400' : 'text-rose-600')
+      ? (isDark ? 'text-[var(--arv-error)]' : 'text-[var(--arv-error)]')
       : tone === 'success'
-        ? (isDark ? 'text-emerald-400' : 'text-emerald-600')
+        ? (isDark ? 'text-[var(--arv-success)]' : 'text-[var(--arv-success)]')
         : tone === 'amber'
-          ? (isDark ? 'text-amber-400' : 'text-amber-600')
+          ? (isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]')
           : isDark
-            ? 'text-slate-300'
-            : 'text-slate-600';
+            ? 'text-arv-ink-muted'
+            : 'text-arv-ink-secondary';
 
   const toneText =
     tone === 'danger'
-      ? (isDark ? 'text-rose-400 font-semibold' : 'text-rose-600 font-semibold')
+      ? (isDark ? 'text-[var(--arv-error)] font-semibold' : 'text-[var(--arv-error)] font-semibold')
       : isDark
-        ? 'text-slate-100'
-        : 'text-slate-900';
+        ? 'text-arv-ink-muted'
+        : 'text-arv-ink';
 
   return (
     <button
@@ -72,7 +73,7 @@ const ActionRow = ({
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple',
         isDark
           ? 'hover:bg-white/[0.06] active:bg-white/[0.10]'
-          : 'hover:bg-slate-50 active:bg-slate-100/80'
+          : 'hover:bg-[var(--arv-surface-hover)] active:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_80%,transparent)]'
       )}
     >
       <span className="flex items-center gap-3 min-w-0">
@@ -86,7 +87,7 @@ const ActionRow = ({
             {label}
           </span>
           {subtitle && (
-            <span className={cn('block text-[11.5px] leading-snug truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            <span className={cn('block text-[11.5px] leading-snug truncate mt-0.5', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
               {subtitle}
             </span>
           )}
@@ -95,7 +96,7 @@ const ActionRow = ({
 
       {trailing && (
         <ChevronRight
-          className={cn('w-4 h-4 shrink-0', isDark ? 'text-slate-500' : 'text-slate-400')}
+          className={cn('w-4 h-4 shrink-0', isDark ? 'text-arv-ink-secondary' : 'text-arv-ink-muted')}
           aria-hidden="true"
         />
       )}
@@ -108,7 +109,7 @@ const ActionGroup = ({ title, children, isDark }) => (
     {title && (
       <p className={cn(
         'px-1.5 text-[11px] font-semibold uppercase tracking-[0.07em]',
-        isDark ? 'text-slate-400' : 'text-slate-500'
+        isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
       )}>
         {title}
       </p>
@@ -118,7 +119,7 @@ const ActionGroup = ({ title, children, isDark }) => (
         'rounded-2xl border overflow-hidden divide-y',
         isDark
           ? 'bg-white/[0.035] border-white/[0.08] divide-white/[0.06]'
-          : 'bg-white border-slate-200/80 divide-slate-100 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+          : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] divide-[var(--arv-border-subtle)] shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
       )}
     >
       {children}
@@ -177,19 +178,11 @@ const ProfileOptionsMenu = ({
   const profileUrl = getProfileUrl(profile || { uid: userId });
   const isDark = theme === 'dark';
 
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (showReportDialog) {
-          setShowReportDialog(false);
-        } else {
-          onClose?.();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showReportDialog, onClose]);
+  const menuA11y = useDialogA11y({ open: true, onClose });
+  const reportA11y = useDialogA11y({
+    open: showReportDialog,
+    onClose: () => setShowReportDialog(false),
+  });
 
   const handleShare = useCallback(async () => {
     try {
@@ -326,20 +319,23 @@ const ProfileOptionsMenu = ({
   const menuNode = (
     <div
       className={cn(
-        'fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 pt-20 sm:p-4 bg-black/65 animate-in fade-in duration-150',
-        !isLiteMode && 'backdrop-blur-md'
+        'fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 pt-20 sm:p-4 arv-media-overlay animate-in fade-in duration-150',
+        !isLiteMode && 'backdrop-blur'
       )}
       onClick={onClose}
     >
       <div
+        ref={menuA11y.dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Profile options"
+        tabIndex={-1}
+        onKeyDown={menuA11y.handleKeyDown}
         className={cn(
           'w-full max-w-[400px] max-sm:rounded-b-none max-sm:rounded-t-[28px] sm:rounded-[26px] overflow-hidden border relative z-[10000]',
           isDark
-            ? 'bg-[#03071B]/82 bg-gradient-to-br from-white/[0.05] to-white/[0.01] backdrop-blur-2xl border-white/[0.10] text-white shadow-[0_18px_46px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]'
-            : 'bg-[#F8FAFD] border-slate-200/90 text-slate-900 shadow-[0_20px_50px_rgba(15,23,42,0.22)]'
+            ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_82%,transparent)] bg-gradient-to-br from-white/[0.05] to-white/[0.01] backdrop-blur border-white/[0.10] text-onmedia shadow-[0_18px_46px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]'
+            : 'bg-arv-surface-raised border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-[0_20px_50px_rgba(15,23,42,0.22)]'
         )}
         onClick={(e) => e.stopPropagation()}
       >
@@ -354,21 +350,21 @@ const ProfileOptionsMenu = ({
         <div className="sm:hidden flex justify-center pt-2.5 pb-1">
           <span
             aria-hidden="true"
-            className={cn('w-9 h-1 rounded-full', isDark ? 'bg-white/25' : 'bg-slate-300')}
+            className={cn('w-9 h-1 rounded-full', isDark ? 'bg-white/25' : 'bg-arv-surface-secondary')}
           />
         </div>
 
         {/* Sheet Header */}
         <div className={cn(
           'flex items-center justify-between px-5 py-3.5 border-b',
-          isDark ? 'border-white/[0.08]' : 'border-slate-200/70 bg-white/80'
+          isDark ? 'border-white/[0.08]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] bg-white/80'
         )}>
           <div className="min-w-0">
             <h2 className="text-[15px] font-bold tracking-tight leading-tight">
               Profile Options
             </h2>
             {pickHandle([profile?.username]) && (
-              <p className={cn('text-xs font-medium truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              <p className={cn('text-xs font-medium truncate mt-0.5', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 @{pickHandle([profile?.username])}
               </p>
             )}
@@ -379,7 +375,7 @@ const ProfileOptionsMenu = ({
             aria-label="Close menu"
             className={cn(
               'min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'hover:bg-white/10 text-slate-400 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+              isDark ? 'hover:bg-white/10 text-arv-ink-muted hover:text-onmedia' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:text-arv-ink'
             )}
           >
             <X className="w-4 h-4" />
@@ -660,38 +656,41 @@ const ProfileOptionsMenu = ({
       {showReportDialog && (
         <div
           className={cn(
-            'fixed inset-0 z-[10005] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/70',
-            !isLiteMode && 'backdrop-blur-md'
+            'fixed inset-0 z-[10005] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 arv-media-overlay',
+            !isLiteMode && 'backdrop-blur'
           )}
           onClick={(e) => { e.stopPropagation(); setShowReportDialog(false); }}
         >
           <div
+            ref={reportA11y.dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Report Profile"
+            tabIndex={-1}
+            onKeyDown={reportA11y.handleKeyDown}
             className={cn(
               'w-full max-w-sm rounded-[26px] p-6 border relative',
               isDark
-                ? 'bg-[#03071B]/86 bg-gradient-to-br from-white/[0.05] to-white/[0.01] backdrop-blur-2xl border-white/[0.10] text-white shadow-[0_18px_46px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]'
-                : 'bg-white border-slate-200 text-slate-900 shadow-2xl'
+                ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_86%,transparent)] bg-gradient-to-br from-white/[0.05] to-white/[0.01] backdrop-blur border-white/[0.10] text-onmedia shadow-[0_18px_46px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]'
+                : 'bg-white border-arv-line text-arv-ink shadow-2xl'
             )}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
-                <Flag className="w-5 h-5 text-amber-500" />
+                <Flag className="w-5 h-5 text-[var(--arv-warning)]" />
                 <h3 className="font-bold text-base">Report Profile</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowReportDialog(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-arv-ink-secondary hover:text-arv-ink dark:text-arv-ink-secondary dark:hover:text-onmedia cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 aria-label="Close report dialog"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-3">
               Why are you reporting @{profile?.username || profile?.displayName || 'this user'}?
             </p>
             <div className="flex flex-wrap gap-1.5 mb-3">
@@ -705,10 +704,10 @@ const ProfileOptionsMenu = ({
                     className={cn(
                       'px-2.5 py-1.5 min-h-[36px] rounded-xl text-[11px] font-semibold border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       selected
-                        ? 'border-amber-500 bg-amber-500/15 text-amber-500'
+                        ? 'border-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]'
                         : isDark
-                          ? 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          ? 'border-white/10 bg-white/5 text-arv-ink-muted hover:bg-white/10'
+                          : 'border-arv-line bg-arv-canvas-elevated text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     {preset}
@@ -726,7 +725,7 @@ const ProfileOptionsMenu = ({
                 maxLength={300}
                 className={cn(
                   'w-full p-3 text-sm rounded-2xl border resize-none focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'bg-black/20 border-white/10 text-white placeholder-slate-500' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                  isDark ? 'bg-black/20 border-white/10 text-onmedia placeholder:text-arv-ink-muted' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink placeholder:text-arv-ink-muted'
                 )}
               />
               <div className="flex items-center gap-2 justify-end pt-1">
@@ -735,7 +734,7 @@ const ProfileOptionsMenu = ({
                   onClick={() => setShowReportDialog(false)}
                   className={cn(
                     'px-4 py-2 min-h-[44px] rounded-2xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'bg-white/10 text-slate-300 hover:bg-white/15' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    isDark ? 'bg-white/10 text-arv-ink-muted hover:bg-white/15' : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                   )}
                 >
                   Cancel
@@ -743,7 +742,7 @@ const ProfileOptionsMenu = ({
                 <button
                   type="submit"
                   disabled={busy === 'report' || !reportReason.trim()}
-                  className="px-4 py-2 min-h-[44px] rounded-2xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-black flex items-center gap-1.5 disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="px-4 py-2 min-h-[44px] rounded-2xl text-xs font-bold bg-[var(--arv-warning)] hover:bg-[var(--arv-warning)] text-onaccent flex items-center gap-1.5 disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   {busy === 'report' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Submit Report

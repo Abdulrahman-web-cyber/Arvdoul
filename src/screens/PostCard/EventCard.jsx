@@ -127,7 +127,7 @@ html.arvdoul-lite-mode .ev-shell{-webkit-backdrop-filter:none;backdrop-filter:no
 .ev-chip svg{width:10px;height:10px;flex:none}
 .ev-chip[data-tone="live"]{background:rgba(225,29,72,.82);border-color:rgba(255,255,255,.28);color:#fff}
 .ev-chip[data-tone="cancelled"]{background:rgba(159,18,57,.82);border-color:rgba(255,255,255,.24);color:#fff}
-.ev-chip[data-tone="soon"]{background:rgba(5,91,251,.68);border-color:rgba(255,255,255,.24);color:#fff}
+.ev-chip[data-tone="soon"]{background:rgba(8,51,207,.68);border-color:rgba(255,255,255,.24);color:#fff}
 .ev-dot{width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
 .ev-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 
@@ -189,7 +189,7 @@ button.ev-thumb{cursor:pointer}
     radial-gradient(130% 95% at 16% -28%,rgba(255,255,255,.5) 0%,rgba(255,255,255,.08) 36%,transparent 58%),
     radial-gradient(80% 70% at 102% 122%,rgba(var(--ev-b),.45) 0%,transparent 62%),
     var(--ev-brand);
-  background-origin:border-box;box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -10px 16px -10px rgba(5,20,120,.55),0 10px 18px -14px rgba(68,49,247,.6)}
+  background-origin:border-box;box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -10px 16px -10px rgba(5,20,120,.55),0 10px 18px -14px rgba(79,25,237,.6)}
 .ev-btn[data-variant="selected"]{border-color:rgba(var(--ev-b),.55);background:linear-gradient(180deg,rgba(var(--ev-b),.22),rgba(var(--ev-b),.08)),var(--ev-surface);color:var(--ev-tx)}
 .ev-btn[data-variant="selected"] svg{color:var(--ev-link)}
 .ev-btn[data-variant="waitlist"]{border-style:dashed;border-color:var(--ev-tx3);background:var(--ev-surface)}

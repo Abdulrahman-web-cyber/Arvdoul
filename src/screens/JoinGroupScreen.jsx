@@ -55,14 +55,14 @@ export default function JoinGroupScreen() {
     }
   }, [inviteId, user?.uid, navigate]);
 
-  const text = isDark ? 'text-white' : 'text-gray-900';
-  const muted = isDark ? 'text-gray-400' : 'text-gray-500';
+  const text = isDark ? 'text-onmedia' : 'text-arv-ink';
+  const muted = isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary';
 
   return (
-    <div className={cn('min-h-screen flex items-center justify-center px-4 pb-24', isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]')}>
-      <div className={cn('w-full max-w-md rounded-3xl border p-6 text-center', isDark ? 'bg-white/[0.03] border-white/10' : 'bg-white border-gray-200')}>
-        <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center bg-gradient-to-br from-violet-600 to-blue-500 mb-4">
-          <Users className="w-8 h-8 text-white" aria-hidden="true" />
+    <div className={cn('min-h-[100dvh] flex items-center justify-center px-4 pb-24', 'arv-page')}>
+      <div className={cn('w-full max-w-md rounded-3xl border p-6 text-center', isDark ? 'bg-white/[0.03] border-white/10' : 'bg-white border-arv-line')}>
+        <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center bg-gradient-to-br from-[var(--arv-brand-violet)] to-[var(--arv-info)] mb-4">
+          <Users className="w-8 h-8 text-onmedia" aria-hidden="true" />
         </div>
 
         {!inviteId ? (
@@ -73,12 +73,12 @@ export default function JoinGroupScreen() {
           />
         ) : status === 'joining' ? (
           <div className="flex flex-col items-center gap-3 py-6" aria-busy="true" aria-label="Joining group">
-            <Loader2 className="w-8 h-8 animate-spin text-violet-500" aria-hidden="true" />
+            <Loader2 className="w-8 h-8 animate-spin text-[var(--arv-brand-violet)]" aria-hidden="true" />
             <p className={cn('text-sm', muted)}>Joining the group…</p>
           </div>
         ) : status === 'pending' ? (
           <div className="space-y-3">
-            <Clock className="w-8 h-8 mx-auto text-violet-500" aria-hidden="true" />
+            <Clock className="w-8 h-8 mx-auto text-[var(--arv-brand-violet)]" aria-hidden="true" />
             <h1 className={cn('text-lg font-bold', text)}>Request sent</h1>
             <p className={cn('text-sm', muted)}>
               This group requires approval. A group admin will review your request; you will be notified when it is decided.
@@ -89,7 +89,7 @@ export default function JoinGroupScreen() {
           </div>
         ) : status === 'error' ? (
           <div className="space-y-3">
-            <AlertTriangle className="w-8 h-8 mx-auto text-amber-500" aria-hidden="true" />
+            <AlertTriangle className="w-8 h-8 mx-auto text-[var(--arv-warning)]" aria-hidden="true" />
             <h1 className={cn('text-lg font-bold', text)}>Invite unavailable</h1>
             <p className={cn('text-sm', muted)}>{error}</p>
             <Button variant="primary" onClick={join} className="w-full">Try again</Button>

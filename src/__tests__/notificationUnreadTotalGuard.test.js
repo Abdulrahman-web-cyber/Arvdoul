@@ -18,7 +18,10 @@ const screen = fs.readFileSync(path.join(root, 'src/screens/NotificationsScreen.
 describe('notifications screen unread total', () => {
   test('reads the sharded counter through the service', () => {
     expect(screen).toContain('notificationsService.getUnreadTotal(');
-    expect(screen).toContain('const unreadCount = authoritativeUnread ?? windowUnreadCount;');
+    // The sharded total is authoritative, but a fresher local window must not
+    // be under-reported after an optimistic read/deletion. Take the larger.
+    expect(screen).toContain('const unreadCount = Math.max(authoritativeUnread ?? 0, windowUnreadCount);');
+    expect(screen).not.toContain('const unreadCount = windowUnreadCount;');
   });
 
   test('does not open one realtime listener per counter shard', () => {

@@ -22,6 +22,7 @@ import { audioStudioEngine } from './audioEngine';
 import { getPresetBands, DEFAULT_EQ_PRESET } from './audioPresets';
 import audioEditorService from '../../services/audioEditorService.js';
 import { logIgnored } from '../../utils/logIgnored.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 const createUid = (prefix) => {
   try {
@@ -96,6 +97,7 @@ export default function AudioEditorScreen() {
   // Mic Recording & Project Settings Modal state
   const [isRecording, setIsRecording] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const settingsDialog = useDialogA11y({ open: showSettingsModal, onClose: () => setShowSettingsModal(false) });
   const [sampleRate, setSampleRate] = useState(48000);
   const [masterVolume, setMasterVolume] = useState(0.85);
   const mediaRecorderRef = useRef(null);
@@ -578,11 +580,6 @@ export default function AudioEditorScreen() {
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'Escape' && shortcutsRef.current.showSettingsModal) {
-        e.preventDefault();
-        setShowSettingsModal(false);
-        return;
-      }
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
       const cmd = e.ctrlKey || e.metaKey;
@@ -609,8 +606,8 @@ export default function AudioEditorScreen() {
   return (
     <div
       className={cn(
-        'min-h-screen w-full select-none transition-colors duration-300 pb-28',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-gray-900'
+        'min-h-[100dvh] w-full select-none transition-colors duration-300 pb-28',
+        isDark ? 'bg-arv-canvas text-onmedia' : 'bg-arv-canvas text-arv-ink'
       )}
     >
       <StudioHeader
@@ -636,7 +633,7 @@ export default function AudioEditorScreen() {
 
       <div className="max-w-7xl mx-auto px-4 py-4 space-y-4">
         {sourceError && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">
+          <div className="rounded-xl border border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] px-4 py-3 text-sm text-[var(--arv-error)]">
             {sourceError}
           </div>
         )}
@@ -645,7 +642,7 @@ export default function AudioEditorScreen() {
           <div
             className={cn(
               'rounded-xl border px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3',
-              isDark ? 'border-white/10 bg-[#080F2E] text-gray-200' : 'border-gray-200 bg-white text-gray-700 shadow-sm'
+              isDark ? 'border-white/10 bg-arv-surface-raised text-arv-ink-muted' : 'border-arv-line bg-white text-arv-ink shadow-sm'
             )}
           >
             <span>
@@ -657,7 +654,7 @@ export default function AudioEditorScreen() {
               <button
                 type="button"
                 onClick={() => audioInputRef.current?.click()}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-onmedia text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Upload className="w-4 h-4" /> Import Audio
               </button>
@@ -668,10 +665,10 @@ export default function AudioEditorScreen() {
                 className={cn(
                   'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isRecording
-                    ? 'bg-rose-600 border-rose-500 text-white'
+                    ? 'bg-[var(--arv-error)] border-[var(--arv-error)] text-onmedia'
                     : isDark
-                    ? 'border-white/15 bg-white/5 hover:bg-white/10 text-white'
-                    : 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-900'
+                    ? 'border-white/15 bg-white/5 hover:bg-white/10 text-onmedia'
+                    : 'border-arv-line bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                 )}
               >
                 {isRecording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -736,20 +733,23 @@ export default function AudioEditorScreen() {
       {/* Project Audio Settings Modal */}
       {showSettingsModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
           onClick={() => setShowSettingsModal(false)}
         >
           <div
+            ref={settingsDialog.dialogRef}
+            onKeyDown={settingsDialog.handleKeyDown}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="audio-settings-title"
             onClick={(e) => e.stopPropagation()}
             className={cn(
               'w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl',
-              isDark ? 'bg-[#080F2E] border-white/15 text-white' : 'bg-white border-slate-200 text-slate-900'
+              isDark ? 'bg-arv-surface-raised border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
             )}
           >
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
+            <div className="flex items-center justify-between border-b border-arv-line dark:border-white/10 pb-3">
               <h3 id="audio-settings-title" className="font-semibold text-base">Audio Engine Preferences</h3>
               <button
                 type="button"
@@ -763,7 +763,7 @@ export default function AudioEditorScreen() {
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                   Export Sample Rate
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -776,10 +776,10 @@ export default function AudioEditorScreen() {
                       className={cn(
                         'min-h-[44px] py-2 rounded-xl text-xs font-semibold border tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         sampleRate === rate
-                          ? 'bg-arvdoul-gradient border-transparent text-white'
+                          ? 'bg-arvdoul-gradient border-transparent text-onmedia'
                           : isDark
-                          ? 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          ? 'border-white/15 bg-white/5 text-arv-ink-muted hover:bg-white/10'
+                          : 'border-arv-line bg-arv-canvas-elevated text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                       )}
                     >
                       {(rate / 1000).toFixed(1)} kHz
@@ -790,7 +790,7 @@ export default function AudioEditorScreen() {
 
               <div>
                 <div className="flex justify-between text-xs font-medium mb-1">
-                  <span className="text-slate-500 dark:text-slate-400">Master Output Gain</span>
+                  <span className="text-arv-ink-secondary dark:text-arv-ink-secondary">Master Output Gain</span>
                   <span className="font-mono tabular-nums">{Math.round(masterVolume * 100)}%</span>
                 </div>
                 <input
@@ -809,7 +809,7 @@ export default function AudioEditorScreen() {
             <button
               type="button"
               onClick={() => setShowSettingsModal(false)}
-              className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Done
             </button>

@@ -22,14 +22,14 @@ export default function SafetyAccessibilitySection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center font-bold text-xs tabular-nums">
           09
         </span>
         <div>
-          <h3 id="heading-safety" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h3 id="heading-safety" className="text-sm font-semibold text-arv-ink dark:text-arv-ink">
             Compliance, Safety &amp; Accessibility
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Content warnings, age rating, regional disclosure rules, captions, and transcripts
           </p>
         </div>
@@ -39,7 +39,7 @@ export default function SafetyAccessibilitySection() {
         <div>
           <label
             htmlFor="safety-age-rating"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
           >
             Age Rating
           </label>
@@ -60,7 +60,7 @@ export default function SafetyAccessibilitySection() {
         <div>
           <label
             htmlFor="safety-regional-standard"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
           >
             Regional Disclosure Standard
           </label>
@@ -83,7 +83,7 @@ export default function SafetyAccessibilitySection() {
         <div>
           <label
             htmlFor="safety-content-warning"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
           >
             Content Warning Label (optional)
           </label>
@@ -100,7 +100,7 @@ export default function SafetyAccessibilitySection() {
         <div>
           <label
             htmlFor="safety-language"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
           >
             Primary Language
           </label>
@@ -116,27 +116,27 @@ export default function SafetyAccessibilitySection() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer">
-          <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
+        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_75%,transparent)] dark:bg-arv-surface-raised cursor-pointer">
+          <span className="text-xs font-medium text-arv-ink dark:text-arv-ink">
             Sensitive media gate
           </span>
           <input
             type="checkbox"
             checked={Boolean(safety.isSensitiveMedia)}
             onChange={(e) => updateSafety({ isSensitiveMedia: e.target.checked })}
-            className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
+            className="w-4 h-4 accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] rounded"
           />
         </label>
 
-        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer">
-          <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
+        <label className="flex items-center justify-between gap-2 p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_75%,transparent)] dark:bg-arv-surface-raised cursor-pointer">
+          <span className="text-xs font-medium text-arv-ink dark:text-arv-ink">
             Original / licensed rights
           </span>
           <input
             type="checkbox"
             checked={safety.copyrightConfirmed !== false}
             onChange={(e) => updateSafety({ copyrightConfirmed: e.target.checked })}
-            className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
+            className="w-4 h-4 accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] rounded"
           />
         </label>
       </div>
@@ -145,7 +145,7 @@ export default function SafetyAccessibilitySection() {
         <div>
           <label
             htmlFor="safety-captions"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
           >
             Closed Captions / Alt Summary
           </label>
@@ -161,7 +161,7 @@ export default function SafetyAccessibilitySection() {
         <div>
           <label
             htmlFor="safety-transcript"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
           >
             Transcript (optional)
           </label>

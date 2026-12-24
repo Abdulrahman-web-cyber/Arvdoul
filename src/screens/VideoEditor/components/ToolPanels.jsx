@@ -82,24 +82,24 @@ export default function ToolPanels({
 
   const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
   const containerClass = isDark
-    ? 'bg-[#080F2E]/90 border-white/10 text-gray-200'
-    : 'bg-white/95 border-slate-200 text-slate-800';
-  const headingClass = isDark ? 'text-white' : 'text-slate-900';
+    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/10 text-arv-ink-muted'
+    : 'bg-white/95 border-arv-line text-arv-ink';
+  const headingClass = isDark ? 'text-onmedia' : 'text-arv-ink';
   const mutedBtnClass = isDark
-    ? 'text-gray-400 hover:text-white bg-white/5 hover:bg-white/10'
-    : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200';
+    ? 'text-arv-ink-muted hover:text-onmedia bg-white/5 hover:bg-white/10'
+    : 'text-arv-ink-secondary hover:text-arv-ink bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)]';
   const cardInactiveClass = isDark
-    ? 'bg-white/5 hover:bg-white/10 border-white/5 text-gray-300'
-    : 'bg-slate-100/80 hover:bg-slate-200/80 border-slate-200 text-slate-700';
+    ? 'bg-white/5 hover:bg-white/10 border-white/5 text-arv-ink-muted'
+    : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_80%,transparent)] border-arv-line text-arv-ink';
 
   // Render sub-panel depending on active ribbon tool
   switch (activeTool) {
     case 'filters':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Palette className="w-4 h-4 text-purple-400" />
+              <Palette className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>
                 Cinematic Color Presets & LUTs
               </span>
@@ -130,12 +130,12 @@ export default function ToolPanels({
                 >
                   <div className={`w-full h-10 rounded-lg ${filter.thumbnail} shadow-inner flex items-center justify-center relative overflow-hidden`}>
                     {isSelected && (
-                      <div className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center text-purple-300">
+                      <div className="w-5 h-5 rounded-full bg-black/60 flex items-center justify-center text-[var(--arv-brand-violet)]">
                         <Check className="w-3.5 h-3.5" />
                       </div>
                     )}
                   </div>
-                  <span className={`text-[11px] font-medium truncate mt-1 w-full text-center ${isDark ? 'text-gray-200' : 'text-slate-800'}`}>
+                  <span className={`text-[11px] font-medium truncate mt-1 w-full text-center ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink'}`}>
                     {filter.name}
                   </span>
                 </button>
@@ -147,10 +147,10 @@ export default function ToolPanels({
 
     case 'adjust':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-cyan-400" />
+              <Sliders className="w-4 h-4 text-[var(--arv-info)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>
                 Precision Color Adjustments
               </span>
@@ -174,10 +174,10 @@ export default function ToolPanels({
               { id: 'sepia', label: 'Sepia Warmth', min: 0, max: 100, unit: '%' },
               { id: 'hueRotate', label: 'Hue Rotate', min: 0, max: 360, unit: '°' },
             ].map((param) => (
-              <div key={param.id} className={`p-2 rounded-xl border ${isDark ? 'bg-black/30 border-white/5' : 'bg-slate-100/80 border-slate-200'}`}>
-                <div className={`flex items-center justify-between text-xs mb-1 ${isDark ? 'text-gray-300' : 'text-slate-700'}`}>
+              <div key={param.id} className={`p-2 rounded-xl border ${isDark ? 'bg-black/30 border-white/5' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] border-arv-line'}`}>
+                <div className={`flex items-center justify-between text-xs mb-1 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink'}`}>
                   <span className="font-semibold">{param.label}</span>
-                  <span className="font-mono tabular-nums text-purple-400 font-bold">
+                  <span className="font-mono tabular-nums text-[var(--arv-brand-violet)] font-bold">
                     {adjustments[param.id] ?? 100}{param.unit}
                   </span>
                 </div>
@@ -188,7 +188,7 @@ export default function ToolPanels({
                   max={param.max}
                   value={adjustments[param.id] ?? 100}
                   onChange={(e) => onUpdateAdjustment?.(param.id, parseFloat(e.target.value))}
-                  className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-300'}`}
+                  className={`w-full h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${isDark ? 'bg-white/20' : 'bg-arv-surface-secondary'}`}
                 />
               </div>
             ))}
@@ -198,9 +198,9 @@ export default function ToolPanels({
 
     case 'transition':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center gap-2 mb-2">
-            <Layers className="w-4 h-4 text-purple-400" />
+            <Layers className="w-4 h-4 text-[var(--arv-brand-violet)]" />
             <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Clip Transitions</span>
           </div>
 
@@ -215,11 +215,11 @@ export default function ToolPanels({
                   onClick={() => onSelectTransition?.(t.id)}
                   className={`min-h-[54px] flex flex-col items-center justify-center p-2 rounded-xl text-xs transition-all border ${focusRing} ${
                     isSelected
-                      ? 'bg-arvdoul-purple/20 border-arvdoul-purple text-purple-400 ring-1 ring-arvdoul-purple'
+                      ? 'bg-arvdoul-purple/20 border-arvdoul-purple text-[var(--arv-brand-violet)] ring-1 ring-arvdoul-purple'
                       : cardInactiveClass
                   }`}
                 >
-                  <Sparkles className="w-4 h-4 mb-1 text-purple-400" />
+                  <Sparkles className="w-4 h-4 mb-1 text-[var(--arv-brand-violet)]" />
                   <span className="text-[11px] truncate">{t.name}</span>
                 </button>
               );
@@ -230,10 +230,10 @@ export default function ToolPanels({
 
     case 'text':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Type className="w-4 h-4 text-emerald-400" />
+              <Type className="w-4 h-4 text-[var(--arv-success)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Typography & Titles</span>
             </div>
             <button
@@ -249,7 +249,7 @@ export default function ToolPanels({
                   });
                 }
               }}
-              className={`min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl text-xs font-semibold shadow-md active:scale-95 transition-all ${focusRing}`}
+              className={`min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-[var(--arv-success)] to-[var(--arv-success)] text-onmedia rounded-xl text-xs font-semibold shadow-md active:scale-95 transition-all ${focusRing}`}
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add to Timeline</span>
@@ -265,7 +265,7 @@ export default function ToolPanels({
                 onChange={(e) => setNewText(e.target.value)}
                 placeholder="Enter caption or title..."
                 className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs ${focusRing} ${
-                  isDark ? 'bg-black/40 border-white/15 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
+                  isDark ? 'bg-black/40 border-white/15 text-onmedia' : 'bg-arv-surface-inset border-arv-line text-arv-ink'
                 }`}
               />
             </div>
@@ -276,11 +276,11 @@ export default function ToolPanels({
                 value={selectedFont}
                 onChange={(e) => setSelectedFont(e.target.value)}
                 className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs ${focusRing} ${
-                  isDark ? 'bg-black/40 border-white/15 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
+                  isDark ? 'bg-black/40 border-white/15 text-onmedia' : 'bg-arv-surface-inset border-arv-line text-arv-ink'
                 }`}
               >
                 {FONT_LIST.map((f) => (
-                  <option key={f.id} value={f.id} className={isDark ? 'bg-[#080F2E] text-white' : 'bg-white text-slate-900'}>
+                  <option key={f.id} value={f.id} className={isDark ? 'bg-arv-surface-raised text-onmedia' : 'bg-white text-arv-ink'}>
                     {f.name}
                   </option>
                 ))}
@@ -289,7 +289,7 @@ export default function ToolPanels({
 
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-1">
-                <span className="text-[10px] text-gray-400">Color</span>
+                <span className="text-[10px] text-arv-ink-muted">Color</span>
                 <input
                   type="color"
                   value={textColor}
@@ -299,7 +299,7 @@ export default function ToolPanels({
                 />
               </div>
               <div className="flex items-center gap-1">
-                <span className="text-[10px] text-gray-400">BG</span>
+                <span className="text-[10px] text-arv-ink-muted">BG</span>
                 <input
                   type="color"
                   value={textBgColor?.startsWith('#') ? textBgColor : '#10b981'}
@@ -309,7 +309,7 @@ export default function ToolPanels({
                 />
               </div>
               <div className="flex-1 flex items-center gap-1">
-                <span className="text-[10px] text-gray-400">Size</span>
+                <span className="text-[10px] text-arv-ink-muted">Size</span>
                 <input
                   aria-label="Text font size"
                   type="range"
@@ -317,7 +317,7 @@ export default function ToolPanels({
                   max="64"
                   value={textFontSize}
                   onChange={(e) => setTextFontSize(parseInt(e.target.value, 10))}
-                  className={`w-full h-2 rounded accent-emerald-500 ${focusRing} ${isDark ? 'bg-white/20' : 'bg-slate-300'}`}
+                  className={`w-full h-2 rounded accent-[var(--arv-success)] ${focusRing} ${isDark ? 'bg-white/20' : 'bg-arv-surface-secondary'}`}
                 />
               </div>
             </div>
@@ -327,15 +327,15 @@ export default function ToolPanels({
 
     case 'stickers':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Smile className="w-4 h-4 text-amber-400" />
+              <Smile className="w-4 h-4 text-[var(--arv-warning)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Stickers & Graphics</span>
             </div>
 
             {/* Category tabs */}
-            <div className={`flex items-center gap-1 p-0.5 rounded-xl border ${isDark ? 'bg-black/40 border-white/10' : 'bg-slate-100 border-slate-200'}`}>
+            <div className={`flex items-center gap-1 p-0.5 rounded-xl border ${isDark ? 'bg-black/40 border-white/10' : 'bg-arv-surface-inset border-arv-line'}`}>
               {STICKER_CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
@@ -344,10 +344,10 @@ export default function ToolPanels({
                   onClick={() => setStickerCategory(cat.id)}
                   className={`min-h-[44px] px-3 py-1 rounded-lg text-xs font-semibold transition-all ${focusRing} ${
                     stickerCategory === cat.id
-                      ? 'bg-arvdoul-indigo text-white'
+                      ? 'bg-arvdoul-indigo text-onmedia'
                       : isDark
-                        ? 'text-gray-400 hover:text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'text-arv-ink-muted hover:text-onmedia'
+                        : 'text-arv-ink-secondary hover:text-arv-ink'
                   }`}
                 >
                   {cat.name}
@@ -364,7 +364,7 @@ export default function ToolPanels({
                 aria-label={`Add sticker ${item}`}
                 onClick={() => onAddStickerClip?.(item)}
                 className={`min-w-[48px] min-h-[48px] w-12 h-12 rounded-2xl border hover:border-arvdoul-purple flex items-center justify-center text-2xl transition-all active:scale-95 shrink-0 ${focusRing} ${
-                  isDark ? 'bg-white/5 hover:bg-arvdoul-purple/20 border-white/10' : 'bg-slate-100 hover:bg-arvdoul-purple/10 border-slate-200'
+                  isDark ? 'bg-white/5 hover:bg-arvdoul-purple/20 border-white/10' : 'bg-arv-surface-inset hover:bg-arvdoul-purple/10 border-arv-line'
                 }`}
               >
                 {item}
@@ -376,19 +376,19 @@ export default function ToolPanels({
 
     case 'audio':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Music className="w-4 h-4 text-emerald-400" />
+              <Music className="w-4 h-4 text-[var(--arv-success)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Royalty-Free Music Library</span>
             </div>
           </div>
 
           {STOCK_AUDIO.length === 0 && (
             <div className="flex flex-col items-center justify-center text-center py-6">
-              <Music className="w-8 h-8 text-gray-500 mb-2" />
+              <Music className="w-8 h-8 text-arv-ink-secondary mb-2" />
               <p className={`text-xs font-semibold mb-1 ${headingClass}`}>No royalty-free tracks yet</p>
-              <p className="text-[11px] text-gray-400">
+              <p className="text-[11px] text-arv-ink-muted">
                 The licensed music catalog will appear here once a provider is connected. Record a voiceover or add your own audio instead.
               </p>
             </div>
@@ -401,7 +401,7 @@ export default function ToolPanels({
                 <div
                   key={audio.id}
                   className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
-                    isDark ? 'bg-black/40 border-white/10 hover:border-white/20' : 'bg-slate-100 border-slate-200 hover:border-slate-300'
+                    isDark ? 'bg-black/40 border-white/10 hover:border-white/20' : 'bg-arv-surface-inset border-arv-line hover:border-arv-line'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -409,13 +409,13 @@ export default function ToolPanels({
                       type="button"
                       onClick={() => togglePreviewAudio(audio)}
                       aria-label={isPreviewPlaying ? `Pause ${audio.title}` : `Play ${audio.title}`}
-                      className={`min-w-[44px] min-h-[44px] rounded-full bg-emerald-600/30 text-emerald-400 hover:bg-emerald-600 hover:text-white flex items-center justify-center transition-all shrink-0 ${focusRing}`}
+                      className={`min-w-[44px] min-h-[44px] rounded-full bg-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)] hover:bg-[var(--arv-success)] hover:text-onmedia flex items-center justify-center transition-all shrink-0 ${focusRing}`}
                     >
                       {isPreviewPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
                     </button>
                     <div className="min-w-0">
                       <div className={`text-xs font-semibold truncate ${headingClass}`}>{audio.title}</div>
-                      <div className="text-[10px] text-gray-400 tabular-nums">{audio.genre} • {audio.duration}</div>
+                      <div className="text-[10px] text-arv-ink-muted tabular-nums">{audio.genre} • {audio.duration}</div>
                     </div>
                   </div>
 
@@ -424,7 +424,7 @@ export default function ToolPanels({
                     onClick={() => onAddAudioClip?.(audio)}
                     aria-label={`Add ${audio.title} to timeline`}
                     className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg transition-colors ml-2 shrink-0 ${focusRing} ${
-                      isDark ? 'bg-white/10 hover:bg-emerald-600 text-white' : 'bg-white hover:bg-emerald-600 hover:text-white text-slate-700'
+                      isDark ? 'bg-white/10 hover:bg-[var(--arv-success)] text-onmedia' : 'bg-white hover:bg-[var(--arv-success)] hover:text-onmedia text-arv-ink'
                     }`}
                     title="Add track to timeline"
                   >
@@ -439,10 +439,10 @@ export default function ToolPanels({
 
     case 'effects':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-purple-400" />
+              <Sparkles className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Visual FX & Shaders</span>
             </div>
             <button
@@ -470,7 +470,7 @@ export default function ToolPanels({
                   }`}
                 >
                   <span className={`text-xs font-semibold ${headingClass}`}>{fx.name}</span>
-                  <span className="text-[10px] text-gray-400 truncate mt-0.5">{fx.desc}</span>
+                  <span className="text-[10px] text-arv-ink-muted truncate mt-0.5">{fx.desc}</span>
                 </button>
               );
             })}
@@ -480,14 +480,14 @@ export default function ToolPanels({
 
     case 'ai':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Wand2 className="w-4 h-4 text-purple-400" />
+              <Wand2 className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Studio Smart Tools</span>
             </div>
             {isProcessingAI && (
-              <span role="status" className="text-xs text-purple-400 flex items-center gap-1.5 font-medium">
+              <span role="status" className="text-xs text-[var(--arv-brand-violet)] flex items-center gap-1.5 font-medium">
                 <Bot className="w-3.5 h-3.5" />
                 <span>{aiStatusMessage || 'Processing...'}</span>
               </span>
@@ -510,16 +510,16 @@ export default function ToolPanels({
                   disabled={isProcessingAI}
                   className={`min-h-[60px] flex items-start gap-2.5 p-3 rounded-2xl border hover:border-arvdoul-purple/50 text-left transition-all group disabled:opacity-50 ${focusRing} ${
                     isDark
-                      ? 'bg-gradient-to-br from-white/5 to-white/[0.02] hover:from-arvdoul-purple/20 hover:to-indigo-600/10 border-white/10'
-                      : 'bg-slate-100/70 hover:bg-arvdoul-purple/10 border-slate-200'
+                      ? 'bg-gradient-to-br from-white/5 to-white/[0.02] hover:from-arvdoul-purple/20 hover:to-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] border-white/10'
+                      : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_70%,transparent)] hover:bg-arvdoul-purple/10 border-arv-line'
                   }`}
                 >
-                  <div className="w-8 h-8 rounded-xl bg-arvdoul-purple/20 text-purple-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-8 h-8 rounded-xl bg-arvdoul-purple/20 text-[var(--arv-brand-violet)] flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
                     <Icon className="w-4 h-4" />
                   </div>
                   <div>
                     <div className={`text-xs font-semibold ${headingClass}`}>{tool.title}</div>
-                    <div className="text-[10px] text-gray-400 leading-tight mt-0.5">{tool.desc}</div>
+                    <div className="text-[10px] text-arv-ink-muted leading-tight mt-0.5">{tool.desc}</div>
                   </div>
                 </button>
               );
@@ -530,13 +530,13 @@ export default function ToolPanels({
 
     case 'speed':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-purple-400" />
+              <Gauge className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Playback Speed & Curve</span>
             </div>
-            <span className="text-xs font-mono tabular-nums font-bold text-purple-400 bg-arvdoul-purple/10 px-2.5 py-0.5 rounded-full border border-arvdoul-purple/20">
+            <span className="text-xs font-mono tabular-nums font-bold text-[var(--arv-brand-violet)] bg-arvdoul-purple/10 px-2.5 py-0.5 rounded-full border border-arvdoul-purple/20">
               {playbackSpeed}x
             </span>
           </div>
@@ -549,7 +549,7 @@ export default function ToolPanels({
                 onClick={() => onSpeedChange?.(spd)}
                 className={`min-h-[44px] min-w-[48px] px-3 py-2 rounded-xl text-xs font-semibold tabular-nums transition-all ${focusRing} ${
                   playbackSpeed === spd
-                    ? 'bg-arvdoul-gradient text-white shadow-xs scale-105'
+                    ? 'bg-arvdoul-gradient text-onmedia shadow-xs scale-105'
                     : cardInactiveClass
                 }`}
               >
@@ -557,21 +557,21 @@ export default function ToolPanels({
               </button>
             ))}
           </div>
-          <div className={`flex items-center gap-4 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+          <div className={`flex items-center gap-4 pt-2 border-t ${isDark ? 'border-white/10' : 'border-arv-line'}`}>
             <button
               type="button"
               aria-pressed={isReverse}
               onClick={() => onToggleReverse?.()}
               className={`min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border transition-all ${focusRing} ${
                 isReverse
-                  ? 'bg-arvdoul-indigo text-white border-arvdoul-purple shadow-md'
+                  ? 'bg-arvdoul-indigo text-onmedia border-arvdoul-purple shadow-md'
                   : cardInactiveClass
               }`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isReverse ? 'rotate-180' : ''}`} />
               <span>Reverse Video</span>
             </button>
-            <span className="text-[11px] text-gray-400">
+            <span className="text-[11px] text-arv-ink-muted">
               Adjusts clip playback pace across timeline and export
             </span>
           </div>
@@ -580,10 +580,10 @@ export default function ToolPanels({
 
     case 'stabilize':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-purple-400" />
+              <Shield className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Framing Overscan & Stabilization</span>
             </div>
             <button
@@ -592,10 +592,10 @@ export default function ToolPanels({
               onClick={() => onSelectStabilizeMode?.(stabilizeMode === 'off' ? 'standard' : 'off')}
               className={`min-h-[44px] text-[11px] font-semibold px-3 py-1 rounded-full border transition-colors ${focusRing} ${
                 stabilizeMode !== 'off'
-                  ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                  ? 'text-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]'
                   : isDark
-                    ? 'text-gray-400 bg-white/5 border-white/10'
-                    : 'text-slate-600 bg-slate-100 border-slate-200'
+                    ? 'text-arv-ink-muted bg-white/5 border-white/10'
+                    : 'text-arv-ink-secondary bg-arv-surface-inset border-arv-line'
               }`}
             >
               {stabilizeMode !== 'off' ? 'Active' : 'Off'}
@@ -622,9 +622,9 @@ export default function ToolPanels({
                 >
                   <div className="flex items-center justify-between">
                     <span className={`text-xs font-bold ${headingClass}`}>{st.name}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-purple-400" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" />}
                   </div>
-                  <p className="text-[10px] text-gray-400 mt-1">{st.desc}</p>
+                  <p className="text-[10px] text-arv-ink-muted mt-1">{st.desc}</p>
                 </button>
               );
             })}
@@ -634,10 +634,10 @@ export default function ToolPanels({
 
     case 'draw':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <PenTool className="w-4 h-4 text-purple-400" />
+              <PenTool className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Draw & Annotate Video Frame</span>
             </div>
           </div>
@@ -654,17 +654,17 @@ export default function ToolPanels({
                 <span className="w-7 h-7 rounded-full ring-2 ring-white/20 shadow-md block" style={{ backgroundColor: c }} />
               </button>
             ))}
-            <span className="text-xs text-gray-400">Click a color to drop an annotation layer on the playhead</span>
+            <span className="text-xs text-arv-ink-muted">Click a color to drop an annotation layer on the playhead</span>
           </div>
         </div>
       );
 
     case 'more':
       return (
-        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur-md shadow-2xl ${containerClass}`}>
+        <div className={`w-full rounded-2xl sm:rounded-3xl p-3 sm:p-4 border backdrop-blur shadow-2xl ${containerClass}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Grid className="w-4 h-4 text-purple-400" />
+              <Grid className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span className={`text-xs sm:text-sm font-bold ${headingClass}`}>Format, Aspect Ratio & Canvas</span>
             </div>
           </div>
@@ -677,7 +677,7 @@ export default function ToolPanels({
                 onClick={() => onSelectResolution?.(res)}
                 className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all border ${focusRing} ${
                   selectedResolution?.id === res.id
-                    ? 'bg-arvdoul-gradient text-white border-white/25 ring-1 ring-white/25 shadow-sm'
+                    ? 'bg-arvdoul-gradient text-onmedia border-white/25 ring-1 ring-white/25 shadow-sm'
                     : cardInactiveClass
                 }`}
               >

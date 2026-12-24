@@ -15,7 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { getCallService, CALL_STATUS, CALL_TERMINAL_STATES } from '../services/callService';
 import { CALL_LIMITS } from '../config/messagingContracts.js';
 import { cn } from '../lib/utils';
-import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../design-system/tokens.js';
 import {
   ArrowLeft,
   PhoneOff,
@@ -591,9 +591,9 @@ export default function CallScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#03071B] text-white flex flex-col">
+    <div className="min-h-[100dvh] text-onmedia flex flex-col" style={{ backgroundColor: tokens.color.bg.darkDeep }}>
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-[#050B24]/85 backdrop-blur-xl">
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-[var(--arv-media-overlay)] backdrop-blur">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -605,7 +605,7 @@ export default function CallScreen() {
           </button>
           <div className="min-w-0">
             <p className="font-semibold truncate">{peer?.name || 'Call'}</p>
-            <p className="text-xs text-slate-400 tabular-nums">
+            <p className="text-xs text-onmedia-muted tabular-nums">
               {status === CALL_STATUS.ACTIVE
                 ? fmt(elapsed)
                 : status === CALL_STATUS.RINGING
@@ -617,17 +617,17 @@ export default function CallScreen() {
           </div>
         </div>
         {quality && status === CALL_STATUS.ACTIVE && (
-          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300 shrink-0 tabular-nums">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-onmedia-muted shrink-0 tabular-nums">
             <Wifi
               className={cn(
                 'w-3.5 h-3.5',
-                quality.label === 'Good' ? 'text-emerald-400' : quality.label === 'Fair' ? 'text-amber-400' : 'text-rose-400'
+                quality.label === 'Good' ? 'text-[var(--arv-success)]' : quality.label === 'Fair' ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-error)]'
               )}
               aria-hidden="true"
             />
             <span>{quality.label}</span>
             {typeof quality.rttMs === 'number' && (
-              <span className="text-slate-500">· {quality.rttMs}ms</span>
+              <span className="text-onmedia-muted">· {quality.rttMs}ms</span>
             )}
           </div>
         )}
@@ -638,7 +638,7 @@ export default function CallScreen() {
         <video ref={remoteRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
 
         {status !== CALL_STATUS.ACTIVE && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center bg-[#03071B]/90">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center bg-[var(--arv-media-overlay)]">
             {peer?.avatar ? (
               <LazyImage src={peer.avatar} alt={peer.name} className="w-24 h-24 rounded-full object-cover ring-2 ring-white/15" />
             ) : (
@@ -649,15 +649,15 @@ export default function CallScreen() {
 
             {status === CALL_STATUS.ENDED ? (
               <div className="space-y-3 max-w-xs">
-                <p className="text-base font-bold text-white">{endReason || 'Call ended'}</p>
+                <p className="text-base font-bold text-onmedia">{endReason || 'Call ended'}</p>
                 {elapsed > 0 && (
-                  <p className="text-xs text-slate-400 tabular-nums">Duration · {fmt(elapsed)}</p>
+                  <p className="text-xs text-onmedia-muted tabular-nums">Duration · {fmt(elapsed)}</p>
                 )}
                 <div className="flex items-center justify-center gap-3 pt-2">
                   <button
                     type="button"
                     onClick={handleRedial}
-                    className="min-h-[44px] px-5 rounded-xl text-xs font-bold text-white flex items-center gap-2 shadow-lg hover:brightness-110 transition"
+                    className="min-h-[44px] px-5 rounded-xl text-xs font-bold text-onmedia flex items-center gap-2 shadow-lg hover:brightness-110 transition"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <Phone className="w-4 h-4" aria-hidden="true" />
@@ -666,7 +666,7 @@ export default function CallScreen() {
                   <button
                     type="button"
                     onClick={() => navigate(`/messages/${conversationId}`, { replace: true })}
-                    className="min-h-[44px] px-4 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition"
+                    className="min-h-[44px] px-4 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-onmedia transition"
                   >
                     Back to chat
                   </button>
@@ -674,12 +674,12 @@ export default function CallScreen() {
               </div>
             ) : error ? (
               <div className="space-y-3 max-w-xs" role="alert">
-                <p className="text-rose-300 text-sm font-semibold">{error}</p>
+                <p className="text-[var(--arv-error)] text-sm font-semibold">{error}</p>
                 <div className="flex items-center justify-center gap-3 pt-1">
                   <button
                     type="button"
                     onClick={handleRedial}
-                    className="min-h-[44px] px-5 rounded-xl text-xs font-bold text-white flex items-center gap-2 shadow-lg hover:brightness-110 transition cursor-pointer"
+                    className="min-h-[44px] px-5 rounded-xl text-xs font-bold text-onmedia flex items-center gap-2 shadow-lg hover:brightness-110 transition cursor-pointer"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <Phone className="w-4 h-4" aria-hidden="true" />
@@ -688,14 +688,14 @@ export default function CallScreen() {
                   <button
                     type="button"
                     onClick={() => navigate(conversationId ? `/messages/${conversationId}` : '/messages', { replace: true })}
-                    className="min-h-[44px] px-4 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-onmedia transition cursor-pointer"
                   >
                     Back to chat
                   </button>
                 </div>
               </div>
             ) : (
-              <p className="text-slate-300 text-sm max-w-xs">
+              <p className="text-onmedia-muted text-sm max-w-xs">
                 {status === CALL_STATUS.RINGING ? 'Waiting for answer…' : 'Connecting…'}
               </p>
             )}
@@ -704,7 +704,7 @@ export default function CallScreen() {
 
         {/* Local video (PiP) — hidden for audio-only calls */}
         {!isAudioCall && status !== CALL_STATUS.ENDED && (
-          <div className="absolute bottom-4 right-4 w-28 h-40 rounded-xl overflow-hidden border-2 border-white/20 bg-gray-900 shadow-2xl">
+          <div className="absolute bottom-4 right-4 w-28 h-40 rounded-xl overflow-hidden border-2 border-white/20 bg-[var(--arv-bg-dark)] shadow-2xl">
             <video ref={localRef} autoPlay playsInline muted className={cn('w-full h-full object-cover', cameraOff && !screenSharing && 'opacity-20')} />
           </div>
         )}
@@ -712,7 +712,7 @@ export default function CallScreen() {
 
       {/* Controls */}
       {status !== CALL_STATUS.ENDED && (
-        <div className="flex items-center justify-center gap-4 sm:gap-6 py-5 px-4 border-t border-white/10 bg-[#050B24]/90 backdrop-blur-xl">
+        <div className="flex items-center justify-center gap-4 sm:gap-6 py-5 px-4 border-t border-white/10 bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] backdrop-blur">
           <button
             type="button"
             onClick={toggleMute}
@@ -720,7 +720,7 @@ export default function CallScreen() {
             aria-label={muted ? 'Unmute' : 'Mute'}
             className={cn(
               'min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed',
-              muted ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20'
+              muted ? 'bg-[var(--arv-error)] text-onmedia' : 'bg-white/10 hover:bg-white/20'
             )}
           >
             {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
@@ -735,7 +735,7 @@ export default function CallScreen() {
                 aria-label={cameraOff ? 'Camera on' : 'Camera off'}
                 className={cn(
                   'min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed',
-                  cameraOff ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20'
+                  cameraOff ? 'bg-[var(--arv-error)] text-onmedia' : 'bg-white/10 hover:bg-white/20'
                 )}
               >
                 {cameraOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
@@ -756,7 +756,7 @@ export default function CallScreen() {
                 aria-label={screenSharing ? 'Stop screen share' : 'Share screen'}
                 className={cn(
                   'hidden sm:flex min-w-[52px] min-h-[52px] items-center justify-center rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed',
-                  screenSharing ? 'bg-indigo-500 text-white' : 'bg-white/10 hover:bg-white/20'
+                  screenSharing ? 'bg-[var(--arv-info)] text-onmedia' : 'bg-white/10 hover:bg-white/20'
                 )}
               >
                 {screenSharing ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
@@ -768,7 +768,7 @@ export default function CallScreen() {
             type="button"
             onClick={() => { endCall('Call ended'); }}
             aria-label="End call"
-            className="min-w-[60px] min-h-[60px] flex items-center justify-center rounded-full bg-red-500 hover:bg-red-600 shadow-lg"
+            className="min-w-[60px] min-h-[60px] flex items-center justify-center rounded-full bg-[var(--arv-error)] hover:bg-[var(--arv-error)] shadow-lg"
           >
             <PhoneOff className="w-7 h-7" />
           </button>

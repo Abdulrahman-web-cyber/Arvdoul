@@ -40,19 +40,30 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
     rotation !== 0 || brightness !== 100 || contrast !== 100 || aspectRatio !== 'original';
   if (!hasPixelEdits) return sourceFile;
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let settled = false;
     let tempObjectUrl = null;
-    const finish = (fileOut) => {
-      if (settled) return;
+    const cleanup = () => {
       settled = true;
       clearTimeout(timer);
       if (tempObjectUrl) {
         try { URL.revokeObjectURL(tempObjectUrl); } catch (error) { logIgnored('src/components/vibes/studio/VibeMediaEditorPanel.jsx:50')(error); /* noop */ }
       }
+    };
+    const finish = (fileOut) => {
+      if (settled) return;
+      cleanup();
       resolve(fileOut);
     };
-    const timer = setTimeout(() => finish(sourceFile), 12000);
+    const fail = (error) => {
+      if (settled) return;
+      cleanup();
+      reject(error);
+    };
+    // The caller resets the edit metadata after a successful bake. Resolving
+    // the untouched source on a timeout would publish the unedited image while
+    // the payload claimed the crop/rotation had been applied.
+    const timer = setTimeout(() => fail(new Error('Image processing timed out. Try a smaller image or publish without edits.')), 12000);
 
     const drawAndExport = (img) => {
       try {
@@ -82,7 +93,7 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
         canvas.height = outH;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          finish(sourceFile);
+          fail(new Error('Could not apply the image edits. Try publishing without edits.'));
           return;
         }
 
@@ -124,7 +135,7 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
         canvas.toBlob(
           (blob) => {
             if (!blob) {
-              finish(sourceFile);
+              fail(new Error('Could not apply the image edits. Try publishing without edits.'));
               return;
             }
             finish(new File([blob], sourceFile.name || `vibe-${Date.now()}.jpg`, { type: 'image/jpeg' }));
@@ -133,7 +144,7 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
           0.92
         );
       } catch {
-        finish(sourceFile);
+        fail(new Error('Could not apply the image edits. Try publishing without edits.'));
       }
     };
 
@@ -146,7 +157,7 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
         tempObjectUrl = URL.createObjectURL(sourceFile);
         const fileImg = new Image();
         fileImg.onload = () => drawAndExport(fileImg);
-        fileImg.onerror = () => finish(sourceFile);
+        fileImg.onerror = () => fail(new Error('Could not apply the image edits. Try publishing without edits.'));
         fileImg.src = tempObjectUrl;
         return;
       }
@@ -158,13 +169,13 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
             tempObjectUrl = URL.createObjectURL(blob);
             const fetchImg = new Image();
             fetchImg.onload = () => drawAndExport(fetchImg);
-            fetchImg.onerror = () => finish(sourceFile);
+            fetchImg.onerror = () => fail(new Error('Could not apply the image edits. Try publishing without edits.'));
             fetchImg.src = tempObjectUrl;
             return;
           }
         } catch (error) { logIgnored('src/components/vibes/studio/VibeMediaEditorPanel.jsx:164')(error); /* fall through */ }
       }
-      finish(sourceFile);
+      fail(new Error('Could not apply the image edits. Try publishing without edits.'));
     };
     img.src = sourceUrl;
   });
@@ -191,11 +202,11 @@ export default function VibeMediaEditorPanel({
   const trimEnd = Math.max(trimStart + 1, Math.min(Number(edits.trimEnd ?? maxClipEnd), maxClipEnd));
 
   return (
-    <div className="p-4 rounded-2xl bg-[#03071B]/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3.5 max-h-[60vh] overflow-y-auto">
+    <div className="p-4 rounded-2xl bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] backdrop-blur border border-white/20 text-onmedia shadow-2xl space-y-3.5 max-h-[60vh] overflow-y-auto">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Scissors className="w-4 h-4 text-white/80" aria-hidden="true" />
-          <span className="text-xs font-bold uppercase tracking-wider text-white/80">
+          <Scissors className="w-4 h-4 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]" aria-hidden="true" />
+          <span className="text-xs font-bold uppercase tracking-wider text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">
             {mediaType === 'video' ? 'Video Trim & Frame' : 'Adjust & Crop'}
           </span>
         </div>
@@ -222,7 +233,7 @@ export default function VibeMediaEditorPanel({
 
       {/* Fit vs Fill toggle for both images and videos */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-white/80">Frame Mode</span>
+        <span className="text-xs font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Frame Mode</span>
         <div className="flex gap-1.5">
           <button
             type="button"
@@ -230,7 +241,7 @@ export default function VibeMediaEditorPanel({
             onClick={() => onChangeEdits({ fitMode: 'contain' })}
             className={cn(
               'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              fitMode === 'contain' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
+              fitMode === 'contain' ? 'border-white bg-white/20 text-onmedia' : 'border-white/15 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]'
             )}
           >
             <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -242,7 +253,7 @@ export default function VibeMediaEditorPanel({
             onClick={() => onChangeEdits({ fitMode: 'cover' })}
             className={cn(
               'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              fitMode === 'cover' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
+              fitMode === 'cover' ? 'border-white bg-white/20 text-onmedia' : 'border-white/15 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]'
             )}
           >
             <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -255,7 +266,7 @@ export default function VibeMediaEditorPanel({
         <>
           {/* Aspect Ratio Crop */}
           <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-white/80 block">Aspect Ratio</span>
+            <span className="text-xs font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] block">Aspect Ratio</span>
             <div className="grid grid-cols-4 gap-1.5">
               {ASPECT_OPTIONS.map((opt) => (
                 <button
@@ -266,8 +277,8 @@ export default function VibeMediaEditorPanel({
                   className={cn(
                     'min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     aspectRatio === opt.id
-                      ? 'text-white border-white/50'
-                      : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'
+                      ? 'text-onmedia border-white/50'
+                      : 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:bg-white/10'
                   )}
                   style={aspectRatio === opt.id ? { background: BRAND_GRADIENT } : undefined}
                 >
@@ -279,7 +290,7 @@ export default function VibeMediaEditorPanel({
 
           {/* Rotate 90 */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-white/80 tabular-nums">Orientation ({rotation}°)</span>
+            <span className="text-xs font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] tabular-nums">Orientation ({rotation}°)</span>
             <button
               type="button"
               onClick={() => onChangeEdits({ rotation: (rotation + 90) % 360 })}
@@ -293,8 +304,8 @@ export default function VibeMediaEditorPanel({
           {/* Brightness */}
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-white/80">Brightness</span>
-              <span className="font-mono tabular-nums text-white/70">{brightness}%</span>
+              <span className="font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Brightness</span>
+              <span className="font-mono tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">{brightness}%</span>
             </div>
             <input
               type="range"
@@ -309,8 +320,8 @@ export default function VibeMediaEditorPanel({
           {/* Contrast */}
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-white/80">Contrast</span>
-              <span className="font-mono tabular-nums text-white/70">{contrast}%</span>
+              <span className="font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Contrast</span>
+              <span className="font-mono tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">{contrast}%</span>
             </div>
             <input
               type="range"
@@ -327,14 +338,14 @@ export default function VibeMediaEditorPanel({
       {mediaType === 'video' && (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-white/80">Video Audio</span>
+            <span className="text-xs font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Video Audio</span>
             <button
               type="button"
               aria-pressed={Boolean(edits.muted)}
               onClick={() => onChangeEdits({ muted: !edits.muted })}
               className={cn(
                 'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                edits.muted ? 'bg-rose-600/30 border-rose-400/50 text-rose-200' : 'bg-white/10 border-white/15 text-white'
+                edits.muted ? 'bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_50%,transparent)] text-[var(--arv-error)]' : 'bg-white/10 border-white/15 text-onmedia'
               )}
             >
               {edits.muted ? <VolumeX className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -344,8 +355,8 @@ export default function VibeMediaEditorPanel({
 
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-white/80">Trim Start</span>
-              <span className="font-mono tabular-nums text-white/70">{trimStart.toFixed(1)}s</span>
+              <span className="font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Trim Start</span>
+              <span className="font-mono tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">{trimStart.toFixed(1)}s</span>
             </div>
             <input
               type="range"
@@ -364,8 +375,8 @@ export default function VibeMediaEditorPanel({
 
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-white/80">Trim End (max {VIBE_LIMITS.VIDEO_MAX_DURATION_SEC}s)</span>
-              <span className="font-mono tabular-nums text-white/70">{trimEnd.toFixed(1)}s</span>
+              <span className="font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Trim End (max {VIBE_LIMITS.VIDEO_MAX_DURATION_SEC}s)</span>
+              <span className="font-mono tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">{trimEnd.toFixed(1)}s</span>
             </div>
             <input
               type="range"
@@ -379,7 +390,7 @@ export default function VibeMediaEditorPanel({
           </label>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-[11px] tabular-nums text-white/70">
+            <span className="text-[11px] tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">
               Clip duration: {(trimEnd - trimStart).toFixed(1)}s
             </span>
             {onCaptureVideoCover && (

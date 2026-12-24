@@ -17,6 +17,7 @@
 //   - castAnswerVote   – one vote per (answer, voter); toggles up/down
 //   - acceptAnswer     – question author marks one answer best, closes the question
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext, isAdmin } = require('./auth');
@@ -131,7 +132,7 @@ async function loadQuestionAnswers(postId, tx = null, viewerId = null, { skipVis
   return { rawQuestion, question, answers: normaliseAnswers(question.answers) };
 }
 
-exports.addAnswer = functions.https.onCall(async (data, context) => {
+exports.addAnswer = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'addAnswer', 20, 60000);
@@ -261,7 +262,7 @@ exports.addAnswer = functions.https.onCall(async (data, context) => {
   }
 });
 
-exports.editAnswer = functions.https.onCall(async (data, context) => {
+exports.editAnswer = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'editAnswer', 30, 60000);
@@ -303,7 +304,7 @@ exports.editAnswer = functions.https.onCall(async (data, context) => {
   }
 });
 
-exports.deleteAnswer = functions.https.onCall(async (data, context) => {
+exports.deleteAnswer = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'deleteAnswer', 30, 60000);
@@ -357,7 +358,7 @@ exports.deleteAnswer = functions.https.onCall(async (data, context) => {
   }
 });
 
-exports.castAnswerVote = functions.https.onCall(async (data, context) => {
+exports.castAnswerVote = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'castAnswerVote', 60, 60000);
@@ -423,7 +424,7 @@ exports.castAnswerVote = functions.https.onCall(async (data, context) => {
   }
 });
 
-exports.acceptAnswer = functions.https.onCall(async (data, context) => {
+exports.acceptAnswer = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'acceptAnswer', 30, 60000);

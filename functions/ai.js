@@ -19,6 +19,7 @@
  */
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { getUserIdFromContext } = require('./auth');
 
@@ -119,7 +120,7 @@ function sanitizePrompt(prompt) {
 
 exports.generateAIContent = functions
   .runWith({ memory: '256MB', timeoutSeconds: 120 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     // 1. Auth (verified session only — callables bypass Firestore rules)
     const uid = getUserIdFromContext(context);
 

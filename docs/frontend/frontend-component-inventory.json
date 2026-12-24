@@ -1,0 +1,1402 @@
+{
+  "generatedFrom": [
+    "src/screens",
+    "src/components",
+    "src/layouts"
+  ],
+  "total": 277,
+  "counts": {
+    "component": 79,
+    "overlay": 34,
+    "layout": 1,
+    "screen": 163
+  },
+  "note": "Every screen, layout, component and overlay module is listed. Status advances only with code + test + rendered verification evidence.",
+  "items": [
+    {
+      "file": "src/components/Admin/AdminNavHeader.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Admin/MessageShardRepair.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Ads/AdSlot.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Ads/SponsoredPostCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/auth/AppleIcon.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/common/PWAInstallBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/common/SWUpdateBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Community/CommunityChannels.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Consent/ConsentBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/ErrorBoundary.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/ErrorBoundary/SectionErrorBoundary.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/feed/InFeedStoriesModule.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/live/LiveDiscoveryCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/live/LiveMonetizationSheet.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/live/LiveStudioControlsModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/AddGroupMembersModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/EmojiDrawer.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/MessageBubble.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/MessageInput.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Navigation/RouteProgressBar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/AvatarUploadModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/FollowButton.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/LevelNumeralBadge.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileAbout.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileAvatar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileCitizenshipCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileCreatorDashboard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileFeaturedSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileFeedGrid.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileHeroSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileHighlightsSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileLocationModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileMetricsGrid.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileMutualFriends.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileOptionsMenu.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfilePerspectiveModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfilePinnedPosts.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileProgression.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileQRCodeModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileQRScannerModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileSocialContext.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileSystemRoadmapModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileTabsBar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileTipModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileVerificationModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileViewAsBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/CreatorCarousel.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/SearchFilters.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/SearchResults.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/SearchSuggestions.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/TrendingSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/AdjustTool.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/ArvdoulBrandAssets.js",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/ArvdoulLogo.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/AuthPendingCanvas.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/BottomNav.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/CoinStackIcon.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/Collage.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/ConfirmProvider.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/CropTool.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/DesktopNavRail.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/DrawingTool.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/FeatureGate.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/FilterTool.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/GIFPicker.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/IncomingCallBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/LazyImage.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/LoadingSpinner.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/LocationProviderNotice.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/PaymentModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/ProgressionIcons.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/PullToRefresh.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/QuickAccessPanel.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/RichText.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/ScreenHeader.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/TextTool.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/ThemeToggle.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Shared/TopAppBar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/UI/Dialog.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/UI/GlassButton.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/UI/GlassCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/UI/GoldCoinsIcon.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/UI/OfflineIndicator.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/UI/Skeleton.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeAudienceModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeDrawingCanvas.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeMediaEditorPanel.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibePreviewAndPublishModals.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeTextOverlayEditor.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/VibeArchiveModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/VibeRenderer.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/index.js",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/SparkModals.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoActionRail.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoBottomSheet.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoComments.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoCreatorInfo.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoEditor.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoFeed.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoGiftModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoProgressBar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoQualitySelector.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoSpeedSelector.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/Videos/VideoTopBar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/layouts/MainLayout.jsx",
+      "kind": "layout",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Achievements/AchievementsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminAccessScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminAuditLogsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminCommunityManagementScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminContentManagementScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminDashboardScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminEconomyScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminFeatureFlagsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminModerationQueueScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminSupportTicketsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminSystemHealthScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminUserManagementScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminVerificationScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Advertising/AdAnalyticsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Advertising/AdBillingScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Advertising/AdReviewQueueScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Advertising/AdvertisingDashboardScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Advertising/CampaignBuilderScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AIStudio/AIStudioScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/AudioEditorScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/audioEngine.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/audioPresets.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/components/BottomStudioNav.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/components/ClipInspectorModule.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/components/EqualizerModule.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/components/MultiTrackConsole.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/components/StudioHeader.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AudioEditor/components/TransportBar.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/authTheme.js",
+      "kind": "component",
+      "status": "implemented"
+    },
+    {
+      "file": "src/screens/BlockedAccountsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CallScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ChatScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Citizenship/PassportScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CoinsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Collaboration/ProjectDashboardScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Collaboration/ProjectDetailScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CollectionsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CommentsDrawer.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Community/CommunityDetailScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Community/CommunityDirectoryScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Community/CommunitySettingsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Community/CreateCommunityScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ConflictResolutionScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ConversationSettingsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/ComposerPanels.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreateAudio.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreateEvent.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreateImage.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreateLink.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreatePoll.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostConstants.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreatePostContext.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostIcons.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostReducer.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostStorage.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreateQuestion.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreateText.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreateVideo.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/CreatorInsightsDrawer.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/editorConstants.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/EditPostLoader.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/ImageEditor.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/imageEffects.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/postMediaPipeline.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/postPublishPipeline.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/AudienceDistributionSection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/CommercialPartnershipsSection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/ComposerAnalyticsSection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/ComposerControlCenter.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/CreatorProgramsSection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/EngagementCommunitySection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/PromotionIntentSection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/PublishingIdentitySection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/SafetyAccessibilitySection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/sections/SchedulingLifecycleSection.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/tiptapShared.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/useLocationSearch.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreateStory.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Creator/CreatorOnboardingScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatorPayoutScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/DataUsageScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Economy/WalletScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Event/CreateEventScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Event/EventDetailScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Event/EventDiscoveryScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ExploreScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ForgotPassword.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/GiftScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/GroupInfoScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Help/HelpCenterScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/HomeScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/IntroScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/JoinGroupScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/LiveScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/LoginScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Marketplace/MarketplaceScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Menu/MenuScreen.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/MessagingScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/NewConversationScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/NotFoundScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/NotificationsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/OfflineStatusScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/OtpVerification.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Polls/PollsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostAnalyticsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/AudioCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/EventCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/ImageCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/LinkCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/PollCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/QuestionCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/TextCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostCard/VideoCard.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostDetails.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/PostOptionsDrawer.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/AboutScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/ConnectionsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/CreatorDashboardScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/EditProfileScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/FollowersScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/FollowingScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/FriendsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/HighlightsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/LevelRoadmapScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/ProfileMyScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/ProfilePreviewScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/ProfilePublicScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Profile/ProfileScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Progression/PerksRewardsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Progression/ProgressScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Public/AboutScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Public/ContactScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Public/LegalDocumentScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Public/PublicPageLayout.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Rankings/RankingsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Rankings/ReputationScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ReelsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ResetPassword.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SavedScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SearchScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SettingsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SetupProfile.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SignupStep1Personal.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SignupStep2VerifyContact.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Sounds/SoundsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Spaces/SpacesScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SplashScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/StoriesScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/SubscriptionScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/ThumbnailDesigner/ThumbnailDesignerScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Titles/TitlesScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VerifyEmailScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoAnalyticsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoDetailScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/ActionRibbon.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/BottomBar.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/EditorHeader.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/ExportModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/LayersPanel.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/MediaDrawer.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/MultiTrackTimeline.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/PreviewCanvas.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/RecordVoiceModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/TimelineToolbar.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/ToolPanels.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/components/TrimSubPanel.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/constants.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideoEditor/VideoEditorScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/VideosScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    }
+  ]
+}

@@ -1371,12 +1371,12 @@ class ProductionAuthService {
         {
           size: options.size || 'invisible',
           theme: options.theme || 'light',
-          callback: (response) => {
-            logger.warn('// reCAPTCHA solved:', response);
-            if (options.callback) options.callback(response);
+          callback: () => {
+            logger.info('reCAPTCHA challenge solved');
+            options.callback?.();
           },
           'expired-callback': () => {
-            if (options.expiredCallback) options.expiredCallback();
+            (options.expiredCallback || options['expired-callback'])?.();
             this.cleanupRecaptchaVerifier(containerId);
           }
         }

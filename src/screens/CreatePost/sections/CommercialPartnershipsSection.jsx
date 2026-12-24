@@ -98,14 +98,14 @@ export default function CommercialPartnershipsSection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center font-bold text-xs tabular-nums">
           05
         </span>
         <div>
-          <h3 id="heading-commercial" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h3 id="heading-commercial" className="text-sm font-semibold text-arv-ink dark:text-arv-ink">
             Commercial &amp; Brand Partnerships
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Transparent separation: organic vs own promotion vs paid partnership vs sponsored ad
           </p>
         </div>
@@ -121,21 +121,21 @@ export default function CommercialPartnershipsSection() {
               onClick={() => updateCommercial({ disclosureType: type.id })}
               className={`p-3 rounded-xl border text-left transition-all ${
                 active
-                  ? 'border-arvdoul-indigo/50 dark:border-[#818CF8]/45 bg-arvdoul-indigo/8 dark:bg-[#818CF8]/14'
-                  : 'border-slate-200 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44]'
+                  ? 'border-arvdoul-indigo/50 dark:border-[color-mix(in_srgb,var(--arv-brand-electric)_45%,transparent)] bg-arvdoul-indigo/8 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)]'
+                  : 'border-arv-line dark:border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_75%,transparent)] dark:bg-arv-surface-raised'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                <span className="text-xs font-semibold text-arv-ink dark:text-arv-ink">
                   {type.label}
                 </span>
                 {type.badge && (
-                  <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                  <span className="text-[10px] font-semibold text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                     {type.badge}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary mt-1">
                 {type.description}
               </p>
             </button>
@@ -144,9 +144,9 @@ export default function CommercialPartnershipsSection() {
       </div>
 
       {disclosureType === 'paid_partnership' && (
-        <div className="p-3.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] space-y-3">
+        <div className="p-3.5 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] bg-[var(--arv-warning)]/[0.06] space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <span className="text-xs font-semibold text-arv-ink dark:text-arv-ink">
               Brand Partner Tag &amp; Ad Authorization
             </span>
             {commercial.brandPartnerName && (
@@ -161,7 +161,7 @@ export default function CommercialPartnershipsSection() {
                     adAuthorizationId: null,
                   })
                 }
-                className="text-xs text-rose-500 hover:underline"
+                className="text-xs text-[var(--arv-error)] hover:underline"
               >
                 Clear partner
               </button>
@@ -169,13 +169,13 @@ export default function CommercialPartnershipsSection() {
           </div>
 
           {commercial.brandPartnerName ? (
-            <div className="p-2.5 rounded-lg bg-white dark:bg-[#0F1B44] border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs">
+            <div className="p-2.5 rounded-lg bg-white dark:bg-arv-surface-raised border border-arv-line dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs">
               <div>
-                <p className="font-semibold text-slate-900 dark:text-slate-100">
+                <p className="font-semibold text-arv-ink dark:text-arv-ink">
                   {commercial.brandPartnerName}
                 </p>
                 {commercial.brandPartnerHandle && (
-                  <p className="text-slate-500 dark:text-slate-400">
+                  <p className="text-arv-ink-secondary dark:text-arv-ink-secondary">
                     @{commercial.brandPartnerHandle}
                   </p>
                 )}
@@ -185,7 +185,7 @@ export default function CommercialPartnershipsSection() {
                 onClick={handleIssueAdAuthCode}
                 disabled={issuingAuth}
                 style={{ background: BRAND_GRADIENT }}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 shadow-sm"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl text-onmedia text-xs font-semibold disabled:opacity-50 shadow-sm"
               >
                 {issuingAuth ? 'Generating...' : 'Generate Ad Auth Code'}
               </button>
@@ -201,7 +201,7 @@ export default function CommercialPartnershipsSection() {
                 className={INPUT_CLASS}
               />
               {partnerResults.length > 0 && (
-                <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06]">
+                <div className="mt-1.5 rounded-xl border border-arv-line dark:border-white/[0.09] bg-white dark:bg-arv-surface-raised max-h-36 overflow-y-auto divide-y divide-[var(--arv-border-subtle)] dark:divide-white/[0.06]">
                   {partnerResults.map((u) => (
                     <button
                       key={u.uid || u.id}
@@ -215,10 +215,10 @@ export default function CommercialPartnershipsSection() {
                         setPartnerQuery('');
                         setPartnerResults([]);
                       }}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-[#132252] flex items-center justify-between"
+                      className="w-full text-left px-3 py-2 text-xs hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised flex items-center justify-between"
                     >
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">{u.displayName || u.name || u.username}</span>
-                      {u.username && <span className="text-slate-400">@{u.username}</span>}
+                      <span className="font-semibold text-arv-ink dark:text-arv-ink">{u.displayName || u.name || u.username}</span>
+                      {u.username && <span className="text-arv-ink-muted">@{u.username}</span>}
                     </button>
                   ))}
                 </div>
@@ -227,16 +227,16 @@ export default function CommercialPartnershipsSection() {
           )}
 
           {commercial.adAuthorizationCode && (
-            <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-xs">
+            <div className="p-2.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_25%,transparent)] flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
-                <span className="text-emerald-700 dark:text-emerald-300 font-semibold block">
+                <span className="text-[var(--arv-success)] dark:text-[var(--arv-success)] font-semibold block">
                   Active Ad Authorization Code
                 </span>
-                <span className="font-mono text-slate-900 dark:text-slate-100">
+                <span className="font-mono text-arv-ink dark:text-arv-ink">
                   {commercial.adAuthorizationCode}
                 </span>
               </div>
-              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-[var(--arv-success)] shrink-0" />
             </div>
           )}
         </div>
@@ -245,12 +245,12 @@ export default function CommercialPartnershipsSection() {
       {disclosureType !== 'none' && (
         <div className="space-y-3 pt-1">
           {(savedLinks.length > 0 || savedCodes.length > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
               {savedLinks.length > 0 && (
                 <div>
                   <label
                     htmlFor="commercial-saved-affiliate"
-                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
                   >
                     Reuse Saved Tracked Link
                   </label>
@@ -287,7 +287,7 @@ export default function CommercialPartnershipsSection() {
                 <div>
                   <label
                     htmlFor="commercial-saved-promo"
-                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
                   >
                     Reuse Saved Promo Code
                   </label>
@@ -315,7 +315,7 @@ export default function CommercialPartnershipsSection() {
             <div>
               <label
                 htmlFor="commercial-product-tag"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Product or Service Tag
               </label>
@@ -331,7 +331,7 @@ export default function CommercialPartnershipsSection() {
             <div>
               <label
                 htmlFor="commercial-promo-code"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Promo / Discount Code
               </label>
@@ -347,7 +347,7 @@ export default function CommercialPartnershipsSection() {
             <div>
               <label
                 htmlFor="commercial-affiliate-url"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Affiliate / Destination URL
               </label>
@@ -369,7 +369,7 @@ export default function CommercialPartnershipsSection() {
             <div>
               <label
                 htmlFor="commercial-cta-label"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Call-to-Action Label
               </label>

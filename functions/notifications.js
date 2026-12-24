@@ -7,6 +7,7 @@
 // post.liked / user.followed, notification ranking (type weight + recency),
 // a scheduled smart digest, and monetization notification types.
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { log } = require('./logger');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
@@ -459,7 +460,7 @@ const CLIENT_SOCIAL_NOTIFICATION_TYPES = new Set([
 ]);
 const CLIENT_SELF_NOTIFICATION_TYPES = new Set(['welcome', 'system']);
 
-exports.sendNotification = functions.https.onCall(async (data, context) => {
+exports.sendNotification = functions.https.onCall(callableOptions(), async (data, context) => {
   const senderId = getUserIdFromContext(context);
   const { notificationData } = data || {};
   if (!notificationData || typeof notificationData !== 'object') {
@@ -762,7 +763,7 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
 // ======================================================================
 // 5. markNotificationRead (Callable)
 // ======================================================================
-exports.markNotificationRead = functions.https.onCall(async (data, context) => {
+exports.markNotificationRead = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const notificationId = typeof data?.notificationId === 'string' ? data.notificationId.trim() : '';
   if (!notificationId) {
@@ -786,7 +787,7 @@ exports.markNotificationRead = functions.https.onCall(async (data, context) => {
 // ======================================================================
 // 6. markAllNotificationsRead (Callable)
 // ======================================================================
-exports.markAllNotificationsRead = functions.https.onCall(async (data, context) => {
+exports.markAllNotificationsRead = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const notifsRef = db.collection('users').doc(userId).collection('notifications');
 
@@ -840,7 +841,7 @@ exports.markAllNotificationsRead = functions.https.onCall(async (data, context) 
 // ======================================================================
 // 7. deleteNotification (Callable)
 // ======================================================================
-exports.deleteNotification = functions.https.onCall(async (data, context) => {
+exports.deleteNotification = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const notificationId = typeof data?.notificationId === 'string' ? data.notificationId.trim() : '';
   if (!notificationId) {
@@ -861,7 +862,7 @@ exports.deleteNotification = functions.https.onCall(async (data, context) => {
 // ======================================================================
 // 8. getUserNotifications (Callable) – paginated, ranked
 // ======================================================================
-exports.getUserNotifications = functions.https.onCall(async (data, context) => {
+exports.getUserNotifications = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const rawLimit = data?.options?.limit ?? 20;
   const limit = Math.min(Math.max(1, Number(rawLimit) || 20), 100);
@@ -907,7 +908,7 @@ exports.getUserNotifications = functions.https.onCall(async (data, context) => {
 // ======================================================================
 // 9. getNotificationStats (Callable)
 // ======================================================================
-exports.getNotificationStats = functions.https.onCall(async (data, context) => {
+exports.getNotificationStats = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const shardCount = 10;
   const shardRefs = [];
@@ -960,7 +961,7 @@ exports.getNotificationStats = functions.https.onCall(async (data, context) => {
 // ======================================================================
 // 10. createBulkNotificationJob (Callable) – fan‑out to many users
 // ======================================================================
-exports.createBulkNotificationJob = functions.https.onCall(async (data, context) => {
+exports.createBulkNotificationJob = functions.https.onCall(callableOptions(), async (data, context) => {
   // Only admins can call this; the verified gate applies before the grant check.
   const callerUid = getUserIdFromContext(context);
   if (!(await checkIsAdmin(context))) {

@@ -23,6 +23,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useSuppressBottomNav } from '../../context/LayoutChromeContext.jsx';
 import { getAuthService } from '../../services/authService';
 import { getStorageService } from '../../services/storageService';
+import { resolveActorName } from '../../services/profileReadModel.js';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
 import {
@@ -47,6 +48,7 @@ import {
   normalizeImageFile,
   normalizeImageFileWithMagic,
 } from '../../utils/imageUploadUtils.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 const ImageEditor = lazyWithRetry(() => import('./ImageEditor'), 'CreateImageEditor');
 const Collage = lazyWithRetry(() => import('../../components/Shared/Collage'), 'CreateImageCollage');
@@ -529,7 +531,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
   return (
     <div
       className={`relative w-full aspect-square sm:aspect-[4/5] rounded-2xl overflow-hidden touch-none select-none max-h-[75vh] border ${
-        isDark ? 'bg-[#0B1435] border-white/[0.08]' : 'bg-slate-100 border-slate-200/80'
+        isDark ? 'bg-arv-surface-raised border-white/[0.08]' : 'bg-arv-surface-inset border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
       }`}
     >
       <div
@@ -557,7 +559,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
             />
           </div>
         ) : (
-          <div className="flex items-center justify-center h-full text-slate-400 flex-col gap-2">
+          <div className="flex items-center justify-center h-full text-arv-ink-muted flex-col gap-2">
             <ImageIcon className="w-12 h-12 opacity-40" />
             <span className="text-sm">No image preview</span>
           </div>
@@ -567,7 +569,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
 
       {/* Top status bar */}
       <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10 pointer-events-none">
-        <div className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-white/15 tabular-nums">
+        <div className="bg-black/60 text-onmedia text-xs px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-white/15 tabular-nums">
           <ImageIcon className="w-3.5 h-3.5" />
           <span className="font-semibold">{currentIndex + 1}</span>
           <span className="opacity-50">/</span>
@@ -576,25 +578,25 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
 
         <div className="flex items-center gap-1.5">
           {isUploading && (
-            <div className="bg-amber-500/90 text-white text-xs px-2.5 py-1 rounded-xl flex items-center gap-1.5 border border-white/20 tabular-nums">
+            <div className="bg-[color-mix(in_srgb,var(--arv-warning)_90%,transparent)] text-onmedia text-xs px-2.5 py-1 rounded-xl flex items-center gap-1.5 border border-white/20 tabular-nums">
               <LoadingSpinner size="xs" color="white" />
               <span>{progress >= 0 ? `${Math.round(progress)}%` : 'Uploading'}</span>
             </div>
           )}
           {isComplete && !isUploading && (
-            <div className="bg-emerald-600/90 text-white text-xs px-2.5 py-1 rounded-xl flex items-center gap-1 border border-white/20">
+            <div className="bg-[color-mix(in_srgb,var(--arv-success)_90%,transparent)] text-onmedia text-xs px-2.5 py-1 rounded-xl flex items-center gap-1 border border-white/20">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Ready</span>
             </div>
           )}
           {isError && (
-            <div className="bg-rose-600/90 text-white text-xs px-2.5 py-1 rounded-xl flex items-center gap-1 border border-white/20">
+            <div className="bg-[color-mix(in_srgb,var(--arv-error)_90%,transparent)] text-onmedia text-xs px-2.5 py-1 rounded-xl flex items-center gap-1 border border-white/20">
               <AlertCircle className="w-3.5 h-3.5" />
               <span>Failed</span>
             </div>
           )}
           {item.edited && isComplete && (
-            <div className="bg-black/65 text-white text-xs px-2.5 py-1 rounded-xl flex items-center gap-1 border border-white/20">
+            <div className="bg-black/65 text-onmedia text-xs px-2.5 py-1 rounded-xl flex items-center gap-1 border border-white/20">
               <Sliders className="w-3 h-3" />
               <span>Edited</span>
             </div>
@@ -612,7 +614,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
               if (idx >= 0) onSelect(items[idx].id);
             }}
             disabled={currentIndex === 0}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-3 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white rounded-full transition-opacity disabled:opacity-30 border border-white/15 z-20 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-3 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-onmedia rounded-full transition-opacity disabled:opacity-30 border border-white/15 z-20 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Previous image"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -624,7 +626,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
               if (idx < total) onSelect(items[idx].id);
             }}
             disabled={currentIndex >= total - 1}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white rounded-full transition-opacity disabled:opacity-30 border border-white/15 z-20 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-onmedia rounded-full transition-opacity disabled:opacity-30 border border-white/15 z-20 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Next image"
           >
             <ChevronRight className="w-5 h-5" />
@@ -637,7 +639,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
         <button
           type="button"
           onClick={() => onEdit?.(item)}
-          className="min-h-[44px] px-3.5 text-white hover:bg-white/15 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] px-3.5 text-onmedia hover:bg-white/15 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Edit selected image"
         >
           <Edit3 className="w-4 h-4" />
@@ -646,7 +648,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
         <button
           type="button"
           onClick={onExpand}
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white hover:bg-white/15 rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-onmedia hover:bg-white/15 rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Open fullscreen preview"
         >
           <Maximize2 className="w-4 h-4" />
@@ -654,7 +656,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
         <button
           type="button"
           onClick={onDelete}
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--arv-error)] hover:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Remove selected image"
         >
           <Trash2 className="w-4 h-4" />
@@ -714,11 +716,11 @@ const Thumbnail = React.memo(
         style={style}
         className={`relative flex-shrink-0 w-20 h-20 rounded-2xl overflow-hidden border transition-all group ${
           isSelected
-            ? 'border-arvdoul-indigo dark:border-[#818CF8] ring-2 ring-arvdoul-purple'
+            ? 'border-arvdoul-indigo dark:border-[var(--arv-brand-electric)] ring-2 ring-arvdoul-purple'
             : isDark
             ? 'border-white/[0.1] hover:border-white/25'
-            : 'border-slate-200 hover:border-slate-300'
-        } ${isDark ? 'bg-[#0B1435]' : 'bg-slate-100'}`}
+            : 'border-arv-line hover:border-arv-line'
+        } ${isDark ? 'bg-arv-surface-raised' : 'bg-arv-surface-inset'}`}
       >
         <button
           type="button"
@@ -736,7 +738,7 @@ const Thumbnail = React.memo(
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
-              <ImageIcon className="w-5 h-5 text-slate-400" />
+              <ImageIcon className="w-5 h-5 text-arv-ink-muted" />
             </div>
           )}
         </button>
@@ -777,30 +779,30 @@ const Thumbnail = React.memo(
           <button
             type="button"
             onClick={onRetry}
-            className="absolute inset-0 bg-rose-950/85 hover:bg-rose-900/90 flex flex-col items-center justify-center gap-0.5 p-1 min-h-[44px] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="absolute inset-0 bg-[color-mix(in_srgb,var(--arv-error)_85%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_90%,transparent)] flex flex-col items-center justify-center gap-0.5 p-1 min-h-[44px] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label={`Retry uploading ${item.name || 'image'}`}
           >
-            <AlertCircle className="w-4 h-4 text-white" />
-            <span className="text-[10px] font-semibold text-white underline">
+            <AlertCircle className="w-4 h-4 text-onmedia" />
+            <span className="text-[10px] font-semibold text-onmedia underline">
               Retry
             </span>
           </button>
         )}
 
         {isCancelled && (
-          <div className="absolute inset-0 bg-slate-900/75 flex items-center justify-center pointer-events-none">
-            <X className="w-5 h-5 text-white/70" />
+          <div className="absolute inset-0 bg-[color-mix(in_srgb,var(--arv-bg-dark)_75%,transparent)] flex items-center justify-center pointer-events-none">
+            <X className="w-5 h-5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]" />
           </div>
         )}
 
-        <span className="absolute top-1.5 left-1.5 z-10 bg-black/75 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border border-white/15 tabular-nums pointer-events-none">
+        <span className="absolute top-1.5 left-1.5 z-10 bg-black/75 text-onmedia text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border border-white/15 tabular-nums pointer-events-none">
           {index + 1}
         </span>
 
         <button
           type="button"
           onClick={onRemove}
-          className="absolute top-1 right-1 z-10 bg-black/75 hover:bg-rose-600 text-white w-7 h-7 rounded-full flex items-center justify-center transition-colors border border-white/15 focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
+          className="absolute top-1 right-1 z-10 bg-black/75 hover:bg-[var(--arv-error)] text-onmedia w-7 h-7 rounded-full flex items-center justify-center transition-colors border border-white/15 focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
           aria-label={`Remove photo ${index + 1}`}
         >
           <X className="w-3.5 h-3.5" />
@@ -810,7 +812,7 @@ const Thumbnail = React.memo(
           <button
             type="button"
             onClick={onCancel}
-            className="absolute bottom-1 left-1/2 -translate-x-1/2 bg-black/80 hover:bg-rose-600 text-white text-[10px] font-medium px-2 py-0.5 rounded-full focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
+            className="absolute bottom-1 left-1/2 -translate-x-1/2 bg-black/80 hover:bg-[var(--arv-error)] text-onmedia text-[10px] font-medium px-2 py-0.5 rounded-full focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
             aria-label={`Cancel upload for photo ${index + 1}`}
           >
             Cancel
@@ -822,7 +824,7 @@ const Thumbnail = React.memo(
           {...attributes}
           {...listeners}
           aria-label={`Reorder photo ${index + 1}`}
-          className="absolute bottom-1 right-1 w-7 h-7 rounded-full bg-black/65 text-white/85 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing after:content-[''] after:absolute after:-inset-2"
+          className="absolute bottom-1 right-1 w-7 h-7 rounded-full bg-black/65 text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing after:content-[''] after:absolute after:-inset-2"
         >
           <GripVertical className="w-3.5 h-3.5" />
         </button>
@@ -870,12 +872,12 @@ const Filmstrip = React.memo(
                 onClick={onAddImage}
                 className={`flex-shrink-0 w-20 h-20 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
-                    ? 'border-white/[0.15] hover:border-[#818CF8] bg-[#0F1B44]/45 text-slate-300'
-                    : 'border-slate-300 hover:border-arvdoul-indigo bg-slate-50 text-slate-600'
+                    ? 'border-white/[0.15] hover:border-[var(--arv-brand-electric)] bg-[color-mix(in_srgb,var(--arv-surface-raised)_45%,transparent)] text-arv-ink-muted'
+                    : 'border-arv-line hover:border-arvdoul-indigo bg-arv-canvas-elevated text-arv-ink-secondary'
                 }`}
                 aria-label="Add more photos"
               >
-                <Plus className="w-5 h-5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+                <Plus className="w-5 h-5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
                 <span className="text-[11px] font-medium">Add</span>
               </button>
             )}
@@ -897,21 +899,21 @@ const UploadStatusReadout = React.memo(({ items }) => {
 
   if (uploading > 0) {
     return (
-      <span className="text-amber-500 font-medium tabular-nums">
+      <span className="text-[var(--arv-warning)] font-medium tabular-nums">
         Uploading {uploading} of {total}
       </span>
     );
   }
   if (errors > 0) {
     return (
-      <span className="text-rose-500 font-medium tabular-nums">
+      <span className="text-[var(--arv-error)] font-medium tabular-nums">
         {errors} failed
       </span>
     );
   }
   if (complete === total) {
     return (
-      <span className="text-emerald-500 font-medium tabular-nums">
+      <span className="text-[var(--arv-success)] font-medium tabular-nums">
         {total} ready
       </span>
     );
@@ -942,34 +944,34 @@ const EmptyState = React.memo(({ onUpload, onDropFiles }) => {
       }}
       className={`flex flex-col items-center justify-center py-14 px-4 gap-5 text-center rounded-2xl border-2 border-dashed transition-colors ${
         dragActive
-          ? 'border-arvdoul-indigo dark:border-[#818CF8] bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14'
-          : 'border-slate-200/80 dark:border-white/[0.1]'
+          ? 'border-arvdoul-indigo dark:border-[var(--arv-brand-electric)] bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)]'
+          : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.1]'
       }`}
     >
       <div
-        className="w-20 h-20 rounded-3xl flex items-center justify-center border border-slate-200/80 dark:border-white/[0.1]"
+        className="w-20 h-20 rounded-3xl flex items-center justify-center border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.1]"
         style={{ background: brandRgba(0.12) }}
       >
-        <Camera className="w-9 h-9 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+        <Camera className="w-9 h-9 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
       </div>
       <div className="space-y-1">
-        <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+        <h3 className="text-lg font-bold text-arv-ink dark:text-arv-ink">
           {dragActive ? 'Drop photos to add' : 'Add your photos'}
         </h3>
-        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
+        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary max-w-xs">
           Drag and drop or select up to {MAX_IMAGES} high-resolution photos. Edit, crop, or combine them in a collage.
         </p>
       </div>
       <button
         type="button"
         onClick={onUpload}
-        className="min-h-[44px] px-7 py-2.5 rounded-2xl text-white font-semibold text-sm flex items-center gap-2 shadow-lg hover:opacity-95 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+        className="min-h-[44px] px-7 py-2.5 rounded-2xl text-onmedia font-semibold text-sm flex items-center gap-2 shadow-lg hover:opacity-95 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
         style={{ background: BRAND_GRADIENT }}
       >
         <Upload className="w-4 h-4" />
         <span>Browse Images</span>
       </button>
-      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+      <p className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary">
         JPEG, PNG, WebP, HEIC · Up to {MEDIA_LIMITS.maxImageSizeMB}MB per file · Max {MAX_IMAGES}
       </p>
     </div>
@@ -1074,13 +1076,13 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
         placeholder="Write a caption, add #hashtags or @mentions..."
         maxLength={maxLength}
         rows={3}
-        className="w-full bg-transparent border-0 resize-none text-sm outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+        className="w-full bg-transparent border-0 resize-none text-sm outline-none text-arv-ink dark:text-arv-ink placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-secondary"
       />
       {mentionMatches.length > 0 && (
         <div
           role="listbox"
           aria-label="Mention suggestions"
-          className="mt-2 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] shadow-xl p-1 max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.08]"
+          className="mt-2 rounded-xl border border-arv-line dark:border-white/[0.09] bg-white dark:bg-arv-surface-raised shadow-xl p-1 max-h-44 overflow-y-auto divide-y divide-[var(--arv-border-subtle)] dark:divide-white/[0.08]"
         >
           {mentionMatches.map((u) => {
             const cleanHandle = String(u.username || '').replace(/^@+/, '');
@@ -1093,21 +1095,21 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
                   e.preventDefault();
                   applyMentionSuggestion(u);
                 }}
-                className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-2 text-xs hover:bg-slate-100 dark:hover:bg-[#132252] rounded-lg text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-2 text-xs hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised rounded-lg text-arv-ink dark:text-arv-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                <span className="font-semibold truncate">{u.displayName || cleanHandle || 'Member'}</span>
-                {cleanHandle && <span className="text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0">@{cleanHandle}</span>}
+                <span className="font-semibold truncate">{resolveActorName([u.displayName, cleanHandle], u.id || u.uid)}</span>
+                {cleanHandle && <span className="text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] shrink-0">@{cleanHandle}</span>}
               </button>
             );
           })}
         </div>
       )}
-      <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+      <div className="flex items-center justify-between pt-2 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:border-white/[0.08] text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => insertToken('#')}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-indigo dark:hover:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Insert hashtag"
           >
             <Hash className="w-4 h-4" />
@@ -1115,7 +1117,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
           <button
             type="button"
             onClick={() => insertToken('@')}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-indigo dark:hover:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Mention user"
           >
             <AtSign className="w-4 h-4" />
@@ -1132,6 +1134,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, searchUsers })
 // ─── FULLSCREEN VIEWER ───────────────────────────────────────────────────────
 const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onDelete, onEdit }) => {
   useSuppressBottomNav(true);
+  const { dialogRef, handleKeyDown } = useDialogA11y({ open: true, onClose });
   const total = items.length;
   const currentIndex = Math.max(0, items.findIndex((i) => i.id === selectedId));
   const item = items[currentIndex] || items[0] || null;
@@ -1231,13 +1234,16 @@ const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onD
 
   return (
     <motion.div
+      ref={dialogRef}
+      onKeyDown={handleKeyDown}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Fullscreen photo preview"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[999] bg-black flex flex-col"
+      className="fixed inset-0 z-[999] bg-[var(--arv-bg-dark-deep)] flex flex-col"
       onWheel={handleWheel}
       onMouseDown={handleMouseDown}
       onTouchStart={handleTouchStart}
@@ -1249,20 +1255,20 @@ const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onD
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-onmedia rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Close fullscreen preview"
         >
           <X className="w-5 h-5" />
         </button>
 
         <div className="flex items-center gap-2">
-          <span className="text-white/80 text-xs font-medium tabular-nums mr-1">
+          <span className="text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] text-xs font-medium tabular-nums mr-1">
             {currentIndex + 1} / {total}
           </span>
           <button
             type="button"
             onClick={() => onEdit?.(item)}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-onmedia rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Edit image"
           >
             <Edit3 className="w-4 h-4" />
@@ -1273,7 +1279,7 @@ const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onD
               onDelete();
               onClose();
             }}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-rose-600/40 hover:bg-rose-600/70 text-white rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_70%,transparent)] text-onmedia rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Delete image"
           >
             <Trash2 className="w-4 h-4" />
@@ -1309,7 +1315,7 @@ const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onD
               if (idx >= 0) onSelect(items[idx].id);
             }}
             disabled={currentIndex === 0}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-onmedia rounded-full transition-colors disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Previous image"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -1321,7 +1327,7 @@ const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onD
               if (idx < total) onSelect(items[idx].id);
             }}
             disabled={currentIndex >= total - 1}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/10 hover:bg-white/20 text-onmedia rounded-full transition-colors disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Next image"
           >
             <ChevronRight className="w-5 h-5" />
@@ -1969,10 +1975,10 @@ export default function CreateImage() {
       {/* Studio Subheader & Utility Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Photo Studio
           </h2>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             <span className="tabular-nums">
               {hasMedia ? `${mediaItems.length} / ${MAX_IMAGES} photos` : `Up to ${MAX_IMAGES} photos`}
             </span>
@@ -1985,7 +1991,7 @@ export default function CreateImage() {
             {isOffline && offlineQueueCount > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-amber-500 font-medium tabular-nums">
+                <span className="text-[var(--arv-warning)] font-medium tabular-nums">
                   {offlineQueueCount} queued offline
                 </span>
               </>
@@ -1998,9 +2004,9 @@ export default function CreateImage() {
             <button
               type="button"
               onClick={handleAddImage}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
-              <Plus className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+              <Plus className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
               <span>Add Photos</span>
             </button>
           )}
@@ -2014,9 +2020,9 @@ export default function CreateImage() {
               }
               setShowCollage(true);
             }}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+            <LayoutGrid className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
             <span>Collage</span>
           </button>
 
@@ -2026,7 +2032,7 @@ export default function CreateImage() {
               onClick={saveDraft}
               disabled={autoSaveStatus === 'saving' || !allUploadsComplete}
               title={!allUploadsComplete ? 'Waiting for uploads to finish' : 'Save draft'}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               {autoSaveStatus === 'saving' ? (
@@ -2041,7 +2047,7 @@ export default function CreateImage() {
       </div>
 
       {isOffline && (
-        <div className="rounded-xl px-3.5 py-2.5 border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2">
+        <div className="rounded-xl px-3.5 py-2.5 border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-xs flex items-center gap-2">
           <WifiOff className="w-4 h-4 shrink-0" />
           <span>You are offline. Added photos are stored safely for upload when reconnected.</span>
         </div>
@@ -2100,9 +2106,9 @@ export default function CreateImage() {
             />
 
             {mediaItems.some((m) => m.state === UPLOAD_STATES.ERROR) && (
-              <div className="rounded-2xl border border-rose-500/25 bg-rose-500/8 p-3 space-y-2.5">
+              <div className="rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_8%,transparent)] p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                  <p className="text-xs font-semibold text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     Some photos could not finish uploading. Retry or remove them before publishing.
                   </p>
                   {mediaItems.filter((m) => m.state === UPLOAD_STATES.ERROR).length > 1 && (
@@ -2113,7 +2119,7 @@ export default function CreateImage() {
                           .filter((m) => m.state === UPLOAD_STATES.ERROR)
                           .forEach((m) => retryUpload(m.id));
                       }}
-                      className="min-h-[44px] px-3.5 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition-colors flex items-center gap-1.5"
+                      className="min-h-[44px] px-3.5 py-2 text-xs font-semibold bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia rounded-xl transition-colors flex items-center gap-1.5"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Retry All</span>
@@ -2128,7 +2134,7 @@ export default function CreateImage() {
                         key={m.id}
                         type="button"
                         onClick={() => retryUpload(m.id)}
-                        className="min-h-[44px] px-3.5 py-2 text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl border border-rose-500/25 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-h-[44px] px-3.5 py-2 text-xs font-medium bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] rounded-xl border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate max-w-[220px]">
@@ -2145,7 +2151,7 @@ export default function CreateImage() {
         {/* Sync status */}
         <div
           aria-live="polite"
-          className="flex items-center justify-end gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums"
+          className="flex items-center justify-end gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums"
         >
           {autoSaveStatus === 'saving' && (
             <>
@@ -2155,7 +2161,7 @@ export default function CreateImage() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
               <span>
                 Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

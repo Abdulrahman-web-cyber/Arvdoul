@@ -63,21 +63,18 @@ const ProfileAbout = ({
 
   return (
     <div aria-label="Profile component" role="region" className={cn(
-      'p-5 rounded-2xl sm:rounded-3xl',
-      'bg-white dark:bg-white/[0.025] dark:backdrop-blur-2xl',
-      'border border-slate-200/90 dark:border-white/[0.08]',
-      'space-y-4 shadow-sm dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+      'arv-glass-c p-5 rounded-2xl sm:rounded-3xl space-y-4'
     )}>
       {/* Header */}
-      <div className="pb-3 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between">
-        <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+      <div className="pb-3 border-b border-arv-line dark:border-white/[0.08] flex items-center justify-between">
+        <h3 className="text-base sm:text-lg font-bold text-arv-ink dark:text-onmedia flex items-center gap-2">
           About
         </h3>
         {resolvedIsOwner && (
           <button
             type="button"
             onClick={onEdit}
-            className="text-xs sm:text-sm font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+            className="text-xs sm:text-sm font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline cursor-pointer"
           >
             Edit
           </button>
@@ -86,12 +83,12 @@ const ProfileAbout = ({
 
       {/* Bio */}
       {bio && (
-        <p className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap break-words">
+        <p className="text-arv-ink dark:text-arv-ink leading-relaxed whitespace-pre-wrap break-words">
           <RichText
             text={bio}
-            mentionClassName="font-semibold text-purple-600 dark:text-sky-400 hover:underline"
-            hashtagClassName="font-semibold text-purple-600 dark:text-purple-400 hover:underline"
-            linkClassName="underline text-blue-600 dark:text-sky-400 hover:opacity-85 break-all"
+            mentionClassName="font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-info)] hover:underline"
+            hashtagClassName="font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline"
+            linkClassName="underline text-[var(--arv-info)] dark:text-[var(--arv-info)] hover:opacity-85 break-all"
           />
         </p>
       )}
@@ -106,19 +103,19 @@ const ProfileAbout = ({
                 key={index}
                 className="flex items-center gap-3 text-sm"
               >
-                <Icon className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                <span className="text-gray-600 dark:text-gray-400">{item.label}:</span>
+                <Icon className="w-4 h-4 text-arv-ink-muted flex-shrink-0" />
+                <span className="text-arv-ink-secondary dark:text-arv-ink-secondary">{item.label}:</span>
                 {item.href && sanitizeProfileUrl(item.href) ? (
                   <a
                     href={sanitizeProfileUrl(item.href)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-purple-600 dark:text-purple-400 hover:underline truncate"
+                    className="text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline truncate"
                   >
                     {item.value}
                   </a>
                 ) : (
-                  <span className="text-gray-900 dark:text-white capitalize">
+                  <span className="text-arv-ink dark:text-onmedia capitalize">
                     {item.value}
                   </span>
                 )}
@@ -131,11 +128,11 @@ const ProfileAbout = ({
       {/* Pronouns */}
       {pronouns && (
         <div className="flex items-center gap-2">
-          <span className="text-sm text-gray-600 dark:text-gray-400">Pronouns:</span>
+          <span className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Pronouns:</span>
           <span className={cn(
             'px-2 py-0.5 rounded text-sm font-medium',
-            'bg-purple-100 dark:bg-purple-900/30',
-            'text-purple-700 dark:text-purple-300'
+            'bg-[var(--arv-surface-selected)] dark:bg-[color-mix(in_srgb,var(--arv-surface-selected)_30%,transparent)]',
+            'text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]'
           )}>
             {pronouns}
           </span>
@@ -144,7 +141,7 @@ const ProfileAbout = ({
 
       {/* Career */}
       {careerItems.length > 0 && (
-        <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2">
+        <div className="pt-3 border-t border-arv-line dark:border-arv-line space-y-2">
           {careerItems.map((item, index) => {
             const Icon = item.icon;
             return (
@@ -152,9 +149,9 @@ const ProfileAbout = ({
                 key={index}
                 className="flex items-center gap-3 text-sm"
               >
-                <Icon className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                <span className="text-gray-600 dark:text-gray-400">{item.label}:</span>
-                <span className="text-gray-900 dark:text-white">{item.value}</span>
+                <Icon className="w-4 h-4 text-arv-ink-muted flex-shrink-0" />
+                <span className="text-arv-ink-secondary dark:text-arv-ink-secondary">{item.label}:</span>
+                <span className="text-arv-ink dark:text-onmedia">{item.value}</span>
               </div>
             );
           })}
@@ -163,9 +160,9 @@ const ProfileAbout = ({
 
       {/* Links */}
       {resolvedLinks.length > 0 && (
-        <div className="pt-3 border-t border-gray-100 dark:border-gray-800">
-          <p className="text-sm font-semibold text-gray-900 dark:text-white mb-2.5 flex items-center gap-1.5">
-            <LinkIcon className="w-4 h-4 text-purple-400" />
+        <div className="pt-3 border-t border-arv-line dark:border-arv-line">
+          <p className="text-sm font-semibold text-arv-ink dark:text-onmedia mb-2.5 flex items-center gap-1.5">
+            <LinkIcon className="w-4 h-4 text-[var(--arv-brand-violet)]" />
             Links & Socials
           </p>
           <div className="flex flex-wrap gap-2">
@@ -181,13 +178,13 @@ const ProfileAbout = ({
                   className={cn(
                     'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all shadow-sm',
                     link.isPrimary
-                      ? 'bg-arvdoul-gradient text-white hover:opacity-95 shadow-xs'
-                      : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                      ? 'bg-arvdoul-gradient text-onmedia hover:opacity-95 shadow-xs'
+                      : 'bg-arv-surface-inset text-arv-ink dark:text-arv-ink hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-[var(--arv-bg-dark-glass)]'
                   )}
                 >
                   <span>{link.title || link.platform || 'Link'}</span>
                   {link.isPrimary && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--arv-warning)]"></span>
                   )}
                 </a>
               );
@@ -198,8 +195,8 @@ const ProfileAbout = ({
 
       {/* Interests */}
       {interests.length > 0 && (
-        <div className="pt-3 border-t border-gray-100 dark:border-gray-800">
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 flex items-center gap-1">
+        <div className="pt-3 border-t border-arv-line dark:border-arv-line">
+          <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary mb-2 flex items-center gap-1">
             <Star className="w-4 h-4" />
             Interests
           </p>
@@ -209,9 +206,9 @@ const ProfileAbout = ({
                 key={index}
                 className={cn(
                   'px-2.5 py-1 rounded-md text-xs font-medium',
-                  'bg-slate-100 dark:bg-white/[0.05]',
-                  'text-slate-700 dark:text-slate-300',
-                  'border border-slate-200 dark:border-white/10'
+                  'bg-arv-surface-inset dark:bg-white/[0.05]',
+                  'text-arv-ink dark:text-arv-ink',
+                  'border border-arv-line dark:border-white/10'
                 )}
               >
                 {interest}
@@ -223,7 +220,7 @@ const ProfileAbout = ({
 
       {/* Empty State */}
       {!bio && infoItems.length === 0 && careerItems.length === 0 && interests.length === 0 && (
-        <p className="text-gray-500 dark:text-gray-400 text-sm text-center py-4">
+        <p className="text-arv-ink-secondary dark:text-arv-ink-secondary text-sm text-center py-4">
           {resolvedIsOwner ? 'Add information about yourself' : 'No information available'}
         </p>
       )}

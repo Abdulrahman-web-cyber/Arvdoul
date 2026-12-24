@@ -35,8 +35,8 @@ class SupportTicketService {
    */
   async fileTicket(userId, { subject, message }) {
     if (!userId) throw new Error('Sign in to contact support');
-    const trimmedSubject = String(subject || '').trim();
-    const trimmedMessage = String(message || '').trim();
+    const trimmedSubject = String(subject || '').trim().slice(0, 200);
+    const trimmedMessage = String(message || '').trim().slice(0, 4000);
     if (trimmedSubject.length < 3) throw new Error('Please add a short subject');
     if (trimmedMessage.length < 10) throw new Error('Please describe the issue in a little more detail');
 
@@ -44,11 +44,14 @@ class SupportTicketService {
     const db = await this._firestore();
     const { collection, addDoc, serverTimestamp } = await import('firebase/firestore');
     const createdAt = new Date().toISOString();
+    // An auto-resolved ticket is closed: there is no reply thread for the user
+    // to confirm or reopen it, so leaving it open only floods the human queue.
+    const status = triage.autoResolved ? 'resolved' : 'open';
     const ref = await addDoc(collection(db, 'support_tickets'), {
       userId,
       subject: trimmedSubject,
       category: triage.category,
-      status: 'open',
+      status,
       // Persist the triage outcome: the admin queue renders `autoResolved`, and
       // a value only returned to the caller is invisible after reload.
       autoResolved: Boolean(triage.autoResolved),
@@ -62,8 +65,9 @@ class SupportTicketService {
       id: ref.id,
       subject: trimmedSubject,
       category: triage.category,
-      status: 'open',
+      status,
       autoResolved: Boolean(triage.autoResolved),
+      autoResponse: triage.response || null,
       messages: [{ sender: 'user', text: trimmedMessage, timestamp: createdAt }],
     };
   }

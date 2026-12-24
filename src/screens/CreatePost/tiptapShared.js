@@ -57,10 +57,10 @@ function updateActiveOption(component, activeIndex, prefix) {
   options.forEach((opt, i) => {
     if (i === clamped) {
       opt.setAttribute('aria-selected', 'true');
-      opt.classList.add('bg-arvdoul-indigo/15', 'dark:bg-[#818CF8]/18', 'text-arvdoul-indigo', 'dark:text-[#A5B4FC]');
+      opt.classList.add('bg-arvdoul-indigo/15', 'dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_18%,transparent)]', 'text-arvdoul-indigo', 'dark:text-[var(--arv-brand-soft-violet)]');
     } else {
       opt.removeAttribute('aria-selected');
-      opt.classList.remove('bg-arvdoul-indigo/15', 'dark:bg-[#818CF8]/18', 'text-arvdoul-indigo', 'dark:text-[#A5B4FC]');
+      opt.classList.remove('bg-arvdoul-indigo/15', 'dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_18%,transparent)]', 'text-arvdoul-indigo', 'dark:text-[var(--arv-brand-soft-violet)]');
     }
   });
   component.setAttribute('aria-activedescendant', `${prefix}-${clamped}`);
@@ -117,7 +117,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
           component = document.createElement('div');
           component.setAttribute('role', 'listbox');
           component.className =
-            'mention-dropdown z-[70] bg-white dark:bg-[#0D1638] border border-slate-200 dark:border-white/[0.09] rounded-xl shadow-xl p-1.5 min-w-[220px]';
+            'mention-dropdown z-[70] bg-white dark:bg-arv-surface-raised border border-arv-line dark:border-white/[0.09] rounded-xl shadow-xl p-1.5 min-w-[220px]';
           const instances = tippy(document.body, {
             getReferenceClientRect: props.clientRect,
             appendTo: () => document.body,
@@ -144,7 +144,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
           activeIndex = 0;
           if (!props.items || props.items.length === 0) {
             const empty = document.createElement('div');
-            empty.className = 'px-3 py-2 text-xs text-slate-500 dark:text-slate-400';
+            empty.className = 'px-3 py-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary';
             empty.textContent = 'No users found';
             component.appendChild(empty);
           } else {
@@ -154,7 +154,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
               row.setAttribute('role', 'option');
               row.id = `mention-option-${idx}`;
               row.className =
-                'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors';
+                'w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-arv-ink dark:text-arv-ink rounded-lg hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised transition-colors';
 
               const safeLabel = String(item.label || 'member');
               const validAvatar =
@@ -169,7 +169,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
               } else {
                 const fallback = document.createElement('div');
                 fallback.className =
-                  'w-6 h-6 rounded-full bg-arvdoul-indigo/15 dark:bg-[#818CF8]/18 flex items-center justify-center text-xs font-bold text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0';
+                  'w-6 h-6 rounded-full bg-arvdoul-indigo/15 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_18%,transparent)] flex items-center justify-center text-xs font-bold text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] shrink-0';
                 fallback.textContent = (safeLabel[0] || 'U').toUpperCase();
                 row.appendChild(fallback);
               }
@@ -261,7 +261,7 @@ export function createHashtagSuggestion(
           component = document.createElement('div');
           component.setAttribute('role', 'listbox');
           component.className =
-            'hashtag-dropdown z-[70] bg-white dark:bg-[#0D1638] border border-slate-200 dark:border-white/[0.09] rounded-xl shadow-xl p-1.5 min-w-[180px]';
+            'hashtag-dropdown z-[70] bg-white dark:bg-arv-surface-raised border border-arv-line dark:border-white/[0.09] rounded-xl shadow-xl p-1.5 min-w-[180px]';
           const instances = tippy(document.body, {
             getReferenceClientRect: props.clientRect,
             appendTo: () => document.body,
@@ -288,7 +288,7 @@ export function createHashtagSuggestion(
           activeIndex = 0;
           if (!props.items || props.items.length === 0) {
             const empty = document.createElement('div');
-            empty.className = 'px-3 py-2 text-xs text-slate-500 dark:text-slate-400';
+            empty.className = 'px-3 py-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary';
             empty.textContent = 'No matching hashtags';
             component.appendChild(empty);
           } else {
@@ -298,7 +298,7 @@ export function createHashtagSuggestion(
               btn.setAttribute('role', 'option');
               btn.id = `hashtag-option-${idx}`;
               btn.className =
-                'w-full text-left px-3 py-2 text-sm text-slate-900 dark:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors';
+                'w-full text-left px-3 py-2 text-sm text-arv-ink dark:text-arv-ink rounded-lg hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised transition-colors';
               btn.textContent = `#${item.label}`;
               btn.addEventListener('click', () => {
                 props.command({ id: item.id, label: item.label });

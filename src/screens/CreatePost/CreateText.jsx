@@ -78,7 +78,7 @@ const LocalPostPreview = React.memo(({ htmlContent }) => {
 
   return (
     <div className={`${SURFACE_GLASS_CLASS} p-5`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-arv-ink-muted dark:text-arv-ink-secondary mb-3">
         Formatted Preview
       </p>
       {sanitised ? (
@@ -87,7 +87,7 @@ const LocalPostPreview = React.memo(({ htmlContent }) => {
           dangerouslySetInnerHTML={{ __html: sanitised }}
         />
       ) : (
-        <p className="text-sm text-slate-400 italic">Your formatted post preview will appear here.</p>
+        <p className="text-sm text-arv-ink-muted italic">Your formatted post preview will appear here.</p>
       )}
     </div>
   );
@@ -123,13 +123,13 @@ export default function CreateText() {
       LinkExtension.configure({
         openOnClick: true,
         HTMLAttributes: {
-          class: 'text-arvdoul-indigo dark:text-[#A5B4FC] underline hover:opacity-80',
+          class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] underline hover:opacity-80',
           rel: 'noopener noreferrer',
           target: '_blank',
         },
       }),
       UserMention.configure({
-        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] font-semibold' },
         suggestion: mentionSuggestion,
         renderLabel({ node }) {
           return `@${node.attrs.label ?? node.attrs.id}`;
@@ -140,7 +140,7 @@ export default function CreateText() {
       }),
       HashtagMention.configure({
         char: '#',
-        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] font-semibold' },
         suggestion: hashtagSuggestion,
         renderLabel({ node }) {
           return `#${node.attrs.label ?? node.attrs.id}`;
@@ -156,7 +156,7 @@ export default function CreateText() {
     editorProps: {
       attributes: {
         class:
-          'prose dark:prose-invert max-w-none focus:outline-none min-h-[220px] text-slate-800 dark:text-slate-100 text-[15px] leading-relaxed',
+          'prose dark:prose-invert max-w-none focus:outline-none min-h-[220px] text-arv-ink dark:text-arv-ink text-[15px] leading-relaxed',
         'aria-label': 'Post content editor',
       },
     },
@@ -395,10 +395,10 @@ export default function CreateText() {
       {/* Studio Subheader & Utility Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Write Post
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Rich formatting, @mentions, and #hashtags
           </p>
         </div>
@@ -409,14 +409,14 @@ export default function CreateText() {
             onClick={startSpeaking}
             disabled={typeof window === 'undefined' || !window.speechSynthesis}
             aria-label={isSpeaking ? 'Stop speech playback' : 'Listen to post text'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 disabled:opacity-45 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 disabled:opacity-45 whitespace-nowrap"
           >
             {ttsLoading ? (
               <LoadingSpinner size="xs" />
             ) : isSpeaking ? (
-              <VolumeX className="w-3.5 h-3.5 text-rose-500" />
+              <VolumeX className="w-3.5 h-3.5 text-[var(--arv-error)]" />
             ) : (
-              <Volume2 className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+              <Volume2 className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
             )}
             <span>{isSpeaking ? 'Stop' : 'Listen'}</span>
           </button>
@@ -425,7 +425,7 @@ export default function CreateText() {
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
             aria-label={previewOpen ? 'Switch to edit view' : 'Preview formatted post'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -436,7 +436,7 @@ export default function CreateText() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
             aria-label="Save draft"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -453,7 +453,7 @@ export default function CreateText() {
       <div className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-3`}>
         {/* Formatting Toolbar */}
         <div
-          className="flex flex-wrap items-center gap-1 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]"
+          className="flex flex-wrap items-center gap-1 pb-3 border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]"
           role="toolbar"
           aria-label="Text formatting"
         >
@@ -472,8 +472,8 @@ export default function CreateText() {
                 style={active ? { background: BRAND_GRADIENT } : undefined}
                 className={`min-h-[44px] min-w-[44px] p-2 rounded-xl transition-all flex items-center justify-center ${
                   active
-                    ? 'text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#132252]'
+                    ? 'text-onmedia shadow-sm'
+                    : 'text-arv-ink-secondary dark:text-arv-ink hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised'
                 } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
               >
                 <btn.icon className="w-4 h-4" />
@@ -489,8 +489,8 @@ export default function CreateText() {
               style={aiAssistOpen ? { background: BRAND_GRADIENT } : undefined}
               className={`ml-auto min-h-[40px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
                 aiAssistOpen
-                  ? 'text-white shadow-sm'
-                  : 'text-arvdoul-purple dark:text-[#C4B5FD] hover:bg-slate-100 dark:hover:bg-[#132252]'
+                  ? 'text-onmedia shadow-sm'
+                  : 'text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -512,7 +512,7 @@ export default function CreateText() {
                 type="button"
                 disabled={Boolean(aiWorkingMode)}
                 onClick={() => runAiAssist(action.id)}
-                className="min-h-[34px] px-3 rounded-lg text-xs font-semibold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 hover:border-arvdoul-purple disabled:opacity-50 transition-colors cursor-pointer"
+                className="min-h-[34px] px-3 rounded-lg text-xs font-semibold border border-arv-line dark:border-white/10 bg-arv-canvas-elevated dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink hover:border-arvdoul-purple disabled:opacity-50 transition-colors cursor-pointer"
               >
                 {aiWorkingMode === action.id ? 'Working...' : action.label}
               </button>
@@ -529,7 +529,7 @@ export default function CreateText() {
         )}
 
         {/* Metrics & Sync Status Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
           <div className="flex items-center gap-3">
             <span>
               {charCount} / {MAX_CHARS} chars
@@ -546,7 +546,7 @@ export default function CreateText() {
             )}
             {autoSaveStatus === 'saved' && lastSavedAt && (
               <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
                 <span>
                   Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
@@ -563,7 +563,7 @@ export default function CreateText() {
             <h3 id="insert-link-modal-title" className="text-lg font-bold mb-1.5">
               Insert Link
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-4">
               Enter a full http or https web address to link the selected text.
             </p>
             <input
@@ -579,7 +579,7 @@ export default function CreateText() {
               <button
                 type="button"
                 onClick={insertLink}
-                className="min-h-[44px] flex-1 py-2.5 rounded-xl text-white font-semibold text-sm"
+                className="min-h-[44px] flex-1 py-2.5 rounded-xl text-onmedia font-semibold text-sm"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Insert
@@ -587,7 +587,7 @@ export default function CreateText() {
               <button
                 type="button"
                 onClick={() => setShowLinkModal(false)}
-                className="min-h-[44px] flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-white/15 font-medium text-sm"
+                className="min-h-[44px] flex-1 py-2.5 rounded-xl border border-arv-line dark:border-white/15 font-medium text-sm"
               >
                 Cancel
               </button>

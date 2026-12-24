@@ -473,7 +473,7 @@ class AIStudioService {
   /**
    * Generate high-engagement viral caption with hashtags
    */
-  async generateCaptions({ topic, tone = 'hype', platform = 'reels', length = 'medium' }) {
+  async generateCaptions({ topic, tone = 'hype', platform = 'Sparks', length = 'medium' }) {
     log.info('Generating AI captions', { topic, tone, platform, length });
     
     const selectedTone = TONES[tone] || TONES.hype;

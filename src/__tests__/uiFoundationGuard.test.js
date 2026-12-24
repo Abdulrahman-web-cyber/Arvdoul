@@ -85,8 +85,9 @@ describe('UI foundation - splash + focus', () => {
     expect(html).not.toContain('av-boot-brand');
     expect(splash).toContain('LOGO.gradient');
     expect(splash).toContain('LOGO.orbit.d');
-    expect(brand).toContain('#BD03F6');
-    expect(brand).toContain('#0074F8');
+    expect(brand).toContain('tokens.color.brand.');
+    expect(brand).not.toContain('#BD03F6');
+    expect(brand).not.toContain('#0074F8');
     expect(manifest.background_color).toBe(tokens.color.bg.dark);
     expect(manifest.theme_color).toBe(tokens.color.bg.dark);
   });
@@ -155,5 +156,31 @@ describe('UI foundation - viewport-width overflow (N513)', () => {
     expect(root).toBeTruthy();
     expect(root[0]).toContain('width: 100%');
     expect(root[0]).not.toContain('100vw');
+  });
+});
+
+describe('UI foundation - stylesheet reachability', () => {
+  test('every stylesheet under src is imported somewhere', () => {
+    const cssFiles = [];
+    const sourceFiles = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.css$/.test(entry.name)) cssFiles.push(full);
+        else if (/\.(jsx?|html)$/.test(entry.name)) sourceFiles.push(full);
+      }
+    };
+    walk(path.join(root, 'src'));
+    sourceFiles.push(path.join(root, 'index.html'));
+
+    const corpus = sourceFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
+    const importedCss = cssFiles.filter((file) => {
+      const base = path.basename(file);
+      return corpus.includes(base) || cssFiles.some((other) => other !== file && fs.readFileSync(other, 'utf8').includes(base));
+    });
+    const unreachable = cssFiles.filter((file) => !importedCss.includes(file)).map((file) => path.relative(root, file));
+    expect(unreachable).toEqual([]);
   });
 });

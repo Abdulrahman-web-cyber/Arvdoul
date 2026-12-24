@@ -21,7 +21,7 @@ const SearchSuggestions = memo(({
   loading,
 }) => {
   const { isDark, spring } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const containerRef = useRef(null);
   const [selectedIndex, setSelectedIndex] = useState(-1);
 
@@ -107,14 +107,7 @@ const SearchSuggestions = memo(({
       id="search-suggestions"
       role="listbox"
       aria-label="Search suggestions"
-      className={cn(
-        'absolute left-0 right-0 top-full mt-2 z-50',
-        'rounded-2xl overflow-hidden border',
-        blurEnabled && 'backdrop-blur-2xl',
-        isDark
-          ? blurEnabled ? 'bg-[#080F2D]/95 border-white/12' : 'bg-[#080F2D] border-white/12'
-          : blurEnabled ? 'bg-white/95 border-slate-200/90 shadow-xl' : 'bg-white border-slate-200 shadow-lg'
-      )}
+      className="arv-glass-f absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl overflow-hidden"
       style={isDark ? { boxShadow: `0 24px 64px -18px ${brandRgba(0.28)}` } : undefined}
     >
       {/* Recent Searches */}
@@ -123,7 +116,7 @@ const SearchSuggestions = memo(({
           <div className="flex items-center justify-between px-2 mb-2">
             <span className={cn(
               'text-xs font-semibold',
-              isDark ? 'text-slate-400' : 'text-slate-500'
+              'text-arv-ink-muted'
             )}>
               Recent searches
             </span>
@@ -141,7 +134,6 @@ const SearchSuggestions = memo(({
                   isSelected={selectedIndex === itemIndex}
                   onSelect={onSelect}
                   onRemove={onRemoveRecent}
-                  isDark={isDark}
                   motionEnabled={motionEnabled}
                   showRemove
                 />
@@ -156,13 +148,13 @@ const SearchSuggestions = memo(({
         <div className={cn(
           'p-3 sm:p-4',
           visibleRecent.length > 0 && 'border-t',
-          isDark ? 'border-white/10' : 'border-slate-200/70'
+          'border-arv-line'
         )}>
           {query && (
             <div className="flex items-center gap-2 px-2 mb-2">
               <span className={cn(
                 'text-xs font-semibold',
-                isDark ? 'text-slate-400' : 'text-slate-500'
+                'text-arv-ink-muted'
               )}>
                 Suggestions for &ldquo;{query}&rdquo;
               </span>
@@ -181,7 +173,6 @@ const SearchSuggestions = memo(({
                   query={query}
                   isSelected={selectedIndex === itemIndex}
                   onSelect={onSelect}
-                  isDark={isDark}
                   motionEnabled={motionEnabled}
                 />
               );
@@ -194,7 +185,7 @@ const SearchSuggestions = memo(({
       {loading && (
         <div className={cn(
           'px-4 py-3 border-t flex items-center gap-3 text-xs',
-          isDark ? 'border-white/10 text-slate-400' : 'border-slate-200/70 text-slate-500'
+          'border-arv-line text-arv-ink-muted'
         )}>
           <div className="flex gap-1.5" aria-hidden="true">
             {[0, 1, 2].map((i) => (
@@ -215,9 +206,9 @@ const SearchSuggestions = memo(({
       {!loading && suggestions.length === 0 && query && visibleRecent.length === 0 && (
         <div className={cn(
           'p-6 text-center',
-          isDark ? 'text-slate-400' : 'text-slate-500'
+          'text-arv-ink-secondary'
         )}>
-          <p className={cn('text-sm font-medium', isDark ? 'text-slate-200' : 'text-slate-800')}>
+          <p className="text-sm font-medium text-arv-ink">
             Search for &ldquo;{query}&rdquo;
           </p>
           <p className="text-xs opacity-80 mt-1">Press Enter to search across people, posts, and Sparks</p>
@@ -236,7 +227,6 @@ const SuggestionItem = memo(({
   isSelected,
   onSelect,
   onRemove,
-  isDark,
   motionEnabled = true,
   showRemove,
 }) => {
@@ -248,8 +238,8 @@ const SuggestionItem = memo(({
       className={cn(
         'w-full flex items-center gap-1 rounded-xl transition-colors duration-150',
         isSelected
-          ? isDark ? 'bg-white/10' : 'bg-slate-100'
-          : isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
+          ? 'bg-arv-surface-inset'
+          : 'hover:bg-[var(--arv-surface-hover)]'
       )}
       role="option"
       aria-selected={isSelected}
@@ -263,8 +253,8 @@ const SuggestionItem = memo(({
           className={cn(
             'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors',
             isSelected
-              ? 'text-white'
-              : isDark ? 'bg-white/[0.07] text-slate-300' : 'bg-slate-100 text-slate-600'
+              ? 'text-onmedia'
+              : 'bg-arv-surface-inset text-arv-ink-secondary'
           )}
           style={isSelected ? { background: BRAND_GRADIENT } : undefined}
         >
@@ -273,14 +263,14 @@ const SuggestionItem = memo(({
 
         <span className={cn(
           'flex-1 text-left text-sm font-medium truncate',
-          isDark ? 'text-slate-100' : 'text-slate-900'
+          'text-arv-ink'
         )}>
           {query ? highlightText(text, query) : text}
         </span>
 
         {!showRemove && (
           <ArrowUpLeft
-            className={cn('w-3.5 h-3.5 shrink-0 opacity-45', isDark ? 'text-slate-400' : 'text-slate-500')}
+            className="w-3.5 h-3.5 shrink-0 opacity-45 text-arv-ink-muted"
             aria-hidden="true"
           />
         )}
@@ -295,7 +285,7 @@ const SuggestionItem = memo(({
           }}
           className={cn(
             'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple/50',
-            isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/70'
+            'text-arv-ink-muted hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
           )}
           aria-label={`Remove ${text} from recent searches`}
         >

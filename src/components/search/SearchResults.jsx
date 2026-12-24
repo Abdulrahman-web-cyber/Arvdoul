@@ -26,7 +26,6 @@ import {
   CheckCircle2,
   Play,
 } from "lucide-react";
-import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { resolveActorName, pickHandle, resolveVerifiedFlag } from '../../services/profileReadModel.js';
@@ -152,8 +151,7 @@ const SearchResults = memo(({
   vibeRingMap = null,
   onStoryPress = null,
 }) => {
-  const { isDark } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
 
   const { ref: loadMoreRef } = useInView({
     threshold: 0,
@@ -200,13 +198,7 @@ const SearchResults = memo(({
     <div className="space-y-4 pb-10" aria-busy={loading}>
       {/* Sticky Underline Category Rail & Summary */}
       <div
-        className={cn(
-          'sticky top-0 z-10 -mx-4 px-4 pt-1 border-b relative overflow-hidden',
-          blurEnabled && 'backdrop-blur-2xl',
-          isDark
-            ? blurEnabled ? 'bg-[#03071B]/90 border-white/10' : 'bg-[#03071B] border-white/10'
-            : blurEnabled ? 'bg-[#F6F8FC]/92 border-slate-200/80' : 'bg-[#F6F8FC] border-slate-200'
-        )}
+        className="sticky top-0 z-10 -mx-4 px-4 pt-1 border-b relative overflow-hidden bg-arv-canvas border-arv-line"
       >
         {loading && (
           <div
@@ -233,10 +225,10 @@ const SearchResults = memo(({
                     'relative min-h-[44px] flex items-center gap-1.5 px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors',
                     'focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-t-xl',
                     isSelected
-                      ? (isDark ? 'text-white' : 'text-slate-950')
+                      ? 'text-arv-ink'
                       : isMutedEmpty
-                        ? (isDark ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-700')
-                        : (isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900')
+                        ? 'text-arv-ink-muted hover:text-arv-ink'
+                        : 'text-arv-ink-secondary hover:text-arv-ink'
                   )}
                 >
                   <Icon
@@ -250,8 +242,8 @@ const SearchResults = memo(({
                       className={cn(
                         'text-[11px] font-semibold tabular-nums',
                         isSelected
-                          ? (isDark ? 'text-purple-300' : 'text-arvdoul-indigo')
-                          : (isDark ? 'text-slate-400' : 'text-slate-500')
+                          ? 'text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]'
+                          : 'text-arv-ink-muted'
                       )}
                     >
                       {count > 99 ? '99+' : count}
@@ -270,11 +262,8 @@ const SearchResults = memo(({
           </nav>
 
           {(query || selectedTab !== 'all' || activeFilterCount > 0) && (
-            <div className={cn(
-              'flex items-center justify-between gap-2 py-2 border-t text-xs',
-              isDark ? 'border-white/[0.06]' : 'border-slate-200/70'
-            )}>
-              <span className={cn('truncate font-medium tabular-nums', isDark ? 'text-slate-400' : 'text-slate-600')}>
+            <div className="flex items-center justify-between gap-2 border-t border-arv-line py-2 text-xs">
+              <span className="truncate font-medium tabular-nums text-arv-ink-muted" aria-live="polite">
                 {loading && results.length === 0
                   ? 'Searching across Arvdoul...'
                   : `${nonSponsoredCount}${hasMore ? '+' : ''} ${nonSponsoredCount === 1 && !hasMore ? 'result' : 'results'}${query ? ` for "${query}"` : ''}`}
@@ -284,10 +273,7 @@ const SearchResults = memo(({
                   <button
                     type="button"
                     onClick={onOpenFilters}
-                    className={cn(
-                      'min-h-[36px] px-3 py-1 rounded-xl inline-flex items-center gap-1.5 font-semibold cursor-pointer transition-colors',
-                      isDark ? 'bg-white/[0.08] text-purple-300 hover:bg-white/[0.14]' : 'bg-white border border-slate-200 text-arvdoul-indigo hover:bg-slate-50'
-                    )}
+                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-arv-line bg-arv-surface-inset px-3 py-1 font-semibold text-arvdoul-purple transition-colors hover:bg-[var(--arv-surface-hover)] dark:text-[var(--arv-brand-soft-violet)]"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{activeFilterCount} filter{activeFilterCount > 1 ? 's' : ''}</span>
@@ -297,10 +283,7 @@ const SearchResults = memo(({
                   <button
                     type="button"
                     onClick={onClearSearch}
-                    className={cn(
-                      'min-h-[36px] px-3 py-1 rounded-xl inline-flex items-center gap-1.5 font-semibold whitespace-nowrap cursor-pointer transition-colors',
-                      isDark ? 'bg-white/[0.06] text-slate-300 hover:bg-white/10 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                    )}
+                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-arv-line bg-arv-surface-inset px-3 py-1 font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                   >
                     <X className="w-3 h-3" aria-hidden="true" />
                     <span>Reset</span>
@@ -315,7 +298,7 @@ const SearchResults = memo(({
       {/* Results Body */}
       <div className={cn('mx-auto', layoutMode === 'editorial' ? 'max-w-3xl' : 'max-w-5xl')}>
         {loading && results.length === 0 ? (
-          <LoadingState layoutMode={layoutMode} isDark={isDark} blurEnabled={blurEnabled} />
+          <LoadingState layoutMode={layoutMode} />
         ) : filteredResults.length === 0 ? (
           <EmptyState
             icon={Search}
@@ -368,8 +351,6 @@ const SearchResults = memo(({
                     index={index}
                     layoutMode={layoutMode}
                     onClick={() => onResultClick?.(result)}
-                    isDark={isDark}
-                    blurEnabled={blurEnabled}
                     motionEnabled={motionEnabled}
                     currentUserId={currentUserId}
                     followState={uidTarget ? followStateByUserId?.[uidTarget] : null}
@@ -392,9 +373,7 @@ const SearchResults = memo(({
                     onClick={() => onLoadMore?.()}
                     className={cn(
                       'min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isDark
-                        ? 'bg-white/[0.06] border-white/12 text-white hover:bg-white/[0.12]'
-                        : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
+                      'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     Load more results
@@ -416,8 +395,6 @@ const ResultCard = memo(({
   index,
   layoutMode = 'editorial',
   onClick,
-  isDark,
-  blurEnabled,
   motionEnabled,
   currentUserId,
   followState,
@@ -438,7 +415,6 @@ const ResultCard = memo(({
         return (
           <UserResult
             result={result}
-            isDark={isDark}
             currentUserId={currentUserId}
             followState={followState}
             isFollowBusy={isFollowBusy}
@@ -452,7 +428,7 @@ const ResultCard = memo(({
       case 'videos':
       case 'spark':
       case 'reel':
-        return <VideoResult result={result} isDark={isDark} cardLayout={layoutMode === 'videos'} />;
+        return <VideoResult result={result} cardLayout={layoutMode === 'videos'} />;
       case 'post':
       case 'posts':
       case 'poll':
@@ -462,12 +438,12 @@ const ResultCard = memo(({
       case 'audio':
       case 'place':
       case 'places':
-        return <PostResult result={result} isDark={isDark} vibeRingMap={vibeRingMap} onStoryPress={onStoryPress} onPress={onClick} />;
+        return <PostResult result={result} vibeRingMap={vibeRingMap} onStoryPress={onStoryPress} onPress={onClick} />;
       case 'image':
       case 'images':
-        return <ImageResult result={result} isDark={isDark} galleryLayout={layoutMode === 'gallery'} />;
+        return <ImageResult result={result} galleryLayout={layoutMode === 'gallery'} />;
       default:
-        return <DefaultResult result={result} isDark={isDark} />;
+        return <DefaultResult result={result} />;
     }
   };
 
@@ -509,14 +485,7 @@ const ResultCard = memo(({
           onClick?.();
         }
       }}
-      className={cn(
-        'rounded-2xl overflow-hidden border cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-        blurEnabled && 'backdrop-blur-2xl',
-        isDark
-          ? blurEnabled ? 'bg-white/[0.04] border-white/10 hover:bg-white/[0.07] hover:border-white/20' : 'bg-[#080F2D] border-white/10'
-          : 'bg-white border-slate-200/90 shadow-sm hover:shadow-md'
-      )}
-      style={isDark ? { boxShadow: `0 18px 44px -22px ${brandRgba(0.18)}` } : undefined}
+      className="arv-glass-c rounded-2xl overflow-hidden cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple hover:border-arvdoul-purple/40"
     >
       {renderContent()}
     </motion.div>
@@ -527,7 +496,6 @@ ResultCard.displayName = 'ResultCard';
 
 const UserResult = memo(({
   result,
-  isDark,
   currentUserId,
   followState,
   isFollowBusy,
@@ -569,18 +537,18 @@ const UserResult = memo(({
         <div className="flex items-center gap-1.5">
           <h3 className={cn(
             'font-semibold truncate text-sm sm:text-base',
-            isDark ? 'text-white' : 'text-slate-900'
+            'text-arv-ink'
           )}>
             {displayName}
           </h3>
           {isVerified && (
-            <CheckCircle2 className="w-4 h-4 text-sky-400 flex-shrink-0" aria-label="Verified" />
+            <CheckCircle2 className="w-4 h-4 text-[var(--arv-info)] flex-shrink-0" aria-label="Verified" />
           )}
         </div>
         {(handle || result.creatorCategory || result.profession) && (
           <p className={cn(
             'text-xs sm:text-sm truncate',
-            isDark ? 'text-slate-400' : 'text-slate-500'
+            'text-arv-ink-muted'
           )}>
             {handle ? `@${handle}` : ''}
             {handle && (result.creatorCategory || result.profession) ? ' · ' : ''}
@@ -590,14 +558,14 @@ const UserResult = memo(({
         {result.bio && (
           <p className={cn(
             'text-xs truncate mt-1',
-            isDark ? 'text-slate-300/80' : 'text-slate-600'
+            'text-arv-ink-secondary'
           )}>
             {result.bio}
           </p>
         )}
         <div className={cn(
           'flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs mt-1 tabular-nums',
-          isDark ? 'text-slate-400' : 'text-slate-500'
+          'text-arv-ink-muted'
         )}>
           <span>{formatCount(result.followers ?? result.followerCount)} followers</span>
           {result.location && (
@@ -623,10 +591,8 @@ const UserResult = memo(({
           className={cn(
             'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
             resolvedState === 'following' || resolvedState === 'requested'
-              ? isDark
-                ? 'bg-white/10 border border-white/15 text-white hover:bg-white/15'
-                : 'bg-slate-100 border border-slate-200 text-slate-900 hover:bg-slate-200'
-              : 'text-white hover:brightness-105'
+              ? 'bg-arv-surface-inset border border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
+              : 'text-onmedia hover:brightness-105'
           )}
           style={
             resolvedState === 'none' || resolvedState === 'follow_back'
@@ -660,7 +626,7 @@ function formatDuration(sec) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
+const VideoResult = memo(({ result, cardLayout = false }) => {
   const thumb = result.thumbnail || result.thumbnailUrl || result.mediaThumbnail || result.mediaUrl || result.media?.[0]?.thumbnail || result.media?.[0]?.url || (result.muxPlaybackId ? `https://image.mux.com/${result.muxPlaybackId}/thumbnail.jpg?width=640` : null);
   const durationLabel = typeof result.duration === 'string' ? result.duration : formatDuration(result.duration);
   const titleText = result.title || result.description || result.content || 'Spark Video';
@@ -669,7 +635,7 @@ const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
   if (cardLayout) {
     return (
       <div className="flex flex-col h-full">
-        <div className="relative aspect-video w-full overflow-hidden bg-slate-900">
+        <div className="relative aspect-video w-full overflow-hidden bg-[var(--arv-bg-dark)]">
           {thumb ? (
             <LazyImage
               src={thumb}
@@ -679,33 +645,33 @@ const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
           ) : (
             <div className={cn(
               'w-full h-full flex items-center justify-center',
-              isDark ? 'bg-white/[0.06]' : 'bg-slate-200'
+              'bg-arv-surface-inset'
             )}>
-              <Video className="w-10 h-10 text-slate-400" aria-hidden="true" />
+              <Video className="w-10 h-10 text-arv-ink-muted" aria-hidden="true" />
             </div>
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center text-white">
+            <div className="w-11 h-11 rounded-full bg-black/55 backdrop-blur border border-white/25 flex items-center justify-center text-onmedia">
               <Play className="w-4 h-4 fill-white ml-0.5" aria-hidden="true" />
             </div>
           </div>
-          <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 text-white text-[11px] font-semibold tabular-nums">
+          <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 text-onmedia text-[11px] font-semibold tabular-nums">
             {durationLabel}
           </span>
         </div>
         <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
           <div>
-            <h3 className={cn('font-semibold text-sm line-clamp-2 leading-snug', isDark ? 'text-white' : 'text-slate-900')}>
+            <h3 className={cn('font-semibold text-sm line-clamp-2 leading-snug', 'text-arv-ink')}>
               {titleText}
             </h3>
             {creatorText && (
-              <p className={cn('text-xs mt-1 truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              <p className={cn('text-xs mt-1 truncate', 'text-arv-ink-muted')}>
                 {creatorText}
               </p>
             )}
           </div>
-          <div className={cn('flex items-center gap-2 text-xs tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
+          <div className={cn('flex items-center gap-2 text-xs tabular-nums', 'text-arv-ink-muted')}>
             <span>{formatCount(result.views ?? result.viewCount ?? result.stats?.views)} views</span>
             <span aria-hidden="true">·</span>
             <span>{formatCount(result.likes ?? result.likeCount ?? result.stats?.likes)} likes</span>
@@ -717,7 +683,7 @@ const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
 
   return (
     <div className="flex gap-3.5 p-3.5 sm:p-4">
-      <div className="relative w-36 sm:w-44 aspect-video rounded-xl overflow-hidden flex-shrink-0 bg-slate-900">
+      <div className="relative w-36 sm:w-44 aspect-video rounded-xl overflow-hidden flex-shrink-0 bg-[var(--arv-bg-dark)]">
         {thumb ? (
           <LazyImage
             src={thumb}
@@ -727,12 +693,12 @@ const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
         ) : (
           <div className={cn(
             'w-full h-full flex items-center justify-center',
-            isDark ? 'bg-white/10' : 'bg-slate-200'
+            'bg-arv-surface-inset'
           )}>
-            <Video className="w-7 h-7 text-slate-400" aria-hidden="true" />
+            <Video className="w-7 h-7 text-arv-ink-muted" aria-hidden="true" />
           </div>
         )}
-        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[11px] font-semibold tabular-nums">
+        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-onmedia text-[11px] font-semibold tabular-nums">
           {durationLabel}
         </div>
       </div>
@@ -740,14 +706,14 @@ const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
         <div>
           <h3 className={cn(
             'font-semibold text-sm sm:text-base line-clamp-2 leading-snug',
-            isDark ? 'text-white' : 'text-slate-900'
+            'text-arv-ink'
           )}>
             {titleText}
           </h3>
           {creatorText && (
             <p className={cn(
               'text-xs sm:text-sm mt-1 truncate',
-              isDark ? 'text-slate-400' : 'text-slate-500'
+              'text-arv-ink-muted'
             )}>
               {creatorText}
             </p>
@@ -755,7 +721,7 @@ const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
         </div>
         <div className={cn(
           'flex items-center gap-2 text-xs mt-2 tabular-nums',
-          isDark ? 'text-slate-400' : 'text-slate-500'
+          'text-arv-ink-muted'
         )}>
           <span>{formatCount(result.views ?? result.viewCount ?? result.stats?.views)} views</span>
           <span aria-hidden="true">·</span>
@@ -768,7 +734,7 @@ const VideoResult = memo(({ result, isDark, cardLayout = false }) => {
 
 VideoResult.displayName = 'VideoResult';
 
-const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = null, onPress = null }) => {
+const PostResult = memo(({ result, vibeRingMap = null, onStoryPress = null, onPress = null }) => {
   const mediaSrc = result.mediaUrl || result.thumbnailUrl || result.media?.[0]?.url || result.media?.[0]?.thumbnail || null;
   const questionBody = typeof result.question === 'string'
     ? result.question
@@ -796,14 +762,14 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
           <div className="flex items-center gap-1.5 min-w-0">
             <p className={cn(
               'font-semibold text-sm truncate',
-              isDark ? 'text-white' : 'text-slate-900'
+              'text-arv-ink'
             )}>
               {authorName}
             </p>
             {authorHandle && (
               <span className={cn(
                 'text-xs truncate',
-                isDark ? 'text-slate-400' : 'text-slate-500'
+                'text-arv-ink-muted'
               )}>
                 @{authorHandle}
               </span>
@@ -814,7 +780,7 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
       {textBody && (
         <p className={cn(
           'text-sm line-clamp-3 leading-relaxed',
-          isDark ? 'text-slate-200' : 'text-slate-700'
+          'text-arv-ink-secondary'
         )}>
           {textBody}
         </p>
@@ -826,7 +792,7 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
       )}
       <div className={cn(
         'flex items-center gap-2 text-xs mt-3 tabular-nums',
-        isDark ? 'text-slate-400' : 'text-slate-500'
+        'text-arv-ink-muted'
       )}>
         <span>{formatCount(result.likes ?? result.likeCount ?? result.stats?.likes)} likes</span>
         <span aria-hidden="true">·</span>
@@ -840,7 +806,7 @@ const PostResult = memo(({ result, isDark, vibeRingMap = null, onStoryPress = nu
 
 PostResult.displayName = 'PostResult';
 
-const ImageResult = memo(({ result, isDark, galleryLayout = false }) => {
+const ImageResult = memo(({ result, galleryLayout = false }) => {
   const imgSrc = result.mediaUrl || result.imageUrl || result.thumbnailUrl || result.media?.[0]?.url || null;
   const caption = result.title || result.content || '';
   const authorName = result.authorName || result.displayName || '';
@@ -857,20 +823,20 @@ const ImageResult = memo(({ result, isDark, galleryLayout = false }) => {
         ) : (
           <div className={cn(
             'w-full h-full flex items-center justify-center',
-            isDark ? 'bg-white/[0.06]' : 'bg-slate-200'
+            'bg-arv-surface-inset'
           )}>
-            <Image className="w-10 h-10 text-slate-400" aria-hidden="true" />
+            <Image className="w-10 h-10 text-arv-ink-muted" aria-hidden="true" />
           </div>
         )}
         {(caption || authorName) && (
           <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/85 via-black/45 to-transparent">
             {caption && (
-              <p className="text-xs font-medium text-white line-clamp-2 leading-snug">
+              <p className="text-xs font-medium text-onmedia line-clamp-2 leading-snug">
                 {caption}
               </p>
             )}
             {authorName && (
-              <p className="text-[11px] text-white/75 truncate mt-0.5">
+              <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] truncate mt-0.5">
                 {authorName}
               </p>
             )}
@@ -891,15 +857,15 @@ const ImageResult = memo(({ result, isDark, galleryLayout = false }) => {
       ) : (
         <div className={cn(
           'w-full h-48 rounded-xl flex items-center justify-center',
-          isDark ? 'bg-white/10' : 'bg-slate-200'
+          'bg-arv-surface-inset'
         )}>
-          <Image className="w-12 h-12 text-slate-400" aria-hidden="true" />
+          <Image className="w-12 h-12 text-arv-ink-muted" aria-hidden="true" />
         </div>
       )}
       {caption && (
         <p className={cn(
           'text-sm mt-3 font-medium line-clamp-2',
-          isDark ? 'text-white' : 'text-slate-900'
+          'text-arv-ink'
         )}>
           {caption}
         </p>
@@ -910,7 +876,7 @@ const ImageResult = memo(({ result, isDark, galleryLayout = false }) => {
 
 ImageResult.displayName = 'ImageResult';
 
-const DefaultResult = memo(({ result, isDark }) => {
+const DefaultResult = memo(({ result }) => {
   const typeLower = String(result.type || '').toLowerCase();
   const isLive = typeLower === 'live' || typeLower === 'stream' || typeLower === 'broadcast';
   const isEvent = typeLower === 'event' || typeLower === 'events';
@@ -934,14 +900,14 @@ const DefaultResult = memo(({ result, isDark }) => {
       ) : (
         <div
           className={cn(
-            'w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-white shadow-sm',
-            !isLive && !isHashtag && !isEvent && !isCommunity && 'bg-slate-700'
+            'w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-onmedia shadow-sm',
+            !isLive && !isHashtag && !isEvent && !isCommunity && 'bg-[var(--arv-bg-dark-glass)]'
           )}
           style={
             isHashtag || isCommunity || isEvent
               ? { background: BRAND_GRADIENT }
               : isLive
-                ? { background: '#E11D48' }
+                ? { background: 'var(--arv-error)' }
                 : undefined
           }
         >
@@ -962,19 +928,19 @@ const DefaultResult = memo(({ result, isDark }) => {
         <div className="flex items-center gap-2">
           <h3 className={cn(
             'font-semibold truncate',
-            isDark ? 'text-white' : 'text-slate-900'
+            'text-arv-ink'
           )}>
             {title}
           </h3>
           {isLive ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-500 shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--arv-error)] shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--arv-error)] animate-pulse" />
               LIVE
             </span>
           ) : result.type ? (
             <span className={cn(
               'text-xs font-medium capitalize shrink-0',
-              isDark ? 'text-slate-400' : 'text-slate-500'
+              'text-arv-ink-muted'
             )}>
               · {result.type}
             </span>
@@ -983,13 +949,13 @@ const DefaultResult = memo(({ result, isDark }) => {
         {subtitle && (
           <p className={cn(
             'text-sm mt-1 line-clamp-2',
-            isDark ? 'text-slate-400' : 'text-slate-500'
+            'text-arv-ink-muted'
           )}>
             {subtitle}
           </p>
         )}
         {(result.stats?.memberCount !== undefined || result.stats?.attendeeCount !== undefined || result.viewerCount !== undefined || result.postCount !== undefined) && (
-          <p className={cn('text-xs mt-1 tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
+          <p className={cn('text-xs mt-1 tabular-nums', 'text-arv-ink-muted')}>
             {result.stats?.memberCount !== undefined
               ? `${formatCount(result.stats.memberCount)} members`
               : result.stats?.attendeeCount !== undefined
@@ -1006,7 +972,7 @@ const DefaultResult = memo(({ result, isDark }) => {
 
 DefaultResult.displayName = 'DefaultResult';
 
-const LoadingState = memo(({ layoutMode = 'editorial', isDark, blurEnabled }) => {
+const LoadingState = memo(({ layoutMode = 'editorial' }) => {
   if (layoutMode === 'gallery') {
     return (
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1015,7 +981,7 @@ const LoadingState = memo(({ layoutMode = 'editorial', isDark, blurEnabled }) =>
             key={i}
             className={cn(
               'aspect-[4/5] rounded-2xl border animate-pulse',
-              isDark ? 'bg-white/[0.05] border-white/10' : 'bg-white border-slate-200'
+              'bg-arv-surface-raised border-arv-line'
             )}
           />
         ))}
@@ -1031,13 +997,13 @@ const LoadingState = memo(({ layoutMode = 'editorial', isDark, blurEnabled }) =>
             key={i}
             className={cn(
               'rounded-2xl overflow-hidden border animate-pulse',
-              isDark ? 'bg-white/[0.05] border-white/10' : 'bg-white border-slate-200'
+              'bg-arv-surface-raised border-arv-line'
             )}
           >
-            <div className={cn('aspect-video w-full', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+            <div className={cn('aspect-video w-full', 'bg-arv-surface-inset')} />
             <div className="p-3.5 space-y-2">
-              <div className={cn('h-4 w-3/4 rounded', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-              <div className={cn('h-3 w-1/2 rounded', isDark ? 'bg-white/5' : 'bg-slate-100')} />
+              <div className={cn('h-4 w-3/4 rounded', 'bg-arv-surface-inset')} />
+              <div className={cn('h-3 w-1/2 rounded', 'bg-arv-surface-inset')} />
             </div>
           </div>
         ))}
@@ -1050,17 +1016,13 @@ const LoadingState = memo(({ layoutMode = 'editorial', isDark, blurEnabled }) =>
       {[...Array(layoutMode === 'directory' ? 6 : 4)].map((_, i) => (
         <div
           key={i}
-          className={cn(
-            'rounded-2xl p-4 border animate-pulse',
-            blurEnabled && 'backdrop-blur-2xl',
-            isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200 shadow-sm'
-          )}
+          className="arv-glass-c rounded-2xl p-4 animate-pulse"
         >
           <div className="flex items-center gap-3.5">
-            <div className={cn('w-12 h-12 rounded-full shrink-0', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+            <div className={cn('w-12 h-12 rounded-full shrink-0', 'bg-arv-surface-inset')} />
             <div className="flex-1 space-y-2">
-              <div className={cn('h-3.5 w-36 rounded', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-              <div className={cn('h-3 w-24 rounded', isDark ? 'bg-white/5' : 'bg-slate-100')} />
+              <div className={cn('h-3.5 w-36 rounded', 'bg-arv-surface-inset')} />
+              <div className={cn('h-3 w-24 rounded', 'bg-arv-surface-inset')} />
             </div>
           </div>
         </div>

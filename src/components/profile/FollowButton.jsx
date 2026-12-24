@@ -110,12 +110,12 @@ const FollowButton = memo(({
         'transition-all duration-200 active:scale-95',
         sizeClasses[size],
         isBrandFilled
-          ? cn('text-white shadow-lg', loading ? 'opacity-90 cursor-wait' : 'hover:scale-105 hover:shadow-xl')
+          ? cn('text-onmedia shadow-lg', loading ? 'opacity-90 cursor-wait' : 'hover:scale-105 hover:shadow-xl')
           : cn(
               loading ? 'opacity-90 cursor-wait' : '',
               theme === 'dark'
-                ? 'bg-white/[0.06] text-white/85 border border-white/15 hover:bg-white/[0.10] backdrop-blur-md'
-                : 'bg-slate-100 text-slate-600 border border-slate-300 hover:bg-slate-200'
+                ? 'bg-white/[0.06] text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] border border-white/15 hover:bg-white/[0.10] backdrop-blur'
+                : 'bg-arv-surface-inset text-arv-ink-secondary border border-arv-line hover:bg-[var(--arv-surface-pressed)]'
             )
       )}
       style={

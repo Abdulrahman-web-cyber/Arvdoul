@@ -422,9 +422,9 @@ describe('CreatePost Step 1 LauncherGrid & CreatorInsightsDrawer invariants', ()
   const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const readFile = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
 
-  test('LauncherGrid uses compact tiles, #03071B/#F6F8FC backdrop, and defers analytics panel until opened', () => {
+  test('LauncherGrid uses compact tiles, token canvas backdrop, and defers analytics panel until opened', () => {
     const src = readFile('src/screens/CreatePost.jsx');
-    expect(src).toContain('bg-[#F6F8FC] dark:bg-[#03071B]');
+    expect(src).toContain('bg-arv-canvas dark:bg-arv-canvas');
     expect(src).toContain('BRAND_GRADIENT, brandRgba');
     expect(src).toContain('min-h-[54px] sm:min-h-[52px]');
     expect(src).toContain('w-6 h-6 sm:w-7 sm:h-7');

@@ -37,15 +37,37 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
 import { AppleIcon } from '../components/auth/AppleIcon.jsx';
 
+const SETTINGS_SECTIONS = [
+  { id: 'settings-account', label: 'Account' },
+  { id: 'settings-appearance', label: 'Appearance' },
+  { id: 'settings-notifications', label: 'Notifications' },
+  { id: 'settings-privacy', label: 'Privacy' },
+  { id: 'settings-vibes', label: 'Vibes' },
+  { id: 'settings-messaging', label: 'Messaging' },
+  { id: 'settings-playback', label: 'Playback' },
+  { id: 'settings-data', label: 'Data' },
+  { id: 'settings-danger', label: 'Danger zone' },
+];
+
+function scrollToSetting(id) {
+  if (typeof document === 'undefined') return;
+  const target = document.getElementById(id);
+  if (!target) return;
+  const reduceMotion = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+}
+
 /* ---------- Reusable row primitives ---------- */
 function ToggleRow({ icon: Icon, label, description, checked, onChange, disabled }) {
   return (
     <div className="w-full py-3.5 flex items-center justify-between gap-3">
       <div className="flex items-start gap-3 min-w-0">
-        {Icon && <Icon className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-purple-400 shrink-0" aria-hidden="true" />}
+        {Icon && <Icon className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] shrink-0" aria-hidden="true" />}
         <div className="min-w-0">
           <p className="font-bold text-sm">{label}</p>
-          {description && <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{description}</p>}
+          {description && <p className="text-xs text-arv-ink-muted mt-0.5">{description}</p>}
         </div>
       </div>
       <button
@@ -58,7 +80,7 @@ function ToggleRow({ icon: Icon, label, description, checked, onChange, disabled
         className={cn(
           'relative w-11 h-6 rounded-full transition-colors shrink-0',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:ring-offset-2',
-          checked ? 'bg-arvdoul-gradient' : 'bg-gray-300 dark:bg-gray-700',
+          checked ? 'bg-arvdoul-gradient' : 'bg-[var(--arv-border-strong)]',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
       >
@@ -74,14 +96,68 @@ function ToggleRow({ icon: Icon, label, description, checked, onChange, disabled
   );
 }
 
+function SettingsJumpNav() {
+  const [activeId, setActiveId] = useState(SETTINGS_SECTIONS[0].id);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return undefined;
+    const elements = SETTINGS_SECTIONS
+      .map((section) => document.getElementById(section.id))
+      .filter(Boolean);
+    if (elements.length === 0) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible[0]?.target?.id) setActiveId(visible[0].target.id);
+    }, { rootMargin: '-24% 0px -62% 0px', threshold: 0 });
+    elements.forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <nav
+      aria-label="Settings sections"
+      data-settings-jumpnav="true"
+      className={cn(
+        'sticky top-0 z-20 -mx-4 px-4 py-2 border-b backdrop-blur',
+        'border-arv-line bg-[color-mix(in_srgb,var(--arv-canvas)_92%,transparent)]'
+      )}
+    >
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {SETTINGS_SECTIONS.map((section) => {
+          const isActive = activeId === section.id;
+          return (
+            <button
+              key={section.id}
+              type="button"
+              onClick={() => scrollToSetting(section.id)}
+              aria-current={isActive ? 'location' : undefined}
+              className={cn(
+                'min-h-[36px] shrink-0 rounded-full border px-3 text-[11px] font-semibold transition-colors',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isActive
+                  ? 'border-transparent bg-arvdoul-gradient text-onmedia shadow-sm'
+                  : 'border-arv-line bg-arv-surface-inset text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
+              )}
+            >
+              {section.label}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
 function Section({ icon: Icon, title, children, id }) {
   return (
-    <section id={id} className="rounded-3xl p-5 border shadow-sm bg-white dark:bg-white/[0.03] border-gray-200 dark:border-white/10 scroll-mt-24">
-      <div className="flex items-center gap-2.5 text-xs font-bold text-arvdoul-purple dark:text-purple-400 uppercase tracking-wider mb-1">
+    <section id={id} className="arv-glass-c rounded-3xl p-5 scroll-mt-24">
+      <div className="flex items-center gap-2.5 text-xs font-bold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] uppercase tracking-wider mb-1">
         <Icon className="w-4 h-4" aria-hidden="true" />
         <span>{title}</span>
       </div>
-      <div className="divide-y divide-gray-100 dark:divide-white/5">{children}</div>
+      <div className="divide-y divide-[var(--arv-border-subtle)]">{children}</div>
     </section>
   );
 }
@@ -90,13 +166,13 @@ function NavRow({ icon: Icon, label, description, onClick }) {
   return (
     <button type="button" onClick={onClick} className="w-full py-3.5 flex items-center justify-between text-left group">
       <div className="flex items-start gap-3 min-w-0">
-        {Icon && <Icon className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-purple-400 shrink-0" aria-hidden="true" />}
+        {Icon && <Icon className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] shrink-0" aria-hidden="true" />}
         <div className="min-w-0">
-          <p className="font-bold text-sm group-hover:text-arvdoul-purple dark:group-hover:text-purple-400 transition-colors">{label}</p>
-          {description && <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{description}</p>}
+          <p className="font-bold text-sm text-arv-ink group-hover:text-arvdoul-purple dark:group-hover:text-[var(--arv-brand-violet)] transition-colors">{label}</p>
+          {description && <p className="text-xs text-arv-ink-muted mt-0.5">{description}</p>}
         </div>
       </div>
-      <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform shrink-0" aria-hidden="true" />
+      <ChevronRight className="w-4 h-4 text-arv-ink-muted group-hover:translate-x-1 transition-transform shrink-0" aria-hidden="true" />
     </button>
   );
 }
@@ -111,8 +187,8 @@ function OptionPill({ label, active, onClick }) {
         'px-3.5 py-2 rounded-full text-xs font-semibold transition-all min-h-[44px] cursor-pointer',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
         active
-          ? 'bg-arvdoul-gradient text-white shadow'
-          : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+          ? 'bg-arvdoul-gradient text-onmedia shadow'
+          : 'bg-arv-surface-inset text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
       )}
     >
       {label}
@@ -765,7 +841,7 @@ export default function SettingsScreen() {
 
   if (loadError) {
     return (
-      <div className={'arv-page min-h-screen pb-24 transition-colors duration-200'}>
+      <div className={'arv-page min-h-[100dvh] pb-24 transition-colors duration-200'}>
         <ErrorState
           title="Settings couldn't load"
           message={loadError}
@@ -777,7 +853,7 @@ export default function SettingsScreen() {
 
   if (!settings) {
     return (
-      <div className={'arv-page min-h-screen pb-24 transition-colors duration-200'}>
+      <div className={'arv-page min-h-[100dvh] pb-24 transition-colors duration-200'}>
         <main className="max-w-3xl mx-auto px-4 pt-4 sm:pt-6 space-y-5">
           <div className="space-y-2">
             <Skeleton className="h-7 w-56 rounded-xl" />
@@ -792,30 +868,35 @@ export default function SettingsScreen() {
   }
 
   return (
-    <div className={'arv-page min-h-screen pb-24 transition-colors duration-200'}>
+    <div className={'arv-page min-h-[100dvh] pb-24 transition-colors duration-200'}>
       <main className="max-w-3xl mx-auto px-4 pt-4 sm:pt-6 space-y-6">
         {/* Page Heading & Summary */}
-        <div className="pb-1">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+        <header className="pb-1">
+          <p className="arv-type-label uppercase tracking-[0.16em] text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]">
+            Your account
+          </p>
+          <h1 className="arv-type-page mt-1">
             Settings &amp; Preferences
           </h1>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-            Manage your account security, appearance, notifications, and privacy preferences
+          <p className="arv-type-secondary mt-1 max-w-xl">
+            Manage your account security, appearance, notifications, and privacy preferences.
           </p>
-        </div>
+        </header>
+
+        <SettingsJumpNav />
 
         {/* ============ LEVEL & PROGRESS ============ */}
         {levelInfo && (
-          <section className="rounded-3xl p-5 border shadow-sm bg-white dark:bg-white/[0.03] border-purple-500/20">
+          <section className="arv-glass-c rounded-3xl p-5 ring-1 ring-[color-mix(in_srgb,var(--arv-focus-ring)_20%,transparent)]">
             <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-              <div className="flex items-center gap-2.5 text-xs font-bold text-arvdoul-purple dark:text-purple-400 uppercase tracking-wider">
+              <div className="flex items-center gap-2.5 text-xs font-bold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] uppercase tracking-wider">
                 <Trophy className="w-4 h-4" aria-hidden="true" />
                 <span>{t('level.title')}</span>
               </div>
               <button
                 type="button"
                 onClick={() => { setRoadmapTab('levels'); setShowRoadmapModal(true); }}
-                className="text-xs font-bold text-arvdoul-purple dark:text-purple-400 hover:opacity-80 inline-flex items-center gap-1 cursor-pointer transition-opacity"
+                className="text-xs font-bold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] hover:opacity-80 inline-flex items-center gap-1 cursor-pointer transition-opacity"
               >
                 <Zap className="w-3.5 h-3.5" />
                 <span>Perks &amp; Appearance Roadmap</span>
@@ -824,7 +905,7 @@ export default function SettingsScreen() {
             </div>
             <div className="flex items-center gap-4">
               <div
-                className="w-16 h-16 rounded-2xl bg-arvdoul-gradient flex flex-col items-center justify-center text-white shadow-lg shrink-0 tabular-nums"
+                className="w-16 h-16 rounded-2xl bg-arvdoul-gradient flex flex-col items-center justify-center text-onmedia shadow-lg shrink-0 tabular-nums"
                 aria-label={`${t('level.level')} ${levelInfo.level}`}
               >
                 <span className="text-2xl font-black leading-none">{levelInfo.level}</span>
@@ -832,7 +913,7 @@ export default function SettingsScreen() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-black text-lg leading-tight">{levelInfo.title}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 tabular-nums">
+                <p className="text-xs text-arv-ink-muted mt-0.5 tabular-nums">
                   {levelInfo.isMaxLevel
                     ? t('level.maxLevel')
                     : t('level.xpToNext', { xp: levelInfo.xpToNext })}
@@ -843,14 +924,14 @@ export default function SettingsScreen() {
                   aria-valuemax={100}
                   aria-valuenow={Math.round(levelInfo.progress)}
                   aria-label={`${t('level.progress')} ${Math.round(levelInfo.progress)}%`}
-                  className="mt-2 h-2 rounded-full bg-gray-200 dark:bg-white/10 overflow-hidden"
+                  className="mt-2 h-2 rounded-full bg-arv-surface-secondary dark:bg-white/10 overflow-hidden"
                 >
                   <div
                     className="h-full bg-arvdoul-gradient rounded-full transition-all duration-500"
                     style={{ width: `${levelInfo.progress}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
+                <p className="text-[11px] text-arv-ink-muted mt-1 tabular-nums">
                   {levelInfo.isMaxLevel
                     ? t('level.maxLevelDesc')
                     : t('level.xpProgress', {
@@ -862,8 +943,8 @@ export default function SettingsScreen() {
                 </p>
               </div>
               <div className="text-right shrink-0 hidden sm:block">
-                <p className="text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('level.rewardsEarned')}</p>
-                <p className="font-black text-amber-600 dark:text-amber-400 text-lg tabular-nums inline-flex items-center justify-end gap-1">
+                <p className="text-[10px] uppercase tracking-wider text-arv-ink-muted">{t('level.rewardsEarned')}</p>
+                <p className="font-black text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-lg tabular-nums inline-flex items-center justify-end gap-1">
                   <span>+{getLifetimeRewards(levelInfo.level)}</span>
                   <Coins className="w-4 h-4" aria-hidden="true" />
                 </p>
@@ -876,24 +957,24 @@ export default function SettingsScreen() {
                 <span
                   key={perk.title}
                   title={perk.description}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/10 text-gray-800 dark:text-gray-200 inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-arv-surface-inset dark:bg-white/5 border border-arv-line dark:border-white/10 text-arv-ink inline-flex items-center gap-1.5"
                 >
-                  <Sparkles className="w-3 h-3 text-arvdoul-purple dark:text-purple-400 shrink-0" aria-hidden="true" />
+                  <Sparkles className="w-3 h-3 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] shrink-0" aria-hidden="true" />
                   <span>{perk.title}</span>
                 </span>
               ))}
               {getPerksForLevel(levelInfo.level).length === 0 && (
-                <p className="text-xs text-gray-500 dark:text-gray-400">{t('level.noPerksYet')}</p>
+                <p className="text-xs text-arv-ink-muted">{t('level.noPerksYet')}</p>
               )}
             </div>
 
             {/* Level Appearance Unlocks Tracker */}
-            <div className="mt-4 pt-3 border-t border-gray-200 dark:border-white/10 flex flex-col gap-2">
+            <div className="mt-4 pt-3 border-t border-arv-line dark:border-white/10 flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-arvdoul-purple dark:text-purple-300 uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] uppercase tracking-wider">
                   Standing &amp; Appearance Unlocks
                 </span>
-                <span className="text-[10px] text-gray-500 dark:text-gray-400 font-mono tabular-nums">
+                <span className="text-[10px] text-arv-ink-muted font-mono tabular-nums">
                   Level {levelInfo.level} of 100
                 </span>
               </div>
@@ -905,20 +986,11 @@ export default function SettingsScreen() {
                       <span className={cn(
                         "px-2.5 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1.5 tabular-nums",
                         levelInfo.level >= gates.verifiedPriority
-                          ? "bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-300"
-                          : "bg-gray-100 dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400"
+                          ? "bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_30%,transparent)] text-[var(--arv-info)] dark:text-[var(--arv-info)]"
+                          : "bg-arv-surface-inset dark:bg-white/5 border-arv-line dark:border-white/10 text-arv-ink-secondary"
                       )}>
                         <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
                         <span>Top Creator Standing {levelInfo.level < gates.verifiedPriority && `• Unlocks Lvl ${gates.verifiedPriority}`}</span>
-                      </span>
-                      <span className={cn(
-                        "px-2.5 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1.5 tabular-nums",
-                        levelInfo.level >= gates.sovereign
-                          ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                          : "bg-gray-100 dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400"
-                      )}>
-                        <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>Crest Radiance {levelInfo.level < gates.sovereign && `• Unlocks Lvl ${gates.sovereign}`}</span>
                       </span>
                     </>
                   );
@@ -929,7 +1001,7 @@ export default function SettingsScreen() {
         )}
 
         {/* ============ ACCOUNT & IDENTITY ============ */}
-        <Section icon={User} title={t('settings.accountSection')}>
+        <Section id="settings-account" icon={User} title={t('settings.accountSection')}>
           <NavRow icon={User} label={t('settings.editProfile')} description={t('settings.editProfileDesc')} onClick={() => navigate('/profile/edit')} />
           <NavRow icon={ShieldCheck} label={t('settings.securityPassword')} description={t('settings.securityPasswordDesc')} onClick={() => navigate('/reset-password')} />
           <NavRow
@@ -947,10 +1019,10 @@ export default function SettingsScreen() {
           <NavRow
             icon={Monitor}
             label="Active Devices & Sessions"
-            description="Review signed-in devices, forget one, or sign out everywhere"
+            description="Review signed-in devices and sign out everywhere"
             onClick={handleOpenDevicesDialog}
           />
-          <NavRow icon={DollarSign} label={t('settings.wallet')} description={t('settings.walletDesc')} onClick={() => navigate('/coins')} />
+          <NavRow icon={DollarSign} label={t('settings.wallet')} description={t('settings.walletDesc')} onClick={() => navigate('/wallet')} />
           <NavRow icon={Activity} label={t('settings.dataUsage')} description={t('settings.dataUsageDesc')} onClick={() => navigate('/settings/data-usage')} />
         </Section>
 
@@ -958,16 +1030,16 @@ export default function SettingsScreen() {
         <Section id="settings-appearance" icon={Sparkles} title={t('settings.appearanceSection')}>
           <div className="w-full py-3.5 flex items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              {isDark ? <Moon className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-purple-400" aria-hidden="true" /> : <Sun className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-purple-400" aria-hidden="true" />}
+              {isDark ? <Moon className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]" aria-hidden="true" /> : <Sun className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]" aria-hidden="true" />}
               <div>
                 <p className="font-bold text-sm">{t('settings.theme')}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{isDark ? t('settings.themeDark') : t('settings.themeLight')}</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">{isDark ? t('settings.themeDark') : t('settings.themeLight')}</p>
               </div>
             </div>
             <button
               type="button"
               onClick={toggleThemeSafe}
-              className="px-3 py-1.5 rounded-full text-xs font-semibold bg-arvdoul-gradient text-white shadow min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="px-3 py-1.5 rounded-full text-xs font-semibold bg-arvdoul-gradient text-onmedia shadow min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               {isDark ? t('settings.switchLight') : t('settings.switchDark')}
             </button>
@@ -983,10 +1055,10 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <div className="flex items-start gap-3 mb-2">
-              <Languages className="w-4 h-4 mt-0.5 text-purple-400" aria-hidden="true" />
+              <Languages className="w-4 h-4 mt-0.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <div>
                 <p className="font-bold text-sm">{t('settings.language')}</p>
-                <p className="text-xs text-gray-400 mt-0.5">{t('settings.languageDesc')}</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">{t('settings.languageDesc')}</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 pl-7" role="group" aria-label={t('settings.language')}>
@@ -1003,7 +1075,7 @@ export default function SettingsScreen() {
         </Section>
 
         {/* ============ NOTIFICATIONS ============ */}
-        <Section icon={Bell} title={t('settings.notificationsSection')}>
+        <Section id="settings-notifications" icon={Bell} title={t('settings.notificationsSection')}>
           <ToggleRow icon={Bell} label={t('settings.pushNotifs')} checked={settings.notifications.push} onChange={(v) => handleNotificationChannel('notifications.push', v)} />
           <ToggleRow icon={Volume2} label={t('settings.soundFx')} checked={settings.notifications.soundFx} onChange={(v) => updateSetting('notifications.soundFx', v)} />
           <ToggleRow
@@ -1114,14 +1186,14 @@ export default function SettingsScreen() {
           <SettingsConsentRow />
 
           {/* Granular Scope Selectors */}
-          <div className="w-full py-3.5 space-y-4 border-t border-gray-100 dark:border-white/5">
-            <p className="text-xs font-bold uppercase tracking-wider text-purple-400">Audience &amp; Visibility Permissions</p>
+          <div className="w-full py-3.5 space-y-4 border-t border-arv-line dark:border-white/5">
+            <p className="text-xs font-bold uppercase tracking-wider text-[var(--arv-brand-violet)]">Audience &amp; Visibility Permissions</p>
 
             {/* Profile Discovery Scope */}
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Profile Discovery</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can view your full bio and public identity card</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can view your full bio and public identity card</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Profile Discovery visibility">
                 {[
@@ -1144,7 +1216,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Live Online Presence</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can see when you are active on the platform</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can see when you are active on the platform</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Live Online Presence visibility">
                 {[
@@ -1167,7 +1239,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Followers &amp; Following List</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can inspect your follower and following social graph</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can inspect your follower and following social graph</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Followers and Following List visibility">
                 {[
@@ -1193,7 +1265,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Civic Badges &amp; Milestones</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can view your earned badges, level, and accomplishments</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can view your earned badges, level, and accomplishments</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Civic Badges and Milestones visibility">
                 {[
@@ -1219,7 +1291,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Custom Links</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can view your curated portfolio and external links</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can view your curated portfolio and external links</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Custom Links visibility">
                 {[
@@ -1242,7 +1314,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Civic Titles</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can view your earned civic titles and heraldic provenance</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can view your earned civic titles and heraldic provenance</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Civic Titles visibility">
                 {[
@@ -1265,7 +1337,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Communities &amp; Collections</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can inspect your communities and saved collections</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can inspect your communities and saved collections</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Communities and Collections visibility">
                 {[
@@ -1291,7 +1363,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
               <div>
                 <p className="font-bold text-sm">Large Coin Treasury Card Display</p>
-                <p className="text-xs text-gray-400 mt-0.5">Showcase total coin treasury proudly or keep confidential</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Showcase total coin treasury proudly or keep confidential</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Large Coin Treasury Card Display">
                 {[
@@ -1313,7 +1385,7 @@ export default function SettingsScreen() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <p className="font-bold text-sm">Creator Suite</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can see your creator discipline, business contact and patronage note</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can see your creator discipline, business contact and patronage note</p>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Creator Suite visibility">
                 {[
@@ -1336,10 +1408,10 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <div className="flex items-start gap-3 mb-2">
-              <Lock className="w-4 h-4 mt-0.5 text-purple-400" aria-hidden="true" />
+              <Lock className="w-4 h-4 mt-0.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <div>
                 <p className="font-bold text-sm">{t('settings.allowDMs')}</p>
-                <p className="text-xs text-gray-400 mt-0.5">Who can initiate direct messages with you</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Who can initiate direct messages with you</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 pl-7" role="group" aria-label={t('settings.allowDMs')}>
@@ -1356,10 +1428,10 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <div className="flex items-start gap-3 mb-2">
-              <Phone className="w-4 h-4 mt-0.5 text-purple-400" aria-hidden="true" />
+              <Phone className="w-4 h-4 mt-0.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <div>
                 <p className="font-bold text-sm">Who can call you</p>
-                <p className="text-xs text-gray-400 mt-0.5">Control voice and video call invitations</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Control voice and video call invitations</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 pl-7" role="group" aria-label="Who can call you">
@@ -1381,10 +1453,10 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <div className="flex items-start gap-3 mb-2">
-              <Users className="w-4 h-4 mt-0.5 text-purple-400" aria-hidden="true" />
+              <Users className="w-4 h-4 mt-0.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <div>
                 <p className="font-bold text-sm">Who can add you to groups</p>
-                <p className="text-xs text-gray-400 mt-0.5">Control who can invite you directly into group chats</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Control who can invite you directly into group chats</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 pl-7" role="group" aria-label="Who can add you to groups">
@@ -1406,10 +1478,10 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <div className="flex items-start gap-3 mb-2">
-              <Gift className="w-4 h-4 mt-0.5 text-purple-400" aria-hidden="true" />
+              <Gift className="w-4 h-4 mt-0.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <div>
                 <p className="font-bold text-sm">Who can send you gifts</p>
-                <p className="text-xs text-gray-400 mt-0.5">Choose who can send coin tips and virtual gifts</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">Choose who can send coin tips and virtual gifts</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 pl-7" role="group" aria-label="Who can send you gifts">
@@ -1430,7 +1502,7 @@ export default function SettingsScreen() {
         </Section>
 
         {/* ============ VIBES & STORIES ============ */}
-        <Section id="settings-vibes" icon={Sparkles} title="Vibes & Stories">
+        <Section id="settings-vibes" icon={Sparkles} title="Vibes">
           <ToggleRow
             icon={Sparkles}
             label="Save expired Vibes to Archive"
@@ -1448,7 +1520,7 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <p className="font-bold text-sm">Who can react to your Vibes</p>
-            <p className="text-xs text-gray-400 mt-0.5 mb-2">Control emoji and reaction interactions on your stories</p>
+            <p className="text-xs text-arv-ink-muted mt-0.5 mb-2">Control emoji and reaction interactions on your Vibes</p>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Who can react to your Vibes">
               {VIBE_POLICY_SCOPE_OPTIONS.map((opt) => (
                 <OptionPill
@@ -1463,7 +1535,7 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <p className="font-bold text-sm">Who can reply to your Vibes</p>
-            <p className="text-xs text-gray-400 mt-0.5 mb-2">Choose who can send direct replies from a Vibe</p>
+            <p className="text-xs text-arv-ink-muted mt-0.5 mb-2">Choose who can send direct replies from a Vibe</p>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Who can reply to your Vibes">
               {VIBE_POLICY_SCOPE_OPTIONS.map((opt) => (
                 <OptionPill
@@ -1478,7 +1550,7 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <p className="font-bold text-sm">Who can share your Vibes</p>
-            <p className="text-xs text-gray-400 mt-0.5 mb-2">Control resharing and forwarding to chats or feeds</p>
+            <p className="text-xs text-arv-ink-muted mt-0.5 mb-2">Control resharing and forwarding to chats or feeds</p>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Who can share your Vibes">
               {VIBE_POLICY_SCOPE_OPTIONS.map((opt) => (
                 <OptionPill
@@ -1493,7 +1565,7 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <p className="font-bold text-sm">Who can send gifts on your Vibes</p>
-            <p className="text-xs text-gray-400 mt-0.5 mb-2">Patronage gifts sent while viewing your Vibes</p>
+            <p className="text-xs text-arv-ink-muted mt-0.5 mb-2">Patronage gifts sent while viewing your Vibes</p>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Who can send gifts on your Vibes">
               {VIBE_POLICY_SCOPE_OPTIONS.map((opt) => (
                 <OptionPill
@@ -1548,7 +1620,7 @@ export default function SettingsScreen() {
 
           <div className="w-full py-3.5">
             <p className="font-bold text-sm">Media auto-prefetch</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-2">
+            <p className="text-xs text-arv-ink-muted mt-0.5 mb-2">
               Control when images prefetch into the local media cache
             </p>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Media auto-prefetch">
@@ -1569,7 +1641,7 @@ export default function SettingsScreen() {
         </Section>
 
         {/* ============ PLAYBACK ============ */}
-        <Section icon={Video} title={t('settings.playbackSection')}>
+        <Section id="settings-playback" icon={Video} title={t('settings.playbackSection')}>
           <ToggleRow icon={Video} label={t('settings.autoPlay')} checked={settings.playback.autoPlayVideos} onChange={(v) => updateSetting('playback.autoPlayVideos', v)} />
         </Section>
 
@@ -1583,19 +1655,19 @@ export default function SettingsScreen() {
             onChange={handleLiteMode}
           />
           {deviceCaps.isLowEndDevice && !liteMode && (
-            <p className="px-1 pb-2 -mt-1 text-xs text-amber-500 dark:text-amber-400">
+            <p className="px-1 pb-2 -mt-1 text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
               {t('settings.liteModeRecommended')}
             </p>
           )}
           <button type="button" onClick={handleClearCache} className="w-full py-3.5 flex items-center justify-between text-left group">
             <div className="flex items-start gap-3">
-              <RefreshCw className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-purple-400" aria-hidden="true" />
+              <RefreshCw className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]" aria-hidden="true" />
               <div>
-                <p className="font-bold text-sm group-hover:text-arvdoul-purple dark:group-hover:text-purple-400 transition-colors">{t('settings.clearCache')}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('settings.clearCacheDesc')}</p>
+                <p className="font-bold text-sm group-hover:text-arvdoul-purple dark:group-hover:text-[var(--arv-brand-violet)] transition-colors">{t('settings.clearCache')}</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">{t('settings.clearCacheDesc')}</p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4 text-arv-ink-muted group-hover:translate-x-1 transition-transform" aria-hidden="true" />
           </button>
           <NavRow icon={Info} label={t('settings.about')} description="Arvdoul platform overview & safety" onClick={() => navigate('/about')} />
           <NavRow icon={Shield} label="Privacy Policy & Terms" description="Review Privacy Policy, Terms of Service & Cookie disclosures" onClick={() => navigate('/privacy')} />
@@ -1603,26 +1675,26 @@ export default function SettingsScreen() {
         </Section>
 
         {/* ============ DANGER ZONE ============ */}
-        <Section icon={AlertTriangle} title={t('settings.dangerSection')}>
+        <Section id="settings-danger" icon={AlertTriangle} title={t('settings.dangerSection')}>
           <button type="button" onClick={handleLogout} className="w-full py-3.5 flex items-center justify-between text-left group">
             <div className="flex items-start gap-3">
-              <LogOut className="w-4 h-4 mt-0.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+              <LogOut className="w-4 h-4 mt-0.5 text-[var(--arv-warning)] dark:text-[var(--arv-warning)]" aria-hidden="true" />
               <div>
-                <p className="font-bold text-sm text-amber-600 dark:text-amber-500 group-hover:text-amber-500 dark:group-hover:text-amber-400 transition-colors">{t('settings.signOut')}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('settings.signOutDesc')}</p>
+                <p className="font-bold text-sm text-[var(--arv-warning)] dark:text-[var(--arv-warning)] group-hover:text-[var(--arv-warning)] dark:group-hover:text-[var(--arv-warning)] transition-colors">{t('settings.signOut')}</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">{t('settings.signOutDesc')}</p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4 text-arv-ink-muted group-hover:translate-x-1 transition-transform" aria-hidden="true" />
           </button>
           <button type="button" onClick={() => setShowDeleteConfirm(true)} className="w-full py-3.5 flex items-center justify-between text-left group">
             <div className="flex items-start gap-3">
-              <Trash2 className="w-4 h-4 mt-0.5 text-red-500 dark:text-red-400" aria-hidden="true" />
+              <Trash2 className="w-4 h-4 mt-0.5 text-[var(--arv-error)] dark:text-[var(--arv-error)]" aria-hidden="true" />
               <div>
-                <p className="font-bold text-sm text-red-600 dark:text-red-500 group-hover:text-red-500 dark:group-hover:text-red-400 transition-colors">{t('settings.deleteAccount')}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('settings.deleteAccountDesc')}</p>
+                <p className="font-bold text-sm text-[var(--arv-error)] dark:text-[var(--arv-error)] group-hover:text-[var(--arv-error)] dark:group-hover:text-[var(--arv-error)] transition-colors">{t('settings.deleteAccount')}</p>
+                <p className="text-xs text-arv-ink-muted mt-0.5">{t('settings.deleteAccountDesc')}</p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4 text-arv-ink-muted group-hover:translate-x-1 transition-transform" aria-hidden="true" />
           </button>
         </Section>
       </main>
@@ -1630,15 +1702,15 @@ export default function SettingsScreen() {
       {/* Delete account confirmation (accessible Dialog) */}
       <Dialog isOpen={showDeleteConfirm} onClose={() => setShowDeleteConfirm(false)} title={t('settings.deleteAccount')} size="sm">
         <div className="space-y-4">
-          <div className="flex items-start gap-3 p-3 rounded-xl bg-red-500/10 border border-red-500/20">
-            <AlertTriangle className="w-5 h-5 text-red-500 dark:text-red-400 shrink-0" aria-hidden="true" />
-            <p className="text-sm text-gray-700 dark:text-gray-200">{t('settings.deleteWarning')}</p>
+          <div className="flex items-start gap-3 p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_20%,transparent)]">
+            <AlertTriangle className="w-5 h-5 text-[var(--arv-error)] dark:text-[var(--arv-error)] shrink-0" aria-hidden="true" />
+            <p className="text-sm text-arv-ink-secondary">{t('settings.deleteWarning')}</p>
           </div>
           <div className="flex gap-3">
             <button
               type="button"
               onClick={() => setShowDeleteConfirm(false)}
-              className="flex-1 py-2.5 rounded-xl text-sm font-semibold border border-gray-300 dark:border-white/15 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors min-h-[44px]"
+              className="flex-1 py-2.5 rounded-xl text-sm font-semibold border border-arv-line dark:border-white/15 text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/5 transition-colors min-h-[44px]"
             >
               {t('common.cancel')}
             </button>
@@ -1646,7 +1718,7 @@ export default function SettingsScreen() {
               type="button"
               onClick={handleDeleteAccount}
               disabled={deleting}
-              className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-red-600 text-white hover:bg-red-500 shadow-lg disabled:opacity-60 min-h-[44px]"
+              className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-[var(--arv-error)] text-onmedia hover:bg-[var(--arv-error)] shadow-lg disabled:opacity-60 min-h-[44px]"
             >
               {deleting ? t('settings.deleting') : t('settings.confirmDelete')}
             </button>
@@ -1682,18 +1754,18 @@ export default function SettingsScreen() {
               <Skeleton className="h-16 w-full rounded-2xl" />
             </div>
           ) : devicesError ? (
-            <div className="p-3.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-xs flex items-center justify-between gap-3">
+            <div className="p-3.5 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-xs flex items-center justify-between gap-3">
               <span>{devicesError}</span>
               <button
                 type="button"
                 onClick={loadDeviceSessions}
-                className="px-3 py-1.5 rounded-xl font-semibold bg-arvdoul-gradient text-white shrink-0 min-h-[36px]"
+                className="px-3 py-1.5 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia shrink-0 min-h-[36px]"
               >
                 Retry
               </button>
             </div>
           ) : deviceSessions.length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">
+            <p className="text-sm text-arv-ink-muted py-4 text-center">
               No registered device sessions found for this account yet.
             </p>
           ) : (
@@ -1708,28 +1780,28 @@ export default function SettingsScreen() {
                     key={sid}
                     className={cn(
                       'p-3.5 rounded-2xl border flex items-center justify-between gap-3',
-                      isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'
+                      'bg-arv-surface-inset border-arv-line'
                     )}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple dark:text-purple-300 flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center shrink-0">
                         <DeviceIcon className="w-4 h-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                           <p className="text-sm font-bold truncate">{session.label || 'Web Session'}</p>
                           {isCurrent && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500 shrink-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-success)] shrink-0">
                               This device
                             </span>
                           )}
                           {session.revoked && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-red-500 shrink-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-error)] shrink-0">
                               Revoked
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate tabular-nums">
+                        <p className="text-xs text-arv-ink-muted truncate tabular-nums">
                           {session.platform || 'web'}
                           {session.lastSeenAt ? ` · Last active ${new Date(session.lastSeenAt).toLocaleString()}` : ''}
                         </p>
@@ -1740,7 +1812,7 @@ export default function SettingsScreen() {
                         type="button"
                         onClick={() => handleRevokeDeviceSession(sid)}
                         disabled={revokingDeviceId === sid}
-                        className="px-3 py-2 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[44px] shrink-0"
+                        className="px-3 py-2 rounded-xl text-xs font-semibold text-[var(--arv-error)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] transition-colors disabled:opacity-50 min-h-[44px] shrink-0"
                       >
                         {revokingDeviceId === sid ? 'Removing…' : 'Forget'}
                       </button>
@@ -1750,15 +1822,15 @@ export default function SettingsScreen() {
               })}
             </div>
           )}
-          <div className="pt-2 border-t border-slate-200 dark:border-white/10">
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
+          <div className="pt-2 border-t border-arv-line dark:border-white/10">
+            <p className="text-[11px] text-arv-ink-muted mb-2">
               Forget hides a device from this list only; Firebase cannot invalidate one device's refresh token. Use Sign out of all devices to revoke every session.
             </p>
             <button
               type="button"
               onClick={handleRevokeAllSessions}
               disabled={revokingAllSessions}
-              className="w-full min-h-[44px] rounded-xl text-sm font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+              className="w-full min-h-[44px] rounded-xl text-sm font-semibold text-[var(--arv-error)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] transition-colors disabled:opacity-50"
             >
               {revokingAllSessions ? 'Signing out everywhere…' : 'Sign out of all devices'}
             </button>
@@ -1773,12 +1845,12 @@ export default function SettingsScreen() {
         size="md"
       >
         <div className="space-y-4">
-          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+          <p className="text-xs text-arv-ink-muted leading-relaxed">
             Connect multiple ways to access your single Arvdoul account without creating duplicates.
           </p>
 
           {providerError && (
-            <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300" role="alert">
+            <div className="p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)]" role="alert">
               {providerError}
             </div>
           )}
@@ -1805,16 +1877,16 @@ export default function SettingsScreen() {
                   key={id}
                   className={cn(
                     'p-3.5 rounded-2xl border flex items-center justify-between gap-3',
-                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'
+                    'bg-arv-surface-inset border-arv-line'
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple dark:text-purple-300 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center shrink-0">
                       {id === 'apple.com' ? <AppleIcon size={18} /> : id === 'phone' ? <Phone className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-bold truncate">{label}</p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{detail}</p>
+                      <p className="text-xs text-arv-ink-muted truncate">{detail}</p>
                     </div>
                   </div>
                   {canDisconnect ? (
@@ -1822,12 +1894,12 @@ export default function SettingsScreen() {
                       type="button"
                       onClick={() => handleUnlinkProvider(id)}
                       disabled={providerBusy}
-                      className="px-3 py-2 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[44px] shrink-0"
+                      className="px-3 py-2 rounded-xl text-xs font-semibold text-[var(--arv-error)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] transition-colors disabled:opacity-50 min-h-[44px] shrink-0"
                     >
                       Disconnect
                     </button>
                   ) : (
-                    <span className="text-[11px] font-semibold text-emerald-500 shrink-0">Primary</span>
+                    <span className="text-[11px] font-semibold text-[var(--arv-success)] shrink-0">Primary</span>
                   )}
                 </div>
               );
@@ -1841,7 +1913,7 @@ export default function SettingsScreen() {
               disabled={providerBusy}
               className={cn(
                 'w-full py-3 px-4 rounded-2xl text-sm font-bold flex items-center justify-center gap-2.5 min-h-[46px] transition-opacity disabled:opacity-60',
-                isDark ? 'bg-white text-black hover:bg-slate-100' : 'bg-black text-white hover:bg-neutral-900'
+                'bg-[var(--arv-text-primary)] text-[var(--arv-canvas)] hover:opacity-90'
               )}
             >
               <AppleIcon size={18} />
@@ -1850,7 +1922,7 @@ export default function SettingsScreen() {
           )}
 
           {needsRecentAuthAction && (
-            <div className={cn('p-3.5 rounded-2xl border space-y-3', isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200')}>
+            <div className={cn('p-3.5 rounded-2xl border space-y-3', 'bg-arv-surface-inset border-arv-line')}>
               <p className="text-xs font-semibold">Re-authenticate to complete this change</p>
               {linkedProviders.some((p) => p.providerId === 'password') && (
                 <div className="space-y-2">
@@ -1860,13 +1932,13 @@ export default function SettingsScreen() {
                     onChange={(e) => setReauthPassword(e.target.value)}
                     placeholder="Enter your current password"
                     aria-label="Current password"
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-white/15 bg-white dark:bg-white/5 text-sm min-h-[44px]"
+                    className="w-full px-3 py-2.5 rounded-xl border border-arv-line dark:border-white/15 bg-white dark:bg-white/5 text-sm min-h-[44px]"
                   />
                   <button
                     type="button"
                     onClick={() => handleReauthAndRetry('password')}
                     disabled={providerBusy || !reauthPassword}
-                    className="w-full py-2.5 rounded-xl text-xs font-bold bg-arvdoul-gradient text-white disabled:opacity-50 min-h-[44px]"
+                    className="w-full py-2.5 rounded-xl text-xs font-bold bg-arvdoul-gradient text-onmedia disabled:opacity-50 min-h-[44px]"
                   >
                     Confirm Password &amp; Continue
                   </button>
@@ -1877,7 +1949,7 @@ export default function SettingsScreen() {
                   type="button"
                   onClick={() => handleReauthAndRetry('google.com')}
                   disabled={providerBusy}
-                  className="w-full py-2.5 rounded-xl text-xs font-bold border border-gray-300 dark:border-white/15 hover:bg-gray-100 dark:hover:bg-white/5 min-h-[44px]"
+                  className="w-full py-2.5 rounded-xl text-xs font-bold border border-arv-line dark:border-white/15 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/5 min-h-[44px]"
                 >
                   Confirm with Google &amp; Continue
                 </button>
@@ -1889,7 +1961,7 @@ export default function SettingsScreen() {
                   disabled={providerBusy}
                   className={cn(
                     'w-full py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 min-h-[44px] transition-opacity disabled:opacity-60',
-                    isDark ? 'bg-white text-black hover:bg-slate-100' : 'bg-black text-white hover:bg-neutral-900'
+                    'bg-[var(--arv-text-primary)] text-[var(--arv-canvas)] hover:opacity-90'
                   )}
                 >
                   <AppleIcon size={16} />
@@ -1897,7 +1969,7 @@ export default function SettingsScreen() {
                 </button>
               )}
               {!linkedProviders.some((p) => p.providerId === 'password' || p.providerId === 'google.com' || p.providerId === 'apple.com') && (
-                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                <p className="text-xs text-arv-ink-muted leading-relaxed">
                   For your security, please sign out and sign back in with your primary method, then return here to update your connected sign-in methods.
                 </p>
               )}
@@ -1926,24 +1998,24 @@ export default function SettingsScreen() {
 function MfaDialogBody({ loadFailed, factors, enroll, code, onCodeChange, busy, onDisable, onStart, onConfirm, t }) {
   if (loadFailed && factors.length === 0 && !enroll) {
     return (
-      <div className="flex items-start gap-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20" role="alert">
-        <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
-        <p className="text-sm text-gray-700 dark:text-gray-200">{t('settings.mfaStatusUnavailable')}</p>
+      <div className="flex items-start gap-3 p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]" role="alert">
+        <AlertTriangle className="w-5 h-5 text-[var(--arv-warning)] shrink-0 mt-0.5" aria-hidden="true" />
+        <p className="text-sm text-arv-ink-secondary">{t('settings.mfaStatusUnavailable')}</p>
       </div>
     );
   }
   if (factors.length > 0) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center gap-3 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-          <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />
-          <p className="text-sm text-gray-700 dark:text-gray-200">{t('settings.mfaEnabled')}</p>
+        <div className="flex items-center gap-3 p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]">
+          <ShieldCheck className="w-5 h-5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />
+          <p className="text-sm text-arv-ink-secondary">{t('settings.mfaEnabled')}</p>
         </div>
         <button
           type="button"
           onClick={onDisable}
           disabled={busy}
-          className="w-full py-2.5 rounded-xl text-sm font-bold bg-red-600 text-white hover:bg-red-500 shadow-lg disabled:opacity-60 min-h-[44px]"
+          className="w-full py-2.5 rounded-xl text-sm font-bold bg-[var(--arv-error)] text-onmedia hover:bg-[var(--arv-error)] shadow-lg disabled:opacity-60 min-h-[44px]"
         >
           {t('settings.mfaDisable')}
         </button>
@@ -1953,12 +2025,12 @@ function MfaDialogBody({ loadFailed, factors, enroll, code, onCodeChange, busy, 
   if (enroll) {
     return (
       <div className="space-y-4">
-        <p className="text-sm text-gray-600 dark:text-gray-300">{t('settings.mfaScanHint')}</p>
-        <div className="rounded-xl bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/10 p-3">
-          <code className="block text-xs font-mono break-all select-all text-gray-800 dark:text-gray-100">{enroll.secret}</code>
+        <p className="text-sm text-arv-ink-secondary">{t('settings.mfaScanHint')}</p>
+        <div className="rounded-xl bg-arv-surface-inset dark:bg-white/5 border border-arv-line dark:border-white/10 p-3">
+          <code className="block text-xs font-mono break-all select-all text-arv-ink">{enroll.secret}</code>
         </div>
         <div>
-          <label htmlFor="mfa-code" className="block text-xs font-semibold mb-1 text-gray-600 dark:text-gray-300">{t('settings.mfaCodeLabel')}</label>
+          <label htmlFor="mfa-code" className="block text-xs font-semibold mb-1 text-arv-ink-secondary">{t('settings.mfaCodeLabel')}</label>
           <input
             id="mfa-code"
             type="text"
@@ -1967,7 +2039,7 @@ function MfaDialogBody({ loadFailed, factors, enroll, code, onCodeChange, busy, 
             maxLength={6}
             value={code}
             onChange={(e) => onCodeChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-white/15 bg-white dark:bg-white/5 text-gray-900 dark:text-white tracking-[0.4em] text-center min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="w-full px-3 py-2.5 rounded-xl border border-arv-line dark:border-white/15 bg-white dark:bg-white/5 text-arv-ink dark:text-onmedia tracking-[0.4em] text-center min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             placeholder="000000"
           />
         </div>
@@ -1975,7 +2047,7 @@ function MfaDialogBody({ loadFailed, factors, enroll, code, onCodeChange, busy, 
           type="button"
           onClick={onConfirm}
           disabled={busy}
-          className="w-full py-2.5 rounded-xl text-sm font-bold bg-arvdoul-gradient text-white shadow-lg disabled:opacity-60 min-h-[44px]"
+          className="w-full py-2.5 rounded-xl text-sm font-bold bg-arvdoul-gradient text-onmedia shadow-lg disabled:opacity-60 min-h-[44px]"
         >
           {t('settings.mfaVerify')}
         </button>
@@ -1984,12 +2056,12 @@ function MfaDialogBody({ loadFailed, factors, enroll, code, onCodeChange, busy, 
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-600 dark:text-gray-300">{t('settings.mfaDesc')}</p>
+      <p className="text-sm text-arv-ink-secondary">{t('settings.mfaDesc')}</p>
       <button
         type="button"
         onClick={onStart}
         disabled={busy}
-        className="w-full py-2.5 rounded-xl text-sm font-bold bg-arvdoul-gradient text-white shadow-lg disabled:opacity-60 min-h-[44px]"
+        className="w-full py-2.5 rounded-xl text-sm font-bold bg-arvdoul-gradient text-onmedia shadow-lg disabled:opacity-60 min-h-[44px]"
       >
         {t('settings.mfaEnable')}
       </button>
@@ -2006,17 +2078,17 @@ function SettingsConsentRow() {
       className="w-full py-3.5 flex items-center justify-between text-left group min-h-[44px]"
     >
       <div className="flex items-start gap-3">
-        <ShieldCheck className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-purple-400 shrink-0" aria-hidden="true" />
+        <ShieldCheck className="w-4 h-4 mt-0.5 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] shrink-0" aria-hidden="true" />
         <div>
-          <p className="font-bold text-sm group-hover:text-arvdoul-purple dark:group-hover:text-purple-400 transition-colors">
+          <p className="font-bold text-sm group-hover:text-arvdoul-purple dark:group-hover:text-[var(--arv-brand-violet)] transition-colors">
             Advertising &amp; Cookie Consent
           </p>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+          <p className="text-xs text-arv-ink-muted mt-0.5">
             Current preference: {decision?.state || 'UNKNOWN'} · Manage or withdraw ad consent
           </p>
         </div>
       </div>
-      <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform shrink-0" aria-hidden="true" />
+      <ChevronRight className="w-4 h-4 text-arv-ink-muted group-hover:translate-x-1 transition-transform shrink-0" aria-hidden="true" />
     </button>
   );
 }

@@ -6,6 +6,7 @@
 // handling. Cloud Tasks requests are secured with OIDC (the token the queue
 // actually mints) and fanout tasks are deduplicated by task name.
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { log } = require('./logger');
 const admin = require('firebase-admin');
 const { CloudTasksClient } = require('@google-cloud/tasks');
@@ -16,6 +17,7 @@ const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
 const { mapWithConcurrency } = require('./concurrency');
 const { getUserIdFromContext } = require('./auth');
 const { canSendDirectMessage } = require('./dmPolicy');
+const { createStoryFanoutTaskEnsurer } = require('./storyFanout');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -428,6 +430,23 @@ async function processFanoutTaskInternal(taskRef, taskId, taskData) {
     });
   }
 }
+
+// ----------------------------------------------------------------------
+//  0. ensureStoryFanoutTask — every published story fans out once
+// ----------------------------------------------------------------------
+// `publishVibe` writes the fanout task in the same batch as the story. The
+// client's direct-publish fallback (callable unavailable) cannot write
+// `fanout_tasks` — the rules are server-only — so without this trigger that
+// story is readable from the author's profile but absent from every follower
+// feed. The transaction is a no-op when the callable already created the task.
+exports.ensureStoryFanoutTask = functions.firestore
+  .document('stories/{storyId}')
+  .onCreate(async (snap) => {
+    const result = await createStoryFanoutTaskEnsurer(db, { Timestamp })(snap);
+    if (result.created) {
+      log('info', 'Fanout task created for direct story publish', { storyId: snap.id });
+    }
+  });
 
 // ----------------------------------------------------------------------
 //  1. processFanoutTask (onCreate trigger)
@@ -1024,7 +1043,7 @@ exports.recoverStuckModerations = functions.pubsub
 // ----------------------------------------------------------------------
 //  9. personalizeFeed – callable: blended public + followed stories
 // ----------------------------------------------------------------------
-exports.personalizeFeed = functions.https.onCall(async (data, context) => {
+exports.personalizeFeed = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const pageSize = Math.min(50, Math.max(1, Number(data?.pageSize) || 20));
   const lastStoryId = data?.lastStoryId || null;
@@ -1294,7 +1313,7 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
 const ALLOWED_VIBE_TYPES = new Set(['image', 'video', 'text', 'audio', 'event']);
 const ALLOWED_VIBE_AUDIENCES = new Set(['public', 'followers', 'connections', 'close_circle', 'selected', 'private']);
 
-exports.publishVibe = functions.https.onCall(async (data, context) => {
+exports.publishVibe = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'publishVibe', 10, 60000);
 
@@ -1703,7 +1722,7 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  11. deleteVibe – authoritative creator delete & feed/media cleanup
 // ----------------------------------------------------------------------
-exports.deleteVibe = functions.https.onCall(async (data, context) => {
+exports.deleteVibe = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   const storyId = typeof data?.storyId === 'string' ? data.storyId.trim() : '';
   if (!storyId) {
@@ -1798,7 +1817,7 @@ exports.onStoryReactionCreate = functions.firestore
 //  caller's own description or draft text via the AI gateway, and is scoped to
 //  the authenticated uid like every other AI write.
 // ----------------------------------------------------------------------
-exports.generateCaptionForImage = functions.https.onCall(async (data, context) => {
+exports.generateCaptionForImage = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
 
   const description = typeof data?.mediaDescription === 'string'
@@ -2106,7 +2125,7 @@ function buildVibePreviewPayload(story) {
 // ----------------------------------------------------------------------
 //  13. reactToVibe – curated semantic reactions (max 1 per user per Vibe)
 // ----------------------------------------------------------------------
-exports.reactToVibe = functions.https.onCall(async (data, context) => {
+exports.reactToVibe = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'reactToVibe', 40, 60000);
 
@@ -2256,7 +2275,7 @@ exports.reactToVibe = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  14. replyToVibe – send a direct reply referencing the Vibe into 1:1 chat
 // ----------------------------------------------------------------------
-exports.replyToVibe = functions.https.onCall(async (data, context) => {
+exports.replyToVibe = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
   const uid = getUserIdFromContext(context);
   try {
@@ -2472,7 +2491,7 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  15. shareVibe – share to direct/group chat or copy authorized deep-link
 // ----------------------------------------------------------------------
-exports.shareVibe = functions.https.onCall(async (data, context) => {
+exports.shareVibe = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'shareVibe', 25, 60000);
 
@@ -2751,7 +2770,7 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  16. recordVibeEngagement – idempotent view, completion, replay & milestones
 // ----------------------------------------------------------------------
-exports.recordVibeEngagement = functions.https.onCall(async (data, context) => {
+exports.recordVibeEngagement = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'recordVibeEngagement', 120, 60000);
 
@@ -2912,7 +2931,7 @@ exports.recordVibeEngagement = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  17. getVibeInsights – creator-only engagement & reactor/gift breakdown
 // ----------------------------------------------------------------------
-exports.getVibeInsights = functions.https.onCall(async (data, context) => {
+exports.getVibeInsights = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getVibeInsights', 30, 60000);
 
@@ -3100,7 +3119,7 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  18. reorderHighlights – owner-verified persistent highlight ordering
 // ----------------------------------------------------------------------
-exports.reorderHighlights = functions.https.onCall(async (data, context) => {
+exports.reorderHighlights = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'reorderHighlights', 30, 60000);
 

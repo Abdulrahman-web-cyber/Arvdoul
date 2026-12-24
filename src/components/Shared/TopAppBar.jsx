@@ -8,7 +8,7 @@ import { useSound } from "../../hooks/useSound.js";
 import { useAnalytics } from "../../hooks/useAnalytics.js";
 import { useTheme } from "../../context/ThemeContext";
 import { cn } from "../../lib/utils.js";
-import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, Share2, MoreVertical, Phone, Video, Gift, Info, CheckCircle2, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check, Eye } from "lucide-react";
+import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, Share2, MoreVertical, Phone, Video, Gift, Info, CheckCircle2, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check, Eye, Bell } from "lucide-react";
 import { resolveActorName } from "../../services/profileReadModel.js";
 import { ArvdoulEmblem, ArvdoulWordmark } from "./ArvdoulLogo";
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
@@ -30,40 +30,40 @@ const SPRING = {
 const TOKENS = {
   dark: {
     bg: tokens.color.bg.dark,
-    surface: "rgba(255, 255, 255, 0.06)",
+    surface: tokens.color.surface.inputDark,
     glassBg: tokens.color.surface.overlayDark,
     border: tokens.color.surface.borderSubtleDark,
-    textPrimary: "#FFFFFF",
-    textSecondary: "rgba(255, 255, 255, 0.72)",
+    textPrimary: tokens.color.text.primaryDark,
+    textSecondary: tokens.color.text.secondaryDark,
     brandGradient:
       BRAND_GRADIENT,
     brandLine:
       `linear-gradient(90deg, ${tokens.color.brand.pink} 0%, ${tokens.color.brand.violet} 34%, ${tokens.color.brand.indigo} 66%, ${tokens.color.brand.cyan} 100%)`,
     shadow: tokens.shadow.md,
-    iconPrimary: "#FFFFFF",
-    iconSecondary: "rgba(255,255,255,0.82)",
-    iconActive: "#FFFFFF",
-    iconBg: "rgba(255,255,255,0.08)",
-    iconBorder: "rgba(255,255,255,0.12)",
+    iconPrimary: tokens.color.text.primaryDark,
+    iconSecondary: tokens.color.text.secondaryDark,
+    iconActive: tokens.color.text.primaryDark,
+    iconBg: tokens.color.surface.hoverDark,
+    iconBorder: tokens.color.surface.borderDark,
     iconRing: brandRgba(0.5),
   },
   light: {
     bg: tokens.color.bg.light,
-    surface: "rgba(255, 255, 255, 0.85)",
+    surface: tokens.color.surface.inputLight,
     glassBg: tokens.color.surface.overlayLight,
     border: tokens.color.surface.borderSubtleLight,
-    textPrimary: "#111827",
-    textSecondary: "rgba(17, 24, 39, 0.62)",
+    textPrimary: tokens.color.text.primaryLight,
+    textSecondary: tokens.color.text.secondaryLight,
     brandGradient:
       BRAND_GRADIENT,
     brandLine:
       `linear-gradient(90deg, ${tokens.color.brand.pink} 0%, ${tokens.color.brand.violet} 34%, ${tokens.color.brand.indigo} 66%, ${tokens.color.brand.cyan} 100%)`,
-    shadow: "0 16px 38px rgba(17, 24, 39, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.9)",
-    iconPrimary: "#111827",
-    iconSecondary: "rgba(17,24,39,0.78)",
-    iconActive: tokens.color.brand.indigo,
-    iconBg: "rgba(255,255,255,0.72)",
-    iconBorder: "rgba(15,23,42,0.08)",
+    shadow: tokens.shadow.sm,
+    iconPrimary: tokens.color.text.primaryLight,
+    iconSecondary: tokens.color.text.secondaryLight,
+    iconActive: tokens.color.brand.violet,
+    iconBg: tokens.color.surface.inputLight,
+    iconBorder: tokens.color.surface.borderLight,
     iconRing: brandRgba(0.32),
   },
 };
@@ -71,6 +71,7 @@ const TOKENS = {
 const ROUTES = {
   home: "/home",
   search: "/search",
+  notifications: "/notifications",
   menu: "/menu", // ideally replaced by onOpenMenu prop
 };
 
@@ -197,15 +198,15 @@ const CircularButton = memo(
         )}
         style={{
           background: active
-            ? (solid && isDark ? "#1D285E" : brandRgba(isDark ? 0.25 : 0.15))
-            : (useGlassButton ? tokens.iconBg : (isDark ? (solid ? "#0F1B44" : "#0D1536") : "#FFFFFF")),
+            ? (solid && isDark ? "var(--arv-surface-secondary)" : brandRgba(isDark ? 0.25 : 0.15))
+            : (useGlassButton ? tokens.iconBg : (isDark ? (solid ? "var(--arv-surface-raised)" : "var(--arv-surface-inset)") : "var(--arv-surface-raised)")),
           border: `1px solid ${active ? tokens.iconRing : tokens.iconBorder}`,
           boxShadow: isDark
             ? (solid ? "0 2px 8px rgba(2,4,18,0.35)" : "inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 8px rgba(0,0,0,0.2)")
             : "inset 0 1px 0 rgba(255,255,255,0.8), 0 2px 8px rgba(0,0,0,0.05)",
           ...(useGlassButton
             ? {
-                backdropFilter: "blur(10px)",
+                backdropFilter: "blur(var(--arv-glass-blur))",
                 WebkitBackdropFilter: "blur(10px)",
               }
             : {}),
@@ -224,9 +225,9 @@ const CircularButton = memo(
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             className={cn(
-              "absolute -top-1 -right-1 flex items-center justify-center rounded-full text-white font-bold",
-              "bg-gradient-to-r from-red-500 to-pink-600 shadow-md ring-2",
-              isDark ? "ring-[#03071B]" : "ring-white",
+              "absolute -top-1 -right-1 flex items-center justify-center rounded-full text-onmedia font-bold",
+              "bg-gradient-to-r from-[var(--arv-error)] to-[var(--arv-brand-violet)] shadow-md ring-2",
+              isDark ? "ring-[var(--arv-canvas)]" : "ring-white",
               badge > 99
                 ? "px-1.5 h-4 text-[9px]"
                 : badge > 9
@@ -296,13 +297,14 @@ export const TopAppBar = ({
   );
   const reconnectedTimerRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [inboxHeaderState, setInboxHeaderState] = useState({ totalUnread: 0, activeCount: 0 });
+  const [inboxHeaderState, setInboxHeaderState] = useState({ totalUnread: 0, activeCount: 0, loading: true });
   const [inboxSearchOpen, setInboxSearchOpen] = useState(false);
   const [inboxSearchQuery, setInboxSearchQuery] = useState("");
   const [storiesSearchOpen, setStoriesSearchOpen] = useState(false);
   const [storiesSearchQuery, setStoriesSearchQuery] = useState("");
   const [chatHeaderState, setChatHeaderState] = useState(null);
   const [notificationsHeaderState, setNotificationsHeaderState] = useState({
+    hydrated: false,
     unreadCount: 0,
     pendingNetworkCount: 0,
     mainTab: "alerts",
@@ -331,6 +333,7 @@ export const TopAppBar = ({
         setInboxHeaderState({
           totalUnread: Number(e.detail.totalUnread) || 0,
           activeCount: Number(e.detail.activeCount) || 0,
+          loading: Boolean(e.detail.loading),
         });
       }
     };
@@ -351,6 +354,7 @@ export const TopAppBar = ({
         });
       } else if (e?.detail && typeof e.detail === "object") {
         setNotificationsHeaderState({
+          hydrated: Boolean(e.detail.unreadHydrated),
           unreadCount: Number(e.detail.unreadCount) || 0,
           pendingNetworkCount: Number(e.detail.pendingNetworkCount) || 0,
           mainTab: e.detail.mainTab || "alerts",
@@ -588,6 +592,11 @@ export const TopAppBar = ({
   const contextualTitle = useMemo(() => {
     if (propTitle) return propTitle;
     const path = location.pathname;
+    if (path === "/home") return "Home";
+    if (path.startsWith("/event")) return "Events";
+    if (path === "/live") return "Live Broadcasts";
+    if (path.startsWith("/videos")) return "Sparks";
+    if (path.startsWith("/stories") || path.startsWith("/story/") || path.startsWith("/highlight/")) return "Vibes";
     if (path === "/profile" || path === "/profile/me") return "Profile";
     if (path.startsWith("/profile/edit")) return "Edit Profile";
     if (path.startsWith("/profile/analytics")) return "Creator Analytics";
@@ -613,17 +622,23 @@ export const TopAppBar = ({
     if (path.startsWith("/saved")) return "Saved Items";
     if (path.startsWith("/collections")) return "Collections";
     if (path.startsWith("/settings/data-usage")) return "Data Usage";
+    if (path === "/offline") return "Connection & Sync";
+    if (path === "/settings/blocked") return "Blocked & muted accounts";
     if (path.startsWith("/settings")) return "Settings";
+    if (path.startsWith("/community/") && path.endsWith("/settings")) return "Community Settings";
     if (path.startsWith("/community")) return "Communities";
     if (path.startsWith("/rankings")) return "Rankings";
     if (path.startsWith("/badges")) return "Badges & Rewards";
     if (path.startsWith("/levels") || path.startsWith("/profile/levels") || path.startsWith("/roadmap")) return "Level & Citizenship";
+    if (path.startsWith("/perks")) return "Perks & Rewards";
     if (path.startsWith("/progress")) return "Progression & Perks";
     if (path.startsWith("/achievements")) return "Achievements";
     if (path.startsWith("/creator/onboarding") || path.startsWith("/creator-onboarding")) return "Creator Accreditation";
+    if (path.startsWith("/creator/dashboard")) return "Creator Studio";
+    if (path.startsWith("/collaboration")) return "Collaboration Studio";
     if (path.startsWith("/create-post")) return composerHeaderState?.title || "Create Post";
     if (path.startsWith("/edit/")) return composerHeaderState?.title || "Edit Post";
-    if (path.startsWith("/create-story")) return "Create Story";
+    if (path.startsWith("/create-story")) return "Create Vibe";
     if (path.startsWith("/post/")) return "Post";
     if (path.startsWith("/gift/")) return "Send Gift";
     if (path.startsWith("/call/")) return "Call";
@@ -639,6 +654,8 @@ export const TopAppBar = ({
     if (path.startsWith("/video-editor")) return "Video Studio";
     if (path.startsWith("/audio-editor")) return "Audio Studio";
     if (path.startsWith("/thumbnail-designer")) return "Thumbnail Designer";
+    if (path.startsWith("/ads/create")) return "Create Campaign";
+    if (path.startsWith("/ads")) return "Advertising Center";
     if (path.startsWith("/marketplace") || path.startsWith("/store") || path.startsWith("/shop")) return "Marketplace";
     if (path.startsWith("/spaces")) return "Audio Spaces";
     if (path.startsWith("/sounds")) return "Sounds & Music";
@@ -725,13 +742,13 @@ export const TopAppBar = ({
               isCompact ? "py-1.5 sm:py-2" : "py-2 sm:py-2.5"
             )}
             style={{
-              background: useGlassSurface ? tokens.glassBg : (isDark ? "#070E2A" : "#FFFFFF"),
+              background: useGlassSurface ? tokens.glassBg : (isDark ? "var(--arv-surface-inset)" : "var(--arv-surface-raised)"),
               borderColor: useGlassSurface ? tokens.border : (isDark ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.10)"),
               boxShadow: tokens.shadow,
               ...(useGlassSurface
                 ? {
-                    backdropFilter: "blur(16px) saturate(145%)",
-                    WebkitBackdropFilter: "blur(16px) saturate(145%)",
+                    backdropFilter: "blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate))",
+                    WebkitBackdropFilter: "blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate))",
                   }
                 : {}),
             }}
@@ -783,8 +800,8 @@ export const TopAppBar = ({
                       {!isOnline && (
                         <span
                           className={cn(
-                            "absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2",
-                            isDark ? "ring-[#03071B]" : "ring-[#F6F8FC]"
+                            "absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--arv-error)] ring-2",
+                            isDark ? "ring-[var(--arv-canvas)]" : "ring-[var(--arv-canvas)]"
                           )}
                         />
                       )}
@@ -812,6 +829,13 @@ export const TopAppBar = ({
                       }}
                     />
                     <CircularButton
+                      icon={Bell}
+                      label="Notifications"
+                      theme={theme}
+                      prefetchPath={ROUTES.notifications}
+                      onClick={() => navigate(ROUTES.notifications)}
+                    />
+                    <CircularButton
                       icon={Menu}
                       label="Menu"
                       theme={theme}
@@ -826,14 +850,14 @@ export const TopAppBar = ({
 
               {currentMode === "contextual" && (
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <CircularButton
                       icon={ChevronLeft}
                       label="Back"
                       theme={theme}
                       onClick={handleBack}
                     />
-                    <div className="flex flex-col min-w-0">
+                    <div className="flex min-w-0 flex-1 flex-col">
                       <h2
                         className="text-base sm:text-lg font-bold truncate leading-tight"
                         style={{ color: tokens.textPrimary }}
@@ -950,14 +974,14 @@ export const TopAppBar = ({
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <CircularButton
                         icon={ChevronLeft}
                         label="Back"
                         theme={theme}
                         onClick={handleBack}
                       />
-                      <div className="flex flex-col min-w-0">
+                      <div className="flex min-w-0 flex-1 flex-col">
                         <h2
                           className="text-base sm:text-lg font-black truncate leading-tight tracking-tight"
                           style={{ color: tokens.textPrimary }}
@@ -968,13 +992,15 @@ export const TopAppBar = ({
                           className="text-[11px] font-medium tabular-nums truncate"
                           style={{ color: tokens.textSecondary }}
                         >
-                          {notificationsHeaderState.mainTab === "network"
-                            ? notificationsHeaderState.pendingNetworkCount > 0
-                              ? `${notificationsHeaderState.pendingNetworkCount} pending request${notificationsHeaderState.pendingNetworkCount === 1 ? "" : "s"}`
-                              : "Network & Friends"
-                            : notificationsHeaderState.unreadCount > 0
-                              ? `${notificationsHeaderState.unreadCount} unread`
-                              : "All caught up"}
+                          {!notificationsHeaderState.hydrated
+                            ? "Loading notifications…"
+                            : notificationsHeaderState.mainTab === "network"
+                              ? notificationsHeaderState.pendingNetworkCount > 0
+                                ? `${notificationsHeaderState.pendingNetworkCount} pending request${notificationsHeaderState.pendingNetworkCount === 1 ? "" : "s"}`
+                                : "Network & Friends"
+                              : notificationsHeaderState.unreadCount > 0
+                                ? `${notificationsHeaderState.unreadCount} unread`
+                                : "All caught up"}
                         </span>
                       </div>
                     </div>
@@ -990,19 +1016,26 @@ export const TopAppBar = ({
                           requestAnimationFrame(() => notificationsSearchInputRef.current?.focus?.());
                         }}
                       />
-                      <CircularButton
-                        icon={SlidersHorizontal}
-                        label="Filter notifications"
-                        theme={theme}
-                        active={notificationsHeaderState.filterActive}
-                        onClick={() => window.dispatchEvent(new CustomEvent("arvdoul:notifications_toggle_filter", { detail: { source: "top_app_bar" } }))}
-                      />
-                      <CircularButton
-                        icon={CheckCircle2}
-                        label="Mark all as read"
-                        theme={theme}
-                        onClick={() => window.dispatchEvent(new CustomEvent("arvdoul:notifications_mark_all_read", { detail: { source: "top_app_bar" } }))}
-                      />
+                      {/* The screen body repeats filter and mark-all, so the
+                          phone header keeps only Search + Menu. This preserves
+                          the full title instead of truncating it to one glyph. */}
+                      <div className="hidden sm:block">
+                        <CircularButton
+                          icon={SlidersHorizontal}
+                          label="Filter notifications"
+                          theme={theme}
+                          active={notificationsHeaderState.filterActive}
+                          onClick={() => window.dispatchEvent(new CustomEvent("arvdoul:notifications_toggle_filter", { detail: { source: "top_app_bar" } }))}
+                        />
+                      </div>
+                      <div className="hidden sm:block">
+                        <CircularButton
+                          icon={CheckCircle2}
+                          label="Mark all as read"
+                          theme={theme}
+                          onClick={() => window.dispatchEvent(new CustomEvent("arvdoul:notifications_mark_all_read", { detail: { source: "top_app_bar" } }))}
+                        />
+                      </div>
                       <div className="hidden sm:block">
                         <CircularButton
                           icon={Settings}
@@ -1232,9 +1265,11 @@ export const TopAppBar = ({
                           className="text-[11px] font-medium tabular-nums truncate"
                           style={{ color: tokens.textSecondary }}
                         >
-                          {inboxHeaderState.totalUnread > 0
-                            ? `${inboxHeaderState.totalUnread} unread`
-                            : `${inboxHeaderState.activeCount} conversation${inboxHeaderState.activeCount === 1 ? "" : "s"}`}
+                          {inboxHeaderState.loading
+                            ? "Loading conversations…"
+                            : inboxHeaderState.totalUnread > 0
+                              ? `${inboxHeaderState.totalUnread} unread`
+                              : `${inboxHeaderState.activeCount} conversation${inboxHeaderState.activeCount === 1 ? "" : "s"}`}
                         </span>
                       </div>
                     </div>
@@ -1408,12 +1443,12 @@ export const TopAppBar = ({
 
                 const renderChannelNav = (idSuffix) => (
                   <nav
-                    aria-label={isReelsMode ? "Reels feed channels" : "Sparks feed channels"}
+                    aria-label="Sparks feed channels"
                     className={cn(
                       "flex items-center gap-0.5 sm:gap-1 px-1 py-0.5 rounded-full border overflow-x-auto no-scrollbar min-w-0",
                       isDark
                         ? "bg-white/[0.06] border-white/10"
-                        : "bg-slate-100/90 border-slate-200/80"
+                        : "bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]"
                     )}
                   >
                     {channels.map((tab) => {
@@ -1434,8 +1469,8 @@ export const TopAppBar = ({
                           className={cn(
                             "relative min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs font-extrabold tracking-wide whitespace-nowrap shrink-0 rounded-full flex items-center gap-1 transition-all cursor-pointer",
                             isActive
-                              ? isDark ? "text-white" : "text-slate-950"
-                              : isDark ? "text-white/60 hover:text-white/95" : "text-slate-600 hover:text-slate-950"
+                              ? isDark ? "text-onmedia" : "text-arv-ink"
+                              : isDark ? "text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] hover:text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)]" : "text-arv-ink-secondary hover:text-arv-ink"
                           )}
                         >
                           {tab.featured && (
@@ -1443,8 +1478,8 @@ export const TopAppBar = ({
                               className={cn(
                                 "w-3.5 h-3.5",
                                 isActive
-                                  ? isDark ? "text-amber-300 fill-amber-300" : "text-amber-500 fill-amber-500"
-                                  : "text-amber-400"
+                                  ? isDark ? "text-[var(--arv-warning)] fill-[var(--arv-warning)]" : "text-[var(--arv-warning)] fill-[var(--arv-warning)]"
+                                  : "text-[var(--arv-warning)]"
                               )}
                               aria-hidden="true"
                             />
@@ -1534,7 +1569,7 @@ export const TopAppBar = ({
                             />
                             <CircularButton
                               icon={Flame}
-                              label="Open Reels"
+                              label="Open Sparks"
                               theme={theme}
                               prefetchPath="/sparks"
                               onClick={() => navigate("/sparks?view=reels")}
@@ -1551,7 +1586,7 @@ export const TopAppBar = ({
                         )}
                         <CircularButton
                           icon={Search}
-                          label={isReelsMode ? "Search Reels" : "Search Sparks"}
+                          label="Search Sparks"
                           theme={theme}
                           prefetchPath="/search"
                           onClick={() => navigate("/search")}
@@ -1622,7 +1657,7 @@ export const TopAppBar = ({
                         />
                       ) : (
                         <div
-                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-onmedia text-xs font-bold shrink-0"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           {(chatHeaderState?.title || "C").charAt(0).toUpperCase()}
@@ -1631,8 +1666,8 @@ export const TopAppBar = ({
                       {chatHeaderState?.isOnline && (
                         <span
                           className={cn(
-                            "absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2",
-                            isDark ? "ring-[#03071B]" : "ring-white"
+                            "absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[var(--arv-success)] ring-2",
+                            isDark ? "ring-[var(--arv-canvas)]" : "ring-white"
                           )}
                           aria-label="Online"
                         />
@@ -1661,10 +1696,10 @@ export const TopAppBar = ({
                           {resolveActorName([chatHeaderState?.title, contextualTitle], chatHeaderState?.peerId || chatHeaderState?.conversationId)}
                         </span>
                         {chatHeaderState?.verified && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-hidden="true" />
                         )}
                         {chatHeaderState?.level ? (
-                          <span className="hidden sm:inline text-[11px] font-semibold text-purple-400 tabular-nums shrink-0">
+                          <span className="hidden sm:inline text-[11px] font-semibold text-[var(--arv-brand-violet)] tabular-nums shrink-0">
                             · Lv.{chatHeaderState.level}
                           </span>
                         ) : null}
@@ -1673,9 +1708,9 @@ export const TopAppBar = ({
                         className={cn(
                           "text-[11px] truncate leading-tight inline-flex items-center gap-1 min-w-0 max-w-full",
                           chatHeaderState?.isTyping
-                            ? "text-purple-400 font-semibold"
+                            ? "text-[var(--arv-brand-violet)] font-semibold"
                             : chatHeaderState?.isOnline
-                              ? "text-emerald-500 dark:text-emerald-400 font-medium"
+                              ? "text-[var(--arv-success)] dark:text-[var(--arv-success)] font-medium"
                               : ""
                         )}
                         style={
@@ -1686,7 +1721,7 @@ export const TopAppBar = ({
                       >
                         {chatHeaderState?.isOnline && !chatHeaderState?.isTyping && (
                           <span
-                            className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 animate-pulse"
+                            className="w-1.5 h-1.5 rounded-full bg-[var(--arv-success)] shrink-0 animate-pulse"
                             aria-hidden="true"
                           />
                         )}
@@ -2016,7 +2051,7 @@ export const TopAppBar = ({
                         }}
                         className="min-h-[40px] min-w-[40px] px-2.5 sm:px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                         style={{
-                          background: isDark ? "#0F1B44" : tokens.iconBg,
+                          background: isDark ? "var(--arv-surface-raised)" : tokens.iconBg,
                           borderColor: isDark ? "rgba(255,255,255,0.10)" : tokens.iconBorder,
                           color: tokens.textPrimary,
                         }}
@@ -2024,7 +2059,7 @@ export const TopAppBar = ({
                         {composerHeaderState.autoSaveStatus === "saving" ? (
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                         ) : composerHeaderState.autoSaveStatus === "saved" ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                          <Check className="w-3.5 h-3.5 text-[var(--arv-success)]" />
                         ) : (
                           <Bookmark className="w-3.5 h-3.5" />
                         )}
@@ -2046,7 +2081,7 @@ export const TopAppBar = ({
                         }}
                         className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-all active:scale-95 disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
                         style={{
-                          background: isDark ? "#0F1B44" : tokens.iconBg,
+                          background: isDark ? "var(--arv-surface-raised)" : tokens.iconBg,
                           borderColor: isDark ? "rgba(255,255,255,0.10)" : tokens.iconBorder,
                           color: tokens.textPrimary,
                         }}
@@ -2063,7 +2098,7 @@ export const TopAppBar = ({
                           if (onAction) onAction();
                           else window.dispatchEvent(new CustomEvent("arvdoul:composer_publish", { detail: { source: "topbar" } }));
                         }}
-                        className="min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none cursor-pointer whitespace-nowrap shrink-0"
+                        className="min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-full text-onmedia text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none cursor-pointer whitespace-nowrap shrink-0"
                         style={{ backgroundImage: tokens.brandGradient }}
                       >
                         {composerHeaderState?.isPublishing
@@ -2093,17 +2128,17 @@ export const TopAppBar = ({
                 transition={{ duration: 0.2 }}
                 className={cn(
                   "flex flex-wrap sm:flex-nowrap items-center justify-center gap-x-2 gap-y-1 px-3 sm:px-4 py-1.5 rounded-2xl sm:rounded-full text-[11px] sm:text-xs font-semibold shadow-lg border w-max max-w-full",
-                  blurEnabled ? "backdrop-blur-2xl" : "",
+                  blurEnabled ? "backdrop-blur" : "",
                   !isOnline
-                    ? (isDark ? "bg-rose-950/90 border-rose-500/35 text-rose-200" : "bg-rose-50/95 border-rose-200 text-rose-800")
+                    ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-error)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_35%,transparent)] text-[var(--arv-error)]" : "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]/95 border-[var(--arv-error)] text-[var(--arv-error)]")
                     : showReconnectedBanner
-                      ? (isDark ? "bg-emerald-950/90 border-emerald-500/35 text-emerald-200" : "bg-emerald-50/95 border-emerald-200 text-emerald-800")
-                      : (isDark ? "bg-[#0E143C]/95 border-indigo-400/25 text-indigo-100" : "bg-white/95 border-indigo-200 text-indigo-950")
+                      ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-success)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_35%,transparent)] text-[var(--arv-success)]" : "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)]/95 border-[var(--arv-success)] text-[var(--arv-success)]")
+                      : (isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_25%,transparent)] text-[var(--arv-info)]" : "bg-white/95 border-[var(--arv-info)] text-[var(--arv-info)]")
                 )}
               >
                 {!isOnline ? (
                   <>
-                    <WifiOff className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-rose-400" : "text-rose-600")} />
+                    <WifiOff className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-[var(--arv-error)]" : "text-[var(--arv-error)]")} />
                     <span className="truncate max-w-[70vw] sm:max-w-none">
                       {syncPendingCount > 0
                         ? `Offline Mode · ${syncPendingCount} change${syncPendingCount > 1 ? "s" : ""} queued`
@@ -2112,14 +2147,14 @@ export const TopAppBar = ({
                   </>
                 ) : showReconnectedBanner ? (
                   <>
-                    <CheckCircle2 className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-emerald-400" : "text-emerald-600")} />
+                    <CheckCircle2 className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-[var(--arv-success)]" : "text-[var(--arv-success)]")} />
                     <span className="truncate max-w-[72vw] sm:max-w-none">
                       Back online · Synchronized
                     </span>
                   </>
                 ) : (
                   <>
-                    <RefreshCw className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-purple-400" : "text-purple-600", isSyncing && "animate-spin")} />
+                    <RefreshCw className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]", isSyncing && "animate-spin")} />
                     <span className="truncate max-w-[56vw] sm:max-w-none">
                       {syncPendingCount} action{syncPendingCount > 1 ? "s" : ""} queued
                     </span>
@@ -2130,8 +2165,8 @@ export const TopAppBar = ({
                       className={cn(
                         "min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold transition shrink-0 cursor-pointer",
                         isDark
-                          ? "bg-purple-500/30 hover:bg-purple-500/45 border border-purple-400/40 text-white"
-                          : "bg-purple-600/10 hover:bg-purple-600/20 border border-purple-600/30 text-purple-900"
+                          ? "bg-[color-mix(in_srgb,var(--arv-surface-selected)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_45%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)] text-onmedia"
+                          : "bg-[color-mix(in_srgb,var(--arv-brand-violet)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]"
                       )}
                     >
                       {isSyncing ? "Syncing..." : "Sync"}

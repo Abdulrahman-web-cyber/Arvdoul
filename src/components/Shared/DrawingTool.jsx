@@ -46,7 +46,7 @@ export default function DrawingTool({
   return (
     <div className={cn(
       'flex flex-col gap-3 p-3 rounded-xl border',
-      dark ? 'bg-[#080F2E]/95 border-white/15' : 'bg-white/95 border-slate-200'
+      dark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/15' : 'bg-white/95 border-arv-line'
     )}>
       {/* Mode toggle */}
       <div className="flex items-center gap-2">
@@ -56,7 +56,7 @@ export default function DrawingTool({
           aria-pressed={mode === 'draw'}
           className={cn(
             'min-h-[44px] flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-            mode === 'draw' ? 'bg-arvdoul-gradient text-white shadow-sm' : dark ? 'bg-white/10 text-gray-300' : 'bg-gray-100 text-gray-600'
+            mode === 'draw' ? 'bg-arvdoul-gradient text-onmedia shadow-sm' : dark ? 'bg-white/10 text-arv-ink-muted' : 'bg-arv-surface-inset text-arv-ink-secondary'
           )}
         >
           <Brush className="w-3.5 h-3.5" /> Draw
@@ -67,7 +67,7 @@ export default function DrawingTool({
           aria-pressed={mode === 'erase'}
           className={cn(
             'min-h-[44px] flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-            mode === 'erase' ? 'bg-gray-500 text-white' : dark ? 'bg-white/10 text-gray-300' : 'bg-gray-100 text-gray-600'
+            mode === 'erase' ? 'bg-arv-canvas-elevated text-onmedia' : dark ? 'bg-white/10 text-arv-ink-muted' : 'bg-arv-surface-inset text-arv-ink-secondary'
           )}
         >
           <Eraser className="w-3.5 h-3.5" /> Erase
@@ -85,7 +85,7 @@ export default function DrawingTool({
             aria-label={`Brush color ${c}`}
             className={cn(
               "w-11 h-11 rounded-full border border-black/15 dark:border-white/15 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              color === c && (dark ? 'ring-2 ring-offset-2 ring-arvdoul-purple ring-offset-[#080F2E]' : 'ring-2 ring-offset-2 ring-arvdoul-purple ring-offset-white')
+              color === c && (dark ? 'ring-2 ring-offset-2 ring-arvdoul-purple ring-offset-[var(--arv-surface-raised)]' : 'ring-2 ring-offset-2 ring-arvdoul-purple ring-offset-white')
             )}
             style={{ backgroundColor: c }}
           />
@@ -103,7 +103,7 @@ export default function DrawingTool({
           className="flex-1 min-h-[44px] accent-arvdoul-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Brush size"
         />
-        <span className={cn('text-xs font-semibold w-9 text-right tabular-nums', dark ? 'text-gray-300' : 'text-gray-600')}>
+        <span className={cn('text-xs font-semibold w-9 text-right tabular-nums', dark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
           {size}px
         </span>
       </div>
@@ -113,14 +113,14 @@ export default function DrawingTool({
         <button
           type="button"
           onClick={() => onUndo?.()}
-          className={cn('min-h-[44px] flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', dark ? 'hover:bg-white/10 text-gray-300' : 'hover:bg-gray-100 text-gray-600')}
+          className={cn('min-h-[44px] flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', dark ? 'hover:bg-white/10 text-arv-ink-muted' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary')}
         >
           <Undo2 className="w-3.5 h-3.5" /> Undo
         </button>
         <button
           type="button"
           onClick={() => onClear?.()}
-          className={cn('min-h-[44px] flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', 'text-red-500 hover:bg-red-500/10')}
+          className={cn('min-h-[44px] flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', 'text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]')}
         >
           <Trash2 className="w-3.5 h-3.5" /> Clear
         </button>

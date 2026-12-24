@@ -1,6 +1,8 @@
 // Shared static geometric paths and brand stops extracted from SplashScreen
 // so the boot screen, splash animation, top bar, and nav rail stay 100% identical.
 
+import { tokens } from '../../design-system/tokens.js';
+
 export const LOGO = Object.freeze({
   viewBox: 512,
   orbit: { d: "M328.2 446.3 A197 197 0 1 1 390.3 407.1", width: 39 },
@@ -12,15 +14,11 @@ export const LOGO = Object.freeze({
     x2: 440,
     y2: 446,
     stops: [
-      [0, "#BD03F6"],
-      [0.2, "#A508F9"],
-      [0.3, "#9210F8"],
-      [0.4, "#7A1AF8"],
-      [0.5, "#5A25FA"],
-      [0.6, "#3434FA"],
-      [0.7, "#1048FA"],
-      [0.8, "#0160FB"],
-      [1, "#0074F8"],
+      [0, tokens.color.brand.softViolet],
+      [0.22, tokens.color.brand.violet],
+      [0.48, tokens.color.brand.electric],
+      [0.72, tokens.color.brand.royal],
+      [1, tokens.color.brand.cyan],
     ],
   },
   orbitStart: { x: 328.2, y: 446.3 },

@@ -30,7 +30,7 @@ const FILTERS = [
   { id: 'bright', name: 'Bright', value: 'brightness(1.5)', category: 'basic' },
   { id: 'cool', name: 'Cool', value: 'hue-rotate(90deg) saturate(1.2)', category: 'basic' },
   { id: 'warm', name: 'Warm', value: 'hue-rotate(-30deg) saturate(1.3)', category: 'basic' },
-  
+
   // Creative
   { id: 'vintage', name: 'Vintage', value: 'sepia(60%) contrast(1.1) brightness(0.9)', category: 'creative' },
   { id: 'noir', name: 'Noir', value: 'grayscale(100%) contrast(1.3)', category: 'creative' },
@@ -39,7 +39,7 @@ const FILTERS = [
   { id: 'lomo', name: 'Lomo', value: 'saturate(1.5) contrast(1.2) brightness(0.9)', category: 'creative' },
   { id: 'cinematic', name: 'Cinematic', value: 'contrast(1.25) saturate(1.2) brightness(0.9) hue-rotate(5deg)', category: 'creative' },
   { id: 'fade', name: 'Fade', value: 'contrast(0.9) brightness(1.1) saturate(0.8)', category: 'creative' },
-  
+
   // Other
   { id: 'vibrant', name: 'Vibrant', value: 'saturate(1.8) contrast(1.1)', category: 'other' },
   { id: 'moody', name: 'Moody', value: 'contrast(1.2) saturate(0.8) brightness(0.9)', category: 'other' },
@@ -79,9 +79,9 @@ const FilterThumbnail = memo(({
         onClick={onSelect}
         className={`
           relative w-full aspect-square rounded-2xl overflow-hidden transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
-          ${isActive 
-            ? `ring-2 ring-arvdoul-purple ring-offset-2 ${isDark ? 'ring-offset-black' : 'ring-offset-white'}` 
-            : isDark ? 'hover:ring-2 hover:ring-white/30' : 'hover:ring-2 hover:ring-slate-300'
+          ${isActive
+            ? `ring-2 ring-arvdoul-purple ring-offset-2 ${isDark ? 'ring-offset-black' : 'ring-offset-white'}`
+            : isDark ? 'hover:ring-2 hover:ring-white/30' : 'hover:ring-2 hover:ring-[var(--arv-focus-ring)]'
           }
         `}
         style={{
@@ -108,17 +108,17 @@ const FilterThumbnail = memo(({
             }}
           />
         )}
-        
+
         {/* Gradient overlay for text readability */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-        
+
         {/* Filter name */}
         <div className="absolute bottom-0 left-0 right-0 p-2">
-          <span className={`text-xs font-medium ${isActive ? 'text-white' : 'text-white/80'}`}>
+          <span className={`text-xs font-medium ${isActive ? 'text-onmedia' : 'text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]'}`}>
             {filter.name}
           </span>
         </div>
-        
+
         {/* Active indicator */}
         {isActive && (
           <motion.div
@@ -126,13 +126,13 @@ const FilterThumbnail = memo(({
             animate={{ scale: 1 }}
             className="absolute top-2 right-2 w-5 h-5 rounded-full bg-arvdoul-gradient flex items-center justify-center"
           >
-            <svg className="w-3 h-3 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+            <svg className="w-3 h-3 text-onmedia" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
               <polyline points="20 6 9 17 4 12" />
             </svg>
           </motion.div>
         )}
       </button>
-      
+
       {/* Favorite button */}
       <button
         type="button"
@@ -142,9 +142,9 @@ const FilterThumbnail = memo(({
         }}
         className={`
           absolute top-1 left-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:opacity-100
-          ${isFavorite 
-            ? 'bg-yellow-500/90 text-yellow-100 opacity-100' 
-            : 'bg-black/45 text-white/75 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/65'
+          ${isFavorite
+            ? 'bg-[color-mix(in_srgb,var(--arv-warning)_90%,transparent)] text-[var(--arv-warning)] opacity-100'
+            : 'bg-black/45 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/65'
           }
         `}
         aria-pressed={isFavorite}
@@ -192,11 +192,11 @@ const FilterTool = memo(({
       return [];
     }
   });
-  
+
   // Use external favorites if provided, otherwise use internal state
   const activeFavorites = externalFavorites.length > 0 ? externalFavorites : favorites;
   const setActiveFavorites = setFavorites || setFavoritesInternal;
-  
+
   // Persist favorites to localStorage
   useEffect(() => {
     try {
@@ -210,7 +210,7 @@ const FilterTool = memo(({
   const filteredFilters = useMemo(() => {
     return FILTERS.filter(f => {
       const matchesCategory = activeCategory === 'all' || f.category === activeCategory;
-      const matchesSearch = searchQuery === '' || 
+      const matchesSearch = searchQuery === '' ||
         f.name.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
@@ -220,7 +220,7 @@ const FilterTool = memo(({
   const filtersByCategory = useMemo(() => {
     const grouped = {};
     FILTER_CATEGORIES.forEach(cat => {
-      grouped[cat.id] = FILTERS.filter(f => 
+      grouped[cat.id] = FILTERS.filter(f =>
         cat.id === 'all' || f.category === cat.id
       );
     });
@@ -245,18 +245,18 @@ const FilterTool = memo(({
   }, [activeFavorites]);
 
   return (
-    <div className={`w-full space-y-4 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+    <div className={`w-full space-y-4 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
       {/* Search and Category */}
       <div className="space-y-3">
         {/* Search */}
         <div className="relative">
-          <Search className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${isDark ? 'text-white/40' : 'text-slate-400'}`} />
+          <Search className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-muted'}`} />
           <input
             type="text"
             placeholder="Search filters..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl ${isDark ? 'bg-white/10' : 'bg-black/5'} border ${isDark ? 'border-white/10' : 'border-gray-200'} ${isDark ? 'text-white' : 'text-gray-900'} ${isDark ? 'placeholder-white/40' : 'placeholder-gray-400'} text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple transition-colors`}
+            className={`w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl ${isDark ? 'bg-white/10' : 'bg-black/5'} border ${isDark ? 'border-white/10' : 'border-arv-line'} ${isDark ? 'text-onmedia' : 'text-arv-ink'} ${isDark ? 'placeholder-white/40' : 'placeholder:text-arv-ink-muted'} text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple transition-colors`}
             aria-label="Search filters"
           />
           {searchQuery && (
@@ -264,7 +264,7 @@ const FilterTool = memo(({
               type="button"
               aria-label="Clear filter search"
               onClick={() => setSearchQuery('')}
-              className={`absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-white/50 hover:text-white' : 'text-slate-500 hover:text-gray-900'}`}
+              className={`absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'}`}
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -277,10 +277,10 @@ const FilterTool = memo(({
         {/* Category tabs */}
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
           {FILTER_CATEGORIES.map((category) => {
-            const count = category.id === 'all' 
-              ? FILTERS.length 
+            const count = category.id === 'all'
+              ? FILTERS.length
               : filtersByCategory[category.id]?.length || 0;
-            
+
             return (
               <button
                 type="button"
@@ -290,10 +290,10 @@ const FilterTool = memo(({
                 className={`
                   min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                   ${activeCategory === category.id
-                    ? 'bg-arvdoul-gradient text-white shadow-lg'
+                    ? 'bg-arvdoul-gradient text-onmedia shadow-lg'
                     : isDark
-                      ? 'bg-white/10 text-white/75 hover:bg-white/20'
-                      : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200'
+                      ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:bg-white/20'
+                      : 'bg-arv-surface-inset text-arv-ink border border-arv-line hover:bg-[var(--arv-surface-pressed)]'
                   }
                 `}
               >
@@ -309,8 +309,8 @@ const FilterTool = memo(({
       {favorites.length > 0 && activeCategory === 'all' && (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <Star className="w-4 h-4 text-yellow-400 fill-current" />
-            <span className={`text-xs font-semibold ${isDark ? 'text-white/60' : 'text-gray-500'} uppercase tracking-wider`}>
+            <Star className="w-4 h-4 text-[var(--arv-warning)] fill-current" />
+            <span className={`text-xs font-semibold ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} uppercase tracking-wider`}>
               Favorites
             </span>
           </div>
@@ -333,14 +333,14 @@ const FilterTool = memo(({
       {/* Filter grid */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className={`text-xs font-semibold ${isDark ? 'text-white/60' : 'text-gray-500'} uppercase tracking-wider`}>
+          <span className={`text-xs font-semibold ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} uppercase tracking-wider`}>
             {FILTER_CATEGORIES.find(c => c.id === activeCategory)?.name} Filters
           </span>
-          <span className={`text-xs tabular-nums ${isDark ? 'text-white/45' : 'text-slate-500'}`}>
+          <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_45%,transparent)]' : 'text-arv-ink-secondary'}`}>
             {filteredFilters.length} filters
           </span>
         </div>
-        
+
         <div className="grid grid-cols-4 gap-2">
           {filteredFilters.map((filterItem) => (
             <FilterThumbnail
@@ -364,16 +364,16 @@ const FilterTool = memo(({
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className={`space-y-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-gray-200'}`}
+            className={`space-y-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-arv-line'}`}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <SlidersHorizontal className={`w-4 h-4 ${isDark ? 'text-white/60' : 'text-gray-500'}`} />
-                <span className={`text-xs font-medium ${isDark ? 'text-white/80' : 'text-slate-700'}`}>Intensity</span>
+                <SlidersHorizontal className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`} />
+                <span className={`text-xs font-medium ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]' : 'text-arv-ink'}`}>Intensity</span>
               </div>
-              <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>{filterIntensity}%</span>
+              <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>{filterIntensity}%</span>
             </div>
-            
+
             <div className="relative min-h-[44px] flex items-center rounded-full focus-within:ring-2 focus-within:ring-arvdoul-purple">
               <div className={`absolute inset-x-0 h-1.5 rounded-full ${isDark ? 'bg-white/10' : 'bg-black/5'} overflow-hidden`}>
                 <motion.div
@@ -411,9 +411,9 @@ const FilterTool = memo(({
       {/* Empty state */}
       {filteredFilters.length === 0 && (
         <div className="flex flex-col items-center justify-center py-8 text-center">
-          <ImageIcon className={`w-12 h-12 mb-3 ${isDark ? 'text-white/20' : 'text-slate-300'}`} />
-          <p className={`text-sm ${isDark ? 'text-white/50' : 'text-slate-600'}`}>No filters found</p>
-          <p className={`text-xs mt-1 ${isDark ? 'text-white/30' : 'text-slate-400'}`}>Try a different search term</p>
+          <ImageIcon className={`w-12 h-12 mb-3 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_20%,transparent)]' : 'text-arv-ink-muted'}`} />
+          <p className={`text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>No filters found</p>
+          <p className={`text-xs mt-1 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_30%,transparent)]' : 'text-arv-ink-muted'}`}>Try a different search term</p>
         </div>
       )}
     </div>

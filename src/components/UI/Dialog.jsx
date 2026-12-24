@@ -13,7 +13,8 @@
  *     kill-switch (CSS transitions collapse automatically)
  */
 
-import { useEffect, useRef, useCallback } from "react";
+import { useId } from 'react';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -24,9 +25,6 @@ const SIZES = {
   lg: 'max-w-2xl',
   fullscreen: 'max-w-none w-full h-[100dvh] rounded-none',
 };
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
 
 /**
  * @param {Object} props
@@ -47,80 +45,8 @@ export const Dialog = ({
   children,
   className = '',
 }) => {
-  const dialogRef = useRef(null);
-  const previouslyFocused = useRef(null);
-
-  // Focus management: save trigger, focus dialog, restore on close
-  useEffect(() => {
-    if (isOpen) {
-      previouslyFocused.current = document.activeElement;
-      const timer = requestAnimationFrame(() => {
-        dialogRef.current?.focus();
-      });
-      return () => cancelAnimationFrame(timer);
-    }
-    return undefined;
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      previouslyFocused.current?.focus?.();
-    }
-  }, [isOpen]);
-
-  // Focus trap: Tab/Shift+Tab cycle within the dialog
-  const handleKeyDown = useCallback(
-    (event) => {
-      if (!isOpen) return;
-
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose?.();
-        return;
-      }
-
-      if (event.key !== 'Tab') return;
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-
-      // FOCUSABLE selector already excludes disabled elements. No
-      // offsetParent/getClientRects filtering - jsdom cannot compute layout,
-      // and hidden-by-CSS elements are rare inside a modal body.
-      const focusables = Array.from(dialog.querySelectorAll(FOCUSABLE));
-      if (focusables.length === 0) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-
-      // Manual cyclic focus management (jsdom-safe and deterministic):
-      // Tab moves forward, Shift+Tab moves backward, wrapping at both ends.
-      event.preventDefault();
-      const currentIndex = focusables.indexOf(document.activeElement);
-      const count = focusables.length;
-      const nextIndex = event.shiftKey
-        ? (currentIndex - 1 + count) % count
-        : (currentIndex + 1) % count;
-      focusables[nextIndex].focus();
-    },
-    [isOpen, onClose]
-  );
-
-  // Escape handling at document level (also catches bubbled Escape from inputs)
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const onDocKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
-    document.addEventListener('keydown', onDocKey);
-    // Lock body scroll while open
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onDocKey);
-      document.body.style.overflow = originalOverflow;
-    };
-  }, [isOpen, onClose]);
+  const titleId = useId();
+  const { dialogRef, handleKeyDown } = useDialogA11y({ open: isOpen, onClose });
 
   if (!isOpen) return null;
   if (typeof document === 'undefined') return null;
@@ -131,7 +57,7 @@ export const Dialog = ({
       <div
         aria-hidden="true"
         onClick={closeOnOverlayClick ? onClose : undefined}
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-200"
+        className="absolute inset-0 arv-media-overlay transition-opacity duration-200"
       />
 
       {/* Dialog */}
@@ -139,11 +65,11 @@ export const Dialog = ({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? 'arv-dialog-title' : undefined}
+        aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
-          'relative w-full arv-glass-f text-slate-900 dark:text-slate-100',
+          'relative w-full arv-glass-f text-arv-ink dark:text-arv-ink',
           'rounded-t-3xl sm:rounded-3xl',
           'shadow-dialog outline-none',
           'max-h-[90dvh] overflow-y-auto overscroll-contain',
@@ -155,8 +81,8 @@ export const Dialog = ({
         {/* Header */}
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 pt-4 pb-3 arv-glass-a border-x-0 border-t-0 rounded-t-3xl">
           <h2
-            id="arv-dialog-title"
-            className="text-base font-bold text-slate-900 dark:text-slate-100 truncate"
+            id={titleId}
+            className="text-base font-bold text-arv-ink dark:text-arv-ink truncate"
           >
             {title}
           </h2>
@@ -165,7 +91,7 @@ export const Dialog = ({
               type="button"
               onClick={onClose}
               aria-label="Close dialog"
-              className="p-2 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-2 rounded-full text-arv-ink-muted hover:text-arv-ink-secondary dark:hover:text-arv-ink-muted hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-selected)] transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>

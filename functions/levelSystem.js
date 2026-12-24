@@ -17,6 +17,7 @@
  */
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
@@ -90,7 +91,7 @@ async function resolveRecipientXp(action, actorUid, source, hintUserId) {
 
 exports.awardExperience = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'awardExperience', 60, 60000);
 
@@ -135,7 +136,7 @@ exports.awardExperience = functions
 
 exports.recordActiveDay = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'recordActiveDay', 30, 60000);
 
@@ -446,7 +447,7 @@ async function evaluateAchievementsForUser(uid) {
  */
 exports.evaluateAchievements = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'evaluateAchievements', 20, 60000);
 
@@ -467,7 +468,7 @@ exports.evaluateAchievementsForUser = evaluateAchievementsForUser;
  */
 exports.claimTitle = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     const titleId = data && data.titleId;
     if (!titleId || typeof titleId !== 'string') {
@@ -582,7 +583,7 @@ exports.claimTitle = functions
  */
 exports.setActiveTitle = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     const titleId = data && data.titleId;
 
@@ -637,7 +638,7 @@ exports.setActiveTitle = functions
  */
 exports.applyForCreator = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'applyForCreator', 10, 60000);
 

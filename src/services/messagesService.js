@@ -590,6 +590,10 @@ class SessionPrivateKeyMap {
     if (!userId) return;
     this.keys.delete(userId);
   }
+
+  clear() {
+    this.keys.clear();
+  }
 }
 
 //  MAIN SERVICE CLASS
@@ -619,6 +623,7 @@ class UltimateMessagingService {
     this.typingTimers = new Map();
     this.lastTypingWriteAt = new Map();
     this.typingChannelCache = new Map();
+    this.unreadCountCache = new Map();
     this.lastDeliveredWriteAt = new Map();
     this.rtdbListeners = new Map();
     this.firestoreListeners = new Map();
@@ -1589,9 +1594,10 @@ class UltimateMessagingService {
       }
 
       const convIds = conversations.map(c => c.id);
+      const activityById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
       const [lastMessages, unreadByConv] = await Promise.all([
         this._fetchLastMessages(convIds).catch(() => new Map()),
-        this._fetchUnreadCounts(userId, convIds).catch(() => new Map()),
+        this._fetchUnreadCounts(userId, convIds, { activityById }).catch(() => new Map()),
       ]);
 
       const enriched = conversations.map(c => {
@@ -2444,6 +2450,7 @@ class UltimateMessagingService {
       });
     });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUnreadCountCache(conversationId);
     this._invalidateUserConversationsCache?.(userId);
     this._notifyUnreadChanged({ conversationId, userId, cleared: Math.max(0, totalReset) });
     return { success: true, cleared: Math.max(0, totalReset) };
@@ -2472,6 +2479,7 @@ class UltimateMessagingService {
     });
     if (changed) {
       this.conversationsCache.delete(conversationId);
+      this._invalidateUnreadCountCache(conversationId);
       this._invalidateUserConversationsCache?.(userId);
       this._notifyUnreadChanged({ conversationId, userId, markedUnread: true });
     }
@@ -2879,9 +2887,10 @@ class UltimateMessagingService {
           }
 
           const convIds = rawConvs.map((c) => c.id);
+          const activityById = new Map(rawConvs.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
           const [lastMessages, unreadByConv] = await Promise.all([
             this._fetchLastMessages(convIds).catch(() => new Map()),
-            this._fetchUnreadCounts(userId, convIds).catch(() => new Map()),
+            this._fetchUnreadCounts(userId, convIds, { activityById }).catch(() => new Map()),
           ]);
           if (tornDown || gen !== enrichGeneration) return;
 
@@ -3502,11 +3511,11 @@ class UltimateMessagingService {
     if (Array.isArray(conv.participantDetails)) {
       conv.participantDetails.forEach((p) => {
         const pid = p?.id || p?.uid;
-        if (pid) nameMap.set(pid, p.displayName || p.username || 'Member');
+        if (pid) nameMap.set(pid, resolveActorName([p.displayName, p.username], pid));
       });
     } else if (conv.participantDetails && typeof conv.participantDetails === 'object') {
       Object.entries(conv.participantDetails).forEach(([pid, p]) => {
-        if (p) nameMap.set(pid, p.displayName || p.username || 'Member');
+        if (p) nameMap.set(pid, resolveActorName([p.displayName, p.username], pid));
       });
     }
 
@@ -3532,7 +3541,7 @@ class UltimateMessagingService {
             ? 'System'
             : m.senderId === uid
               ? 'You'
-              : m.senderName || nameMap.get(m.senderId) || 'Member';
+              : m.senderName || nameMap.get(m.senderId) || resolveActorName([], m.senderId);
         const mediaNote = !body && m.type && m.type !== 'text' ? `[${m.type}]` : '';
         const lineBody = body || mediaNote || '[Message]';
         return `[${stamp}] ${sender}: ${lineBody}`;
@@ -4452,7 +4461,7 @@ class UltimateMessagingService {
       const us = await this._getUserService();
       const profile = await us.getUserProfile(senderId);
       if (profile) {
-        senderName = profile.displayName || profile.username || null;
+        senderName = pickDisplayName([profile.displayName, profile.username], { fallback: null });
         senderAvatar = profile.photoURL || null;
       }
     } catch (e) { /* identity optional */
@@ -4810,12 +4819,55 @@ class UltimateMessagingService {
    * shard count) sums the shards. Conversations we could not read are omitted
    * from the map so the screen shows no badge rather than a fabricated 0.
    */
-  async _fetchUnreadCounts(userId, conversationIds) {
+  _unreadCacheKey(userId, conversationId) {
+    return `${userId}:${conversationId}`;
+  }
+
+  _invalidateUnreadCountCache(conversationId) {
+    if (!conversationId || !this.unreadCountCache) return;
+    const suffix = `:${conversationId}`;
+    for (const key of this.unreadCountCache.keys()) {
+      if (key.endsWith(suffix)) this.unreadCountCache.delete(key);
+    }
+  }
+
+  _rememberUnreadCount(userId, conversationId, count, activity) {
+    if (!this.unreadCountCache) return;
+    const key = this._unreadCacheKey(userId, conversationId);
+    this.unreadCountCache.delete(key);
+    this.unreadCountCache.set(key, { count, at: Date.now(), activity: activity ?? null });
+    while (this.unreadCountCache.size > 1000) {
+      const oldest = this.unreadCountCache.keys().next().value;
+      if (!oldest) break;
+      this.unreadCountCache.delete(oldest);
+    }
+  }
+
+  async _fetchUnreadCounts(userId, conversationIds, { activityById = null, maxAgeMs = 15000 } = {}) {
     const map = new Map();
     if (!userId) return map;
     const ids = [...new Set((conversationIds || []).filter(Boolean))]
       .slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE * 2);
     if (!ids.length) return map;
+
+    const now = Date.now();
+    const pending = [];
+    for (const conversationId of ids) {
+      const key = this._unreadCacheKey(userId, conversationId);
+      const cached = this.unreadCountCache?.get(key);
+      const activity = activityById?.get?.(conversationId) ?? null;
+      if (cached
+        && now - cached.at < maxAgeMs
+        && (activity === null || cached.activity === activity)) {
+        map.set(conversationId, cached.count);
+      } else {
+        pending.push({ conversationId, activity });
+      }
+    }
+    if (pending.length === 0) return map;
+    ids.length = 0;
+    ids.push(...pending.map((entry) => entry.conversationId));
+    const activityFor = new Map(pending.map((entry) => [entry.conversationId, entry.activity]));
 
     if (ids.length > 5) {
       try {
@@ -4834,7 +4886,10 @@ class UltimateMessagingService {
           }
         });
         if (hasAnyTotalShard && knownTotal === 0) {
-          ids.forEach((cid) => map.set(cid, 0));
+          ids.forEach((cid) => {
+            map.set(cid, 0);
+            this._rememberUnreadCount(userId, cid, 0, activityFor.get(cid));
+          });
           return map;
         }
       } catch (error) { logIgnored('src/services/messagesService.js:4755')(error);
@@ -4854,6 +4909,7 @@ class UltimateMessagingService {
         let total = 0;
         snap.forEach(d => { total += Number(d.data()?.count) || 0; });
         map.set(conversationId, total);
+        this._rememberUnreadCount(userId, conversationId, total, activityFor.get(conversationId));
       } catch (err) {
         logger.debug('[messagesService] unread-count read skipped', { conversationId, error: err?.message });
       }

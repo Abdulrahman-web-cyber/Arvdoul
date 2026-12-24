@@ -197,4 +197,47 @@ describe('Monetization Audit Fixes — Backend & Frontend Contracts', () => {
     expect(readText('src/screens/Event/EventDetailScreen.jsx')).toMatch(/ticketCodeInput/);
     expect(readText('src/screens/Admin/AdminEconomyScreen.jsx')).toMatch(/ADMIN_QUERY_FINANCIAL_LEDGER/);
   });
+
+  test('coin-purchase confirmation is idempotent on the server-stamped PaymentIntent key', () => {
+    const monSrc = readText('functions/monetization.js');
+    const start = monSrc.indexOf('exports.confirmCoinPurchaseIntent =');
+    const next = monSrc.indexOf('\nexports.', start + 10);
+    const body = monSrc.slice(start, next === -1 ? undefined : next);
+    // A client-supplied key must never be the ledger scope: one paid intent
+    // could otherwise mint the package again on every fresh key.
+    expect(body).not.toMatch(/generateIdempotencyKey\s*\(\s*idempotencyKey/);
+    expect(body).toMatch(/paymentIntent\.metadata\?\.idempotencyKey\s*\|\|\s*paymentIntent\.id/);
+    expect(body).toMatch(/existingIdempotentResult\(ledgerRef, uid, 'purchaseCoins'\)/);
+  });
+
+  test('event ticket refunds restore the purchase lots that funded the ticket', () => {
+    const eventsSrc = readText('functions/events.js');
+    expect(eventsSrc).toMatch(/coinAllocations: settlement\.allocations \|\| \[\]/);
+    const start = eventsSrc.indexOf('async function executeTicketRefund(');
+    const end = eventsSrc.indexOf('exports.refundEventTicket =', start);
+    const body = eventsSrc.slice(start, end);
+    expect(body).toMatch(/remainingCoins: FieldValue\.increment\(allocation\.coins\)/);
+    expect(body).toMatch(/remainingValueMinor: FieldValue\.increment\(allocation\.valueMinor\)/);
+    expect(body).toMatch(/entryType: 'event_ticket_refund'/);
+  });
+
+  test('refund clawback debits and voids the same allocation units', () => {
+    const monSrc = readText('functions/monetization.js');
+    const start = monSrc.indexOf('async function _applyStripeReversal(');
+    const end = monSrc.indexOf('async function restoreDisputeClawback(', start);
+    const body = monSrc.slice(start, end);
+    expect(body).toMatch(/Math\.min\(clawbackCoinsRequested, allocRemaining\)/);
+    expect(body).toMatch(/const voidCoins = Math\.min\(remainingCoins, coinsClawedBack\)/);
+  });
+
+  test('every gift path prices from the canonical GIFT_VALUES table', () => {
+    const monSrc = readText('functions/monetization.js');
+    // A runtime override let a Vibe gift charge a different price than the
+    // catalog (and than the same gift in post/chat/live paths).
+    expect(monSrc).not.toMatch(/getRuntimeConfig\(\s*['"]APP_GIFT_TYPES['"]/);
+    const start = monSrc.indexOf('exports.sendVibeGift =');
+    const next = monSrc.indexOf('\nexports.', start + 10);
+    const body = monSrc.slice(start, next === -1 ? undefined : next);
+    expect(body).toMatch(/const giftValue = DEFAULT_GIFT_TYPES\[giftType\]/);
+  });
 });

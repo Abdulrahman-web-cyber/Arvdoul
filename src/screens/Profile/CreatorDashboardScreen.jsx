@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useAnalyticsStore } from '../../store/analyticsStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../store/appStore';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -62,7 +63,20 @@ export default function CreatorDashboardScreen() {
     else if (profileSupplement && creatorKnown && !isCreator) navigate('/profile', { replace: true });
   }, [authInitialized, currentUserId, profileSupplement, isCreator, creatorKnown, navigate]);
   
-  const analyticsState = useAnalyticsStore();
+  const analyticsState = useAnalyticsStore(useShallow((state) => ({
+    timeframe: state.timeframe,
+    analyticsUserId: state.analyticsUserId,
+    analyticsTimeframe: state.analyticsTimeframe,
+    analytics: state.analytics,
+    loading: state.loading,
+    error: state.error,
+    dailyStats: state.dailyStats,
+    ranking: state.ranking,
+    demographics: state.demographics,
+    loadAnalytics: state.loadAnalytics,
+    setTimeframe: state.setTimeframe,
+    refresh: state.refresh,
+  })));
   const timeframe = analyticsState.timeframe;
   const isAnalyticsForCurrentUser = analyticsState.analyticsUserId === currentUserId && analyticsState.analyticsTimeframe === timeframe;
   const analytics = isAnalyticsForCurrentUser ? analyticsState.analytics : null;
@@ -146,11 +160,11 @@ export default function CreatorDashboardScreen() {
         if (res?.success) {
           setProfileViewers({ loading: false, items: Array.isArray(res.viewers) ? res.viewers : [], error: null });
         } else {
-          setProfileViewers({ loading: false, items: [], error: res?.error || 'Could not load profile viewers.' });
+          setProfileViewers({ loading: false, items: [], error: 'Profile viewer analytics are unavailable right now.' });
         }
       })
-      .catch((err) => {
-        if (!cancelled) setProfileViewers({ loading: false, items: [], error: err?.message || 'Could not load profile viewers.' });
+      .catch(() => {
+        if (!cancelled) setProfileViewers({ loading: false, items: [], error: 'Profile viewer analytics are unavailable right now.' });
       });
     return () => { cancelled = true; };
   }, [currentUserId]);
@@ -194,10 +208,10 @@ export default function CreatorDashboardScreen() {
   // Metrics cards
   const num = (v) => (typeof v === 'number' && !Number.isNaN(v) ? v : null);
   const metrics = [
-    { key: 'views', label: 'Total Views', value: num(analytics?.totalViews), icon: Eye, color: 'text-blue-500' },
-    { key: 'reach', label: 'Total Reach', value: num(analytics?.totalReach), icon: Users, color: 'text-purple-500' },
-    { key: 'engagement', label: 'Engagement', value: num(analytics?.totalEngagement), icon: Heart, color: 'text-pink-500' },
-    { key: 'coins', label: 'Coins Earned', value: num(analytics?.coinsEarned), icon: Coins, color: 'text-yellow-500' },
+    { key: 'views', label: 'Total Views', value: num(analytics?.totalViews), icon: Eye, color: 'text-[var(--arv-info)]' },
+    { key: 'reach', label: 'Total Reach', value: num(analytics?.totalReach), icon: Users, color: 'text-[var(--arv-brand-violet)]' },
+    { key: 'engagement', label: 'Engagement', value: num(analytics?.totalEngagement), icon: Heart, color: 'text-[var(--arv-brand-violet)]' },
+    { key: 'coins', label: 'Coins Earned', value: num(analytics?.coinsEarned), icon: Coins, color: 'text-[var(--arv-warning)]' },
   ];
   
   // Changes
@@ -205,18 +219,18 @@ export default function CreatorDashboardScreen() {
   
   return (
     <div className={cn(
-      'min-h-screen pb-20',
-      theme === 'dark' ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+      'min-h-[100dvh] pb-20',
+      theme === 'dark' ? 'bg-arv-canvas text-onmedia' : 'bg-arv-canvas text-arv-ink'
     )}>
       {/* Top Sub-Toolbar: Timeframe & Actions (TopAppBar handles main app title and back navigation) */}
       <div
         data-material-tier={tier}
         className={cn(
           'sticky top-0 z-20 border-b transition-colors',
-          blurEnabled ? 'backdrop-blur-xl' : '',
+          blurEnabled ? 'backdrop-blur' : '',
           theme === 'dark'
-            ? (blurEnabled ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#03071B] border-white/[0.08]')
-            : (blurEnabled ? 'bg-white/90 border-slate-200 shadow-sm' : 'bg-white border-slate-200 shadow-sm')
+            ? (blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] border-white/[0.08]' : 'bg-arv-canvas border-white/[0.08]')
+            : (blurEnabled ? 'bg-white/90 border-arv-line shadow-sm' : 'bg-white border-arv-line shadow-sm')
         )}
       >
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
@@ -230,8 +244,8 @@ export default function CreatorDashboardScreen() {
                 className={cn(
                   'min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer tabular-nums',
                   timeframe === tf
-                    ? 'text-white shadow-sm'
-                    : 'bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
+                    ? 'text-onmedia shadow-sm'
+                    : 'bg-arv-surface-inset dark:bg-white/[0.06] text-arv-ink-secondary dark:text-arv-ink hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-white/10'
                 )}
                 style={timeframe === tf ? { background: BRAND_GRADIENT } : undefined}
               >
@@ -246,10 +260,10 @@ export default function CreatorDashboardScreen() {
               onClick={() => navigate('/video-analytics')}
               className={cn(
                 'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap',
-                'bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
+                'bg-arv-surface-inset dark:bg-white/[0.06] hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-white/10 text-arv-ink dark:text-arv-ink'
               )}
             >
-              <Video className="w-3.5 h-3.5 text-purple-500" />
+              <Video className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" />
               <span className="hidden sm:inline">Sparks Studio</span>
             </button>
             <button
@@ -260,11 +274,11 @@ export default function CreatorDashboardScreen() {
               title="Refresh Analytics"
               className={cn(
                 'min-h-[44px] min-w-[44px] p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center',
-                'bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/10',
+                'bg-arv-surface-inset dark:bg-white/[0.06] hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-white/10',
                 loading && 'opacity-50'
               )}
             >
-              <RefreshCw className={cn('w-4 h-4 text-slate-600 dark:text-slate-300', loading && 'animate-spin')} />
+              <RefreshCw className={cn('w-4 h-4 text-arv-ink-secondary dark:text-arv-ink', loading && 'animate-spin')} />
             </button>
             <button
               type="button"
@@ -273,10 +287,10 @@ export default function CreatorDashboardScreen() {
               title="Export Analytics JSON"
               className={cn(
                 'min-h-[44px] min-w-[44px] p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center',
-                'bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/10'
+                'bg-arv-surface-inset dark:bg-white/[0.06] hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-white/10'
               )}
             >
-              <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+              <Download className="w-4 h-4 text-arv-ink-secondary dark:text-arv-ink" />
             </button>
           </div>
         </div>
@@ -286,16 +300,16 @@ export default function CreatorDashboardScreen() {
       <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
         {loading && !analytics ? (
           <div className="flex items-center justify-center py-20" role="status" aria-label="Loading creator analytics">
-            <Loader2 className="w-8 h-8 text-purple-500 animate-spin" />
+            <Loader2 className="w-8 h-8 text-[var(--arv-brand-violet)] animate-spin" />
           </div>
         ) : error ? (
           <div className="text-center py-20">
-            <p className="text-red-500 mb-4">{error}</p>
+            <p className="text-[var(--arv-error)] mb-4">{error}</p>
             <button
               type="button"
               onClick={handleRefresh}
               style={{ background: BRAND_GRADIENT }}
-              className="px-4 py-2 rounded-xl font-medium cursor-pointer text-white hover:opacity-95 transition-opacity shadow-sm"
+              className="px-4 py-2 rounded-xl font-medium cursor-pointer text-onmedia hover:opacity-95 transition-opacity shadow-sm"
             >
               Try Again
             </button>
@@ -306,30 +320,30 @@ export default function CreatorDashboardScreen() {
                 is shown as unavailable, never as measured zeros. */}
             <div className={cn(
               'p-4 rounded-2xl border',
-              'bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/[0.08]'
+              'bg-arv-canvas-elevated dark:bg-white/[0.03] border-arv-line dark:border-white/[0.08]'
             )}>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Video className="w-4 h-4 text-rose-500" aria-hidden="true" />
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white">Live · last 30 days</p>
+                  <Video className="w-4 h-4 text-[var(--arv-error)]" aria-hidden="true" />
+                  <p className="text-sm font-semibold text-arv-ink dark:text-onmedia">Live · last 30 days</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigate('/live')}
-                  className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline"
+                  className="text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline"
                 >
                   Go live
                 </button>
               </div>
               {liveLoading ? (
-                <div className="flex items-center gap-2 text-sm text-gray-500" role="status" aria-label="Loading live stats">
+                <div className="flex items-center gap-2 text-sm text-arv-ink-secondary" role="status" aria-label="Loading live stats">
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   Loading live stats…
                 </div>
               ) : liveError ? (
-                <p className="text-sm text-red-500">{liveError}</p>
+                <p className="text-sm text-[var(--arv-error)]">{liveError}</p>
               ) : !liveStats || liveStats.totalStreams === 0 ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
                   No ended live streams in the last 30 days.
                 </p>
               ) : (
@@ -341,8 +355,8 @@ export default function CreatorDashboardScreen() {
                     { label: 'Avg viewers', value: liveStats.averageViewers },
                   ].map((item) => (
                     <div key={item.label}>
-                      <dt className="text-[11px] uppercase tracking-wide text-gray-500">{item.label}</dt>
-                      <dd className="text-lg font-bold text-gray-900 dark:text-white">{formatNumber(item.value)}</dd>
+                      <dt className="text-[11px] uppercase tracking-wide text-arv-ink-secondary">{item.label}</dt>
+                      <dd className="text-lg font-bold text-arv-ink dark:text-onmedia">{formatNumber(item.value)}</dd>
                     </div>
                   ))}
                 </dl>
@@ -354,20 +368,20 @@ export default function CreatorDashboardScreen() {
             {(ranking?.label || ranking?.percentile || ranking?.position) && (
               <div className={cn(
                 'p-4 rounded-2xl',
-                'bg-gradient-to-r from-purple-500/10 to-blue-500/10',
-                'border border-purple-500/20'
+                'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-brand-violet)_10%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_10%,transparent)]',
+                'border border-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)]'
               )}>
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">Your Ranking</p>
-                    <p className="text-2xl font-bold text-gray-900 dark:text-white">
+                    <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Your Ranking</p>
+                    <p className="text-2xl font-bold text-arv-ink dark:text-onmedia">
                       {ranking.label || '—'}
                     </p>
                   </div>
                   {ranking.position && (
                     <div className="text-right">
-                      <p className="text-sm text-gray-500 dark:text-gray-400">Position</p>
-                      <p className="text-2xl font-bold bg-gradient-to-r from-purple-500 to-blue-500 bg-clip-text text-transparent">
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Position</p>
+                      <p className="text-2xl font-bold bg-gradient-to-r from-[var(--arv-brand-violet)] to-[var(--arv-info)] bg-clip-text text-transparent">
                         #{ranking.position}
                       </p>
                     </div>
@@ -387,19 +401,14 @@ export default function CreatorDashboardScreen() {
                 return (
                   <div
                     key={metric.key}
-                    className={cn(
-                      'p-4 rounded-2xl',
-                      'bg-white dark:bg-white/[0.025]',
-                      blurEnabled ? 'backdrop-blur-2xl' : '',
-                      'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
-                    )}
+                    className="p-4 rounded-2xl arv-glass-c"
                   >
                     <div className="flex items-center justify-between mb-2">
                       <Icon className={cn('w-5 h-5', metric.color)} />
                       {hasChange && (
                         <span className={cn(
                           'flex items-center gap-0.5 text-xs font-medium tabular-nums',
-                          isPositive ? 'text-green-600 dark:text-emerald-400' : 'text-red-600 dark:text-rose-400'
+                          isPositive ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]' : 'text-[var(--arv-error)] dark:text-[var(--arv-error)]'
                         )}>
                           {isPositive ? (
                             <TrendingUp className="w-3 h-3" />
@@ -410,10 +419,10 @@ export default function CreatorDashboardScreen() {
                         </span>
                       )}
                     </div>
-                    <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                    <p className="text-2xl font-bold text-arv-ink dark:text-onmedia tabular-nums">
                       {formatNumber(metric.value)}
                     </p>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                    <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
                       {metric.label}
                     </p>
                   </div>
@@ -426,35 +435,35 @@ export default function CreatorDashboardScreen() {
               aria-labelledby="creator-feedback-heading"
               className={cn(
                 'p-4 sm:p-5 rounded-2xl border shadow-sm',
-                'bg-white dark:bg-white/[0.025] border-slate-200/80 dark:border-white/[0.08]'
+                'bg-white dark:bg-white/[0.025] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08]'
               )}
             >
               <div className="flex items-center justify-between gap-3 mb-3">
                 <h2 id="creator-feedback-heading" className="text-sm sm:text-base font-semibold flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-purple-500" aria-hidden="true" />
+                  <Bell className="w-4 h-4 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                   Recent feedback
                 </h2>
                 <button
                   type="button"
                   onClick={() => navigate('/notifications')}
-                  className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline"
+                  className="text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline"
                 >
                   View inbox
                 </button>
               </div>
               {feedback.loading ? (
-                <div className="flex items-center gap-2 text-sm text-gray-500" role="status" aria-label="Loading recent feedback">
+                <div className="flex items-center gap-2 text-sm text-arv-ink-secondary" role="status" aria-label="Loading recent feedback">
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   Loading activity…
                 </div>
               ) : feedback.error ? (
-                <p className="text-sm text-red-500">{feedback.error}</p>
+                <p className="text-sm text-[var(--arv-error)]">{feedback.error}</p>
               ) : feedback.items.length === 0 ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
                   No likes, comments, messages or follows yet. Publish a post or Spark to start the conversation.
                 </p>
               ) : (
-                <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                <ul className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/[0.06]">
                   {feedback.items.map((item) => {
                     const type = String(item.type || '').toLowerCase();
                     const Icon = type === 'like' ? Heart
@@ -466,16 +475,16 @@ export default function CreatorDashboardScreen() {
                         <button
                           type="button"
                           onClick={() => navigate(item.actionUrl || '/notifications')}
-                          className="w-full text-left py-2.5 flex items-start gap-3 rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.04] px-1 transition-colors"
+                          className="w-full text-left py-2.5 flex items-start gap-3 rounded-lg hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/[0.04] px-1 transition-colors"
                         >
-                          <span className="mt-0.5 w-8 h-8 rounded-full bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0">
+                          <span className="mt-0.5 w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center shrink-0">
                             <Icon className="w-4 h-4" aria-hidden="true" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium text-slate-900 dark:text-white truncate">
+                            <span className="block text-sm font-medium text-arv-ink dark:text-onmedia truncate">
                               {item.senderName || item.title || 'A member'}
                             </span>
-                            <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">
+                            <span className="block text-xs text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                               {item.message || item.title || type.replace(/_/g, ' ')}
                             </span>
                           </span>
@@ -491,20 +500,20 @@ export default function CreatorDashboardScreen() {
             <div className={cn(
               'p-5 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all shadow-sm',
               theme === 'dark'
-                ? 'bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-indigo-500/10 border-amber-500/20'
-                : 'bg-gradient-to-r from-amber-50 via-purple-50 to-indigo-50 border-amber-200'
+                ? 'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] via-[color-mix(in_srgb,var(--arv-brand-violet)_10%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]'
+                : 'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] via-[color-mix(in_srgb,var(--arv-brand-violet)_15%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] border-[var(--arv-warning)]'
             )}>
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-500 flex items-center justify-center font-bold">
+                  <div className="w-8 h-8 rounded-xl bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)] flex items-center justify-center font-bold">
                     <Coins className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                    <h3 className="text-sm font-bold text-arv-ink dark:text-onmedia">
                       Creator Sovereign Earnings &amp; Payouts
                     </h3>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Gift value received: <strong className="text-amber-500">{typeof analytics?.coinsEarned === 'number' ? analytics.coinsEarned.toLocaleString() : '—'} coins</strong> · Cash payout minimum: ${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)} USD
+                    <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
+                      Gift value received: <strong className="text-[var(--arv-warning)]">{typeof analytics?.coinsEarned === 'number' ? analytics.coinsEarned.toLocaleString() : '—'} coins</strong> · Cash payout minimum: ${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)} USD
                     </p>
                   </div>
                 </div>
@@ -516,8 +525,8 @@ export default function CreatorDashboardScreen() {
                   className={cn(
                     'flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer whitespace-nowrap',
                     theme === 'dark'
-                      ? 'border-white/10 hover:bg-white/10 text-white'
-                      : 'border-slate-300 hover:bg-white text-slate-800'
+                      ? 'border-white/10 hover:bg-white/10 text-onmedia'
+                      : 'border-arv-line hover:bg-white text-arv-ink'
                   )}
                 >
                   Top Up Coins
@@ -525,7 +534,7 @@ export default function CreatorDashboardScreen() {
                 <button
                   type="button"
                   onClick={() => navigate('/wallet')}
-                  className="flex-1 sm:flex-none min-h-[44px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+                  className="flex-1 sm:flex-none min-h-[44px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-onmedia shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Wallet className="w-3.5 h-3.5" />
@@ -542,67 +551,62 @@ export default function CreatorDashboardScreen() {
                 onClick={() => navigate('/wallet')}
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-all cursor-pointer',
-                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300 shadow-sm'
+                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
                 )}
               >
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 block">Ledger 1 · Virtual Coins</span>
-                <span className="text-sm font-bold text-slate-900 dark:text-white block mt-0.5">Wallet &amp; Gifts</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-warning)] block">Ledger 1 · Virtual Coins</span>
+                <span className="text-sm font-bold text-arv-ink dark:text-onmedia block mt-0.5">Wallet &amp; Gifts</span>
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/creator-payout')}
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-all cursor-pointer',
-                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300 shadow-sm'
+                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
                 )}
               >
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500 block">Ledger 2 · Monetization</span>
-                <span className="text-sm font-bold text-slate-900 dark:text-white block mt-0.5">Earnings, Affiliates &amp; Payouts</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-success)] block">Ledger 2 · Monetization</span>
+                <span className="text-sm font-bold text-arv-ink dark:text-onmedia block mt-0.5">Earnings, Affiliates &amp; Payouts</span>
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/ads')}
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-all cursor-pointer',
-                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300 shadow-sm'
+                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
                 )}
               >
-                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-500 block">Ledger 3 · Advertising</span>
-                <span className="text-sm font-bold text-slate-900 dark:text-white block mt-0.5">Ads Center &amp; Billing</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-brand-violet)] block">Ledger 3 · Advertising</span>
+                <span className="text-sm font-bold text-arv-ink dark:text-onmedia block mt-0.5">Ads Center &amp; Billing</span>
               </button>
             </nav>
             
             {/* Daily Stats Chart */}
-            <div className={cn(
-              'p-4 sm:p-5 rounded-2xl',
-              'bg-white dark:bg-white/[0.025]',
-              blurEnabled ? 'backdrop-blur-2xl' : '',
-              'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
-            )}>
-              <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white mb-4">
+            <div className="p-4 sm:p-5 rounded-2xl arv-glass-c">
+              <h3 className="text-base sm:text-lg font-semibold text-arv-ink dark:text-onmedia mb-4">
                 Daily Performance
               </h3>
               {dailyStats.length > 0 ? (
                 <div className="space-y-3">
                   {dailyStats.slice(-7).reverse().map((stat, index) => (
                     <div key={stat.date || index} className="flex items-center gap-3">
-                      <div className="w-16 text-xs text-slate-500 dark:text-slate-400">
+                      <div className="w-16 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                         {new Date(stat.date).toLocaleDateString('en-US', { weekday: 'short' })}
                       </div>
-                      <div className="flex-1 h-6 bg-slate-100 dark:bg-white/[0.06] rounded-full overflow-hidden">
+                      <div className="flex-1 h-6 bg-arv-surface-inset dark:bg-white/[0.06] rounded-full overflow-hidden">
                         <div
                           className="h-full bg-arvdoul-gradient rounded-full"
                           style={{ width: `${Math.min((stat.views / Math.max(...dailyStats.map(s => s.views || 1))) * 100, 100)}%` }}
                         />
                       </div>
-                      <div className="w-16 text-xs text-right text-slate-500 dark:text-slate-400 tabular-nums">
+                      <div className="w-16 text-xs text-right text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
                         {formatNumber(stat.views)}
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-slate-500 dark:text-slate-400 text-center py-8 text-sm">
+                <p className="text-arv-ink-secondary dark:text-arv-ink-secondary text-center py-8 text-sm">
                   No data available for this period
                 </p>
               )}
@@ -612,18 +616,13 @@ export default function CreatorDashboardScreen() {
                 computes one, so the card stays hidden rather than showing a
                 fabricated green "+0.0%". */}
             {typeof analytics?.growthRate === 'number' && (
-              <div className={cn(
-                'p-4 rounded-2xl',
-                'bg-white dark:bg-white/[0.025]',
-                blurEnabled ? 'backdrop-blur-2xl' : '',
-                'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
-              )}>
+              <div className="p-4 rounded-2xl arv-glass-c">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">Growth Rate</p>
+                    <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Growth Rate</p>
                     <p className={cn(
                       'text-2xl font-bold tabular-nums',
-                      analytics.growthRate >= 0 ? 'text-green-600 dark:text-emerald-400' : 'text-red-600 dark:text-rose-400'
+                      analytics.growthRate >= 0 ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]' : 'text-[var(--arv-error)] dark:text-[var(--arv-error)]'
                     )}>
                       {analytics.growthRate >= 0 ? '+' : ''}{analytics.growthRate.toFixed(1)}%
                     </p>
@@ -631,13 +630,13 @@ export default function CreatorDashboardScreen() {
                   <div className={cn(
                     'w-12 h-12 rounded-full flex items-center justify-center',
                     analytics.growthRate >= 0
-                      ? 'bg-green-100 dark:bg-green-900/30'
-                      : 'bg-red-100 dark:bg-red-900/30'
+                      ? 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-success)_30%,transparent)]'
+                      : 'bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)]'
                   )}>
                     {analytics.growthRate >= 0 ? (
-                      <TrendingUp className="w-6 h-6 text-green-600" />
+                      <TrendingUp className="w-6 h-6 text-[var(--arv-success)]" />
                     ) : (
-                      <TrendingDown className="w-6 h-6 text-red-600" />
+                      <TrendingDown className="w-6 h-6 text-[var(--arv-error)]" />
                     )}
                   </div>
                 </div>
@@ -647,56 +646,46 @@ export default function CreatorDashboardScreen() {
             {/* Active Days — the canonical count lives on the user profile
                 (`activeDaysCount`), never on the analytics doc; an unmeasured
                 value renders unknown. */}
-            <div className={cn(
-              'p-4 rounded-2xl',
-              'bg-white dark:bg-white/[0.025]',
-              blurEnabled ? 'backdrop-blur-2xl' : '',
-              'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
-            )}>
+            <div className="p-4 rounded-2xl arv-glass-c">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">Active Days</p>
-                  <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Active Days</p>
+                  <p className="text-2xl font-bold text-arv-ink dark:text-onmedia tabular-nums">
                     {typeof activeDaysCount === 'number' ? `${activeDaysCount} days` : '—'}
                   </p>
                 </div>
-                <Calendar className="w-6 h-6 text-purple-500" />
+                <Calendar className="w-6 h-6 text-[var(--arv-brand-violet)]" />
               </div>
             </div>
 
             {/* Recent Profile Viewers */}
-            <div className={cn(
-              'p-4 sm:p-5 rounded-2xl',
-              'bg-white dark:bg-white/[0.025]',
-              blurEnabled ? 'backdrop-blur-2xl' : '',
-              'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
-            )}>
+            <div className="p-4 sm:p-5 rounded-2xl arv-glass-c">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2">
-                  <Eye className="w-4 h-4 text-blue-500" aria-hidden="true" />
-                  <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
+                  <Eye className="w-4 h-4 text-[var(--arv-info)]" aria-hidden="true" />
+                  <h3 className="text-base sm:text-lg font-semibold text-arv-ink dark:text-onmedia">
                     Recent Profile Viewers
                   </h3>
                 </div>
                 {profileViewers.items.length > 0 && (
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
                     {profileViewers.items.length} recent
                   </span>
                 )}
               </div>
               {profileViewers.loading ? (
-                <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
+                <div className="flex items-center gap-2 text-sm text-arv-ink-secondary py-2">
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   <span>Loading profile viewers…</span>
                 </div>
               ) : profileViewers.error ? (
-                <p className="text-sm text-rose-500">{profileViewers.error}</p>
+                <p className="text-sm text-[var(--arv-error)]">{profileViewers.error}</p>
               ) : profileViewers.items.length === 0 ? (
-                <p className="text-sm text-slate-500 dark:text-slate-400">
+                <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
                   No profile viewers recorded yet.
                 </p>
               ) : (
-                <div className="divide-y divide-slate-200/60 dark:divide-white/[0.06]">
+                <div className="divide-y divide-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:divide-white/[0.06]">
                   {profileViewers.items.map((item) => {
                     const prof = item.profile || {};
                     const name = pickDisplayName([prof.displayName, prof.name], {
@@ -712,23 +701,23 @@ export default function CreatorDashboardScreen() {
                         key={item.id || item.viewerId}
                         type="button"
                         onClick={() => navigate(`/profile/${encodeURIComponent(item.viewerId)}`)}
-                        className="w-full min-h-[52px] py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] rounded-xl px-2 -mx-2 transition-colors cursor-pointer"
+                        className="w-full min-h-[52px] py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--arv-bg-dark)]/[0.03] dark:hover:bg-white/[0.04] rounded-xl px-2 -mx-2 transition-colors cursor-pointer"
                       >
                         <span className="flex items-center gap-3 min-w-0">
                           <LazyImage
                             src={avatar}
                             alt={name}
-                            className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200 dark:border-white/15"
+                            className="w-9 h-9 rounded-full object-cover shrink-0 border border-arv-line dark:border-white/15"
                           />
                           <span className="min-w-0">
-                            <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">{name}</span>
+                            <span className="block text-sm font-semibold text-arv-ink dark:text-onmedia truncate">{name}</span>
                             {handle && (
-                              <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">@{handle}</span>
+                              <span className="block text-xs text-arv-ink-secondary dark:text-arv-ink-secondary truncate">@{handle}</span>
                             )}
                           </span>
                         </span>
                         {dateLabel && (
-                          <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                          <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary shrink-0 tabular-nums">
                             {dateLabel}
                           </span>
                         )}

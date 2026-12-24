@@ -181,28 +181,28 @@ export default function PostDetails() {
 
   if (loading) {
     return (
-      <div className={hasTopAppBar ? 'min-h-[60vh] flex items-center justify-center' : `min-h-screen flex items-center justify-center ${isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`}>
-        <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      <div className={hasTopAppBar ? 'min-h-[60vh] flex items-center justify-center' : `min-h-[100dvh] flex items-center justify-center ${'arv-page'}`}>
+        <div className="w-12 h-12 border-4 border-[var(--arv-info)] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
   if (error || !post) {
     return (
-      <div className={hasTopAppBar ? 'min-h-[60vh] flex items-center justify-center p-4' : `min-h-screen flex items-center justify-center p-4 ${isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`}>
+      <div className={hasTopAppBar ? 'min-h-[60vh] flex items-center justify-center p-4' : `min-h-[100dvh] flex items-center justify-center p-4 ${'arv-page'}`}>
         <div className="text-center max-w-md">
-          <h2 className="text-xl font-bold mb-3 text-slate-900 dark:text-white">{error || 'Post not found'}</h2>
+          <h2 className="text-xl font-bold mb-3 text-arv-ink dark:text-onmedia">{error || 'Post not found'}</h2>
           <div className="flex items-center justify-center gap-3">
             <button
               type="button"
               onClick={loadPost}
-              className={`px-4 py-2 rounded-xl font-semibold text-sm border transition-colors ${isDark ? 'border-white/15 bg-white/10 text-white hover:bg-white/15' : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'}`}
+              className={`px-4 py-2 rounded-xl font-semibold text-sm border transition-colors ${isDark ? 'border-white/15 bg-white/10 text-onmedia hover:bg-white/15' : 'border-arv-line bg-white text-arv-ink hover:bg-[var(--arv-surface-hover)]'}`}
             >
               Try again
             </button>
             <button
               type="button"
               onClick={() => navigate('/home')}
-              className="px-4 py-2 rounded-xl bg-arvdoul-gradient text-white font-semibold text-sm shadow-md"
+              className="px-4 py-2 rounded-xl bg-arvdoul-gradient text-onmedia font-semibold text-sm shadow-md"
             >
               Back to Home
             </button>
@@ -217,17 +217,17 @@ export default function PostDetails() {
       className={
         hasTopAppBar
           ? 'flex-1 min-h-full flex flex-col'
-          : `fixed inset-0 z-50 flex flex-col ${isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`
+          : `fixed inset-0 z-50 flex flex-col ${'arv-page'}`
       }
     >
       {!hasTopAppBar && (
         <>
           <div className="absolute top-4 left-4 z-20">
-            <button type="button" onClick={() => navigate(-1)} aria-label="Back" className="p-2 rounded-full bg-black/50 backdrop-blur-sm text-white">
+            <button type="button" onClick={() => navigate(-1)} aria-label="Back" className="p-2 rounded-full bg-black/50 backdrop-blur-sm text-onmedia">
               <ArrowLeft className="w-6 h-6" />
             </button>
           </div>
-          <button type="button" onClick={handleShare} aria-label="Share" className="absolute top-4 right-4 z-20 p-2 rounded-full bg-black/50 backdrop-blur-sm text-white">
+          <button type="button" onClick={handleShare} aria-label="Share" className="absolute top-4 right-4 z-20 p-2 rounded-full bg-black/50 backdrop-blur-sm text-onmedia">
             <Share2 className="w-6 h-6" />
           </button>
         </>
@@ -266,16 +266,16 @@ export default function PostDetails() {
             <>
               <div
                 onClick={() => setShowComments(false)}
-                className="fixed inset-0 bg-black/60 backdrop-blur-xl z-[90]"
+                className="fixed inset-0 bg-black/60 backdrop-blur z-[90]"
               />
               <div
                 className={`fixed bottom-0 left-0 right-0 z-[91] h-[85vh] rounded-t-3xl shadow-2xl flex flex-col border-t ${
                   isDark
-                    ? 'bg-[#080F2E]/95 text-white border-white/10'
-                    : 'bg-[#F6F8FC]/95 text-slate-900 border-slate-200/70'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] text-onmedia border-white/10'
+                    : 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] text-arv-ink border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)]'
                 }`}
               >
-                <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
+                <div className="px-4 py-3 border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10 flex items-center justify-between">
                   <h3 className="font-bold text-lg">Comments</h3>
                   <button
                     type="button"

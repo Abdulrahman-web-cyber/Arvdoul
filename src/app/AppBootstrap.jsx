@@ -3,8 +3,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
 import { Suspense, useEffect, useState } from "react";
-import { BrowserRouter } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async';
+import { BrowserRouter, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { ThemeProvider, useTheme } from '../context/ThemeContext.jsx';
@@ -19,11 +18,35 @@ import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/devi
 import { syncQueue } from '../offline/syncEngine.js';
 import { lazyWithRetry, OptionalChunkBoundary } from '../utils/lazyWithRetry.js';
 import { ConsentProvider } from '../context/ConsentContext.jsx';
+import { featureFlagService } from '../services/featureFlagService.js';
 
 const IncomingCallBanner = lazyWithRetry(() => import('../components/Shared/IncomingCallBanner.jsx'), 'IncomingCallBanner');
 const PWAInstallBanner = lazyWithRetry(() => import('../components/common/PWAInstallBanner.jsx'), 'PWAInstallBanner');
 const SWUpdateBanner = lazyWithRetry(() => import('../components/common/SWUpdateBanner.jsx'), 'SWUpdateBanner');
 const ConsentBanner = lazyWithRetry(() => import('../components/Consent/ConsentBanner.jsx'), 'ConsentBanner');
+
+const AUTH_ROUTE_TITLES = [
+  ['/login', 'Sign in'],
+  ['/signup', 'Create an account'],
+  ['/otp', 'Verify your code'],
+  ['/verify-email', 'Verify your email'],
+  ['/forgot-password', 'Reset your password'],
+  ['/reset-password', 'Choose a new password'],
+  ['/setup-profile', 'Set up your profile'],
+  ['/join/', 'Join a group'],
+];
+
+// Authenticated screens set their title from the rendered h1 (MainLayout) and
+// public screens through useDocumentHead. Auth screens sit outside both, so a
+// public page's title used to stay in the tab while signing in.
+function AuthRouteTitleSync() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const match = AUTH_ROUTE_TITLES.find(([prefix]) => pathname === prefix || pathname.startsWith(prefix));
+    if (match) document.title = `${match[1]} · Arvdoul`;
+  }, [pathname]);
+  return null;
+}
 
 const IncomingCallBannerGate = () => {
   const { user } = useAuth();
@@ -123,9 +146,8 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         const runIdleWarmMaintenance = () => {
           import('../services/storageService.js').catch(logIgnored('src/app/AppBootstrap.jsx:storageWarm'));
 
-          import('../services/featureFlagService.js')
-            .then(async ({ featureFlagService }) => {
-              await featureFlagService.init();
+          featureFlagService.init()
+            .then(async () => {
               const { getFirestoreInstance } = await import('../firebase/firebase.js');
               const firestore = await getFirestoreInstance();
               await featureFlagService.attachFirestoreOverrides(firestore);
@@ -257,54 +279,53 @@ export default function AppBootstrap() {
   }, []);
 
   return (
-    <HelmetProvider>
-      <ThemeProvider>
-        <GlobalErrorBoundary>
-          {/* System initializer (invisible background tasks). It reports
-              completion through an optional callback; AppBootstrap has nothing
-              to do on ready, so it passes none rather than a dead no-op. */}
-          <SystemInitializer />
-          
-          {/* Main application renders immediately without blocking screens */}
-          <BrowserRouter>
-            <AuthProvider>
-              <ConsentProvider>
-                {/* Promise-based confirmation primitive (replaces window.confirm);
-                    must wrap every screen that calls `useConfirm()`. */}
-                <ConfirmProvider>
-                  {/* Global motion policy: respects prefers-reduced-motion AND forces
-                      reduced motion when Lite Mode / low-end device heuristics trigger. */}
-                  <MotionConfig reducedMotion={liteMotion ? 'always' : 'user'}>
-                    <Suspense fallback={null}>
-                      <AppRoutes />
-                    </Suspense>
-                  </MotionConfig>
+    <ThemeProvider>
+      <GlobalErrorBoundary>
+        {/* System initializer (invisible background tasks). It reports
+            completion through an optional callback; AppBootstrap has nothing
+            to do on ready, so it passes none rather than a dead no-op. */}
+        <SystemInitializer />
 
-                  {/* Global offline sync indicator */}
-                  <OfflineIndicator />
+        {/* Main application renders immediately without blocking screens */}
+        <BrowserRouter>
+          <AuthRouteTitleSync />
+          <AuthProvider>
+            <ConsentProvider>
+              {/* Promise-based confirmation primitive (replaces window.confirm);
+                  must wrap every screen that calls `useConfirm()`. */}
+              <ConfirmProvider>
+                {/* Global motion policy: respects prefers-reduced-motion AND forces
+                    reduced motion when Lite Mode / low-end device heuristics trigger. */}
+                <MotionConfig reducedMotion={liteMotion ? 'always' : 'user'}>
+                  <Suspense fallback={null}>
+                    <AppRoutes />
+                  </Suspense>
+                </MotionConfig>
 
-                  {/* Incoming 1:1 call ring (only loaded/subscribed once signed in) */}
-                  <OptionalChunkBoundary>
-                    <IncomingCallBannerGate />
-                  </OptionalChunkBoundary>
+                {/* Global offline sync indicator */}
+                <OfflineIndicator />
 
-                  {/* PWA Install, Update & Privacy Consent Banners */}
-                  <OptionalChunkBoundary>
-                    <Suspense fallback={null}>
-                      <PWAInstallBanner />
-                      <SWUpdateBanner />
-                      <ConsentBanner />
-                    </Suspense>
-                  </OptionalChunkBoundary>
+                {/* Incoming 1:1 call ring (only loaded/subscribed once signed in) */}
+                <OptionalChunkBoundary>
+                  <IncomingCallBannerGate />
+                </OptionalChunkBoundary>
 
-                  {/* Frosted glassmorphic, theme-adaptive toast notifications */}
-                  <ThemedToaster />
-                </ConfirmProvider>
-              </ConsentProvider>
-            </AuthProvider>
-          </BrowserRouter>
-        </GlobalErrorBoundary>
-      </ThemeProvider>
-    </HelmetProvider>
+                {/* PWA Install, Update & Privacy Consent Banners */}
+                <OptionalChunkBoundary>
+                  <Suspense fallback={null}>
+                    <PWAInstallBanner />
+                    <SWUpdateBanner />
+                    <ConsentBanner />
+                  </Suspense>
+                </OptionalChunkBoundary>
+
+                {/* Frosted glassmorphic, theme-adaptive toast notifications */}
+                <ThemedToaster />
+              </ConfirmProvider>
+            </ConsentProvider>
+          </AuthProvider>
+        </BrowserRouter>
+      </GlobalErrorBoundary>
+    </ThemeProvider>
   );
 }

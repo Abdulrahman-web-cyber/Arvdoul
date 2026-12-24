@@ -209,7 +209,10 @@ export const ThemeProvider = memo(({ children }) => {
     return 'light';
   });
 
-  const [systemTheme, setSystemTheme] = useState('light');
+  const [systemTheme, setSystemTheme] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
   // Detect system theme changes (guarded: matchMedia may be missing in
   // embedded webviews - the global polyfill covers it, this is belt+braces)
   useEffect(() => {
@@ -253,7 +256,7 @@ export const ThemeProvider = memo(({ children }) => {
     root.style.setProperty('--arvdoul-gradient', ARVDOUL_GRADIENT);
 
     // Keep the browser chrome in step with the canvas. index.html ships the
-    // dark token (#03071B); without this the address bar / status bar stayed
+    // dark token (var(--arv-canvas)); without this the address bar / status bar stayed
     // near-black in light mode. `theme-color` is the documented way to tint it.
     const canvas = resolvedTheme === 'light'
       ? tokens.color.bg.light

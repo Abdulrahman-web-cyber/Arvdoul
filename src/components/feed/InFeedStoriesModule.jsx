@@ -293,31 +293,26 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   return (
     <section
       aria-label="Vibes feed"
-      className={cn(
-        'arv-glass-c my-4 rounded-2xl p-4 border backdrop-blur-xl transition-all duration-200 overflow-hidden',
-        isDark
-          ? 'bg-[#0A102D]/85 border-white/15 shadow-xl'
-          : 'bg-white/90 border-slate-200/90 shadow-md shadow-slate-200/50'
-      )}
+      className="arv-glass-c my-4 rounded-2xl p-4 transition-all duration-200 overflow-hidden"
     >
       {/* Header Bar */}
       <div className="flex items-center justify-between mb-3 px-1">
         <div className="flex items-center gap-2">
           <div
-            className="w-7 h-7 rounded-full flex items-center justify-center text-white shadow-sm"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-onmedia shadow-sm"
             style={{ background: BRAND_GRADIENT }}
           >
             <Sparkles className="w-4 h-4" aria-hidden="true" />
           </div>
           <div className="flex items-center gap-2">
-            <h3 className={cn('text-sm font-bold tracking-tight', isDark ? 'text-white' : 'text-slate-900')}>
+            <h3 className={cn('text-sm font-bold tracking-tight', isDark ? 'text-onmedia' : 'text-arv-ink')}>
               Vibes
             </h3>
             {isOffline && (
               <span
                 className={cn(
                   'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold',
-                  isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]'
                 )}
               >
                 <WifiOff className="w-3 h-3" aria-hidden="true" />
@@ -332,8 +327,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                 className={cn(
                   'min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-60 tabular-nums',
                   isDark
-                    ? 'bg-white/10 border-white/15 text-slate-200 hover:bg-white/15'
-                    : 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200'
+                    ? 'bg-white/10 border-white/15 text-arv-ink-muted hover:bg-white/15'
+                    : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                 )}
               >
                 <RefreshCw className={cn('w-3 h-3', retryingQueue && 'animate-spin')} aria-hidden="true" />
@@ -349,8 +344,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           className={cn(
             'min-h-[44px] flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-xl transition-all cursor-pointer',
             isDark
-              ? 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
-              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+              ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/[0.06]'
+              : 'text-arv-ink hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
           )}
         >
           <span>All Vibes</span>
@@ -365,8 +360,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           className={cn(
             'mb-3 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs',
             isDark
-              ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+              ? 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-[var(--arv-error)]'
+              : 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[var(--arv-error)] text-[var(--arv-error)]'
           )}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -378,7 +373,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             onClick={() => setReloadNonce((n) => n + 1)}
             className={cn(
               'min-h-[40px] px-3 py-1 rounded-xl font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer',
-              isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-white hover:bg-rose-100 text-rose-900 border border-rose-200'
+              isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-white hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] border border-[var(--arv-error)]'
             )}
           >
             <RefreshCw className="w-3 h-3" aria-hidden="true" />
@@ -412,11 +407,11 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             <div
               className={cn(
                 'relative w-14 h-14 rounded-full p-[2.5px] transition-all',
-                !ownGroup && (isDark ? 'bg-slate-800' : 'bg-slate-200')
+                !ownGroup && (isDark ? 'bg-[var(--arv-bg-dark-elevated)]' : 'bg-arv-surface-secondary')
               )}
               style={ownGroup ? { background: BRAND_GRADIENT } : undefined}
             >
-              <div className={cn('w-full h-full rounded-full overflow-hidden p-[2px]', isDark ? 'bg-[#0A102D]' : 'bg-white')}>
+              <div className={cn('w-full h-full rounded-full overflow-hidden p-[2px]', isDark ? 'bg-arv-surface-inset' : 'bg-white')}>
                 <LazyImage
                   src={getSafeAvatarUrl(user?.photoURL, user?.displayName || 'You', user?.uid)}
                   alt="Your Vibe"
@@ -424,12 +419,12 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                 />
               </div>
               {ownGroup && ownGroup.itemsCount > 1 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#03071B] text-white border border-white/30 text-[10px] font-bold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-arvdoul-purple text-onmedia border border-white/30 text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {ownGroup.itemsCount}
                 </span>
               )}
             </div>
-            <span className={cn('text-[11px] font-semibold text-center truncate w-full', isDark ? 'text-slate-200' : 'text-slate-800')}>
+            <span className={cn('text-[11px] font-semibold text-center truncate w-full', isDark ? 'text-arv-ink-muted' : 'text-arv-ink')}>
               {ownGroup ? 'Your Vibe' : 'Add Vibe'}
             </span>
           </motion.button>
@@ -443,8 +438,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             }}
             aria-label="Add new Vibe"
             className={cn(
-              'absolute top-9 right-1 w-6 h-6 rounded-full text-white flex items-center justify-center ring-2 shadow-md cursor-pointer',
-              isDark ? 'ring-[#0A102D]' : 'ring-white'
+              'absolute top-9 right-1 w-6 h-6 rounded-full text-onmedia flex items-center justify-center ring-2 shadow-md cursor-pointer',
+              isDark ? 'ring-[var(--arv-surface-inset)]' : 'ring-white'
             )}
             style={{ background: BRAND_GRADIENT }}
           >
@@ -457,8 +452,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           <div className="flex items-center gap-3" aria-hidden="true">
             {[0, 1, 2, 3].map((idx) => (
               <div key={idx} className="flex-shrink-0 flex flex-col items-center gap-1.5 w-[74px]">
-                <div className={cn('w-14 h-14 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-                <div className={cn('w-10 h-2.5 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+                <div className={cn('w-14 h-14 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-arv-surface-secondary')} />
+                <div className={cn('w-10 h-2.5 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-arv-surface-secondary')} />
               </div>
             ))}
           </div>
@@ -481,12 +476,12 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                   creator.hasUnseen
                     ? 'shadow-sm group-hover:scale-105'
                     : isDark
-                      ? 'bg-slate-700/80'
-                      : 'bg-slate-300'
+                      ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_80%,transparent)]'
+                      : 'bg-arv-surface-secondary'
                 )}
                 style={creator.hasUnseen ? { background: BRAND_GRADIENT } : undefined}
               >
-                <div className={cn('w-full h-full rounded-full overflow-hidden p-[2px]', isDark ? 'bg-[#0A102D]' : 'bg-white')}>
+                <div className={cn('w-full h-full rounded-full overflow-hidden p-[2px]', isDark ? 'bg-arv-surface-inset' : 'bg-white')}>
                   <LazyImage
                     src={creator.avatar}
                     alt={creator.name}
@@ -500,11 +495,11 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                   'text-[11px] text-center truncate w-full transition-colors',
                   creator.hasUnseen
                     ? isDark
-                      ? 'text-white font-semibold'
-                      : 'text-slate-900 font-semibold'
+                      ? 'text-onmedia font-semibold'
+                      : 'text-arv-ink font-semibold'
                     : isDark
-                      ? 'text-slate-400 font-medium'
-                      : 'text-slate-600 font-medium'
+                      ? 'text-arv-ink-muted font-medium'
+                      : 'text-arv-ink-secondary font-medium'
                 )}
               >
                 {creator.name.split(' ')[0]}
@@ -520,12 +515,12 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             className={cn(
               'flex-1 min-w-[200px] min-h-[56px] px-4 py-2 rounded-2xl border border-dashed text-left transition-colors cursor-pointer',
               isDark
-                ? 'border-white/15 bg-white/[0.03] hover:bg-white/[0.06] text-slate-300'
-                : 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                ? 'border-white/15 bg-white/[0.03] hover:bg-white/[0.06] text-arv-ink-muted'
+                : 'border-arv-line bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] text-arv-ink'
             )}
           >
             <p className="text-xs font-bold">No active Vibes right now</p>
-            <p className={cn('text-[11px]', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            <p className={cn('text-[11px]', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
               Tap to post a 24h photo, video, or text Vibe.
             </p>
           </button>
@@ -541,8 +536,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             className={cn(
               'flex-shrink-0 h-14 px-4 rounded-2xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60',
               isDark
-                ? 'bg-white/5 border-white/15 text-slate-200 hover:bg-white/10'
-                : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
+                ? 'bg-white/5 border-white/15 text-arv-ink-muted hover:bg-white/10'
+                : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
             )}
           >
             <span>{loadingMore ? 'Loading…' : 'More'}</span>

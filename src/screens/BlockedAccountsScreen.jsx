@@ -25,6 +25,7 @@ import { Skeleton } from '../components/UI/Skeleton.jsx';
 import { cn } from '../lib/utils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 
 const TABS = [
   { id: 'blocked', label: 'Blocked', icon: ShieldOff, empty: 'You have not blocked anyone.' },
@@ -44,6 +45,7 @@ export default function BlockedAccountsScreen() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { theme, isDark: resolvedIsDark } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
   const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
   const uid = user?.uid;
 
@@ -164,17 +166,19 @@ export default function BlockedAccountsScreen() {
     });
   }, [searchQuery, state.items]);
 
-  const card = isDark ? 'bg-white/[0.03] border-white/10' : 'bg-white border-gray-200';
-  const text = isDark ? 'text-white' : 'text-gray-900';
-  const muted = isDark ? 'text-gray-400' : 'text-gray-500';
+  const card = isDark ? 'bg-white/[0.03] border-white/10' : 'bg-white border-arv-line';
+  const text = isDark ? 'text-onmedia' : 'text-arv-ink';
+  const muted = isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary';
   const activeTabMeta = TABS.find((t) => t.id === activeTab);
 
   return (
-    <div className={cn('min-h-screen pb-24', isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]')}>
-      <ScreenHeader
-        title="Blocked & muted accounts"
-        onBack={() => navigate(-1)}
-      />
+    <div className={cn('min-h-[100dvh] pb-24', 'arv-page')}>
+      {!hasTopAppBar && (
+        <ScreenHeader
+          title="Blocked & muted accounts"
+          onBack={() => navigate(-1)}
+        />
+      )}
 
       <div className="max-w-2xl mx-auto px-4 pt-4">
         <p className={cn('text-sm mb-4', muted)}>
@@ -197,8 +201,8 @@ export default function BlockedAccountsScreen() {
                 className={cn(
                   'flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-semibold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isActive
-                    ? 'text-white border-transparent shadow-sm'
-                    : cn(isDark ? 'bg-white/5 border-white/10 hover:bg-white/10' : 'bg-white border-gray-200 hover:bg-gray-50', text)
+                    ? 'text-onmedia border-transparent shadow-sm'
+                    : cn(isDark ? 'bg-white/5 border-white/10 hover:bg-white/10' : 'bg-white border-arv-line hover:bg-[var(--arv-surface-hover)]', text)
                 )}
               >
                 <Icon className="w-4 h-4" aria-hidden="true" />
@@ -220,8 +224,8 @@ export default function BlockedAccountsScreen() {
               className={cn(
                 'w-full min-h-[44px] pl-10 pr-10 rounded-xl border text-sm transition focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
                 isDark
-                  ? 'bg-white/[0.04] border-white/10 text-white placeholder-gray-500'
-                  : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'
+                  ? 'bg-white/[0.04] border-white/10 text-onmedia placeholder:text-arv-ink-muted'
+                  : 'bg-white border-arv-line text-arv-ink placeholder:text-arv-ink-muted'
               )}
             />
             {searchQuery && (
@@ -301,7 +305,7 @@ export default function BlockedAccountsScreen() {
                         onClick={() => handleLift(item)}
                         className={cn(
                           'shrink-0 min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                          isDark ? 'border-white/20 hover:bg-white/10 text-white' : 'border-gray-300 hover:bg-gray-100 text-gray-800'
+                          isDark ? 'border-white/20 hover:bg-white/10 text-onmedia' : 'border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                         )}
                       >
                         {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
@@ -319,7 +323,7 @@ export default function BlockedAccountsScreen() {
                     onClick={() => load(activeTab, { cursor: state.nextCursor, append: true })}
                     className={cn(
                       'min-h-[44px] inline-flex items-center gap-2 rounded-xl border px-5 py-2 text-xs font-bold transition disabled:opacity-50',
-                      isDark ? 'border-white/15 bg-white/5 hover:bg-white/10 text-white' : 'border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-800'
+                      isDark ? 'border-white/15 bg-white/5 hover:bg-white/10 text-onmedia' : 'border-arv-line bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                     )}
                   >
                     {state.loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

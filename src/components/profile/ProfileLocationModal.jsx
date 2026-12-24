@@ -5,7 +5,7 @@
  * - Custom location text input
  * - Granular location privacy settings (Public, Country Only, Hidden)
  * - Live Firestore synchronization via userService
- * 
+ *
  * @component
  */
 import { logger as __log } from '../../utils/Logger.js';
@@ -22,6 +22,9 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { writeWarmProfile } from '../../utils/localContentCache.js';
 import { PROFILE_CONSTRAINTS } from '../../config/profileContracts.js';
 import { useLocationSearch } from '../../screens/CreatePost/useLocationSearch.js';
+import { reverseGeocode } from '../../utils/nominatimClient.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
+import LocationProviderNotice from '../Shared/LocationProviderNotice.jsx';
 
 // Popular curated global cities for 1-tap selection
 const POPULAR_LOCATIONS = [
@@ -91,6 +94,10 @@ const ProfileLocationModal = memo(({
   const [privacy, setPrivacy] = useState(currentPrivacy || 'public'); // 'public', 'country_only', 'hidden'
   const [isDetecting, setIsDetecting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    open: isOpen,
+    onClose: () => { if (!isSaving) onClose?.(); },
+  });
   const [coords, setCoords] = useState(null);
   const [detectedCountry, setDetectedCountry] = useState('');
   const [detectedParts, setDetectedParts] = useState({ city: '', state: '', country: '' });
@@ -111,19 +118,10 @@ const ProfileLocationModal = memo(({
     }
   }, [isOpen, currentLocation, currentPrivacy]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSaving) onClose?.();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isSaving, onClose]);
-
   if (!isOpen) return null;
 
   // Filter popular locations based on search query
-  const filteredLocations = POPULAR_LOCATIONS.filter(item => 
+  const filteredLocations = POPULAR_LOCATIONS.filter(item =>
     `${item.city}, ${item.country}`.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -145,35 +143,19 @@ const ProfileLocationModal = memo(({
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
         try {
-          // Attempt reverse geocoding via OpenStreetMap Nominatim
-          const response = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=10`,
-            {
-              headers: {
-                'Accept-Language': 'en',
-              },
-              signal: controller.signal,
-            }
-          );
+          const { city, state, country, displayName } = await reverseGeocode(latitude, longitude, {
+            signal: controller.signal,
+          });
+          const segments = [city, state && state.toLowerCase() !== city.toLowerCase() ? state : '', country].filter(Boolean);
+          const detectedStr = segments.join(', ') || displayName || 'Local Area';
 
-          if (response.ok) {
-            const data = await response.json();
-            const addr = data.address || {};
-            const city = addr.city || addr.town || addr.village || addr.municipality || addr.state_district || addr.county || '';
-            const state = addr.state || addr.region || '';
-            const country = addr.country || '';
-            const segments = [city, state && state.toLowerCase() !== city.toLowerCase() ? state : '', country].filter(Boolean);
-            const detectedStr = segments.join(', ') || 'Local Area';
-
+          if (detectedStr) {
             setDetectedCountry(country);
             setDetectedParts({ city, state, country });
             setSelectedLocation(detectedStr);
             toast.success(`Location detected: ${detectedStr}`, { id: toastId });
           } else {
-            // Fallback to coordinates string
-            const coordStr = `Near ${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`;
-            setSelectedLocation(coordStr);
-            toast.success(`Coordinates found: ${coordStr}`, { id: toastId });
+            throw new Error('No address returned');
           }
         } catch (err) {
           __log.warn('Reverse geocode lookup failed:', err?.message);
@@ -291,26 +273,29 @@ const ProfileLocationModal = memo(({
 
   const modal = (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/70 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 arv-media-overlay animate-fade-in"
       onClick={() => !isSaving && onClose?.()}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Profile Location"
+        aria-labelledby="profile-location-title"
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
         onClick={(e) => e.stopPropagation()}
         className={cn(
           "relative w-full max-w-md rounded-3xl p-6 border shadow-2xl transition-all max-h-[calc(100dvh-11rem)] sm:max-h-[90dvh] overflow-y-auto",
           isDark
-            ? "bg-[#03071B]/88 backdrop-blur-2xl border-white/[0.10] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_14px_40px_rgba(3,7,27,0.55)]"
-            : "bg-white border-slate-200 text-slate-900 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
+            ? "bg-[color-mix(in_srgb,var(--arv-canvas)_88%,transparent)] backdrop-blur border-white/[0.10] text-onmedia shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_14px_40px_rgba(3,7,27,0.55)]"
+            : "bg-white border-arv-line text-arv-ink shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
         )}
       >
         {/* Close Button */}
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors text-arv-ink-muted hover:text-arv-ink-secondary dark:hover:text-onmedia cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
@@ -320,13 +305,13 @@ const ProfileLocationModal = memo(({
         <div className="flex items-center gap-3 mb-5 pr-8">
           <div
             style={{ background: BRAND_GRADIENT }}
-            className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-arvdoul-purple/25 shrink-0"
+            className="w-12 h-12 rounded-2xl flex items-center justify-center text-onmedia shadow-lg shadow-arvdoul-purple/25 shrink-0"
           >
             <MapPin className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-lg font-bold">Profile Location</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h3 id="profile-location-title" className="text-lg font-bold">Profile Location</h3>
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
               Share where you are creating from with the Arvdoul community
             </p>
           </div>
@@ -340,12 +325,12 @@ const ProfileLocationModal = memo(({
           className={cn(
             "w-full min-h-[44px] flex items-center justify-between p-3.5 rounded-2xl border transition-all mb-4 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isDark
-              ? "bg-arvdoul-purple/10 border-arvdoul-purple/30 hover:bg-arvdoul-purple/20 text-purple-300"
-              : "bg-purple-50 border-purple-200 hover:bg-purple-100 text-purple-700"
+              ? "bg-arvdoul-purple/10 border-arvdoul-purple/30 hover:bg-arvdoul-purple/20 text-[var(--arv-brand-violet)]"
+              : "bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]"
           )}
         >
           <div className="flex items-center gap-3">
-            <div style={{ background: BRAND_GRADIENT }} className="w-9 h-9 rounded-xl text-white flex items-center justify-center shadow-md shrink-0">
+            <div style={{ background: BRAND_GRADIENT }} className="w-9 h-9 rounded-xl text-onmedia flex items-center justify-center shadow-md shrink-0">
               {isDetecting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
@@ -367,11 +352,11 @@ const ProfileLocationModal = memo(({
 
         {/* 2. Manual Custom Input */}
         <div className="space-y-1.5 mb-4">
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+          <label className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary">
             Location Name
           </label>
           <div className="relative">
-            <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-arv-ink-muted" />
             <input
               aria-label="Location Name"
               type="text"
@@ -384,9 +369,9 @@ const ProfileLocationModal = memo(({
               placeholder="e.g., Tokyo, Japan or London, UK"
               className={cn(
                 "w-full pl-10 pr-12 py-2.5 min-h-[44px] rounded-2xl text-xs sm:text-sm font-medium border outline-none transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                isDark 
-                  ? "bg-white/5 border-white/10 focus:border-arvdoul-purple text-white placeholder-slate-500" 
-                  : "bg-slate-50 border-slate-200 focus:border-arvdoul-purple text-slate-900 placeholder-slate-400"
+                isDark
+                  ? "bg-white/5 border-white/10 focus:border-arvdoul-purple text-onmedia placeholder:text-arv-ink-muted"
+                  : "bg-arv-canvas-elevated border-arv-line focus:border-arvdoul-purple text-arv-ink placeholder:text-arv-ink-muted"
               )}
             />
             {selectedLocation && (
@@ -394,7 +379,7 @@ const ProfileLocationModal = memo(({
                 type="button"
                 onClick={handleClearLocation}
                 aria-label="Clear location"
-                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-arv-ink-muted hover:text-arv-ink-secondary dark:hover:text-onmedia rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 title="Clear"
               >
                 <X className="w-3.5 h-3.5" />
@@ -406,14 +391,14 @@ const ProfileLocationModal = memo(({
         {/* 3. Popular Global Cities Quick Picker */}
         <div className="space-y-2 mb-4">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+            <label className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary">
               Popular Global Cities
             </label>
-            <span className="text-[10px] text-slate-400">Tap to select</span>
+            <span className="text-[10px] text-arv-ink-muted">Tap to select</span>
           </div>
 
           <div className="relative mb-2">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-arv-ink-muted" />
             <input
               aria-label="Search cities"
               type="text"
@@ -422,9 +407,10 @@ const ProfileLocationModal = memo(({
               placeholder="Search cities..."
               className={cn(
                 "w-full pl-8 pr-3 py-2 min-h-[40px] rounded-xl text-xs border outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                isDark ? "bg-white/5 border-white/10 text-white" : "bg-slate-100 border-slate-200 text-slate-900"
+                isDark ? "bg-white/5 border-white/10 text-onmedia" : "bg-arv-surface-inset border-arv-line text-arv-ink"
               )}
             />
+            <LocationProviderNotice />
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1">
@@ -448,15 +434,15 @@ const ProfileLocationModal = memo(({
                   className={cn(
                     "flex items-center gap-2 p-2 min-h-[44px] rounded-xl text-xs font-medium border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isSelected
-                      ? "text-white border-transparent shadow-sm"
+                      ? "text-onmedia border-transparent shadow-sm"
                       : isDark
-                        ? "bg-white/5 border-white/5 hover:bg-white/10 text-slate-300"
-                        : "bg-slate-50 border-slate-200/80 hover:bg-slate-100 text-slate-700"
+                        ? "bg-white/5 border-white/5 hover:bg-white/10 text-arv-ink-muted"
+                        : "bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] hover:bg-[var(--arv-surface-hover)] text-arv-ink"
                   )}
                 >
                   <span className={cn(
                     "text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md shrink-0",
-                    isSelected ? "bg-white/20 text-white" : isDark ? "bg-white/10 text-slate-300" : "bg-slate-200/80 text-slate-600"
+                    isSelected ? "bg-white/20 text-onmedia" : isDark ? "bg-white/10 text-arv-ink-muted" : "bg-[color-mix(in_srgb,var(--arv-surface-secondary)_80%,transparent)] text-arv-ink-secondary"
                   )}>
                     {item.code}
                   </span>
@@ -469,7 +455,7 @@ const ProfileLocationModal = memo(({
               );
             })}
             {remoteLoading && filteredLocations.length === 0 && (
-              <div className="col-span-2 py-2 text-center text-xs text-slate-400">
+              <div className="col-span-2 py-2 text-center text-xs text-arv-ink-muted">
                 Searching global places...
               </div>
             )}
@@ -503,10 +489,10 @@ const ProfileLocationModal = memo(({
                   className={cn(
                     "col-span-2 flex items-center justify-between gap-2 p-2 min-h-[40px] rounded-xl text-xs font-medium border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isSelected
-                      ? "text-white border-transparent shadow-sm"
+                      ? "text-onmedia border-transparent shadow-sm"
                       : isDark
-                        ? "bg-white/5 border-white/5 hover:bg-white/10 text-slate-300"
-                        : "bg-slate-50 border-slate-200/80 hover:bg-slate-100 text-slate-700"
+                        ? "bg-white/5 border-white/5 hover:bg-white/10 text-arv-ink-muted"
+                        : "bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] hover:bg-[var(--arv-surface-hover)] text-arv-ink"
                   )}
                 >
                   <span className="truncate flex-1">{item.displayName}</span>
@@ -518,8 +504,8 @@ const ProfileLocationModal = memo(({
         </div>
 
         {/* 4. Privacy Scope Selector */}
-        <div className="space-y-1.5 mb-5 pt-1 border-t border-slate-200 dark:border-white/10">
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5 pt-2">
+        <div className="space-y-1.5 mb-5 pt-1 border-t border-arv-line dark:border-white/10">
+          <label className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary flex items-center gap-1.5 pt-2">
             <Shield className="w-3.5 h-3.5 text-arvdoul-purple" />
             <span>Privacy Setting</span>
           </label>
@@ -539,10 +525,10 @@ const ProfileLocationModal = memo(({
                   className={cn(
                     "p-2 min-h-[44px] rounded-xl text-left border transition-all flex flex-col justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     active
-                      ? "bg-arvdoul-purple/10 border-arvdoul-purple text-arvdoul-purple dark:text-[#C896FF] font-bold"
+                      ? "bg-arvdoul-purple/10 border-arvdoul-purple text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] font-bold"
                       : isDark
-                        ? "bg-white/5 border-white/5 text-slate-400 hover:text-white"
-                        : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                        ? "bg-white/5 border-white/5 text-arv-ink-muted hover:text-onmedia"
+                        : "bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary hover:text-arv-ink"
                   )}
                 >
                   <span className="text-xs leading-tight">{p.label}</span>
@@ -560,7 +546,7 @@ const ProfileLocationModal = memo(({
             onClick={onClose}
             className={cn(
               "flex-1 py-2.5 min-h-[44px] rounded-2xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-white" : "bg-slate-100 border-slate-200 hover:bg-slate-200 text-slate-700"
+              isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-onmedia" : "bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-pressed)] text-arv-ink"
             )}
           >
             Cancel
@@ -570,7 +556,7 @@ const ProfileLocationModal = memo(({
             onClick={handleSave}
             disabled={isSaving}
             style={{ background: BRAND_GRADIENT }}
-            className="flex-1 py-2.5 min-h-[44px] rounded-2xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="flex-1 py-2.5 min-h-[44px] rounded-2xl text-xs font-bold text-onmedia shadow-md hover:opacity-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {isSaving ? (
               <>

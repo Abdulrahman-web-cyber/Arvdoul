@@ -37,9 +37,7 @@ service cloud.firestore {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(uid()));
     }
-    function isMember(userId, participantIds) {
-      return isSignedIn() && userId in (participantIds || []);
-    }
+
     // Supergroups rotate messages into monthly collections
     // (`conversations/{id}/messages_YYYY_MM`) once they pass the participant
     // threshold (MESSAGING_CONFIG.SUPERGROUP in src/services/messagesService.js).
@@ -1203,16 +1201,18 @@ service cloud.firestore {
     function videoCommentParentReadable(videoId) {
       let videoPath = /databases/$(database)/documents/videos/$(videoId);
       let v = exists(videoPath) ? get(videoPath).data : null;
+      // `.get()` keeps a legacy video without one of these fields from throwing
+      // an evaluation error (which denied the whole comment read/write).
+      let ownerId = v != null ? v.get('userId', v.get('authorId', '')) : '';
       return v != null && (
-        v.userId == uid() ||
-        v.authorId == uid() ||
+        ownerId == uid() ||
+        v.get('authorId', '') == uid() ||
         isAdmin() ||
-        (v.isDeleted == false &&
-          (v.status == 'ready' || v.status == 'live') &&
-          (v.visibility == 'public' ||
-            v.visibility == 'unlisted' ||
-            (v.visibility == 'followers' &&
-              exists(/databases/$(database)/documents/follows/$(uid() + '_' + v.userId))))));
+        (v.get('isDeleted', false) == false &&
+          v.get('status', '') in ['ready', 'live', 'published'] &&
+          (v.get('visibility', '') in ['public', 'unlisted'] ||
+            (v.get('visibility', '') == 'followers' &&
+              exists(/databases/$(database)/documents/follows/$(uid() + '_' + ownerId))))));
     }
     function commentParentReadable() {
       let d = resource.data;
@@ -1529,8 +1529,12 @@ service cloud.firestore {
               : {'userId': '', 'allowReactions': false, 'allowComments': false, 'isDeleted': true});
       }
       function vibeIsActive(s) {
+        // Fail closed on the privacy-relevant fields a list query must
+        // constrain. `status`/`moderationStatus` may be absent from a public
+        // discovery query, so they keep their historical defaults; the
+        // visibility check itself is strict (below).
         return s != null &&
-          s.get('isDeleted', false) == false &&
+          s.get('isDeleted', null) == false &&
           s.get('status', 'published') != 'expired' &&
           s.get('status', 'published') != 'removed' &&
           s.get('moderationStatus', 'approved') != 'rejected' &&
@@ -1541,7 +1545,7 @@ service cloud.firestore {
         return !targetIsPrivate(ownerId) || followEdgeExists(viewerId, ownerId);
       }
       function vibeVisibleToViewer(s, viewerId) {
-        let vis = s.get('visibility', 'public');
+        let vis = s.get('visibility', null);
         let ownerId = s.get('userId', '');
         return s != null && (
           ownerId == viewerId ||
@@ -1650,11 +1654,11 @@ service cloud.firestore {
       // discovery query keeps its public/isDeleted constraints so no private
       // scope is ever returned by a broad scan.
       allow list: if isSignedIn() && (
-        resource.data.userId == uid() ||
-        isAdmin() ||
         (vibeIsActive(resource.data) &&
           vibeVisibleToViewer(resource.data, uid()) &&
-          vibeNotBlocked(resource.data, uid()))
+          vibeNotBlocked(resource.data, uid())) ||
+        resource.data.userId == uid() ||
+        isAdmin()
       );
       allow create: if isSignedIn() && authoredBy('userId') &&
         request.resource.data.status == 'published' &&
@@ -3307,8 +3311,8 @@ service cloud.firestore {
       // client-controlled number. Options stay editable only while no vote has
       // been cast (totalVotes == 0 on both sides).
       allow update: if isSignedIn() && (resource.data.creatorId == uid() || resource.data.authorId == uid() || isAdmin()) &&
-        request.resource.data.get('creatorId', resource.data.get('creatorId')) == resource.data.get('creatorId') &&
-        request.resource.data.get('authorId', resource.data.get('authorId')) == resource.data.get('authorId') &&
+        request.resource.data.get('creatorId', resource.data.get('creatorId', null)) == resource.data.get('creatorId', null) &&
+        request.resource.data.get('authorId', resource.data.get('authorId', null)) == resource.data.get('authorId', null) &&
         (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'question', 'category', 'endsAt', 'status', 'updatedAt'
@@ -3670,7 +3674,24 @@ service cloud.firestore {
     // ==================== SUPPORT TICKETS ====================
     match /support_tickets/{ticketId} {
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
+      // A ticket starts with exactly one message authored by the requester. The
+      // rule pins that shape because an unconstrained create let a member inject
+      // a forged `sender: 'agent'` reply into their own thread, which an admin
+      // would read as a real support answer. `autoResolved` is the only client
+      // claim allowed to close a ticket; replies/status changes remain server-only.
+      allow create: if isSignedIn()
+        && request.resource.data.userId == uid()
+        && request.resource.data.status in ['open', 'resolved']
+        && (request.resource.data.status != 'resolved' || request.resource.data.autoResolved == true)
+        && request.resource.data.subject is string
+        && request.resource.data.subject.size() >= 3
+        && request.resource.data.subject.size() <= 200
+        && request.resource.data.messages is list
+        && request.resource.data.messages.size() == 1
+        && request.resource.data.messages[0].sender == 'user'
+        && request.resource.data.messages[0].text is string
+        && request.resource.data.messages[0].text.size() >= 10
+        && request.resource.data.messages[0].text.size() <= 4000;
       // Owner-update carve-out removed (N203). No client path updates a ticket:
       // `supportTicketService` only files them and the Help screen only reads
       // them (a `noFabricatedData` guard already asserts there is no client

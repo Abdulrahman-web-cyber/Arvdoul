@@ -57,7 +57,7 @@ const STYLES = `
 .pmg-root *,.pmg-root *::before,.pmg-root *::after{box-sizing:border-box}
 .pmg-root.pmg-has-trend{padding-top:6px}
 
-/* ---------- Dark: zero-contrast transparent liquid glass over #03071B ---------- */
+/* ---------- Dark: zero-contrast transparent liquid glass over var(--arv-canvas) ---------- */
 .pmg-root[data-theme="dark"]{
   --pmg-base:rgba(255,255,255,0.025);
   --pmg-layers:
@@ -89,7 +89,7 @@ const STYLES = `
   --pmg-badge-bg:rgba(3,7,27,0.88);
   --pmg-badge-border:rgba(255,255,255,0.18);
   --pmg-up:#6EE7B7;--pmg-down:#FDA4AF;--pmg-zero:#A8B3CC;
-  --pmg-a-posts:#C4B5FD;--pmg-a-followers:#D8B4FE;--pmg-a-following:#67E8F9;
+  --pmg-a-posts:var(--arv-brand-soft-violet);--pmg-a-followers:#D8B4FE;--pmg-a-following:#67E8F9;
   --pmg-a-friends:#7DD3FC;--pmg-a-likes:#FDA4AF;--pmg-a-coins:#FCD34D;
 }
 
@@ -126,9 +126,9 @@ const STYLES = `
   --pmg-focus:var(--arv-brand-indigo);
   --pmg-badge-bg:rgba(255,255,255,0.94);
   --pmg-badge-border:rgba(110,130,220,0.30);
-  --pmg-up:#047857;--pmg-down:#E11D48;--pmg-zero:#64748B;
+  --pmg-up:#047857;--pmg-down:var(--arv-error);--pmg-zero:#64748B;
   --pmg-a-posts:#7C1FE0;--pmg-a-followers:var(--arv-brand-violet);--pmg-a-following:#0891B2;
-  --pmg-a-friends:var(--arv-brand-blue);--pmg-a-likes:#E11D48;--pmg-a-coins:#B45309;
+  --pmg-a-friends:var(--arv-brand-blue);--pmg-a-likes:var(--arv-error);--pmg-a-coins:var(--arv-warning-light);
 }
 
 /* ---------- Grid: single horizontal row across Android & Desktop ---------- */
@@ -297,13 +297,18 @@ button.pmg-tile{cursor:pointer;touch-action:manipulation;user-select:none;-webki
 
 /** Metric definitions: key, label, icon. Order is the display order. */
 const METRIC_DEFS = {
-  posts: { label: 'Posts', icon: FileText },
-  followers: { label: 'Followers', icon: Users },
-  following: { label: 'Following', icon: UserCheck },
-  friends: { label: 'Friends', icon: UserPlus },
-  likes: { label: 'Likes', icon: Heart },
-  coins: { label: 'Coins', icon: Coins },
+  posts: { label: 'Posts', singular: 'Post', icon: FileText },
+  followers: { label: 'Followers', singular: 'Follower', icon: Users },
+  following: { label: 'Following', singular: 'Following', icon: UserCheck },
+  friends: { label: 'Friends', singular: 'Friend', icon: UserPlus },
+  likes: { label: 'Likes', singular: 'Like', icon: Heart },
+  coins: { label: 'Coins', singular: 'Coin', icon: Coins },
 };
+
+function metricLabel(key, count, known) {
+  const def = METRIC_DEFS[key];
+  return known && count === 1 && def?.singular ? def.singular : def?.label;
+}
 
 // Native compact formatting with a safe manual fallback.
 let compactFormatter = null;
@@ -476,8 +481,9 @@ const ProfileMetricsGrid = memo(({
     >
       <div className="pmg-grid" style={{ '--pmg-cols': Math.max(metrics.length, 1) }}>
         {metrics.map((item) => {
-          const { label, icon: Icon } = METRIC_DEFS[item.key];
+          const { icon: Icon } = METRIC_DEFS[item.key];
           const known = item.count !== null;
+          const label = metricLabel(item.key, item.count, known);
           const display = formatNumber(item.count);
           const full = known ? formatFull(item.count) : 'unavailable';
           const trend = item.trend || null;

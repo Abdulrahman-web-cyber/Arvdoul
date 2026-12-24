@@ -20,6 +20,7 @@
 
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
 const { writeAudit } = require('./admin');
@@ -83,7 +84,7 @@ function assertRole(community, uid, allowed) {
 // ----------------------------------------------------------------------
 //  createCommunity
 // ----------------------------------------------------------------------
-exports.createCommunity = functions.https.onCall(async (data, context) => {
+exports.createCommunity = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createCommunity', 5, 60000);
 
@@ -178,7 +179,7 @@ function cleanCommunityMediaUrl(val) {
   return null;
 }
 
-exports.updateCommunitySettings = functions.https.onCall(async (data, context) => {
+exports.updateCommunitySettings = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateCommunitySettings', 30, 60000);
 
@@ -227,7 +228,7 @@ exports.updateCommunitySettings = functions.https.onCall(async (data, context) =
 // ----------------------------------------------------------------------
 //  deleteCommunity — soft delete, owner only
 // ----------------------------------------------------------------------
-exports.deleteCommunity = functions.https.onCall(async (data, context) => {
+exports.deleteCommunity = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'deleteCommunity', 10, 60000);
 
@@ -278,7 +279,7 @@ async function notifyCommunityJoinRequest(community, communityId, requesterUid) 
   }))));
 }
 
-exports.joinCommunity = functions.https.onCall(async (data, context) => {
+exports.joinCommunity = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'joinCommunity', 30, 60000);
 
@@ -336,7 +337,7 @@ exports.joinCommunity = functions.https.onCall(async (data, context) => {
   return { success: true, requiresApproval: false };
 });
 
-exports.requestToJoin = functions.https.onCall(async (data, context) => {
+exports.requestToJoin = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'requestToJoin', 30, 60000);
 
@@ -360,7 +361,7 @@ exports.requestToJoin = functions.https.onCall(async (data, context) => {
   return { success: true };
 });
 
-exports.leaveCommunity = functions.https.onCall(async (data, context) => {
+exports.leaveCommunity = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'leaveCommunity', 30, 60000);
 
@@ -392,7 +393,7 @@ exports.leaveCommunity = functions.https.onCall(async (data, context) => {
   return { success: true };
 });
 
-exports.approveJoinRequest = functions.https.onCall(async (data, context) => {
+exports.approveJoinRequest = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'approveJoinRequest', 60, 60000);
 
@@ -432,7 +433,7 @@ exports.approveJoinRequest = functions.https.onCall(async (data, context) => {
   return { success: true };
 });
 
-exports.rejectJoinRequest = functions.https.onCall(async (data, context) => {
+exports.rejectJoinRequest = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'rejectJoinRequest', 60, 60000);
 
@@ -454,7 +455,7 @@ exports.rejectJoinRequest = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  roles & permissions
 // ----------------------------------------------------------------------
-exports.assignCommunityRole = functions.https.onCall(async (data, context) => {
+exports.assignCommunityRole = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'assignCommunityRole', 60, 60000);
 
@@ -476,7 +477,7 @@ exports.assignCommunityRole = functions.https.onCall(async (data, context) => {
   return { success: true };
 });
 
-exports.updateMemberPermissions = functions.https.onCall(async (data, context) => {
+exports.updateMemberPermissions = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateMemberPermissions', 60, 60000);
 
@@ -496,7 +497,7 @@ exports.updateMemberPermissions = functions.https.onCall(async (data, context) =
 // ----------------------------------------------------------------------
 //  spaces
 // ----------------------------------------------------------------------
-exports.addCommunitySpace = functions.https.onCall(async (data, context) => {
+exports.addCommunitySpace = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'addCommunitySpace', 30, 60000);
 
@@ -518,7 +519,7 @@ exports.addCommunitySpace = functions.https.onCall(async (data, context) => {
   return { success: true, space: newSpace };
 });
 
-exports.removeCommunitySpace = functions.https.onCall(async (data, context) => {
+exports.removeCommunitySpace = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'removeCommunitySpace', 30, 60000);
 
@@ -539,7 +540,7 @@ exports.removeCommunitySpace = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  moderation (community moderators, NOT platform admins)
 // ----------------------------------------------------------------------
-exports.communityModerate = functions.https.onCall(async (data, context) => {
+exports.communityModerate = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'communityModerate', 60, 60000);
 
@@ -611,7 +612,7 @@ exports.communityModerate = functions.https.onCall(async (data, context) => {
 //  is their single writer (a net-delta trigger), so a delete/unpublish also
 //  decrements them (N451).
 // ----------------------------------------------------------------------
-exports.createCommunityPost = functions.https.onCall(async (data, context) => {
+exports.createCommunityPost = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createCommunityPost', 60, 60000);
 
@@ -863,7 +864,7 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
 //  the feed, never counted, and the setting was a dead control. These callables
 //  are the reviewer surface.
 // ----------------------------------------------------------------------
-exports.getPendingCommunityPosts = functions.https.onCall(async (data, context) => {
+exports.getPendingCommunityPosts = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getPendingCommunityPosts', 60, 60000);
 
@@ -893,7 +894,7 @@ exports.getPendingCommunityPosts = functions.https.onCall(async (data, context) 
   };
 });
 
-exports.moderateCommunityPost = functions.https.onCall(async (data, context) => {
+exports.moderateCommunityPost = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'moderateCommunityPost', 60, 60000);
 
@@ -980,7 +981,7 @@ exports.moderateCommunityPost = functions.https.onCall(async (data, context) => 
 //  getMyCommunities — server-side read so a user's membership list does not
 //  depend on a dynamic field-path query that Firestore rules cannot express.
 // ----------------------------------------------------------------------
-exports.getMyCommunities = functions.https.onCall(async (data, context) => {
+exports.getMyCommunities = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getMyCommunities', 60, 60000);
 
@@ -1026,7 +1027,7 @@ async function seedDefaultCommunityChannels(communityRef, creatorUid) {
   await batch.commit();
 }
 
-exports.getCommunityChannels = functions.https.onCall(async (data, context) => {
+exports.getCommunityChannels = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getCommunityChannels', 60, 60000);
 
@@ -1056,7 +1057,7 @@ exports.getCommunityChannels = functions.https.onCall(async (data, context) => {
   return { success: true, channels };
 });
 
-exports.createCommunityChannel = functions.https.onCall(async (data, context) => {
+exports.createCommunityChannel = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createCommunityChannel', 15, 60000);
 
@@ -1099,7 +1100,7 @@ exports.createCommunityChannel = functions.https.onCall(async (data, context) =>
   return { success: true, channel: { ...channelDoc, createdAt: new Date().toISOString() } };
 });
 
-exports.updateCommunityChannel = functions.https.onCall(async (data, context) => {
+exports.updateCommunityChannel = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateCommunityChannel', 25, 60000);
 
@@ -1123,7 +1124,7 @@ exports.updateCommunityChannel = functions.https.onCall(async (data, context) =>
   return { success: true, channelId };
 });
 
-exports.deleteCommunityChannel = functions.https.onCall(async (data, context) => {
+exports.deleteCommunityChannel = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'deleteCommunityChannel', 10, 60000);
 
@@ -1143,7 +1144,7 @@ exports.deleteCommunityChannel = functions.https.onCall(async (data, context) =>
   return { success: true, channelId };
 });
 
-exports.getChannelMessages = functions.https.onCall(async (data, context) => {
+exports.getChannelMessages = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getChannelMessages', 90, 60000);
 
@@ -1184,7 +1185,7 @@ exports.getChannelMessages = functions.https.onCall(async (data, context) => {
   return { success: true, messages, hasMore: snap.size === pageLimit };
 });
 
-exports.sendChannelMessage = functions.https.onCall(async (data, context) => {
+exports.sendChannelMessage = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'sendChannelMessage', 40, 60000);
 
@@ -1298,7 +1299,7 @@ exports.sendChannelMessage = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.moderateChannelMessage = functions.https.onCall(async (data, context) => {
+exports.moderateChannelMessage = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'moderateChannelMessage', 40, 60000);
 

@@ -210,7 +210,7 @@ Private posts/videos are routed to `post-images`/`post-videos`, but `avatars`, `
 ## 6. P2 findings and hygiene
 
 - **N921 — Build emits four `INEFFECTIVE_DYNAMIC_IMPORT` warnings.** `CountersManager`, `settingsService`, `messagingContracts` and `BackgroundSyncService` are both dynamically and statically imported, so the dynamic import does not split a chunk. Pick one import shape per module.
-- **N922 — `modulePreload: false`.** Route chunks are fetched only after the route module executes, creating a request waterfall. Enable module preload for the shell’s likely next routes and measure.
+- **N922 — `modulePreload: false`.** Fixed: module preload now emits the shell dependency graph (34 chunks in the measured build) while a `resolveDependencies` filter keeps Konva/tiptap/HLS/Stripe/ImageEditor out of the first paint.
 - **N923 — `chunkSizeWarningLimit: 1000` hides a 731 KB chunk.** `ImageEditor` and `hls-vendor` are large. Keep them lazy, but add a budget check (e.g. 350 KB gzip per route chunk) and a visual-regression smoke test for the editor.
 - **N924 — `useAuthorStanding` is a 219 KB chunk.** A hook should not pull a chunk that large. Inspect its transitive imports; likely a barrel file or an icon set.
 - **N925 — Cost governance is a comment, not a model.** `docs/COST_BUDGET.md` states per-user budgets but nothing computes or enforces them. This pass adds `scripts/costModel.cjs` and `docs/COST_MODEL.md`; wire the model to real billing exports and alert on variance.

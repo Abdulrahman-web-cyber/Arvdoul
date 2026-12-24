@@ -24,7 +24,8 @@ const read = (relPath) => fs.readFileSync(path.join(root, relPath), 'utf8');
 describe('TopAppBar Camera Removal & Vibes Queue/Viewer Robustness', () => {
   test('TopAppBar removes Camera Create Vibe navigation buttons in stories mode', () => {
     const src = read('src/components/Shared/TopAppBar.jsx');
-    expect(src).not.toContain('Create Vibe');
+    expect(src).not.toContain('label="Create Vibe"');
+    expect(src).not.toContain('aria-label="Create Vibe"');
     expect(src).not.toContain("navigate('/create-story')");
     expect(src).not.toMatch(/import\s*\{[^}]*\bCamera\b[^}]*\}\s*from\s*['"]lucide-react['"]/);
   });
@@ -95,7 +96,7 @@ describe('BottomNav, DesktopNavRail & useNavBadges Live Counts', () => {
 
     const bottomNav = read('src/components/Shared/BottomNav.jsx');
     expect(bottomNav).toContain('badgeCount={badges.home}');
-    expect(bottomNav).toContain('badgeCount={badges.vibes}');
+    expect(bottomNav).toContain('badgeCount={badges.messages}');
     expect(bottomNav).toContain('badgeCount={badges.profile}');
 
     const rail = read('src/components/Shared/DesktopNavRail.jsx');

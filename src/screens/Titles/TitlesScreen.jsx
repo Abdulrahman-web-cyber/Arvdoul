@@ -16,6 +16,7 @@ import { TitleIcon } from '../../components/Shared/ProgressionIcons.jsx';
 import { cn } from '../../lib/utils';
 import { Check, Lock, Info, ShieldCheck, X, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 import { toast } from 'sonner';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 const DOMAINS = [
   { id: 'all', label: 'All Titles' },
@@ -38,6 +39,7 @@ export default function TitlesScreen() {
   const [earnedAchievementsCount, setEarnedAchievementsCount] = useState(0);
   const [selectedDomain, setSelectedDomain] = useState('all');
   const [inspectingTitle, setInspectingTitle] = useState(null);
+  const titleDialog = useDialogA11y({ open: Boolean(inspectingTitle), onClose: () => setInspectingTitle(null) });
 
   const isDark = theme === 'dark' || theme === 'midnight';
   const profile = userProfile || user;
@@ -183,31 +185,31 @@ export default function TitlesScreen() {
   if (loading) {
     return (
       <div className={cn(
-        'min-h-screen pb-24 flex items-center justify-center',
-        isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900'
+        'min-h-[100dvh] pb-24 flex items-center justify-center',
+        isDark ? 'bg-arv-canvas text-arv-ink-muted' : 'bg-arv-canvas text-arv-ink'
       )}>
-        <Loader2 className="w-8 h-8 animate-spin text-purple-500" aria-label="Loading titles" />
+        <Loader2 className="w-8 h-8 animate-spin text-[var(--arv-brand-violet)]" aria-label="Loading titles" />
       </div>
     );
   }
 
   return (
     <div className={cn(
-      'min-h-screen pb-24 transition-colors',
-      isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900'
+      'min-h-[100dvh] pb-24 transition-colors',
+      isDark ? 'bg-arv-canvas text-arv-ink-muted' : 'bg-arv-canvas text-arv-ink'
     )}>
       <main className="max-w-4xl mx-auto px-4 py-4 sm:py-6 space-y-6">
         {/* Top Summary Strip */}
         <div className="flex items-center justify-between pb-1 flex-wrap gap-3">
           <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+            <h2 className="text-lg font-extrabold tracking-tight text-arv-ink dark:text-onmedia flex items-center gap-2">
               <span>Titles &amp; Provenance</span>
               {profile?.isVerified && (
-                <CheckCircle2 className="w-4 h-4 text-sky-500 shrink-0" aria-label="Verified" />
+                <CheckCircle2 className="w-4 h-4 text-[var(--arv-info)] shrink-0" aria-label="Verified" />
               )}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-              Active: {profile?.primaryTitle || activeTitleObj?.name || '—'} · {earnedTitles.length} Earned Titles
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums mt-0.5">
+              Active: {profile?.primaryTitle || activeTitleObj?.name || 'None'} · {earnedTitles.length} Earned {earnedTitles.length === 1 ? 'Title' : 'Titles'}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -217,8 +219,8 @@ export default function TitlesScreen() {
               className={cn(
                 'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0',
                 isDark
-                  ? 'bg-[#080F2E] border-white/[0.1] text-slate-200 hover:bg-white/[0.06]'
-                  : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                  ? 'bg-arv-surface-raised border-white/[0.1] text-arv-ink-muted hover:bg-white/[0.06]'
+                  : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
               )}
             >
               Perks &amp; Rewards
@@ -226,7 +228,7 @@ export default function TitlesScreen() {
             <button
               type="button"
               onClick={() => navigate('/passport')}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-onmedia shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
               style={{ background: BRAND_GRADIENT }}
             >
               Digital Passport
@@ -235,12 +237,12 @@ export default function TitlesScreen() {
         </div>
 
         {loadError && (
-          <div className={cn('p-4 rounded-2xl border flex items-center justify-between gap-3', isDark ? 'bg-rose-500/10 border-rose-400/25 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-700')}>
+          <div className={cn('p-4 rounded-2xl border flex items-center justify-between gap-3', isDark ? 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)]' : 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[var(--arv-error)] text-[var(--arv-error)]')}>
             <span className="text-xs font-semibold">{loadError}</span>
             <button
               type="button"
               onClick={() => loadTitles({ force: true })}
-              className={cn('min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer', isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700')}
+              className={cn('min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer', isDark ? 'border-white/15 bg-white/10 text-onmedia' : 'border-[var(--arv-error)] bg-white text-[var(--arv-error)]')}
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Retry</span>
@@ -252,34 +254,38 @@ export default function TitlesScreen() {
         <section
           aria-labelledby="active-title-heading"
           className={cn(
-            'p-6 rounded-2xl border transition-all backdrop-blur-xl',
+            'p-6 rounded-2xl border transition-all backdrop-blur',
             isDark
               ? 'bg-white/[0.03] border-white/[0.08] shadow-[0_12px_32px_rgba(2,4,16,0.45)]'
-              : 'bg-white/90 border-slate-200/90 shadow-sm'
+              : 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm'
           )}
         >
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-500 dark:text-purple-400">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">
                 Primary Identity Title
               </span>
-              <h2 id="active-title-heading" className="text-2xl font-black tracking-tight mt-1 flex items-center gap-2.5 text-slate-900 dark:text-white">
+              <h2 id="active-title-heading" className="text-2xl font-black tracking-tight mt-1 flex items-center gap-2.5 text-arv-ink dark:text-onmedia">
                 {activeTitleObj && (
-                  <span className={cn('w-9 h-9 rounded-xl border flex items-center justify-center shrink-0', isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700')}>
+                  <span className={cn('w-9 h-9 rounded-xl border flex items-center justify-center shrink-0', isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]')}>
                     <TitleIcon titleId={activeTitleId || activeTitleObj?.id} domain={activeTitleObj?.domain} className="w-5 h-5" />
                   </span>
                 )}
-                <span>{profile?.primaryTitle || activeTitleObj?.name || '—'}</span>
+                <span className={cn(
+                  !(profile?.primaryTitle || activeTitleObj?.name) && 'text-base font-semibold text-arv-ink-muted dark:text-arv-ink-secondary'
+                )}>
+                  {profile?.primaryTitle || activeTitleObj?.name || 'No title equipped'}
+                </span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-md leading-relaxed">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1.5 max-w-md leading-relaxed">
                 This title appears beside your handle across all feeds, spaces, digital passport credentials, and citizen registry artifacts.
               </p>
             </div>
             <div className="text-right">
-              <span className="text-xs text-slate-500 dark:text-slate-400 block">Civic Standing</span>
+              <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">Civic Standing</span>
               <span className={cn(
                 'text-sm font-semibold flex items-center justify-end gap-1.5 mt-0.5',
-                profile?.isVerified ? 'text-emerald-500 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300'
+                profile?.isVerified ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]' : 'text-arv-ink-secondary dark:text-arv-ink'
               )}>
                 <ShieldCheck className="w-4 h-4" />
                 <span>{profile?.isVerified ? 'Verified' : 'Unverified'}</span>
@@ -294,7 +300,7 @@ export default function TitlesScreen() {
           aria-label="Title domains"
           className={cn(
             'flex items-center gap-1 overflow-x-auto no-scrollbar border-b',
-            isDark ? 'border-white/[0.08]' : 'border-slate-200'
+            isDark ? 'border-white/[0.08]' : 'border-arv-line'
           )}
         >
           {DOMAINS.map((dom) => {
@@ -309,8 +315,8 @@ export default function TitlesScreen() {
                 className={cn(
                   'relative min-h-[44px] px-3.5 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                   isSelected
-                    ? 'text-slate-900 dark:text-white font-bold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    ? 'text-arv-ink dark:text-onmedia font-bold'
+                    : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-arv-ink dark:hover:text-arv-ink-muted'
                 )}
               >
                 {dom.label}
@@ -355,15 +361,15 @@ export default function TitlesScreen() {
                   'p-5 rounded-2xl border flex flex-col justify-between transition-all',
                   isActive
                     ? isDark
-                      ? 'bg-[#0B143D] border-purple-500/60 shadow-md'
-                      : 'bg-purple-50/60 border-purple-300 shadow-sm'
+                      ? 'bg-[var(--arv-surface-selected)] border-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)] shadow-md'
+                      : 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_60%,transparent)] border-[var(--arv-brand-violet)] shadow-sm'
                     : isEarned
                     ? isDark
-                      ? 'bg-[#080F2E] border-white/[0.08]'
-                      : 'bg-white border-slate-200 shadow-sm'
+                      ? 'bg-arv-surface-raised border-white/[0.08]'
+                      : 'bg-white border-arv-line shadow-sm'
                     : isDark
-                    ? 'bg-[#080F2E]/50 border-white/[0.05] opacity-75'
-                    : 'bg-slate-100/70 border-slate-200/80 opacity-80'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_50%,transparent)] border-white/[0.05] opacity-75'
+                    : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_70%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] opacity-80'
                 )}
               >
                 <div>
@@ -372,21 +378,21 @@ export default function TitlesScreen() {
                       <div className={cn(
                         'w-10 h-10 rounded-xl border flex items-center justify-center shrink-0',
                         isActive || isEarned
-                          ? isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700'
-                          : isDark ? 'bg-white/[0.04] border-white/[0.08] text-slate-400' : 'bg-white border-slate-200 text-slate-500'
+                          ? isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]'
+                          : isDark ? 'bg-white/[0.04] border-white/[0.08] text-arv-ink-muted' : 'bg-white border-arv-line text-arv-ink-secondary'
                       )}>
                         <TitleIcon titleId={t.id} domain={t.domain} className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                        <h3 className="text-base font-bold text-arv-ink dark:text-onmedia flex items-center gap-1.5 flex-wrap">
                           <span className="truncate">{t.name}</span>
                           {isActive && (
-                            <span className="text-[11px] font-semibold text-purple-600 dark:text-purple-400">
+                            <span className="text-[11px] font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">
                               · Active
                             </span>
                           )}
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 capitalize">{t.domain} Domain</p>
+                        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary capitalize">{t.domain} Domain</p>
                       </div>
                     </div>
 
@@ -394,22 +400,22 @@ export default function TitlesScreen() {
                       type="button"
                       onClick={() => setInspectingTitle(t)}
                       aria-label="Inspect title details"
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-arv-ink-muted hover:text-arv-ink dark:hover:text-arv-ink-muted hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
                     >
                       <Info className="w-4 h-4" />
                     </button>
                   </div>
 
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-3 leading-relaxed">{t.description}</p>
+                  <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-3 leading-relaxed">{t.description}</p>
                 </div>
 
                 <div className={cn(
                   'mt-5 pt-3 border-t flex items-center justify-between gap-2',
-                  isDark ? 'border-white/[0.08]' : 'border-slate-200'
+                  isDark ? 'border-white/[0.08]' : 'border-arv-line'
                 )}>
                   {/* Status & Action */}
                   {isActive ? (
-                    <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 flex items-center gap-1.5 min-h-[44px]">
+                    <span className="text-xs font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] flex items-center gap-1.5 min-h-[44px]">
                       <Check className="w-3.5 h-3.5" />
                       <span>Primary Active Title</span>
                     </span>
@@ -418,7 +424,7 @@ export default function TitlesScreen() {
                       type="button"
                       onClick={() => handleSetActive(t.id)}
                       disabled={activating === t.id}
-                      className="min-h-[44px] text-xs font-semibold px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.18] text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                      className="min-h-[44px] text-xs font-semibold px-4 py-2 rounded-xl bg-[var(--arv-bg-dark)] hover:bg-[var(--arv-bg-dark-elevated)] dark:bg-white/[0.1] dark:hover:bg-white/[0.18] text-onmedia transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
                     >
                       {activating === t.id ? 'Setting...' : 'Set as Active'}
                     </button>
@@ -427,19 +433,19 @@ export default function TitlesScreen() {
                       type="button"
                       onClick={() => handleClaim(t.id)}
                       disabled={claiming === t.id}
-                      className="min-h-[44px] text-xs font-semibold px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer shadow-sm whitespace-nowrap shrink-0 disabled:opacity-60"
+                      className="min-h-[44px] text-xs font-semibold px-4 py-2 rounded-xl bg-arvdoul-gradient hover:opacity-95 text-onmedia transition-opacity cursor-pointer shadow-sm whitespace-nowrap shrink-0 disabled:opacity-60"
                     >
                       {claiming === t.id ? 'Claiming...' : 'Claim Title'}
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0 min-h-[44px]">
+                    <div className="flex items-center gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary min-w-0 min-h-[44px]">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{evalResult.reasons[0] || 'Criteria Locked'}</span>
                     </div>
                   )}
 
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono shrink-0">
-                    {isEarned ? 'Granted' : 'Locked'}
+                  <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary font-mono shrink-0">
+                    {isEarned ? 'Granted' : evalResult.eligible ? 'Available' : 'Locked'}
                   </span>
                 </div>
               </div>
@@ -451,57 +457,61 @@ export default function TitlesScreen() {
       {/* Title Details & Provenance Modal */}
       {inspectingTitle && (
         <div
+          ref={titleDialog.dialogRef}
+          onKeyDown={titleDialog.handleKeyDown}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
+          aria-label="Title details"
           onClick={() => setInspectingTitle(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              'max-w-md w-full p-6 rounded-3xl border shadow-2xl',
-              isDark ? 'bg-[#080F2E] border-white/[0.1] text-slate-100' : 'bg-white border-slate-200 text-slate-900'
+              'arv-glass-f max-w-md w-full p-6 rounded-3xl',
+              isDark ? 'text-arv-ink-muted' : 'text-arv-ink'
             )}
           >
             <div className="flex items-start justify-between">
-              <div className={cn('w-12 h-12 rounded-2xl border flex items-center justify-center', isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700')}>
+              <div className={cn('w-12 h-12 rounded-2xl border flex items-center justify-center', isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]')}>
                 <TitleIcon titleId={inspectingTitle.id} domain={inspectingTitle.domain} className="w-6 h-6" />
               </div>
               <button
                 type="button"
                 onClick={() => setInspectingTitle(null)}
                 aria-label="Close dialog"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-arv-ink-muted hover:text-arv-ink dark:hover:text-onmedia cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="mt-4">
-              <span className="text-xs font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400 capitalize">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] capitalize">
                 {inspectingTitle.domain} Domain
               </span>
               <h3 className="text-xl font-bold mt-1">{inspectingTitle.name}</h3>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed">{inspectingTitle.description}</p>
+              <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary mt-2 leading-relaxed">{inspectingTitle.description}</p>
             </div>
 
             <div className={cn(
               'mt-5 p-4 rounded-2xl border space-y-2.5 text-xs',
-              isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-slate-50 border-slate-200'
+              isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-arv-canvas-elevated border-arv-line'
             )}>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Multidimensional Rules</span>
-                <span className="font-semibold text-purple-600 dark:text-purple-400">Zero Pay-to-Legitimacy</span>
+                <span className="text-arv-ink-secondary dark:text-arv-ink-secondary">Multidimensional Rules</span>
+                <span className="font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">Zero Pay-to-Legitimacy</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Minimum Level</span>
+                <span className="text-arv-ink-secondary dark:text-arv-ink-secondary">Minimum Level</span>
                 <span className="font-medium tabular-nums">
                   {inspectingTitle.minLevel != null ? `Level ${inspectingTitle.minLevel}` : 'No level gate'}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Provenance Status</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-mono">Granted from verified milestones</span>
+                <span className="text-arv-ink-secondary dark:text-arv-ink-secondary">Provenance Status</span>
+                <span className="text-[var(--arv-success)] dark:text-[var(--arv-success)] font-mono">Granted from verified milestones</span>
               </div>
             </div>
 
@@ -509,7 +519,7 @@ export default function TitlesScreen() {
               <button
                 type="button"
                 onClick={() => setInspectingTitle(null)}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl text-white text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl text-onmedia text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Done

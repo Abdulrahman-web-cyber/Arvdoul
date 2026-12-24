@@ -20,6 +20,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 const GOAL_PRESETS = [0, 100, 500, 1000, 5000];
 
@@ -53,6 +54,7 @@ export default function LiveStudioControlsModal({
   const [coinGoal, setCoinGoal] = useState(0);
   const [customGoal, setCustomGoal] = useState('');
   const previewVideoRef = useRef(null);
+  const { dialogRef, handleKeyDown } = useDialogA11y({ open, onClose });
 
   useEffect(() => {
     if (!open) return;
@@ -107,27 +109,30 @@ export default function LiveStudioControlsModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4 overflow-y-auto"
           onClick={onClose}
         >
           <motion.div
+            ref={dialogRef}
             initial={{ scale: 0.96, y: 12 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.96, y: 12 }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="live-studio-modal-title"
+            tabIndex={-1}
+            onKeyDown={handleKeyDown}
             className={
               isDark
-                ? 'w-full max-w-lg rounded-3xl border border-white/[0.1] bg-[#080F2E] text-white p-5 sm:p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto'
-                : 'w-full max-w-lg rounded-3xl border border-slate-200 bg-white text-slate-900 p-5 sm:p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto'
+                ? 'w-full max-w-lg rounded-3xl border border-white/[0.1] bg-arv-surface-raised text-onmedia p-5 sm:p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto'
+                : 'w-full max-w-lg rounded-3xl border border-arv-line bg-white text-arv-ink p-5 sm:p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto'
             }
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-3 mb-4">
               <h2 id="live-studio-modal-title" className="text-lg font-bold flex items-center gap-2">
-                <Radio className="w-5 h-5 text-rose-500" aria-hidden="true" />
+                <Radio className="w-5 h-5 text-[var(--arv-error)]" aria-hidden="true" />
                 <span>{isStartMode ? 'Go Live Studio' : 'Broadcast Settings'}</span>
               </h2>
               <button
@@ -136,8 +141,8 @@ export default function LiveStudioControlsModal({
                 aria-label="Close modal"
                 className={
                   isDark
-                    ? 'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center hover:bg-white/10 text-slate-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
-                    : 'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center hover:bg-slate-100 text-slate-600 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                    ? 'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center hover:bg-white/10 text-arv-ink-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                    : 'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
                 }
               >
                 <X className="w-5 h-5" />
@@ -146,17 +151,17 @@ export default function LiveStudioControlsModal({
 
             {/* Eligibility Banner (Start mode) */}
             {isStartMode && eligibilityLoading && (
-              <div className={isDark ? 'mb-4 p-3 rounded-2xl bg-white/[0.05] border border-white/[0.08] flex items-center gap-2.5 text-xs text-slate-300' : 'mb-4 p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-2.5 text-xs text-slate-600'}>
-                <Loader2 className="w-4 h-4 animate-spin text-rose-500 shrink-0" />
+              <div className={isDark ? 'mb-4 p-3 rounded-2xl bg-white/[0.05] border border-white/[0.08] flex items-center gap-2.5 text-xs text-arv-ink-muted' : 'mb-4 p-3 rounded-2xl bg-arv-canvas-elevated border border-arv-line flex items-center gap-2.5 text-xs text-arv-ink-secondary'}>
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--arv-error)] shrink-0" />
                 <span>Checking broadcast eligibility and room limits…</span>
               </div>
             )}
 
             {blockedByEligibility && (
-              <div className="mb-4 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-xs space-y-2.5">
+              <div className="mb-4 p-4 rounded-2xl bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-xs space-y-2.5">
                 <div className="flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                  <p className={isDark ? 'text-rose-200 font-medium' : 'text-rose-700 font-medium'}>
+                  <AlertCircle className="w-4 h-4 text-[var(--arv-error)] shrink-0 mt-0.5" />
+                  <p className={isDark ? 'text-[var(--arv-error)] font-medium' : 'text-[var(--arv-error)] font-medium'}>
                     {eligibility.reason}
                   </p>
                 </div>
@@ -165,7 +170,7 @@ export default function LiveStudioControlsModal({
                     <button
                       type="button"
                       onClick={() => onResumeStream(eligibility.existingStreamId)}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       Resume Active Stream
                     </button>
@@ -174,7 +179,7 @@ export default function LiveStudioControlsModal({
                     <button
                       type="button"
                       onClick={onRetryEligibility}
-                      className={isDark ? 'min-h-[40px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-medium flex items-center gap-1.5 cursor-pointer' : 'min-h-[40px] px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 font-medium flex items-center gap-1.5 cursor-pointer'}
+                      className={isDark ? 'min-h-[40px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-onmedia font-medium flex items-center gap-1.5 cursor-pointer' : 'min-h-[40px] px-3 py-2 rounded-xl bg-white border border-arv-line text-arv-ink font-medium flex items-center gap-1.5 cursor-pointer'}
                     >
                       <RefreshCw className="w-3.5 h-3.5" /> Re-check
                     </button>
@@ -185,7 +190,7 @@ export default function LiveStudioControlsModal({
 
             {/* Pre-Flight Camera Preview (Start mode) */}
             {isStartMode && (
-              <div className="mb-4 rounded-2xl overflow-hidden bg-black relative aspect-video border border-white/10 flex items-center justify-center">
+              <div className="mb-4 rounded-2xl overflow-hidden bg-[var(--arv-bg-dark)] relative aspect-video border border-white/10 flex items-center justify-center">
                 {previewStream && !isPreviewCamOff ? (
                   <video
                     ref={previewVideoRef}
@@ -195,7 +200,7 @@ export default function LiveStudioControlsModal({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="text-center px-4 text-slate-400 text-xs">
+                  <div className="text-center px-4 text-onmedia-muted text-xs">
                     <Camera className="w-7 h-7 mx-auto mb-1.5 opacity-60" />
                     {previewError || (isPreviewCamOff ? 'Camera preview paused (audio ready)' : 'Requesting camera & mic preview…')}
                   </div>
@@ -206,24 +211,24 @@ export default function LiveStudioControlsModal({
                     type="button"
                     onClick={onTogglePreviewMic}
                     aria-label={isPreviewMicMuted ? 'Unmute mic preview' : 'Mute mic preview'}
-                    className="min-h-[44px] min-w-[44px] rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--arv-media-overlay)] backdrop-blur border border-white/15 text-onmedia flex items-center justify-center hover:bg-[var(--arv-bg-dark-accent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
-                    {isPreviewMicMuted ? <MicOff className="w-4 h-4 text-rose-400" /> : <Mic className="w-4 h-4" />}
+                    {isPreviewMicMuted ? <MicOff className="w-4 h-4 text-[var(--arv-error)]" /> : <Mic className="w-4 h-4" />}
                   </button>
                   <button
                     type="button"
                     onClick={onTogglePreviewCam}
                     aria-label={isPreviewCamOff ? 'Enable camera preview' : 'Pause camera preview'}
-                    className="min-h-[44px] min-w-[44px] rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--arv-media-overlay)] backdrop-blur border border-white/15 text-onmedia flex items-center justify-center hover:bg-[var(--arv-bg-dark-accent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
-                    {isPreviewCamOff ? <VideoOff className="w-4 h-4 text-rose-400" /> : <Video className="w-4 h-4" />}
+                    {isPreviewCamOff ? <VideoOff className="w-4 h-4 text-[var(--arv-error)]" /> : <Video className="w-4 h-4" />}
                   </button>
                   {onFlipPreviewCamera && (
                     <button
                       type="button"
                       onClick={onFlipPreviewCamera}
                       aria-label="Switch camera"
-                      className="min-h-[44px] min-w-[44px] rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--arv-media-overlay)] backdrop-blur border border-white/15 text-onmedia flex items-center justify-center hover:bg-[var(--arv-bg-dark-accent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       <SwitchCamera className="w-4 h-4" />
                     </button>
@@ -235,7 +240,7 @@ export default function LiveStudioControlsModal({
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Title */}
               <div>
-                <label className={isDark ? 'block text-xs font-semibold text-slate-300 mb-1.5' : 'block text-xs font-semibold text-slate-700 mb-1.5'}>
+                <label className={isDark ? 'block text-xs font-semibold text-arv-ink-muted mb-1.5' : 'block text-xs font-semibold text-arv-ink mb-1.5'}>
                   Broadcast Title
                 </label>
                 <input
@@ -247,15 +252,15 @@ export default function LiveStudioControlsModal({
                   maxLength={120}
                   className={
                     isDark
-                      ? 'w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white/[0.08] border border-white/10 outline-none text-sm text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
-                      : 'w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 outline-none text-sm text-slate-900 placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                      ? 'w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white/[0.08] border border-white/10 outline-none text-sm text-onmedia placeholder:text-arv-ink-muted focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                      : 'w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-arv-canvas-elevated border border-arv-line outline-none text-sm text-arv-ink placeholder:text-arv-ink-muted focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
                   }
                 />
               </div>
 
               {/* Category */}
               <div>
-                <label className={isDark ? 'block text-xs font-semibold text-slate-300 mb-1.5' : 'block text-xs font-semibold text-slate-700 mb-1.5'}>
+                <label className={isDark ? 'block text-xs font-semibold text-arv-ink-muted mb-1.5' : 'block text-xs font-semibold text-arv-ink mb-1.5'}>
                   Category
                 </label>
                 <div className="flex flex-wrap gap-1.5">
@@ -268,10 +273,10 @@ export default function LiveStudioControlsModal({
                         onClick={() => setCategory(cat)}
                         className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                           active
-                            ? 'bg-rose-600 text-white'
+                            ? 'bg-[var(--arv-error)] text-onmedia'
                             : isDark
-                              ? 'bg-white/[0.07] hover:bg-white/[0.12] text-slate-300'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                              ? 'bg-white/[0.07] hover:bg-white/[0.12] text-arv-ink-muted'
+                              : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                         }`}
                       >
                         {cat}
@@ -284,7 +289,7 @@ export default function LiveStudioControlsModal({
               {/* Audience Visibility (Start mode) */}
               {isStartMode && (
                 <div>
-                  <label className={isDark ? 'block text-xs font-semibold text-slate-300 mb-1.5' : 'block text-xs font-semibold text-slate-700 mb-1.5'}>
+                  <label className={isDark ? 'block text-xs font-semibold text-arv-ink-muted mb-1.5' : 'block text-xs font-semibold text-arv-ink mb-1.5'}>
                     Audience Visibility
                   </label>
                   <div className="grid grid-cols-3 gap-2">
@@ -301,10 +306,10 @@ export default function LiveStudioControlsModal({
                           onClick={() => setVisibility(id)}
                           className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                             active
-                              ? 'bg-rose-600 border-rose-500 text-white'
+                              ? 'bg-[var(--arv-error)] border-[var(--arv-error)] text-onmedia'
                               : isDark
-                                ? 'bg-white/[0.06] border-white/10 text-slate-300 hover:bg-white/10'
-                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                                ? 'bg-white/[0.06] border-white/10 text-arv-ink-muted hover:bg-white/10'
+                                : 'bg-arv-canvas-elevated border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -317,9 +322,9 @@ export default function LiveStudioControlsModal({
               )}
 
               {/* Smart Monetization Setup */}
-              <div className={isDark ? 'p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-3' : 'p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3'}>
-                <p className={isDark ? 'text-xs font-semibold text-slate-200 flex items-center gap-1.5' : 'text-xs font-semibold text-slate-800 flex items-center gap-1.5'}>
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <div className={isDark ? 'p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-3' : 'p-3.5 rounded-2xl bg-arv-canvas-elevated border border-arv-line space-y-3'}>
+                <p className={isDark ? 'text-xs font-semibold text-arv-ink-muted flex items-center gap-1.5' : 'text-xs font-semibold text-arv-ink flex items-center gap-1.5'}>
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--arv-warning)]" aria-hidden="true" />
                   Smart Monetization
                 </p>
 
@@ -331,10 +336,10 @@ export default function LiveStudioControlsModal({
                     onClick={() => setGiftsEnabled((v) => !v)}
                     className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-between border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       giftsEnabled
-                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] text-[var(--arv-warning)]'
                         : isDark
-                          ? 'bg-white/[0.04] border-white/10 text-slate-400'
-                          : 'bg-white border-slate-200 text-slate-500'
+                          ? 'bg-white/[0.04] border-white/10 text-arv-ink-muted'
+                          : 'bg-white border-arv-line text-arv-ink-secondary'
                     }`}
                   >
                     <span className="flex items-center gap-1.5">
@@ -350,10 +355,10 @@ export default function LiveStudioControlsModal({
                     onClick={() => setTipsEnabled((v) => !v)}
                     className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-between border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       tipsEnabled
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_40%,transparent)] text-[var(--arv-success)]'
                         : isDark
-                          ? 'bg-white/[0.04] border-white/10 text-slate-400'
-                          : 'bg-white border-slate-200 text-slate-500'
+                          ? 'bg-white/[0.04] border-white/10 text-arv-ink-muted'
+                          : 'bg-white border-arv-line text-arv-ink-secondary'
                     }`}
                   >
                     <span className="flex items-center gap-1.5">
@@ -365,8 +370,8 @@ export default function LiveStudioControlsModal({
 
                 {/* Stream Coin Goal */}
                 <div>
-                  <label className={isDark ? 'text-[11px] font-medium text-slate-300 flex items-center gap-1.5 mb-1.5' : 'text-[11px] font-medium text-slate-600 flex items-center gap-1.5 mb-1.5'}>
-                    <Target className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+                  <label className={isDark ? 'text-[11px] font-medium text-arv-ink-muted flex items-center gap-1.5 mb-1.5' : 'text-[11px] font-medium text-arv-ink-secondary flex items-center gap-1.5 mb-1.5'}>
+                    <Target className="w-3.5 h-3.5 text-[var(--arv-error)]" aria-hidden="true" />
                     Stream Coin Goal (optional)
                   </label>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -379,10 +384,10 @@ export default function LiveStudioControlsModal({
                           onClick={() => { setCoinGoal(preset); setCustomGoal(''); }}
                           className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                             active
-                              ? 'bg-rose-600 border-rose-500 text-white'
+                              ? 'bg-[var(--arv-error)] border-[var(--arv-error)] text-onmedia'
                               : isDark
-                                ? 'bg-white/[0.06] border-white/10 text-slate-300'
-                                : 'bg-white border-slate-200 text-slate-700'
+                                ? 'bg-white/[0.06] border-white/10 text-arv-ink-muted'
+                                : 'bg-white border-arv-line text-arv-ink'
                           }`}
                         >
                           {preset === 0 ? 'No Goal' : `${preset.toLocaleString()}`}
@@ -400,8 +405,8 @@ export default function LiveStudioControlsModal({
                       placeholder="Custom…"
                       className={
                         isDark
-                          ? 'w-24 min-h-[34px] px-2.5 py-1 rounded-lg bg-white/[0.08] border border-white/10 text-[11px] text-white tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
-                          : 'w-24 min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-900 tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                          ? 'w-24 min-h-[34px] px-2.5 py-1 rounded-lg bg-white/[0.08] border border-white/10 text-[11px] text-onmedia tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                          : 'w-24 min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-arv-line text-[11px] text-arv-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
                       }
                     />
                   </div>
@@ -415,8 +420,8 @@ export default function LiveStudioControlsModal({
                   onClick={onClose}
                   className={
                     isDark
-                      ? 'flex-1 min-h-[44px] py-2.5 rounded-xl bg-white/10 hover:bg-white/15 font-semibold text-sm text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
-                      : 'flex-1 min-h-[44px] py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-sm text-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                      ? 'flex-1 min-h-[44px] py-2.5 rounded-xl bg-white/10 hover:bg-white/15 font-semibold text-sm text-onmedia cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                      : 'flex-1 min-h-[44px] py-2.5 rounded-xl bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] font-semibold text-sm text-arv-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
                   }
                 >
                   Cancel
@@ -425,8 +430,8 @@ export default function LiveStudioControlsModal({
                   type="submit"
                   disabled={submitting || blockedByEligibility}
                   style={isStartMode ? undefined : { background: BRAND_GRADIENT }}
-                  className={`flex-1 min-h-[44px] py-2.5 rounded-xl font-semibold text-sm text-white disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                    isStartMode ? 'bg-rose-600 hover:bg-rose-500' : ''
+                  className={`flex-1 min-h-[44px] py-2.5 rounded-xl font-semibold text-sm text-onmedia disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                    isStartMode ? 'bg-[var(--arv-error)] hover:bg-[var(--arv-error)]' : ''
                   }`}
                 >
                   {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}

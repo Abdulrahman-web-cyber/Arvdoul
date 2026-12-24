@@ -32,17 +32,19 @@ export function getDeviceCapabilities() {
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const ua = typeof nav.userAgent === 'string' ? nav.userAgent : '';
-  const isMobileUa = /Android|webOS|iPhone|iPad|iPod|Mobile/i.test(ua);
-
   // Determine if device is low-end hardware (including budget mobile devices)
   const isLowMemory = memoryGb <= 3;
   const isVeryLowCpu = cores <= 2;
-  const isBudgetMobile = isMobileUa && cores <= 4 && memoryGb <= 4;
   const isLowCpu = cores <= 4;
   const isSlowNetwork = effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g';
 
-  // Overall Low-End classification
+  // Safari does not expose deviceMemory, so the `4` default must not be read as
+  // a real 4 GB budget phone: a 4-core iPhone would otherwise be forced into
+  // Lite Mode (no autoplay, no blur) on every launch.
+  const hasDeclaredMemory = Number.isFinite(Number(nav.deviceMemory)) && Number(nav.deviceMemory) > 0;
+  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(String(nav.userAgent || ''));
+  const isBudgetMobile = isMobileUa && isLowCpu && hasDeclaredMemory && memoryGb <= 4;
+
   const isLowEndDevice =
     isLowMemory ||
     isVeryLowCpu ||
@@ -138,8 +140,6 @@ export function getAdaptiveTuning() {
     autoplayVideo: !isLite && !caps.saveData && caps.networkQuality === 'good',
     enableBackdropBlur: !isLite,
     enableComplexMotion: !isLite && !caps.prefersReducedMotion,
-    imageQuality: isLite ? 50 : 80,
-    thumbnailMaxWidth: isLite ? 480 : 1080,
     virtualizationOverscan: isLite ? 2 : 5,
     overscanPx: isLite ? 60 : 150,
     networkQuality: caps.networkQuality,

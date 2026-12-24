@@ -491,7 +491,6 @@ export const useProfileStore = create(
           'inquiriesEmail',
           'tipMessage',
           'heraldicMotto',
-          'crestAura',
           'showLevel',
           'showReputation',
           'showStreak',

@@ -405,18 +405,18 @@ const CreateEventScreen = () => {
       label: 'Digital',
       description: 'Online event with video/stream',
       icon: Video,
-      color: 'text-sky-500',
-      borderColor: 'border-sky-500',
-      bgColor: 'bg-sky-50 dark:bg-sky-900/20'
+      color: 'text-[var(--arv-info)]',
+      borderColor: 'border-[var(--arv-info)]',
+      bgColor: 'bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-info)_20%,transparent)]'
     },
     {
       value: 'physical',
       label: 'Physical',
       description: 'In-person event at a location',
       icon: MapPin,
-      color: 'text-emerald-500',
-      borderColor: 'border-emerald-500',
-      bgColor: 'bg-emerald-50 dark:bg-emerald-900/20'
+      color: 'text-[var(--arv-success)]',
+      borderColor: 'border-[var(--arv-success)]',
+      bgColor: 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]'
     },
     {
       value: 'hybrid',
@@ -436,9 +436,9 @@ const CreateEventScreen = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B]">
+    <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas">
       {/* Progress Steps (TopAppBar handles back navigation and screen title) */}
-      <div className="border-b border-slate-200/80 dark:border-white/[0.08] pb-3 mb-4">
+      <div className="border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] pb-3 mb-4">
         <div className="max-w-2xl mx-auto px-4">
           <nav aria-label="Event creation steps" className="flex items-center justify-center gap-1 pt-3">
             {wizardSteps.map((item) => {
@@ -453,7 +453,7 @@ const CreateEventScreen = () => {
                     aria-current={isCurrent ? 'step' : undefined}
                     aria-label={`Step ${item.num}: ${item.label}`}
                     className={`min-h-[44px] px-2 flex items-center gap-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                      isVisited ? 'cursor-pointer hover:bg-slate-200/60 dark:hover:bg-white/10' : 'cursor-default'
+                      isVisited ? 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_60%,transparent)] dark:hover:bg-white/10' : 'cursor-default'
                     }`}
                   >
                     <span
@@ -461,24 +461,24 @@ const CreateEventScreen = () => {
                       className={`
                         w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors tabular-nums
                         ${step >= item.num
-                          ? 'text-white shadow-sm'
-                          : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-400'}
+                          ? 'text-onmedia shadow-sm'
+                          : 'bg-arv-surface-secondary dark:bg-white/10 text-arv-ink-secondary dark:text-arv-ink-secondary'}
                       `}
                     >
                       {isVisited ? <Check className="w-4 h-4" /> : item.num}
                     </span>
                     <span className={`hidden sm:inline text-xs font-semibold ${
                       isCurrent
-                        ? 'text-slate-900 dark:text-white'
+                        ? 'text-arv-ink dark:text-onmedia'
                         : isVisited
-                          ? 'text-arvdoul-purple dark:text-purple-200'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]'
+                          : 'text-arv-ink-secondary dark:text-arv-ink-secondary'
                     }`}>
                       {item.label}
                     </span>
                   </button>
                   {item.num < wizardSteps.length && (
-                    <div className={`w-8 sm:w-12 h-0.5 mx-1 ${isVisited ? 'bg-arvdoul-purple' : 'bg-slate-200 dark:bg-white/10'}`} />
+                    <div className={`w-8 sm:w-12 h-0.5 mx-1 ${isVisited ? 'bg-arvdoul-purple' : 'bg-arv-surface-secondary dark:bg-white/10'}`} />
                   )}
                 </div>
               );
@@ -496,14 +496,14 @@ const CreateEventScreen = () => {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
           >
-            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[#090F2D]/80 backdrop-blur-xl' : 'bg-white dark:bg-[#090F2D]'} rounded-2xl p-6 border border-slate-200/80 dark:border-white/[0.08] shadow-sm`}>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
+            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] backdrop-blur' : 'bg-white dark:bg-arv-surface-inset'} rounded-2xl p-6 border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] shadow-sm`}>
+              <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-6">
                 Event Details
               </h2>
 
               {/* Cover Image */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Cover Image
                 </label>
                 <div
@@ -511,7 +511,7 @@ const CreateEventScreen = () => {
                     relative h-48 rounded-xl border-2 border-dashed overflow-hidden transition-colors
                     ${formData.coverPreview
                       ? 'border-arvdoul-purple/50'
-                      : 'border-slate-300 dark:border-white/15 hover:border-arvdoul-purple/60'}
+                      : 'border-arv-line dark:border-white/15 hover:border-arvdoul-purple/60'}
                   `}
                 >
                   <button
@@ -527,7 +527,7 @@ const CreateEventScreen = () => {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-col items-center justify-center h-full text-arv-ink-secondary dark:text-arv-ink-secondary">
                         <ImageIcon className="w-10 h-10 mb-2" />
                         <span>Tap to upload cover image</span>
                         <span className="text-xs mt-1">Recommended: 1920x1080px</span>
@@ -544,7 +544,7 @@ const CreateEventScreen = () => {
                       }}
                       className="absolute top-2 right-2 min-w-[44px] min-h-[44px] flex items-center justify-center bg-black/65 hover:bg-black/85 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
-                      <X className="w-4 h-4 text-white" />
+                      <X className="w-4 h-4 text-onmedia" />
                     </button>
                   )}
                 </div>
@@ -562,8 +562,8 @@ const CreateEventScreen = () => {
 
               {/* Title */}
               <div className="mb-6">
-                <label htmlFor="event-title-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Event Title <span className="text-rose-500">*</span>
+                <label htmlFor="event-title-input" className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
+                  Event Title <span className="text-[var(--arv-error)]">*</span>
                 </label>
                 <input
                   id="event-title-input"
@@ -574,12 +574,12 @@ const CreateEventScreen = () => {
                   value={formData.title}
                   onChange={(e) => handleChange('title', e.target.value)}
                   placeholder="Give your event a name"
-                  className={`w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                    errors.title ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                  className={`w-full min-h-[44px] px-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border rounded-xl text-arv-ink dark:text-onmedia placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-muted focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                    errors.title ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : 'border-arv-line dark:border-white/10'
                   }`}
                 />
                 {errors.title && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {errors.title}
                   </p>
                 )}
@@ -587,7 +587,7 @@ const CreateEventScreen = () => {
 
               {/* Description */}
               <div className="mb-6">
-                <label htmlFor="event-description-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label htmlFor="event-description-input" className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Description
                 </label>
                 <textarea
@@ -597,13 +597,13 @@ const CreateEventScreen = () => {
                   onChange={(e) => handleChange('description', e.target.value)}
                   placeholder="Tell people about your event..."
                   rows={5}
-                  className="w-full px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple resize-none"
+                  className="w-full px-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border border-arv-line dark:border-white/10 rounded-xl text-arv-ink dark:text-onmedia placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-muted focus:outline-none focus:ring-2 focus:ring-arvdoul-purple resize-none"
                 />
               </div>
 
               {/* Event Type */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Event Type
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -614,7 +614,7 @@ const CreateEventScreen = () => {
                         min-h-[44px] flex flex-col items-center p-4 rounded-xl border-2 cursor-pointer transition-all text-center focus-within:ring-2 focus-within:ring-arvdoul-purple
                         ${formData.type === option.value
                           ? `${option.bgColor} ${option.borderColor}`
-                          : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'}
+                          : 'border-arv-line dark:border-white/10 hover:border-arv-line dark:hover:border-white/25'}
                       `}
                     >
                       <input
@@ -626,8 +626,8 @@ const CreateEventScreen = () => {
                         className="sr-only"
                       />
                       <option.icon className={`w-8 h-8 mb-2 ${option.color}`} />
-                      <span className="font-medium text-slate-900 dark:text-white">{option.label}</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400 mt-1">{option.description}</span>
+                      <span className="font-medium text-arv-ink dark:text-onmedia">{option.label}</span>
+                      <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1">{option.description}</span>
                     </label>
                   ))}
                 </div>
@@ -635,11 +635,11 @@ const CreateEventScreen = () => {
 
               {/* Location */}
               <div className="mb-6">
-                <label htmlFor="event-location-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Location {(formData.type === 'physical' || formData.type === 'hybrid') && <span className="text-rose-500">*</span>}
+                <label htmlFor="event-location-input" className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
+                  Location {(formData.type === 'physical' || formData.type === 'hybrid') && <span className="text-[var(--arv-error)]">*</span>}
                 </label>
                 <div className="relative">
-                  <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                  <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-arv-ink-muted" />
                   <input
                     id="event-location-input"
                     ref={locationInputRef}
@@ -649,13 +649,13 @@ const CreateEventScreen = () => {
                     value={formData.location}
                     onChange={(e) => handleChange('location', e.target.value)}
                     placeholder={formData.type === 'digital' ? 'Meeting link or URL' : 'Venue address'}
-                    className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                      errors.location ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                    className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border rounded-xl text-arv-ink dark:text-onmedia placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-muted focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                      errors.location ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : 'border-arv-line dark:border-white/10'
                     }`}
                   />
                 </div>
                 {errors.location && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {errors.location}
                   </p>
                 )}
@@ -663,11 +663,11 @@ const CreateEventScreen = () => {
 
               {/* Capacity */}
               <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Capacity
                 </label>
                 <div className="relative">
-                  <Users className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                  <Users className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-arv-ink-muted" />
                   <input
                     aria-label="0 = unlimited"
                     type="number"
@@ -675,7 +675,7 @@ const CreateEventScreen = () => {
                     onChange={(e) => handleChange('capacity', parseInt(e.target.value, 10) || 0)}
                     placeholder="0 = unlimited"
                     min={0}
-                    className="w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums"
+                    className="w-full min-h-[44px] pl-12 pr-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border border-arv-line dark:border-white/10 rounded-xl text-arv-ink dark:text-onmedia placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-muted focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums"
                   />
                 </div>
               </div>
@@ -690,19 +690,19 @@ const CreateEventScreen = () => {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
           >
-            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[#090F2D]/80 backdrop-blur-xl' : 'bg-white dark:bg-[#090F2D]'} rounded-2xl p-6 border border-slate-200/80 dark:border-white/[0.08] shadow-sm`}>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
+            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] backdrop-blur' : 'bg-white dark:bg-arv-surface-inset'} rounded-2xl p-6 border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] shadow-sm`}>
+              <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-6">
                 Date &amp; Time
               </h2>
 
               {/* Start Date & Time */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Start Date &amp; Time <span className="text-rose-500">*</span>
+                <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
+                  Start Date &amp; Time <span className="text-[var(--arv-error)]">*</span>
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="relative">
-                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-arv-ink-muted" />
                     <input
                       ref={startDateRef}
                       aria-label="Start date"
@@ -711,8 +711,8 @@ const CreateEventScreen = () => {
                       value={formData.startDate}
                       onChange={(e) => handleChange('startDate', e.target.value)}
                       min={format(new Date(), 'yyyy-MM-dd')}
-                      className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
-                        errors.startDate ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                      className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border rounded-xl text-arv-ink dark:text-onmedia focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
+                        errors.startDate ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : 'border-arv-line dark:border-white/10'
                       }`}
                     />
                   </div>
@@ -724,14 +724,14 @@ const CreateEventScreen = () => {
                       type="time"
                       value={formData.startTime}
                       onChange={(e) => handleChange('startTime', e.target.value)}
-                      className={`w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
-                        errors.startTime ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                      className={`w-full min-h-[44px] px-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border rounded-xl text-arv-ink dark:text-onmedia focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
+                        errors.startTime ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : 'border-arv-line dark:border-white/10'
                       }`}
                     />
                   </div>
                 </div>
                 {(errors.startDate || errors.startTime) && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {errors.startDate || errors.startTime}
                   </p>
                 )}
@@ -739,12 +739,12 @@ const CreateEventScreen = () => {
 
               {/* End Date & Time */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   End Date &amp; Time (Optional)
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="relative">
-                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-arv-ink-muted" />
                     <input
                       ref={endDateRef}
                       aria-label="End date (optional)"
@@ -753,8 +753,8 @@ const CreateEventScreen = () => {
                       value={formData.endDate}
                       onChange={(e) => handleChange('endDate', e.target.value)}
                       min={formData.startDate || format(new Date(), 'yyyy-MM-dd')}
-                      className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
-                        errors.endDate ? 'border-rose-500 dark:border-rose-500' : 'border-slate-200 dark:border-white/10'
+                      className={`w-full min-h-[44px] pl-12 pr-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border rounded-xl text-arv-ink dark:text-onmedia focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums ${
+                        errors.endDate ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : 'border-arv-line dark:border-white/10'
                       }`}
                     />
                   </div>
@@ -764,20 +764,20 @@ const CreateEventScreen = () => {
                       type="time"
                       value={formData.endTime}
                       onChange={(e) => handleChange('endTime', e.target.value)}
-                      className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums"
+                      className="w-full min-h-[44px] px-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border border-arv-line dark:border-white/10 rounded-xl text-arv-ink dark:text-onmedia focus:outline-none focus:ring-2 focus:ring-arvdoul-purple tabular-nums"
                     />
                   </div>
                 </div>
                 {errors.endDate && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {errors.endDate}
                   </p>
                 )}
               </div>
 
               {/* Timezone notice */}
-              <div className="p-4 bg-sky-50 dark:bg-sky-950/30 rounded-xl">
-                <p className="text-sm text-sky-800 dark:text-sky-300">
+              <div className="p-4 bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-info)_30%,transparent)] rounded-xl">
+                <p className="text-sm text-[var(--arv-info)] dark:text-[var(--arv-info)]">
                   All times are shown in your local timezone. Attendees will see times in their local timezone.
                 </p>
               </div>
@@ -792,8 +792,8 @@ const CreateEventScreen = () => {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
           >
-            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[#090F2D]/80 backdrop-blur-xl' : 'bg-white dark:bg-[#090F2D]'} rounded-2xl p-6 border border-slate-200/80 dark:border-white/[0.08] shadow-sm`}>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
+            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] backdrop-blur' : 'bg-white dark:bg-arv-surface-inset'} rounded-2xl p-6 border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] shadow-sm`}>
+              <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-6">
                 Tickets
               </h2>
 
@@ -809,8 +809,8 @@ const CreateEventScreen = () => {
                   style={formData.tickets.isFree ? { background: BRAND_GRADIENT } : undefined}
                   className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     formData.tickets.isFree
-                      ? 'text-white shadow-sm'
-                      : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300'
+                      ? 'text-onmedia shadow-sm'
+                      : 'bg-arv-surface-inset dark:bg-white/[0.06] text-arv-ink dark:text-arv-ink'
                   }`}
                 >
                   Free Event
@@ -822,8 +822,8 @@ const CreateEventScreen = () => {
                   style={!formData.tickets.isFree ? { background: BRAND_GRADIENT } : undefined}
                   className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     !formData.tickets.isFree
-                      ? 'text-white shadow-sm'
-                      : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300'
+                      ? 'text-onmedia shadow-sm'
+                      : 'bg-arv-surface-inset dark:bg-white/[0.06] text-arv-ink dark:text-arv-ink'
                   }`}
                 >
                   Paid Event
@@ -831,7 +831,7 @@ const CreateEventScreen = () => {
               </div>
 
               {errors.tickets && (
-                <p role="alert" className="mb-4 text-xs font-medium text-rose-600 dark:text-rose-400">
+                <p role="alert" className="mb-4 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                   {errors.tickets}
                 </p>
               )}
@@ -845,16 +845,16 @@ const CreateEventScreen = () => {
                   const netCreatorCoins = coinCost > 0 ? Math.round(coinCost * CREATOR_SHARE_RATE) : 0;
 
                   return (
-                    <div key={index} className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/70 dark:border-white/[0.06]">
+                    <div key={index} className="p-4 bg-arv-canvas-elevated dark:bg-white/[0.04] rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.06]">
                       <div className="flex items-center justify-between mb-3">
-                        <span className="font-medium text-slate-900 dark:text-white tabular-nums">
+                        <span className="font-medium text-arv-ink dark:text-onmedia tabular-nums">
                           Ticket Tier {index + 1}
                         </span>
                         {formData.tickets.tiers.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeTicketTier(index)}
-                            className="min-h-[44px] px-3 text-rose-500 hover:text-rose-600 text-sm font-medium rounded-xl hover:bg-rose-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                            className="min-h-[44px] px-3 text-[var(--arv-error)] hover:text-[var(--arv-error)] text-sm font-medium rounded-xl hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           >
                             Remove
                           </button>
@@ -862,20 +862,20 @@ const CreateEventScreen = () => {
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="sm:col-span-2">
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Name</label>
+                          <label className="block text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Name</label>
                           <input
                             aria-label={`Tier ${index + 1} name`}
                             type="text"
                             value={tier.name}
                             onChange={(e) => updateTicketTier(index, 'name', e.target.value)}
                             placeholder="General Admission"
-                            className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                            className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-arv-canvas border border-arv-line dark:border-white/10 rounded-lg text-arv-ink dark:text-onmedia text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Price</label>
+                          <label className="block text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Price</label>
                           <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-arv-ink-muted">$</span>
                             <input
                               aria-label={`Tier ${index + 1} price`}
                               type="number"
@@ -884,25 +884,25 @@ const CreateEventScreen = () => {
                               disabled={formData.tickets.isFree}
                               min={0}
                               step={0.01}
-                              className="w-full min-h-[44px] pl-7 pr-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm tabular-nums disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                              className="w-full min-h-[44px] pl-7 pr-3 py-2 bg-white dark:bg-arv-canvas border border-arv-line dark:border-white/10 rounded-lg text-arv-ink dark:text-onmedia text-sm tabular-nums disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                             />
                           </div>
                         </div>
                       </div>
                       <div className="mt-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                         <div className="flex-1">
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Quantity Available</label>
+                          <label className="block text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Quantity Available</label>
                           <input
                             aria-label={`Tier ${index + 1} quantity available`}
                             type="number"
                             value={tier.quantity}
                             onChange={(e) => updateTicketTier(index, 'quantity', parseInt(e.target.value, 10) || 0)}
                             min={1}
-                            className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                            className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-arv-canvas border border-arv-line dark:border-white/10 rounded-lg text-arv-ink dark:text-onmedia text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                           />
                         </div>
                         {!formData.tickets.isFree && (
-                          <div className="px-3 py-2 rounded-lg bg-arvdoul-purple/10 dark:bg-arvdoul-purple/15 border border-arvdoul-purple/20 text-xs text-slate-700 dark:text-purple-200 tabular-nums">
+                          <div className="px-3 py-2 rounded-lg bg-arvdoul-purple/10 dark:bg-arvdoul-purple/15 border border-arvdoul-purple/20 text-xs text-arv-ink dark:text-[var(--arv-brand-soft-violet)] tabular-nums">
                             <div><strong>{coinCost.toLocaleString()}</strong> coins / ticket</div>
                             <div className="opacity-80">Creator share: <strong>{netCreatorCoins.toLocaleString()}</strong> coins</div>
                           </div>
@@ -915,7 +915,7 @@ const CreateEventScreen = () => {
                 <button
                   type="button"
                   onClick={addTicketTier}
-                  className="w-full min-h-[44px] py-3 border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl text-slate-600 dark:text-slate-300 hover:border-arvdoul-purple hover:text-arvdoul-purple dark:hover:text-purple-300 transition-colors flex items-center justify-center gap-2 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="w-full min-h-[44px] py-3 border-2 border-dashed border-arv-line dark:border-white/15 rounded-xl text-arv-ink-secondary dark:text-arv-ink hover:border-arvdoul-purple hover:text-arvdoul-purple dark:hover:text-[var(--arv-brand-violet)] transition-colors flex items-center justify-center gap-2 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Plus className="w-5 h-5" />
                   Add Ticket Tier
@@ -924,10 +924,10 @@ const CreateEventScreen = () => {
 
               {/* Summary */}
               <div className="p-4 bg-arvdoul-purple/10 dark:bg-arvdoul-purple/15 rounded-xl border border-arvdoul-purple/25">
-                <h4 className="font-semibold text-arvdoul-purple dark:text-purple-200 mb-2">
+                <h4 className="font-semibold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] mb-2">
                   Summary
                 </h4>
-                <div className="space-y-1 text-sm text-slate-800 dark:text-purple-200 tabular-nums">
+                <div className="space-y-1 text-sm text-arv-ink dark:text-[var(--arv-brand-soft-violet)] tabular-nums">
                   <p><strong>Title:</strong> {formData.title}</p>
                   <p><strong>Type:</strong> {formData.type}</p>
                   <p><strong>Date:</strong> {formData.startDate} at {formData.startTime}</p>
@@ -949,7 +949,7 @@ const CreateEventScreen = () => {
             <button
               type="button"
               onClick={handleBack}
-              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-arv-surface-inset border border-arv-line dark:border-white/10 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 text-arv-ink dark:text-arv-ink rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Back
             </button>
@@ -957,7 +957,7 @@ const CreateEventScreen = () => {
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-arv-surface-inset border border-arv-line dark:border-white/10 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 text-arv-ink dark:text-arv-ink rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Cancel
             </button>
@@ -969,7 +969,7 @@ const CreateEventScreen = () => {
                 type="button"
                 onClick={() => handleSubmit(false)}
                 disabled={loading}
-                className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-6 py-3 bg-white dark:bg-arv-surface-inset border border-arv-line dark:border-white/10 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 text-arv-ink dark:text-arv-ink rounded-xl font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Save as Draft
               </button>
@@ -979,7 +979,7 @@ const CreateEventScreen = () => {
               onClick={() => step === 3 ? handleSubmit(true) : handleNext()}
               disabled={loading}
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[44px] px-6 py-3 text-white rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-6 py-3 text-onmedia rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               {loading ? (isEdit ? 'Saving...' : 'Creating...') : step === 3 ? (isEdit ? 'Save Changes' : 'Create & Publish') : 'Continue'}
             </button>

@@ -443,13 +443,13 @@ export default function EditPostLoader() {
   return (
     <div className="max-w-3xl mx-auto px-4 pt-3">
       {loadingEdit && (
-        <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0A1332] flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200">
+        <div className="p-4 rounded-2xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-white dark:bg-arv-surface-inset flex items-center gap-3 text-sm text-arv-ink dark:text-arv-ink">
           <LoadingSpinner size="sm" />
           <span>Loading post for editing...</span>
         </div>
       )}
       {editError && (
-        <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 flex items-center justify-between gap-3 text-sm text-rose-700 dark:text-rose-200">
+        <div className="p-4 rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] flex items-center justify-between gap-3 text-sm text-[var(--arv-error)] dark:text-[var(--arv-error)]">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span className="truncate">{editError}</span>
@@ -457,7 +457,7 @@ export default function EditPostLoader() {
           <button
             type="button"
             onClick={fetchPostForEdit}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition-colors shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] text-onmedia text-xs font-semibold hover:bg-[var(--arv-error)] transition-colors shrink-0"
           >
             Retry
           </button>

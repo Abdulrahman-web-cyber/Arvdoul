@@ -88,21 +88,21 @@ function formatVideoThumb(video) {
   return null;
 }
 
-const SectionHeader = memo(({ title, subtitle, icon: Icon, actionLabel, onAction, isDark }) => (
+const SectionHeader = memo(({ title, subtitle, icon: Icon, actionLabel, onAction }) => (
   <div className="flex items-center justify-between gap-3 mb-3.5">
     <div className="flex items-center gap-3 min-w-0">
       <div
-        className="w-9 h-9 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-sm"
+        className="w-9 h-9 rounded-2xl flex items-center justify-center text-onmedia shrink-0 shadow-sm"
         style={{ background: BRAND_GRADIENT }}
       >
         <Icon className="w-4 h-4" aria-hidden="true" />
       </div>
       <div className="min-w-0">
-        <h2 className={cn("text-base sm:text-lg font-extrabold tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>
+        <h2 className={cn("text-base sm:text-lg font-extrabold tracking-tight truncate", "text-arv-ink")}>
           {title}
         </h2>
         {subtitle && (
-          <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+          <p className={cn("text-xs truncate", "text-arv-ink-muted")}>
             {subtitle}
           </p>
         )}
@@ -114,9 +114,7 @@ const SectionHeader = memo(({ title, subtitle, icon: Icon, actionLabel, onAction
         onClick={onAction}
         className={cn(
           "min-h-[44px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer transition-colors",
-          isDark
-            ? "text-purple-300 hover:bg-white/[0.06]"
-            : "text-arvdoul-indigo hover:bg-slate-100"
+          "text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)]"
         )}
       >
         <span>{actionLabel}</span>
@@ -132,7 +130,7 @@ export default function ExploreScreen() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const { user } = useAuth();
-  const { blurEnabled, motionEnabled, tier: materialTier } = useAdaptiveMaterial();
+  const { motionEnabled, tier: materialTier } = useAdaptiveMaterial();
 
   const viewerId = user?.uid || null;
   const exploreCacheKey = "explore:hub_v1";
@@ -493,18 +491,7 @@ export default function ExploreScreen() {
     }
   }, [quickQuery, navigate]);
 
-  const glassCardClass = useMemo(
-    () => cn(
-      "rounded-3xl border transition-all duration-200",
-      blurEnabled && "backdrop-blur-2xl",
-      isDark
-        ? (blurEnabled
-            ? "bg-white/[0.05] border-white/[0.11] hover:border-white/20"
-            : "bg-[#09102E] border-white/[0.11] hover:border-white/20")
-        : "bg-white border-slate-200/90 shadow-sm hover:shadow-md"
-    ),
-    [isDark, blurEnabled]
-  );
+  const glassCardClass = "arv-glass-c rounded-3xl transition-all duration-200 hover:border-arvdoul-purple/40";
 
   const showPeople = scope === "all" || scope === "people";
   const showTags = scope === "all" || scope === "tags";
@@ -523,8 +510,8 @@ export default function ExploreScreen() {
     <div
       data-material-tier={materialTier}
       className={cn(
-        "relative min-h-screen overflow-hidden",
-        isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
+        "relative min-h-[100dvh] overflow-hidden",
+        'arv-page'
       )}
       style={{ background: brandCanvasBackground(isDark) }}
     >
@@ -544,21 +531,12 @@ export default function ExploreScreen() {
         {/* Global Discovery Hero & Quick Search */}
         <section
           aria-label="Global Explore Search"
-          className={cn(
-            "p-4 sm:p-5 rounded-3xl border",
-            blurEnabled && "backdrop-blur-2xl",
-            isDark
-              ? (blurEnabled
-                  ? "bg-white/[0.05] border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                  : "bg-[#09102E] border-white/[0.12]")
-              : "bg-white border-slate-200/90 shadow-sm"
-          )}
-          style={isDark ? { boxShadow: `0 20px 52px -20px ${brandRgba(0.24)}` } : undefined}
+          className="arv-glass-c relative overflow-hidden rounded-3xl p-4 sm:p-5"
         >
           <div className="flex items-start justify-between gap-3 mb-4">
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md"
+                className="w-11 h-11 rounded-2xl flex items-center justify-center text-onmedia shrink-0 shadow-md"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Compass className="w-5 h-5" aria-hidden="true" />
@@ -567,7 +545,7 @@ export default function ExploreScreen() {
                 <h1 className="text-lg sm:text-xl font-black tracking-tight truncate">
                   Explore Arvdoul
                 </h1>
-                <p className={cn("text-xs sm:text-sm truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                <p className={cn("text-xs sm:text-sm truncate", "text-arv-ink-muted")}>
                   Discover citizens worldwide, trending hashtags, Sparks, communities &amp; events
                 </p>
               </div>
@@ -578,12 +556,7 @@ export default function ExploreScreen() {
               onClick={() => loadDiscovery({ force: true })}
               disabled={refreshing}
               aria-label="Refresh discovery feeds"
-              className={cn(
-                "min-w-[44px] min-h-[44px] px-3 rounded-2xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-colors disabled:opacity-60",
-                isDark
-                  ? "bg-white/[0.06] border-white/12 text-slate-200 hover:bg-white/[0.12]"
-                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
-              )}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-arv-line bg-arv-surface-inset px-3 text-xs font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink disabled:opacity-60"
             >
               <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} aria-hidden="true" />
               <span className="hidden sm:inline">Refresh</span>
@@ -592,24 +565,19 @@ export default function ExploreScreen() {
 
           <form onSubmit={handleQuickSearchSubmit} className="flex items-center gap-2">
             <div className="relative flex-1 flex items-center">
-              <Search className="absolute left-3.5 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+              <Search className="absolute left-3.5 w-4 h-4 text-arv-ink-muted pointer-events-none" aria-hidden="true" />
               <input
                 type="text"
                 value={quickQuery}
                 onChange={(e) => setQuickQuery(e.target.value)}
                 aria-label="Search people, tags, Sparks, and communities globally"
                 placeholder="Search any citizen globally, @handle, #hashtag, or topic..."
-                className={cn(
-                  "w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-2xl text-sm font-medium outline-none border transition-all",
-                  isDark
-                    ? "bg-white/[0.06] border-white/12 text-white placeholder-slate-400 focus:bg-white/[0.10] focus:border-arvdoul-purple"
-                    : "bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-arvdoul-purple"
-                )}
+                className="arv-field w-full rounded-2xl py-2.5 pl-10 pr-4 text-sm font-medium outline-none"
               />
             </div>
             <button
               type="submit"
-              className="min-h-[44px] px-4 rounded-2xl text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer shadow-md hover:brightness-105 transition-all"
+              className="min-h-[44px] px-4 rounded-2xl text-xs font-bold text-onmedia whitespace-nowrap shrink-0 cursor-pointer shadow-md hover:brightness-105 transition-all"
               style={{ background: BRAND_GRADIENT, boxShadow: `0 8px 20px -6px ${brandRgba(0.45)}` }}
             >
               Search
@@ -632,10 +600,8 @@ export default function ExploreScreen() {
                   className={cn(
                     "min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all",
                     active
-                      ? "text-white border-transparent"
-                      : isDark
-                        ? "bg-white/[0.05] border-white/10 text-slate-300 hover:bg-white/[0.10] hover:text-white"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                      ? "text-onmedia border-transparent"
+                      : "bg-arv-surface-inset border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                   )}
                 >
                   <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -663,7 +629,6 @@ export default function ExploreScreen() {
                   icon={Users}
                   actionLabel="Find anyone"
                   onAction={() => navigate("/search")}
-                  isDark={isDark}
                 />
 
                 {loading && people.length === 0 ? (
@@ -671,19 +636,19 @@ export default function ExploreScreen() {
                     {[...Array(4)].map((_, i) => (
                       <div key={i} className={cn(glassCardClass, "p-4 animate-pulse h-[168px]")}>
                         <div className="flex items-center gap-3 mb-3">
-                          <div className={cn("w-12 h-12 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
+                          <div className={cn("w-12 h-12 rounded-full", "bg-arv-surface-inset")} />
                           <div className="flex-1 space-y-2">
-                            <div className={cn("h-3.5 w-24 rounded", isDark ? "bg-white/10" : "bg-slate-200")} />
-                            <div className={cn("h-3 w-16 rounded", isDark ? "bg-white/5" : "bg-slate-100")} />
+                            <div className={cn("h-3.5 w-24 rounded", "bg-arv-surface-inset")} />
+                            <div className={cn("h-3 w-16 rounded", "bg-arv-surface-inset")} />
                           </div>
                         </div>
-                        <div className={cn("h-10 w-full rounded-full mt-auto", isDark ? "bg-white/10" : "bg-slate-200")} />
+                        <div className={cn("h-10 w-full rounded-full mt-auto", "bg-arv-surface-inset")} />
                       </div>
                     ))}
                   </div>
                 ) : people.length === 0 ? (
                   <div className={cn(glassCardClass, "p-6 text-center")}>
-                    <p className={cn("text-sm font-medium", isDark ? "text-slate-400" : "text-slate-500")}>
+                    <p className={cn("text-sm font-medium", "text-arv-ink-muted")}>
                       No global creator suggestions loaded yet. Use Search to look up any citizen by name or @handle.
                     </p>
                   </div>
@@ -743,17 +708,17 @@ export default function ExploreScreen() {
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1">
-                                <h3 className={cn("font-bold text-sm truncate", isDark ? "text-white" : "text-slate-900")}>
+                                <h3 className={cn("font-bold text-sm truncate", "text-arv-ink")}>
                                   {displayName}
                                 </h3>
                                 {isVerified && (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-label="Verified" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-label="Verified" />
                                 )}
                               </div>
-                              <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
-                                {handle ? `@${handle}` : raw.creatorCategory || "Citizen"}
+                              <p className={cn("text-xs truncate", "text-arv-ink-muted")}>
+                                {handle ? `@${handle}` : raw.creatorCategory || '—'}
                               </p>
-                              <div className={cn("flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] mt-0.5 tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
+                              <div className={cn("flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] mt-0.5 tabular-nums", "text-arv-ink-muted")}>
                                 <span>{formatCount(followers)} followers</span>
                                 {raw.location && (
                                   <span className="inline-flex items-center gap-0.5 truncate max-w-[140px]">
@@ -766,7 +731,7 @@ export default function ExploreScreen() {
                           </div>
 
                           {raw.bio && (
-                            <p className={cn("text-xs line-clamp-2", isDark ? "text-slate-300/80" : "text-slate-600")}>
+                            <p className={cn("text-xs line-clamp-2", "text-arv-ink-secondary")}>
                               {raw.bio}
                             </p>
                           )}
@@ -782,10 +747,8 @@ export default function ExploreScreen() {
                               className={cn(
                                 "w-full min-h-[44px] px-3 py-2 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60",
                                 state === "following" || state === "requested"
-                                  ? isDark
-                                    ? "bg-white/10 border border-white/15 text-white hover:bg-white/15"
-                                    : "bg-slate-100 border border-slate-200 text-slate-900 hover:bg-slate-200"
-                                  : "text-white hover:brightness-105"
+                                  ? "bg-arv-surface-inset border border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]"
+                                  : "text-onmedia hover:brightness-105"
                               )}
                               style={
                                 state === "none" || state === "follow_back"
@@ -822,7 +785,6 @@ export default function ExploreScreen() {
                   icon={Hash}
                   actionLabel="Search tags"
                   onAction={() => navigate("/search?q=%23")}
-                  isDark={isDark}
                 />
                 {loading && hashtags.length === 0 ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -832,7 +794,7 @@ export default function ExploreScreen() {
                   </div>
                 ) : hashtags.length === 0 ? (
                   <div className={cn(glassCardClass, "p-5 text-center")}>
-                    <p className={cn("text-sm", isDark ? "text-slate-400" : "text-slate-500")}>
+                    <p className={cn("text-sm", "text-arv-ink-muted")}>
                       No trending hashtags right now.
                     </p>
                   </div>
@@ -853,20 +815,20 @@ export default function ExploreScreen() {
                             <span
                               className={cn(
                                 "text-[11px] font-bold tabular-nums",
-                                idx < 3 ? "text-arvdoul-purple dark:text-purple-300" : isDark ? "text-slate-500" : "text-slate-400"
+                                idx < 3 ? "text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]" : "text-arv-ink-muted"
                               )}
                             >
                               #{idx + 1}
                             </span>
-                            <span className={cn("font-bold text-sm truncate", isDark ? "text-white" : "text-slate-900")}>
+                            <span className={cn("font-bold text-sm truncate", "text-arv-ink")}>
                               #{item.tag}
                             </span>
                           </div>
-                          <p className={cn("text-xs mt-0.5 tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
+                          <p className={cn("text-xs mt-0.5 tabular-nums", "text-arv-ink-muted")}>
                             {formatCount(item.count)} posts
                           </p>
                         </div>
-                        <Flame className={cn("w-4 h-4 shrink-0", idx < 3 ? "text-amber-500" : "text-slate-400/60")} aria-hidden="true" />
+                        <Flame className={cn("w-4 h-4 shrink-0", idx < 3 ? "text-[var(--arv-warning)]" : "text-[color-mix(in_srgb,var(--arv-text-muted)_60%,transparent)]")} aria-hidden="true" />
                       </button>
                     ))}
                   </div>
@@ -879,11 +841,10 @@ export default function ExploreScreen() {
               <section aria-label="Sparks Short Video Highlights">
                 <SectionHeader
                   title="Sparks Highlights"
-                  subtitle="Short vertical stories and creator reels"
+                  subtitle="Short vertical Sparks from creators"
                   icon={Sparkles}
                   actionLabel="Open Sparks"
                   onAction={() => navigate("/sparks")}
-                  isDark={isDark}
                 />
                 {loading && sparks.length === 0 ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -893,7 +854,7 @@ export default function ExploreScreen() {
                   </div>
                 ) : sparks.length === 0 ? (
                   <div className={cn(glassCardClass, "p-6 text-center")}>
-                    <p className={cn("text-sm", isDark ? "text-slate-400" : "text-slate-500")}>
+                    <p className={cn("text-sm", "text-arv-ink-muted")}>
                       No Sparks videos available right now.
                     </p>
                   </div>
@@ -902,7 +863,10 @@ export default function ExploreScreen() {
                     {sparks.map((video) => {
                       const vid = video.id || video.videoId;
                       const thumb = formatVideoThumb(video);
-                      const creatorName = video.creator?.displayName || video.authorName || "Creator";
+                      const creatorName = resolveActorName(
+                        [video.creator?.displayName, video.authorName],
+                        video.creator?.id || video.creatorId || video.authorId
+                      );
                       const views = Number(video.stats?.views ?? video.views ?? 0);
                       const likes = Number(video.stats?.likes ?? video.likes ?? 0);
                       return (
@@ -929,21 +893,21 @@ export default function ExploreScreen() {
                               className="w-full h-full flex items-center justify-center"
                               style={{ background: BRAND_GRADIENT }}
                             >
-                              <Play className="w-8 h-8 text-white/90" aria-hidden="true" />
+                              <Play className="w-8 h-8 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]" aria-hidden="true" />
                             </div>
                           )}
                           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                          <div className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center">
+                          <div className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/50 text-onmedia flex items-center justify-center">
                             <Play className="w-3.5 h-3.5 fill-white" aria-hidden="true" />
                           </div>
-                          <div className="absolute bottom-0 inset-x-0 p-3 text-white">
+                          <div className="absolute bottom-0 inset-x-0 p-3 text-onmedia">
                             <p className="text-xs font-bold line-clamp-2 leading-snug">
                               {video.title || video.caption || video.description || "Spark"}
                             </p>
-                            <p className="text-[11px] text-white/75 truncate mt-1">
+                            <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] truncate mt-1">
                               {creatorName}
                             </p>
-                            <div className="flex items-center gap-2.5 text-[11px] text-white/80 mt-1 tabular-nums">
+                            <div className="flex items-center gap-2.5 text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] mt-1 tabular-nums">
                               <span className="inline-flex items-center gap-1">
                                 <Eye className="w-3 h-3" aria-hidden="true" />
                                 {formatCount(views)}
@@ -971,7 +935,6 @@ export default function ExploreScreen() {
                   icon={Globe}
                   actionLabel="All communities"
                   onAction={() => navigate("/community")}
-                  isDark={isDark}
                 />
                 {loading && communities.length === 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -981,7 +944,7 @@ export default function ExploreScreen() {
                   </div>
                 ) : communities.length === 0 ? (
                   <div className={cn(glassCardClass, "p-6 text-center")}>
-                    <p className={cn("text-sm", isDark ? "text-slate-400" : "text-slate-500")}>
+                    <p className={cn("text-sm", "text-arv-ink-muted")}>
                       No public communities available right now.
                     </p>
                   </div>
@@ -1008,26 +971,26 @@ export default function ExploreScreen() {
                             />
                           ) : (
                             <div
-                              className="w-14 h-14 rounded-2xl flex items-center justify-center text-white shrink-0 font-black text-lg"
+                              className="w-14 h-14 rounded-2xl flex items-center justify-center text-onmedia shrink-0 font-black text-lg"
                               style={{ background: BRAND_GRADIENT }}
                             >
                               {(comm.name || "C").charAt(0).toUpperCase()}
                             </div>
                           )}
                           <div className="min-w-0 flex-1">
-                            <h3 className={cn("font-bold text-sm truncate", isDark ? "text-white" : "text-slate-900")}>
+                            <h3 className={cn("font-bold text-sm truncate", "text-arv-ink")}>
                               {comm.name || "Community"}
                             </h3>
                             {comm.description && (
-                              <p className={cn("text-xs line-clamp-1 mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                              <p className={cn("text-xs line-clamp-1 mt-0.5", "text-arv-ink-muted")}>
                                 {comm.description}
                               </p>
                             )}
-                            <p className={cn("text-[11px] mt-1 font-medium tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
+                            <p className={cn("text-[11px] mt-1 font-medium tabular-nums", "text-arv-ink-muted")}>
                               {formatCount(memberCount)} members{comm.category ? ` · ${comm.category}` : ""}
                             </p>
                           </div>
-                          <ChevronRight className={cn("w-4 h-4 shrink-0", isDark ? "text-slate-500" : "text-slate-400")} aria-hidden="true" />
+                          <ChevronRight className={cn("w-4 h-4 shrink-0", "text-arv-ink-muted")} aria-hidden="true" />
                         </button>
                       );
                     })}
@@ -1045,7 +1008,6 @@ export default function ExploreScreen() {
                   icon={Calendar}
                   actionLabel="All events"
                   onAction={() => navigate("/event")}
-                  isDark={isDark}
                 />
                 {loading && events.length === 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1055,7 +1017,7 @@ export default function ExploreScreen() {
                   </div>
                 ) : events.length === 0 ? (
                   <div className={cn(glassCardClass, "p-6 text-center")}>
-                    <p className={cn("text-sm", isDark ? "text-slate-400" : "text-slate-500")}>
+                    <p className={cn("text-sm", "text-arv-ink-muted")}>
                       No upcoming events scheduled right now.
                     </p>
                   </div>
@@ -1075,25 +1037,25 @@ export default function ExploreScreen() {
                           )}
                         >
                           <div
-                            className="w-14 h-14 rounded-2xl flex flex-col items-center justify-center text-white shrink-0 font-bold text-xs px-1 text-center"
+                            className="w-14 h-14 rounded-2xl flex flex-col items-center justify-center text-onmedia shrink-0 font-bold text-xs px-1 text-center"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             <Calendar className="w-4 h-4 mb-0.5" aria-hidden="true" />
                             <span className="text-[10px] leading-tight">{formatShortDate(ev.startDate)}</span>
                           </div>
                           <div className="min-w-0 flex-1">
-                            <h3 className={cn("font-bold text-sm truncate", isDark ? "text-white" : "text-slate-900")}>
+                            <h3 className={cn("font-bold text-sm truncate", "text-arv-ink")}>
                               {ev.title || "Community Event"}
                             </h3>
-                            <p className={cn("text-xs truncate mt-0.5 inline-flex items-center gap-1 max-w-full", isDark ? "text-slate-400" : "text-slate-500")}>
+                            <p className={cn("text-xs truncate mt-0.5 inline-flex items-center gap-1 max-w-full", "text-arv-ink-muted")}>
                               <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
                               <span className="truncate">{place}</span>
                             </p>
-                            <p className={cn("text-[11px] mt-1 font-medium tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
+                            <p className={cn("text-[11px] mt-1 font-medium tabular-nums", "text-arv-ink-muted")}>
                               {formatCount(attendees)} going
                             </p>
                           </div>
-                          <ChevronRight className={cn("w-4 h-4 shrink-0", isDark ? "text-slate-500" : "text-slate-400")} aria-hidden="true" />
+                          <ChevronRight className={cn("w-4 h-4 shrink-0", "text-arv-ink-muted")} aria-hidden="true" />
                         </button>
                       );
                     })}

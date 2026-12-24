@@ -6,13 +6,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 describe('startup payload discipline', () => {
-  test('does not preload every lazy route chunk in the document shell', () => {
+  test('preloads the shell dependency graph without route-only heavy vendors', () => {
     const config = read('vite.config.js');
-    expect(config).toMatch(/modulePreload:\s*false/);
+    expect(config).toMatch(/modulePreload:\s*\{/);
+    // The resolver is the guard that keeps a lazy route's renderer out of the
+    // first paint; Vite otherwise emits a preload for every dependency of every
+    // dynamic import.
+    expect(config).toMatch(/resolveDependencies/);
+    expect(config).toMatch(/konva-vendor/);
+    expect(config).toMatch(/ImageEditor/);
     expect(config).toContain("'firebase-core'");
     expect(config).toContain("'firebase-firestore'");
     expect(config).toContain("'firebase-extras'");
-    expect(config).toContain("'konva-vendor'");
     expect(config).not.toMatch(/editor-vendor|canvas-vendor|emoji-vendor/);
   });
 

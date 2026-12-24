@@ -470,7 +470,7 @@ export default function GroupInfoScreen() {
       handleLeaveGroup();
       return;
     }
-    const memberName = participantDetails[participantId]?.displayName || 'this member';
+    const memberName = resolveActorName([participantDetails[participantId]?.displayName], participantId);
     const ok = await confirm({ title: 'Remove member?', description: `${memberName} will be removed from this group.`, confirmText: 'Remove', tone: 'danger' });
     if (!ok) return;
 
@@ -527,10 +527,10 @@ export default function GroupInfoScreen() {
     return (
       <div className={cn(
         'flex-1 min-h-0 h-full flex items-center justify-center p-4',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F8FAFC] text-slate-900'
+        'bg-arv-canvas text-arv-ink'
       )}>
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-8 h-8 text-purple-500 animate-spin" aria-hidden="true" />
+          <Loader2 className="w-8 h-8 text-[var(--arv-brand-violet)] animate-spin" aria-hidden="true" />
           <p className="text-xs font-semibold opacity-60">Loading group details...</p>
         </div>
       </div>
@@ -542,7 +542,7 @@ export default function GroupInfoScreen() {
       data-material-tier={tier}
       className={cn(
         'flex-1 min-h-0 h-full overflow-y-auto flex flex-col font-sans transition-colors duration-200 pb-12',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F8FAFC] text-slate-900'
+        'bg-arv-canvas text-arv-ink'
       )}
     >
       {!hasTopAppBar && (
@@ -556,7 +556,7 @@ export default function GroupInfoScreen() {
               <button
                 type="button"
                 onClick={() => setIsEditingInfo(true)}
-                className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
+                className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] transition-colors"
               >
                 <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Edit</span>
@@ -570,7 +570,7 @@ export default function GroupInfoScreen() {
         {/* Group Hero Card */}
         <div className={cn(
           'p-6 rounded-2xl border text-center transition-all shadow-sm',
-          isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
+          isDark ? 'bg-arv-surface-inset border-white/[0.08]' : 'bg-white border-arv-line'
         )}>
           {/* Group Avatar + Photo Upload */}
           <div className="relative inline-block mb-4">
@@ -582,13 +582,13 @@ export default function GroupInfoScreen() {
                   priority
                   className={cn(
                     'w-full h-full rounded-full object-cover border-2',
-                    isDark ? 'border-[#090F2D]' : 'border-white'
+                    isDark ? 'border-[var(--arv-surface-inset)]' : 'border-white'
                   )}
                 />
               ) : (
                 <div className={cn(
-                  'w-full h-full rounded-full flex items-center justify-center text-3xl font-black text-white bg-arvdoul-gradient border-2',
-                  isDark ? 'border-[#090F2D]' : 'border-white'
+                  'w-full h-full rounded-full flex items-center justify-center text-3xl font-black text-onmedia bg-arvdoul-gradient border-2',
+                  isDark ? 'border-[var(--arv-surface-inset)]' : 'border-white'
                 )}>
                   {(groupName?.[0] || 'G').toUpperCase()}
                 </div>
@@ -612,7 +612,7 @@ export default function GroupInfoScreen() {
                   aria-label="Change group photo"
                   title="Change group photo"
                   style={{ background: BRAND_GRADIENT }}
-                  className="absolute -bottom-1 -right-1 w-9 h-9 rounded-full text-white flex items-center justify-center shadow-md ring-2 ring-white dark:ring-[#090F2D] hover:brightness-110 transition-all disabled:opacity-60"
+                  className="absolute -bottom-1 -right-1 w-9 h-9 rounded-full text-onmedia flex items-center justify-center shadow-md ring-2 ring-white dark:ring-[var(--arv-surface-inset)] hover:brightness-110 transition-all disabled:opacity-60"
                 >
                   {uploadingPhoto ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -638,8 +638,8 @@ export default function GroupInfoScreen() {
                   className={cn(
                     'w-full px-4 py-2.5 rounded-xl text-sm font-semibold outline-none border transition-colors',
                     isDark
-                      ? 'bg-white/5 border-white/10 text-white focus:border-purple-500'
-                      : 'bg-slate-100 border-slate-200 text-slate-900 focus:border-purple-500'
+                      ? 'bg-white/5 border-white/10 text-onmedia focus:border-[var(--arv-brand-violet)]'
+                      : 'bg-arv-surface-inset border-arv-line text-arv-ink focus:border-[var(--arv-brand-violet)]'
                   )}
                 />
               </div>
@@ -655,8 +655,8 @@ export default function GroupInfoScreen() {
                   className={cn(
                     'w-full px-4 py-2.5 rounded-xl text-sm outline-none border transition-colors resize-none',
                     isDark
-                      ? 'bg-white/5 border-white/10 text-white focus:border-purple-500'
-                      : 'bg-slate-100 border-slate-200 text-slate-900 focus:border-purple-500'
+                      ? 'bg-white/5 border-white/10 text-onmedia focus:border-[var(--arv-brand-violet)]'
+                      : 'bg-arv-surface-inset border-arv-line text-arv-ink focus:border-[var(--arv-brand-violet)]'
                   )}
                 />
               </div>
@@ -668,7 +668,7 @@ export default function GroupInfoScreen() {
                   disabled={saving}
                   className={cn(
                     'flex-1 py-2.5 rounded-xl text-xs font-semibold transition-colors',
-                    isDark ? 'bg-white/10 hover:bg-white/15 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    isDark ? 'bg-white/10 hover:bg-white/15 text-arv-ink-muted' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                   )}
                 >
                   Cancel
@@ -677,7 +677,7 @@ export default function GroupInfoScreen() {
                   type="button"
                   onClick={handleUpdateGroupInfo}
                   disabled={saving}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-arvdoul-gradient text-onmedia hover:brightness-105 shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                   <span>Save Changes</span>
@@ -692,7 +692,7 @@ export default function GroupInfoScreen() {
               {description ? (
                 <p className={cn(
                   'text-xs max-w-md mx-auto leading-relaxed',
-                  isDark ? 'text-gray-400' : 'text-slate-600'
+                  isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
                 )}>
                   {description}
                 </p>
@@ -704,7 +704,7 @@ export default function GroupInfoScreen() {
                   <button
                     type="button"
                     onClick={() => setIsEditingInfo(true)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] transition-colors"
                   >
                     <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Edit Group Info</span>
@@ -719,10 +719,10 @@ export default function GroupInfoScreen() {
         {canReviewJoins && joinRequests.length > 0 && (
           <div className={cn(
             'p-4 rounded-2xl border space-y-3',
-            isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
+            isDark ? 'bg-arv-surface-inset border-white/[0.08]' : 'bg-white border-arv-line'
           )}>
             <div className="flex items-center gap-2">
-              <UserPlus className="w-4 h-4 text-purple-500" aria-hidden="true" />
+              <UserPlus className="w-4 h-4 text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <span className="text-xs font-bold uppercase tracking-wider">
                 Join requests ({joinRequests.length})
               </span>
@@ -730,7 +730,7 @@ export default function GroupInfoScreen() {
             <ul className="space-y-2">
               {joinRequests.map((req) => (
                 <li key={req.userId} className="flex items-center justify-between gap-2">
-                  <span className={cn('text-sm truncate', isDark ? 'text-gray-200' : 'text-slate-700')}>
+                  <span className={cn('text-sm truncate', isDark ? 'text-arv-ink-muted' : 'text-arv-ink')}>
                     {resolveActorName([req.displayName, req.username], req.userId)}
                   </span>
                   <span className="flex items-center gap-2 shrink-0">
@@ -738,7 +738,7 @@ export default function GroupInfoScreen() {
                       type="button"
                       onClick={() => handleRespondJoinRequest(req.userId, 'approve')}
                       disabled={respondingJoinId === req.userId}
-                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-emerald-500 hover:bg-emerald-500/10 disabled:opacity-50"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[var(--arv-success)] hover:bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] disabled:opacity-50"
                     >
                       {respondingJoinId === req.userId ? 'Working…' : 'Approve'}
                     </button>
@@ -746,7 +746,7 @@ export default function GroupInfoScreen() {
                       type="button"
                       onClick={() => handleRespondJoinRequest(req.userId, 'reject')}
                       disabled={respondingJoinId === req.userId}
-                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] disabled:opacity-50"
                     >
                       Decline
                     </button>
@@ -761,18 +761,18 @@ export default function GroupInfoScreen() {
         {canInviteMembers && (
           <div className={cn(
             'p-4 rounded-2xl border space-y-3',
-            isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
+            isDark ? 'bg-arv-surface-inset border-white/[0.08]' : 'bg-white border-arv-line'
           )}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <LinkIcon className="w-4 h-4 text-purple-500" aria-hidden="true" />
+                <LinkIcon className="w-4 h-4 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                 <span className="text-xs font-bold uppercase tracking-wider">Group Invite Link</span>
               </div>
               <button
                 type="button"
                 onClick={handleCreateInviteLink}
                 disabled={creatingInvite}
-                className="min-h-[40px] px-3 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-500 hover:bg-purple-500/20 flex items-center gap-1.5 transition-colors"
+                className="min-h-[40px] px-3 rounded-xl text-xs font-semibold bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] flex items-center gap-1.5 transition-colors"
               >
                 {creatingInvite ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
                 <span>{inviteLink ? 'Regenerate link' : 'Generate link'}</span>
@@ -788,7 +788,7 @@ export default function GroupInfoScreen() {
                   onChange={(e) => setInviteExpiryHours(Number(e.target.value))}
                   className={cn(
                     'w-full px-3 py-2 rounded-xl text-xs font-semibold border outline-none',
-                    isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    isDark ? 'bg-white/5 border-white/10 text-onmedia' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink'
                   )}
                 >
                   <option value={24}>24 hours</option>
@@ -804,7 +804,7 @@ export default function GroupInfoScreen() {
                   onChange={(e) => setInviteMaxUses(e.target.value === 'unlimited' ? null : Number(e.target.value))}
                   className={cn(
                     'w-full px-3 py-2 rounded-xl text-xs font-semibold border outline-none',
-                    isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    isDark ? 'bg-white/5 border-white/10 text-onmedia' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink'
                   )}
                 >
                   <option value="10">10 joins</option>
@@ -818,7 +818,7 @@ export default function GroupInfoScreen() {
             {inviteLink && (
               <div className={cn(
                 'flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs',
-                isDark ? 'bg-purple-950/20 border-purple-500/30' : 'bg-purple-50 border-purple-200'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)]'
               )}>
                 <span className="font-mono text-[11px] truncate flex-1 opacity-90">{inviteLink}</span>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -830,7 +830,7 @@ export default function GroupInfoScreen() {
                         toast.success('Invite link copied!');
                       }
                     }}
-                    className="min-h-[38px] px-3 rounded-lg bg-purple-600 text-white font-bold text-xs hover:bg-purple-500 transition-colors inline-flex items-center gap-1"
+                    className="min-h-[38px] px-3 rounded-lg bg-[var(--arv-brand-violet)] text-onmedia font-bold text-xs hover:bg-[var(--arv-surface-selected)] transition-colors inline-flex items-center gap-1"
                   >
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Copy</span>
@@ -841,7 +841,7 @@ export default function GroupInfoScreen() {
                     aria-label="Share invite link"
                     className={cn(
                       'min-h-[38px] px-3 rounded-lg font-bold text-xs transition-colors inline-flex items-center gap-1',
-                      isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-800'
+                      isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-white border border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                     )}
                   >
                     <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -861,7 +861,7 @@ export default function GroupInfoScreen() {
                       key={inv.id}
                       className={cn(
                         'flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs',
-                        isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'
+                        isDark ? 'bg-white/5 border-white/10' : 'bg-arv-canvas-elevated border-arv-line'
                       )}
                     >
                       <div className="min-w-0 flex-1">
@@ -873,7 +873,7 @@ export default function GroupInfoScreen() {
                       <button
                         type="button"
                         onClick={() => handleShareInviteLink(fullInviteUrl)}
-                        className="min-h-[36px] px-2.5 rounded-lg text-purple-400 hover:bg-purple-500/10 font-semibold text-xs shrink-0"
+                        className="min-h-[36px] px-2.5 rounded-lg text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] font-semibold text-xs shrink-0"
                       >
                         Share
                       </button>
@@ -881,7 +881,7 @@ export default function GroupInfoScreen() {
                         type="button"
                         disabled={revokingInviteId === inv.id}
                         onClick={() => handleRevokeInvite(inv.id)}
-                        className="min-h-[36px] px-2.5 rounded-lg text-rose-500 hover:bg-rose-500/10 font-semibold text-xs shrink-0 disabled:opacity-50"
+                        className="min-h-[36px] px-2.5 rounded-lg text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] font-semibold text-xs shrink-0 disabled:opacity-50"
                       >
                         {revokingInviteId === inv.id ? 'Revoking…' : 'Revoke'}
                       </button>
@@ -897,11 +897,11 @@ export default function GroupInfoScreen() {
         {isAdmin && (
           <div className={cn(
             'p-4 rounded-2xl border space-y-3',
-            isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
+            isDark ? 'bg-arv-surface-inset border-white/[0.08]' : 'bg-white border-arv-line'
           )}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-purple-500" aria-hidden="true" />
+                <SlidersHorizontal className="w-4 h-4 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                 <span className="text-xs font-bold uppercase tracking-wider">Group Permissions</span>
               </div>
               <button
@@ -914,10 +914,10 @@ export default function GroupInfoScreen() {
                 className={cn(
                   'min-h-[34px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-colors',
                   (conversation?.settings?.whoCanSend || 'everyone') === 'admins'
-                    ? 'bg-purple-600/20 border-purple-500/50 text-purple-300'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_50%,transparent)] text-[var(--arv-brand-violet)]'
                     : isDark
-                      ? 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                      ? 'bg-white/5 border-white/10 text-arv-ink-muted hover:bg-white/10'
+                      : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                 )}
               >
                 <Megaphone className="w-3.5 h-3.5" aria-hidden="true" />
@@ -947,10 +947,10 @@ export default function GroupInfoScreen() {
                           className={cn(
                             'min-h-[38px] rounded-xl text-[11px] font-semibold transition-colors px-2',
                             currentVal === opt.v
-                              ? 'bg-purple-600 text-white'
+                              ? 'bg-[var(--arv-brand-violet)] text-onmedia'
                               : isDark
-                                ? 'bg-white/5 hover:bg-white/10 text-slate-300'
-                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                ? 'bg-white/5 hover:bg-white/10 text-arv-ink-muted'
+                                : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                           )}
                         >
                           {opt.l}
@@ -971,7 +971,7 @@ export default function GroupInfoScreen() {
                   checked={Boolean(conversation?.settings?.approvalRequired)}
                   disabled={savingSettings}
                   onChange={(e) => handleUpdateGroupPermission({ approvalRequired: e.target.checked })}
-                  className="w-4 h-4 accent-purple-600"
+                  className="w-4 h-4 accent-[var(--arv-brand-violet)]"
                 />
               </label>
             </div>
@@ -981,7 +981,7 @@ export default function GroupInfoScreen() {
         {/* Group Members Section */}
         <div className={cn(
           'p-5 rounded-2xl border space-y-4',
-          isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
+          isDark ? 'bg-arv-surface-inset border-white/[0.08]' : 'bg-white border-arv-line'
         )}>
           <div className="flex items-center justify-between">
             <div>
@@ -990,7 +990,7 @@ export default function GroupInfoScreen() {
               </h3>
               <p className={cn(
                 'text-xs tabular-nums',
-                isDark ? 'text-slate-400' : 'text-slate-500'
+                isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
               )}>
                 {participants.length} member{participants.length === 1 ? '' : 's'} in this conversation
               </p>
@@ -1000,7 +1000,7 @@ export default function GroupInfoScreen() {
               <button
                 type="button"
                 onClick={() => setShowAddMembersModal(true)}
-                className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm transition-all"
+                className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-arvdoul-gradient text-onmedia hover:brightness-105 shadow-sm transition-all"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Add Members</span>
@@ -1038,7 +1038,10 @@ export default function GroupInfoScreen() {
                 conversation?.silencedBy?.includes(pid)
               );
               const isCurrentUser = pid === user?.uid;
-              const name = info.displayName || info.name || (isCurrentUser ? (user?.displayName || 'You') : 'Participant');
+              const name = resolveActorName(
+                [info.displayName, info.name, isCurrentUser ? user?.displayName : null],
+                pid
+              );
               const avatar = getSafeAvatarUrl(info.photoURL || info.avatar, name, pid);
 
               return (
@@ -1046,7 +1049,7 @@ export default function GroupInfoScreen() {
                   key={pid}
                   className={cn(
                     'flex items-center justify-between gap-2 p-3 rounded-xl border transition-colors',
-                    isDark ? 'bg-white/5 border-white/5 hover:bg-white/[0.08]' : 'bg-slate-50 border-slate-200/60 hover:bg-slate-100/70'
+                    isDark ? 'bg-white/5 border-white/5 hover:bg-white/[0.08]' : 'bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-surface-hover)_70%,transparent)]'
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -1057,7 +1060,7 @@ export default function GroupInfoScreen() {
                         className="w-10 h-10 rounded-full object-cover border border-white/10"
                       />
                       {isParticipantAdmin && (
-                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-sm" aria-label="Group admin">
+                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[var(--arv-brand-violet)] text-onmedia flex items-center justify-center shadow-sm" aria-label="Group admin">
                           <Shield className="w-2.5 h-2.5" aria-hidden="true" />
                         </span>
                       )}
@@ -1072,23 +1075,23 @@ export default function GroupInfoScreen() {
                           <span className="text-[10px] opacity-60 font-medium">(You)</span>
                         )}
                         {info.isVerified && (
-                          <CheckCircle2 className="w-3 h-3 text-blue-500 shrink-0" />
+                          <CheckCircle2 className="w-3 h-3 text-[var(--arv-info)] shrink-0" />
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
+                      <div className="flex items-center gap-1.5 text-[11px] text-arv-ink-muted">
                         {isParticipantAdmin ? (
-                          <span className="text-purple-400 font-semibold flex items-center gap-1">
+                          <span className="text-[var(--arv-brand-violet)] font-semibold flex items-center gap-1">
                             <Shield className="w-3 h-3" /> Admin
                           </span>
                         ) : isParticipantMod ? (
-                          <span className="text-sky-400 font-semibold">Moderator</span>
+                          <span className="text-[var(--arv-info)] font-semibold">Moderator</span>
                         ) : (
                           <span>Member</span>
                         )}
                         {isSilenced && (
                           <>
                             <span>·</span>
-                            <span className="text-amber-400">Muted</span>
+                            <span className="text-[var(--arv-warning)]">Muted</span>
                           </>
                         )}
                         {info.username && (
@@ -1111,7 +1114,7 @@ export default function GroupInfoScreen() {
                           onClick={() => handleSetRole(pid, isParticipantMod ? 'member' : 'moderator')}
                           aria-label={isParticipantMod ? `Demote ${name}` : `Make ${name} moderator`}
                           title={isParticipantMod ? 'Demote to member' : 'Make moderator'}
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-sky-400 hover:bg-sky-500/10 transition-colors"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-[var(--arv-info)] hover:bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] transition-colors"
                         >
                           <Shield className="w-4 h-4" />
                         </button>
@@ -1123,7 +1126,7 @@ export default function GroupInfoScreen() {
                           onClick={() => handleTransferOwnership(pid, name)}
                           aria-label={`Make ${name} admin`}
                           title="Transfer admin role"
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-amber-400 hover:bg-amber-500/10 transition-colors"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-[var(--arv-warning)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] transition-colors"
                         >
                           <Crown className="w-4 h-4" />
                         </button>
@@ -1135,9 +1138,9 @@ export default function GroupInfoScreen() {
                           onClick={() => handleToggleMuteMember(pid, isSilenced)}
                           aria-label={isSilenced ? `Unmute ${name}` : `Mute ${name}`}
                           title={isSilenced ? 'Unmute in group' : 'Mute in group'}
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10 transition-colors"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-arv-ink-muted hover:bg-white/10 transition-colors"
                         >
-                          {isSilenced ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4" />}
+                          {isSilenced ? <Volume2 className="w-4 h-4 text-[var(--arv-success)]" /> : <VolumeX className="w-4 h-4" />}
                         </button>
                       )}
                       {isAdmin && (
@@ -1146,7 +1149,7 @@ export default function GroupInfoScreen() {
                           onClick={() => handleRemoveParticipant(pid)}
                           disabled={saving}
                           aria-label={`Remove ${name}`}
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] hover:text-[var(--arv-error)] transition-colors"
                           title="Remove member"
                         >
                           <UserMinus className="w-4 h-4" />
@@ -1167,8 +1170,8 @@ export default function GroupInfoScreen() {
             onClick={handleLeaveGroup}
             disabled={saving}
             className={cn(
-              'w-full p-4 rounded-2xl border text-center font-bold text-xs text-red-500 hover:bg-red-500/10 transition-colors flex items-center justify-center gap-2',
-              isDark ? 'border-red-500/20 bg-red-950/10' : 'border-red-200 bg-red-50/50'
+              'w-full p-4 rounded-2xl border text-center font-bold text-xs text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] transition-colors flex items-center justify-center gap-2',
+              isDark ? 'border-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]' : 'border-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]/50'
             )}
           >
             <Trash2 className="w-4 h-4" />

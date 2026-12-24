@@ -22,6 +22,14 @@ jest.unstable_mockModule('../utils/AuditLogger.js', () => ({
   default: { log: async () => {} },
 }));
 
+// `settingsService` imports `QUEUE_DB` from OfflineQueue, whose module-scope
+// singleton opens a BroadcastChannel MessagePort that keeps this node suite
+// alive. None of these paths enqueue a settings write.
+jest.unstable_mockModule('../utils/OfflineQueue.js', () => ({
+  QUEUE_DB: 'arvdoul_offline_queue',
+  offlineQueue: { enqueue: async () => 'queued' },
+}));
+
 const hydrateProfiles = jest.fn(async (ids) => ids.map((id) => ({ id, isPrivate: false })));
 
 jest.unstable_mockModule('../services/socialGraphService.js', () => ({
@@ -233,4 +241,28 @@ test('public Vibes page past the newest 20 so distant creators stay reachable', 
   expect(second.stories.map((s) => s.id)).toEqual(['vibe-20']);
   expect(second.hasMore).toBe(false);
   svc.destroy();
+});
+
+
+test('destroy clears the analytics flush timer and its beforeunload listener', () => {
+  const svc = getStoryService();
+  const addEventListener = jest.fn();
+  const removeEventListener = jest.fn();
+  global.window = { addEventListener, removeEventListener };
+
+  try {
+    svc._startAnalyticsFlushTimer();
+    expect(svc._analyticsFlushTimer).toBeTruthy();
+    expect(addEventListener).toHaveBeenCalledWith('beforeunload', expect.any(Function));
+    const handler = addEventListener.mock.calls.find(([event]) => event === 'beforeunload')?.[1];
+
+    svc.destroy();
+
+    expect(svc._analyticsFlushTimer).toBeNull();
+    expect(svc._analyticsFlushHandler).toBeNull();
+    expect(removeEventListener).toHaveBeenCalledWith('beforeunload', handler);
+  } finally {
+    delete global.window;
+    svc.destroy();
+  }
 });

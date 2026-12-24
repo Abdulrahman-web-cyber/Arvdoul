@@ -24,6 +24,7 @@ import {
   mergeTaggedUsers,
 } from '../utils/entityParser.js';
 import { removeWarmStories } from '../utils/localContentCache.js';
+import { resolveActorName } from './profileReadModel.js';
 
 import {
   VIBE_AUDIENCES,
@@ -128,9 +129,6 @@ const STORY_CONFIG = {
   AI_CAPTION: {
     ENABLED: true,
     CLOUD_FUNCTION: 'generateCaptionForImage',
-  },
-  TEMPLATES: {
-    MAX_USER_TEMPLATES: 20,
   },
   ANALYTICS: {
     ENABLED: true,
@@ -389,6 +387,7 @@ class UltimateStoryService {
     // Firestore write per tap/completion. Metadata only.
     this._analyticsBuffer = { forwardTaps: new Map(), backTaps: new Map(), completions: new Map() };
     this._analyticsFlushTimer = null;
+    this._analyticsFlushHandler = null;
     this._startAnalyticsFlushTimer();
   }
 
@@ -399,11 +398,12 @@ class UltimateStoryService {
         logger.debug('Story analytics flush failed', { error: e?.message });
       });
     }, 30000));
-    window.addEventListener('beforeunload', () => {
+    this._analyticsFlushHandler = () => {
       this.flushAnalyticsBuffer().catch((e) => {
         logger.debug('Story analytics flush on unload failed', { error: e?.message });
       });
-    });
+    };
+    window.addEventListener('beforeunload', this._analyticsFlushHandler);
   }
 
   async flushAnalyticsBuffer() {
@@ -2752,72 +2752,6 @@ class UltimateStoryService {
     return { success: true };
   }
 
-  async saveTemplate(name, storyData) {
-    await this.ensureInitialized();
-    const currentUser = this.auth.currentUser;
-    if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
-    const templatesRef = this.fs.collection(this.firestore, 'users', currentUser.uid, 'story_templates');
-    const countSnap = await this.fs.getDocs(
-      this.fs.query(templatesRef, this.fs.limit(STORY_CONFIG.TEMPLATES.MAX_USER_TEMPLATES))
-    );
-    if (countSnap.size >= STORY_CONFIG.TEMPLATES.MAX_USER_TEMPLATES) {
-      throw new Error(`Max ${STORY_CONFIG.TEMPLATES.MAX_USER_TEMPLATES} templates reached`);
-    }
-    const templateId = this.fs.doc(templatesRef).id;
-    await this.fs.setDoc(this.fs.doc(templatesRef, templateId), {
-      id: templateId,
-      name,
-      data: storyData,
-      createdAt: serverTimestamp(),
-    });
-    return { success: true, templateId };
-  }
-
-  async getUserTemplates() {
-    await this.ensureInitialized();
-    const currentUser = this.auth.currentUser;
-    if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
-    const snap = await this.fs.getDocs(
-      this.fs.query(
-        this.fs.collection(this.firestore, 'users', currentUser.uid, 'story_templates'),
-        this.fs.limit(50)
-      )
-    );
-    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  }
-
-  async deleteTemplate(templateId) {
-    await this.ensureInitialized();
-    const currentUser = this.auth.currentUser;
-    if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
-    await this.fs.deleteDoc(this.fs.doc(this.firestore, 'users', currentUser.uid, 'story_templates', templateId));
-    return { success: true };
-  }
-
-  async archiveStory(storyId, userId = null) {
-    await this.ensureInitialized();
-    const currentUser = this.auth.currentUser;
-    const targetUserId = userId || currentUser?.uid;
-    if (!currentUser || currentUser.uid !== targetUserId) throw enhanceError({ code: 'permission-denied' }, 'You can only archive your own stories');
-
-    const storyResult = await this.getStory(storyId, targetUserId);
-    if (!storyResult.success) throw new Error('Story not found');
-    const story = storyResult.story;
-
-    const archiveDocRef = this.fs.doc(this.firestore, 'archived_stories', storyId);
-    const existing = await this.fs.getDoc(archiveDocRef);
-    if (existing.exists()) return { success: true, alreadyArchived: true };
-
-    await this.fs.setDoc(archiveDocRef, {
-      ...story,
-      originalStoryId: storyId,
-      archivedAt: serverTimestamp(),
-      userId: targetUserId,
-    });
-    this.archivedStoriesCache.delete(targetUserId);
-    return { success: true };
-  }
-
   async getArchivedStories(userId, options = {}) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
@@ -3822,73 +3756,6 @@ class UltimateStoryService {
     return { success: true, stories };
   }
 
-  getTemplates() {
-    return [
-      { id: 'modern', name: 'Modern', backgroundColor: '#000000', textColor: '#FFFFFF', font: 'sans-serif' },
-      { id: 'gradient', name: 'Gradient', backgroundColor: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', textColor: '#FFFFFF', font: 'serif' },
-      { id: 'minimal', name: 'Minimal', backgroundColor: '#FFFFFF', textColor: '#000000', font: 'monospace' },
-      { id: 'vibrant', name: 'Vibrant', backgroundColor: '#FF6B6B', textColor: '#FFFFFF', font: 'sans-serif' },
-    ];
-  }
-
-  async exportUserData(userId) {
-    await this.ensureInitialized();
-    const data = { stories: [], archived: [], highlights: [] };
-    const sSnap = await this.fs.getDocs(
-      this.fs.query(
-        this.fs.collection(this.firestore, 'stories'),
-        this.fs.where('userId', '==', userId),
-        this.fs.limit(200)
-      )
-    );
-    data.stories = sSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    const aSnap = await this.fs.getDocs(
-      this.fs.query(
-        this.fs.collection(this.firestore, 'archived_stories'),
-        this.fs.where('userId', '==', userId),
-        this.fs.limit(200)
-      )
-    );
-    data.archived = aSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    const hSnap = await this.fs.getDocs(
-      this.fs.query(
-        this.fs.collection(this.firestore, 'highlights'),
-        this.fs.where('userId', '==', userId),
-        this.fs.limit(200)
-      )
-    );
-    data.highlights = hSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    return data;
-  }
-
-  async cleanupExpiredStories() {
-    await this.ensureInitialized();
-    logger.warn('// Running expired story cleanup...');
-    const now = new Date();
-    const q = this.fs.query(
-      this.fs.collection(this.firestore, 'stories'),
-      this.fs.where('expiresAt', '<=', now),
-      this.fs.where('isDeleted', '==', false),
-      this.fs.limit(500)
-    );
-    const snap = await this.fs.getDocs(q);
-    let processed = 0;
-    for (const docSnap of snap.docs) {
-      const story = docSnap.data();
-      const storyId = docSnap.id;
-      try {
-        if (STORY_CONFIG.ARCHIVE.ENABLED && STORY_CONFIG.ARCHIVE.AUTO_ARCHIVE_AFTER_EXPIRY) {
-          await this.archiveStory(storyId, story.userId).catch((e) =>
-            logger.warn('Story auto-archive failed', { storyId, error: e?.message }));
-        }
-        await this.fs.updateDoc(docSnap.ref, { isDeleted: true });
-        this.storyCache.delete(storyId);
-        this._invalidateFeedCache(story.userId);
-        processed++;
-      } catch (err) { logger.error(`[Story] Cleanup error ${storyId}:`, err); }
-    }
-    return { success: true, processed };
-  }
 
   //  PRIVATE HELPERS (all fixed)
 
@@ -4176,7 +4043,7 @@ class UltimateStoryService {
           media: mediaUrl ? { url: mediaUrl, type: camp.mediaType === 'video' ? 'video' : 'image' } : null,
           ctaText: camp.ctaText || camp.ctaLabel || 'Learn More',
           ctaUrl,
-          backgroundColor: '#0A102D',
+          backgroundColor: 'var(--arv-surface-inset)',
           textColor: '#FFFFFF',
           duration: 6,
           targeting: camp.targeting || null,
@@ -4633,9 +4500,7 @@ class UltimateStoryService {
       const userMod = await import('./userService.js');
       const userService = userMod.default || userMod.getUserService?.() || userMod;
       const ownerProfile = await userService.getUserProfile(ownerId).catch(() => null);
-      const ownerName = (ownerProfile?.displayName && ownerProfile.displayName !== 'User')
-        ? ownerProfile.displayName
-        : `user ${String(ownerId).slice(0, 6)}`;
+      const ownerName = resolveActorName([ownerProfile?.displayName, ownerProfile?.username], ownerId);
       for (const userId of resolvedIds) {
         await notificationsService.sendNotification({
           type: notificationsService.TYPES?.MENTION || 'mention',
@@ -4792,6 +4657,14 @@ class UltimateStoryService {
 
   destroy() {
     this.clearCache();
+    if (this._analyticsFlushTimer) {
+      clearInterval(this._analyticsFlushTimer);
+      this._analyticsFlushTimer = null;
+    }
+    if (typeof window !== 'undefined' && this._analyticsFlushHandler) {
+      window.removeEventListener('beforeunload', this._analyticsFlushHandler);
+      this._analyticsFlushHandler = null;
+    }
     for (const unsub of this.feedListeners.values()) unsub();
     this.feedListeners.clear();
     if (this.crossTabChannel) {
@@ -4854,13 +4727,9 @@ const storyService = {
   recordEmojiSlider: (...args) => getStoryService().recordEmojiSlider(...args),
   addCollaborator: (...args) => getStoryService().addCollaborator(...args),
   removeCollaborator: (...args) => getStoryService().removeCollaborator(...args),
-  saveTemplate: (...args) => getStoryService().saveTemplate(...args),
-  getUserTemplates: () => getStoryService().getUserTemplates(),
-  deleteTemplate: (...args) => getStoryService().deleteTemplate(...args),
   subscribeToFeed: (...args) => getStoryService().subscribeToFeed(...args),
   subscribeToInsights: (...args) => getStoryService().subscribeToInsights(...args),
   preloadStories: (...args) => getStoryService().preloadStories(...args),
-  archiveStory: (...args) => getStoryService().archiveStory(...args),
   getArchivedStories: (...args) => getStoryService().getArchivedStories(...args),
   deleteArchivedStory: (...args) => getStoryService().deleteArchivedStory(...args),
   getCloseCircle: (...args) => getStoryService().getCloseCircle(...args),
@@ -4881,9 +4750,6 @@ const storyService = {
   getUserVibeRingStates: (...args) => getStoryService().getUserVibeRingStates(...args),
   getHighlightStories: (...args) => getStoryService().getHighlightStories(...args),
   searchStories: (...args) => getStoryService().searchStories(...args),
-  getTemplates: () => getStoryService().getTemplates(),
-  exportUserData: (...args) => getStoryService().exportUserData(...args),
-  cleanupExpiredStories: () => getStoryService().cleanupExpiredStories(),
   clearCache: () => getStoryService().clearCache(),
   getStats: () => getStoryService().getStats(),
   getQueueStatus: (...args) => getStoryService().getQueueStatus(...args),

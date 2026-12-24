@@ -4,7 +4,7 @@
  * Brand-hex ratchet (Tier-3 design-system consolidation).
  *
  * `src/design-system/tokens.*` is the single source of truth for the brand
- * palette (`#8B1EF3` / `#4431F7` / `#055BFB` / `#0088FF` / `#C82BFF`). UI modules
+ * palette (`#982CE8` / `#4F19ED` / `#0833CF` / `#2477EE` / `#1EA8EB` / `#A081E8`). UI modules
  * that re-declare those literals drift from the tokens and can never be
  * re-themed. The migration is complete: `scripts/brandHexBaseline.json` is now
  * empty, so the guard is a hard zero-tolerance check — ANY raw brand hex in a
@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SRC = path.join(root, 'src');
 
-const BRAND_HEX = /#(?:8B1EF3|4431F7|055BFB|0088FF|C82BFF)\b/gi;
+const BRAND_HEX = /#(?:982CE8|4F19ED|0833CF|0F34AB|2477EE|1EA8EB|A081E8|158777|E0A237)\b/gi;
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

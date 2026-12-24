@@ -102,20 +102,20 @@ export default function CreatorOnboardingScreen() {
   return (
     <div
       data-material-tier={tier}
-      className={`min-h-screen pb-24 transition-colors ${isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'}`}
+      className={`min-h-[100dvh] pb-24 transition-colors ${'arv-page'}`}
     >
       <main className="max-w-2xl mx-auto px-4 py-4 space-y-6">
-        <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+        <div className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary font-medium">
           Official Arvdoul Creator Workspace &amp; Accreditation
         </div>
         {/* Gate Eligibility Notice */}
         {!isEligible ? (
           <div className={`p-6 rounded-2xl border text-center space-y-3 ${
-            isDark ? 'border-amber-500/30 bg-amber-950/20' : 'border-amber-200 bg-amber-50'
+            isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]' : 'border-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]'
           }`}>
-            <Lock className="w-8 h-8 text-amber-500 mx-auto" />
+            <Lock className="w-8 h-8 text-[var(--arv-warning)] mx-auto" />
             <h2 className="text-lg font-bold">Creator Application Locked</h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink max-w-md mx-auto">
               In accordance with Arvdoul Product Law, creator status requires authenticated platform standing.
               You must reach Level {LEVEL_GATES.creatorProfile} ({hasLevel ? `Current: Level ${userLevel}` : 'your level is not yet available'}) before applying.
             </p>
@@ -123,7 +123,7 @@ export default function CreatorOnboardingScreen() {
               type="button"
               onClick={() => navigate('/progress')}
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[44px] px-5 py-2 text-white rounded-xl text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] px-5 py-2 text-onmedia rounded-xl text-xs font-semibold cursor-pointer"
             >
               View Progression Requirements
             </button>
@@ -131,17 +131,17 @@ export default function CreatorOnboardingScreen() {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Intro Card */}
-            <div className={`p-6 rounded-2xl border ${isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200 shadow-sm'}`}>
+            <div className={`p-6 rounded-2xl border ${isDark ? 'bg-arv-surface-raised border-white/[0.08]' : 'bg-white border-arv-line shadow-sm'}`}>
               <div className="flex items-center space-x-3">
                 <div
                   style={{ background: BRAND_GRADIENT }}
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-onmedia shrink-0"
                 >
                   <Sparkles className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div>
                   <h2 className="text-base font-bold">You Are Eligible to Create</h2>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                     Qualifying citizen status verified at Level {userLevel}.
                   </p>
                 </div>
@@ -150,7 +150,7 @@ export default function CreatorOnboardingScreen() {
 
             {/* Category Selection */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider block">
+              <label className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary uppercase tracking-wider block">
                 Primary Creative Discipline
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -162,10 +162,10 @@ export default function CreatorOnboardingScreen() {
                     style={category === cat ? { background: BRAND_GRADIENT } : undefined}
                     className={`min-h-[44px] p-3 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer ${
                       category === cat
-                        ? 'border-transparent text-white shadow-sm'
+                        ? 'border-transparent text-onmedia shadow-sm'
                         : isDark
-                        ? 'border-white/[0.08] bg-[#080F2E] text-slate-300 hover:border-white/20'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                        ? 'border-white/[0.08] bg-arv-surface-raised text-arv-ink-muted hover:border-white/20'
+                        : 'border-arv-line bg-white text-arv-ink hover:border-arv-line'
                     }`}
                   >
                     {cat}
@@ -176,7 +176,7 @@ export default function CreatorOnboardingScreen() {
 
             {/* Creator Summary Bio */}
             <div className="space-y-2">
-              <label htmlFor="creator-bio" className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider block">
+              <label htmlFor="creator-bio" className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary uppercase tracking-wider block">
                 Creator Summary &amp; Intent
               </label>
               <textarea
@@ -187,10 +187,10 @@ export default function CreatorOnboardingScreen() {
                 rows={3}
                 placeholder="What kinds of original works will you contribute to Arvdoul?"
                 className={`w-full p-3 rounded-xl border text-sm outline-none resize-none ${
-                  isDark ? 'bg-[#080F2E] border-white/[0.1] text-white focus:border-arvdoul-purple' : 'bg-white border-slate-200 text-slate-900 focus:border-arvdoul-purple'
+                  isDark ? 'bg-arv-surface-raised border-white/[0.1] text-onmedia focus:border-arvdoul-purple' : 'bg-white border-arv-line text-arv-ink focus:border-arvdoul-purple'
                 }`}
               />
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block text-right tabular-nums">
+              <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary block text-right tabular-nums">
                 {bio.length}/300
               </span>
             </div>
@@ -198,14 +198,14 @@ export default function CreatorOnboardingScreen() {
             {/* Portfolio Links */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider block">
+                <label className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary uppercase tracking-wider block">
                   External Proof &amp; Portfolios (Optional)
                 </label>
                 {links.length < 3 && (
                   <button
                     type="button"
                     onClick={handleAddLink}
-                    className="min-h-[44px] px-2 text-xs text-purple-600 dark:text-purple-400 hover:underline font-semibold cursor-pointer"
+                    className="min-h-[44px] px-2 text-xs text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline font-semibold cursor-pointer"
                   >
                     + Add Link
                   </button>
@@ -214,9 +214,9 @@ export default function CreatorOnboardingScreen() {
 
               {links.map((link, idx) => (
                 <div key={idx} className={`min-h-[44px] flex items-center px-3 py-2 rounded-xl border ${
-                  isDark ? 'bg-[#080F2E] border-white/[0.1]' : 'bg-white border-slate-200'
+                  isDark ? 'bg-arv-surface-raised border-white/[0.1]' : 'bg-white border-arv-line'
                 }`}>
-                  <LinkIcon className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
+                  <LinkIcon className="w-4 h-4 text-arv-ink-muted mr-2 shrink-0" />
                   <input aria-label={`Portfolio link ${idx + 1}`}
                     type="url"
                     placeholder="https://..."
@@ -230,16 +230,16 @@ export default function CreatorOnboardingScreen() {
 
             {/* Agreement */}
             <div className={`p-4 rounded-xl border space-y-3 ${
-              isDark ? 'border-white/[0.08] bg-[#080F2E]' : 'border-slate-200 bg-white'
+              isDark ? 'border-white/[0.08] bg-arv-surface-raised' : 'border-arv-line bg-white'
             }`}>
               <label className="flex items-start space-x-3 cursor-pointer min-h-[44px] py-1">
                 <input
                   type="checkbox"
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded border-slate-300 dark:border-white/20 text-arvdoul-purple focus:ring-arvdoul-purple shrink-0"
+                  className="mt-0.5 w-5 h-5 rounded border-arv-line dark:border-white/20 text-arvdoul-purple focus:ring-arvdoul-purple shrink-0"
                 />
-                <span className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <span className="text-xs text-arv-ink-secondary dark:text-arv-ink leading-relaxed">
                   I agree to uphold the Arvdoul Creator Code of Integrity. I will publish original, authentic content, respect civic members, and not engage in engagement farming or manipulation.
                 </span>
               </label>
@@ -250,7 +250,7 @@ export default function CreatorOnboardingScreen() {
               type="submit"
               disabled={submitting}
               style={{ background: BRAND_GRADIENT }}
-              className="w-full min-h-[48px] py-3 rounded-xl text-white font-semibold text-sm transition-opacity hover:opacity-95 flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer shadow-lg"
+              className="w-full min-h-[48px] py-3 rounded-xl text-onmedia font-semibold text-sm transition-opacity hover:opacity-95 flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer shadow-lg"
             >
               {submitting ? (
                 <>

@@ -6,7 +6,9 @@ import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { formatCountUnknown } from '../../lib/displayValue.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 import { MESSAGING_CONFIG } from '../../services/messagesService.js';
+import { resolveActorName } from '../../services/profileReadModel.js';
 import {
   sanitizeExternalUrl,
   extractFirstSafeUrl,
@@ -23,7 +25,6 @@ import {
   Trash2,
   Edit3,
   Flag,
-  Lock,
   MoreVertical,
   Check,
   CheckCheck,
@@ -165,7 +166,7 @@ function renderHighlightedSegments(text, query) {
   while (idx !== -1) {
     if (idx > cursor) parts.push(raw.slice(cursor, idx));
     parts.push(
-      <mark key={`hl_${idx}`} className="rounded px-0.5 bg-amber-300/90 text-slate-950 font-semibold">
+      <mark key={`hl_${idx}`} className="rounded px-0.5 bg-[color-mix(in_srgb,var(--arv-warning)_90%,transparent)] text-arv-ink font-semibold">
         {raw.slice(idx, idx + needle.length)}
       </mark>
     );
@@ -214,7 +215,6 @@ const MessageBubble = React.memo(
     onNavigate,
     isSaved = false,
     isPinned = false,
-    theme,
     isGroup,
     isGroupStart = true,
     isGroupEnd = true,
@@ -231,6 +231,10 @@ const MessageBubble = React.memo(
     const [showMenu, setShowMenu] = useState(false);
     const [showQuickActions, setShowQuickActions] = useState(false);
     const [previewImage, setPreviewImage] = useState(null);
+    const imagePreviewDialog = useDialogA11y({
+      open: Boolean(previewImage),
+      onClose: () => setPreviewImage(null),
+    });
     const [isPlayingAudio, setIsPlayingAudio] = useState(false);
     const [audioProgress, setAudioProgress] = useState(0);
     const [audioDuration, setAudioDuration] = useState(0);
@@ -279,8 +283,6 @@ const MessageBubble = React.memo(
     if (!message) return null;
 
     const { id, type, content, media, reactions, isEdited, isDeleted, _pending, _failed, _queued, createdAt } = message;
-    const isDark = theme === 'dark';
-
     const msgMs = toMillis(createdAt);
     const time = msgMs ? format(new Date(msgMs), 'p') : '';
 
@@ -302,22 +304,22 @@ const MessageBubble = React.memo(
 
     const getStatusIcon = () => {
       if (deliveryState === MESSAGE_DELIVERY_STATES.FAILED) {
-        return <AlertCircle className="w-3.5 h-3.5 text-red-500" aria-label="Failed to send" />;
+        return <AlertCircle className="w-3.5 h-3.5 text-[var(--arv-error)]" aria-label="Failed to send" />;
       }
       if (deliveryState === MESSAGE_DELIVERY_STATES.QUEUED) {
-        return <WifiOff className="w-3.5 h-3.5 text-amber-400" aria-label="Waiting for internet" />;
+        return <WifiOff className="w-3.5 h-3.5 text-[var(--arv-warning)]" aria-label="Waiting for internet" />;
       }
       if (deliveryState === MESSAGE_DELIVERY_STATES.SENDING) {
-        return <Clock className="w-3.5 h-3.5 text-slate-400" aria-label="Sending" />;
+        return <Clock className="w-3.5 h-3.5 text-arv-ink-muted" aria-label="Sending" />;
       }
       if (isOwn) {
         if (deliveryState === MESSAGE_DELIVERY_STATES.READ) {
-          return <CheckCheck className="w-3.5 h-3.5 text-blue-400" aria-label="Read" />;
+          return <CheckCheck className="w-3.5 h-3.5 text-[var(--arv-info)]" aria-label="Read" />;
         }
         if (deliveryState === MESSAGE_DELIVERY_STATES.DELIVERED) {
-          return <CheckCheck className="w-3.5 h-3.5 text-slate-400" aria-label="Delivered" />;
+          return <CheckCheck className="w-3.5 h-3.5 text-arv-ink-muted" aria-label="Delivered" />;
         }
-        return <Check className="w-3.5 h-3.5 text-slate-400" aria-label="Sent" />;
+        return <Check className="w-3.5 h-3.5 text-arv-ink-muted" aria-label="Sent" />;
       }
       return null;
     };
@@ -440,9 +442,7 @@ const MessageBubble = React.memo(
           <div
             className={cn(
               'max-w-xs px-3.5 py-2 rounded-2xl text-xs italic',
-              isDark
-                ? 'text-slate-400 bg-white/[0.04] border border-white/[0.08]'
-                : 'text-slate-500 bg-slate-100 border border-slate-200'
+              'text-arv-ink-muted bg-arv-surface-inset border border-arv-line'
             )}
           >
             This message was deleted
@@ -457,7 +457,7 @@ const MessageBubble = React.memo(
           'flex gap-2.5 group relative items-end',
           isOwn ? 'justify-end' : 'justify-start',
           isGroupStart ? 'mt-3.5' : 'mt-1',
-          isSelected && (isDark ? 'bg-purple-500/10 rounded-2xl px-1.5 py-0.5' : 'bg-purple-50 rounded-2xl px-1.5 py-0.5')
+          isSelected && 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] rounded-2xl px-1.5 py-0.5'
         )}
         style={swipeOffsetX > 0 ? { transform: `translateX(${swipeOffsetX}px)`, transition: 'transform 80ms linear' } : undefined}
         onTouchStart={handleTouchStart}
@@ -470,8 +470,8 @@ const MessageBubble = React.memo(
             className={cn(
               'absolute -left-9 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center shadow-md pointer-events-none transition-transform',
               swipeOffsetX >= 46
-                ? 'bg-arvdoul-purple text-white scale-110'
-                : isDark ? 'bg-white/15 text-slate-200' : 'bg-slate-200 text-slate-700'
+                ? 'bg-arvdoul-purple text-onmedia scale-110'
+                : 'bg-arv-surface-inset text-arv-ink'
             )}
             style={{ opacity: Math.min(1, swipeOffsetX / 44) }}
           >
@@ -487,7 +487,7 @@ const MessageBubble = React.memo(
           >
             {isSelected
               ? <CheckSquare className="w-5 h-5 text-arvdoul-purple" />
-              : <SquareIcon className={cn('w-5 h-5', isDark ? 'text-slate-500' : 'text-slate-400')} />}
+              : <SquareIcon className={cn('w-5 h-5', 'text-arv-ink-muted')} />}
           </button>
         )}
         {!isOwn && isGroup && isGroupStart && (
@@ -509,7 +509,7 @@ const MessageBubble = React.memo(
                 className="w-7 h-7 rounded-full object-cover border border-white/10"
               />
             ) : (
-              <div className="w-7 h-7 rounded-full bg-arvdoul-gradient text-[10px] text-white flex items-center justify-center font-bold">
+              <div className="w-7 h-7 rounded-full bg-arvdoul-gradient text-[10px] text-onmedia flex items-center justify-center font-bold">
                 {(senderName?.[0] || '?').toUpperCase()}
               </div>
             )}
@@ -530,7 +530,7 @@ const MessageBubble = React.memo(
             <div
               className={cn(
                 'text-[11px] font-semibold px-2 pt-0.5',
-                isDark ? 'text-slate-400' : 'text-slate-600'
+                'text-arv-ink-secondary'
               )}
             >
               {senderName}
@@ -545,13 +545,11 @@ const MessageBubble = React.memo(
               className={cn(
                 'w-full text-left px-3 py-1.5 text-xs rounded-xl border mb-0.5 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isOwn
-                  ? 'bg-purple-500/15 border-purple-400/30 text-purple-100'
-                  : isDark
-                    ? 'bg-white/[0.04] border-white/10 text-slate-300'
-                    : 'bg-slate-100 border-slate-200 text-slate-700'
+                  ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]'
+                  : 'bg-arv-surface-inset border-arv-line text-arv-ink-secondary'
               )}
             >
-              <div className="font-semibold text-[11px] text-purple-400">
+              <div className="font-semibold text-[11px] text-[var(--arv-brand-violet)]">
                 {message.replyTo.senderName || 'Reply'}
               </div>
               <div className={cn('truncate opacity-80 text-[11px]', isReplyOriginalDeleted && 'italic opacity-65')}>
@@ -578,9 +576,7 @@ const MessageBubble = React.memo(
                 }}
                 className={cn(
                   'min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark
-                    ? 'hover:bg-white/10 text-slate-400 hover:text-white'
-                    : 'hover:bg-slate-200 text-slate-500 hover:text-slate-900'
+                  'hover:bg-[var(--arv-surface-hover)] text-arv-ink-muted hover:text-arv-ink'
                 )}
                 aria-label="React to message"
                 title="React"
@@ -595,9 +591,7 @@ const MessageBubble = React.memo(
                 }}
                 className={cn(
                   'min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark
-                    ? 'hover:bg-white/10 text-slate-400 hover:text-white'
-                    : 'hover:bg-slate-200 text-slate-500 hover:text-slate-900'
+                  'hover:bg-[var(--arv-surface-hover)] text-arv-ink-muted hover:text-arv-ink'
                 )}
                 aria-label="Message actions"
                 title="More actions"
@@ -626,7 +620,7 @@ const MessageBubble = React.memo(
                 'px-3.5 py-2.5 rounded-[20px] break-words transition-all relative overflow-hidden cursor-pointer sm:cursor-default',
                 isOwn
                   ? cn(
-                      'text-white shadow-sm',
+                      'text-onmedia shadow-sm',
                       isGroupStart && isGroupEnd
                         ? 'rounded-br-md'
                         : isGroupStart
@@ -636,7 +630,7 @@ const MessageBubble = React.memo(
                             : 'rounded-r-md'
                     )
                   : cn(
-                      blurEnabled && 'backdrop-blur-md',
+                      blurEnabled && 'backdrop-blur',
                       isGroupStart && isGroupEnd
                         ? 'rounded-bl-md'
                         : isGroupStart
@@ -644,11 +638,9 @@ const MessageBubble = React.memo(
                           : isGroupEnd
                             ? 'rounded-tl-md rounded-bl-md'
                             : 'rounded-l-md',
-                      isDark
-                        ? 'bg-[#11193B]/90 text-white border border-white/[0.08] shadow-sm'
-                        : 'bg-white/95 text-slate-900 border border-slate-200/80 shadow-xs'
+                      'bg-arv-surface-raised text-arv-ink border border-arv-line shadow-xs'
                     ),
-                _failed && 'ring-1 ring-red-400/70'
+                _failed && 'ring-1 ring-[color-mix(in_srgb,var(--arv-error)_70%,transparent)]'
               )}
               style={isOwn ? { background: BRAND_GRADIENT } : undefined}
             >
@@ -675,9 +667,7 @@ const MessageBubble = React.memo(
                           'w-full text-left rounded-xl border p-2 flex items-center gap-2.5 min-w-[200px] transition-colors',
                           isOwn
                             ? 'bg-white/12 border-white/25 hover:bg-white/20'
-                            : isDark
-                              ? 'bg-white/[0.06] border-white/12 hover:bg-white/10'
-                              : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                            : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]'
                         )}
                       >
                         {va.previewUrl ? (
@@ -688,7 +678,7 @@ const MessageBubble = React.memo(
                           />
                         ) : (
                           <div
-                            className="w-11 h-14 rounded-lg flex items-center justify-center shrink-0 text-white border border-white/15"
+                            className="w-11 h-14 rounded-lg flex items-center justify-center shrink-0 text-onmedia border border-white/15"
                             style={{ background: va.backgroundColor || BRAND_GRADIENT }}
                           >
                             <Sparkles className="w-4 h-4" aria-hidden="true" />
@@ -697,7 +687,7 @@ const MessageBubble = React.memo(
                         <div className="min-w-0 flex-1">
                           <p className={cn(
                             'text-[10px] font-bold uppercase tracking-wide',
-                            isOwn ? 'text-white/80' : 'text-purple-500 dark:text-purple-300'
+                            isOwn ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]' : 'text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]'
                           )}>
                             {isVibeReply ? 'Replied to Vibe' : 'Shared Vibe'}
                           </p>
@@ -722,7 +712,7 @@ const MessageBubble = React.memo(
                                   e.stopPropagation();
                                   onNavigate?.(`/profile/${encodeURIComponent(token.value)}`);
                                 }}
-                                className={isOwn ? 'font-semibold underline text-white cursor-pointer' : 'font-semibold text-purple-600 dark:text-purple-300 hover:underline cursor-pointer'}
+                                className={isOwn ? 'font-semibold underline text-onmedia cursor-pointer' : 'font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline cursor-pointer'}
                               >
                                 {renderHighlightedSegments(token.raw, highlightQuery)}
                               </button>
@@ -737,7 +727,7 @@ const MessageBubble = React.memo(
                                   e.stopPropagation();
                                   onNavigate?.(`/search?q=${encodeURIComponent(`#${token.value}`)}`);
                                 }}
-                                className={isOwn ? 'font-semibold underline text-white/95 cursor-pointer' : 'font-semibold text-sky-600 dark:text-sky-300 hover:underline cursor-pointer'}
+                                className={isOwn ? 'font-semibold underline text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)] cursor-pointer' : 'font-semibold text-[var(--arv-info)] dark:text-[var(--arv-info)] hover:underline cursor-pointer'}
                               >
                                 {renderHighlightedSegments(token.raw, highlightQuery)}
                               </button>
@@ -751,7 +741,7 @@ const MessageBubble = React.memo(
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className={isOwn ? 'underline text-white break-all' : 'underline text-blue-600 dark:text-sky-300 break-all'}
+                                className={isOwn ? 'underline text-onmedia break-all' : 'underline text-[var(--arv-info)] dark:text-[var(--arv-info)] break-all'}
                               >
                                 {renderHighlightedSegments(token.display || token.value, highlightQuery)}
                               </a>
@@ -767,9 +757,9 @@ const MessageBubble = React.memo(
                         <RichText
                           text={content}
                           onNavigate={onNavigate}
-                          mentionClassName={isOwn ? 'font-semibold underline text-white cursor-pointer' : 'font-semibold text-purple-600 dark:text-purple-300 hover:underline cursor-pointer'}
-                          hashtagClassName={isOwn ? 'font-semibold underline text-white/95 cursor-pointer' : 'font-semibold text-sky-600 dark:text-sky-300 hover:underline cursor-pointer'}
-                          linkClassName={isOwn ? 'underline text-white break-all' : 'underline text-blue-600 dark:text-sky-300 break-all'}
+                          mentionClassName={isOwn ? 'font-semibold underline text-onmedia cursor-pointer' : 'font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline cursor-pointer'}
+                          hashtagClassName={isOwn ? 'font-semibold underline text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)] cursor-pointer' : 'font-semibold text-[var(--arv-info)] dark:text-[var(--arv-info)] hover:underline cursor-pointer'}
+                          linkClassName={isOwn ? 'underline text-onmedia break-all' : 'underline text-[var(--arv-info)] dark:text-[var(--arv-info)] break-all'}
                           stopPropagation
                         />
                       )}
@@ -782,10 +772,8 @@ const MessageBubble = React.memo(
                       className={cn(
                         'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors',
                         isOwn
-                          ? 'bg-white/15 border-white/25 text-white hover:bg-white/25'
-                          : isDark
-                            ? 'bg-purple-500/15 border-purple-500/30 text-purple-300 hover:bg-purple-500/25'
-                            : 'bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100'
+                          ? 'bg-white/15 border-white/25 text-onmedia hover:bg-white/25'
+                          : 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_25%,transparent)] dark:text-[var(--arv-brand-soft-violet)]'
                       )}
                     >
                       <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -801,12 +789,10 @@ const MessageBubble = React.memo(
                         'flex items-center gap-2.5 p-2 rounded-xl border transition-colors',
                         isOwn
                           ? 'bg-white/10 border-white/20 hover:bg-white/15'
-                          : isDark
-                            ? 'bg-white/5 border-white/10 hover:bg-white/10'
-                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                          : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]'
                       )}
                     >
-                      <div className="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-300 flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center shrink-0">
                         <Globe className="w-4 h-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -825,7 +811,7 @@ const MessageBubble = React.memo(
                 const sc = message.sharedContent || {};
                 const route = resolveSharedContentRoute(sc);
                 const unavailable = Boolean(message.sharedContentUnavailable || !sc.contentId);
-                const kindLabel = sc.contentType === 'spark' ? 'Spark Video' : sc.contentType === 'vibe' ? 'Vibe Story' : 'Post';
+                const kindLabel = sc.contentType === 'spark' ? 'Spark' : sc.contentType === 'vibe' ? 'Vibe' : 'Post';
                 return (
                   <button
                     type="button"
@@ -835,9 +821,7 @@ const MessageBubble = React.memo(
                       'w-full text-left rounded-xl border p-2.5 space-y-2 min-w-[210px] transition-colors',
                       isOwn
                         ? 'bg-white/10 border-white/20 hover:bg-white/15'
-                        : isDark
-                          ? 'bg-white/5 border-white/10 hover:bg-white/10'
-                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100',
+                        : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]',
                       unavailable && 'opacity-65 cursor-default'
                     )}
                   >
@@ -849,7 +833,7 @@ const MessageBubble = React.memo(
                       />
                     )}
                     <div className="flex items-start gap-2">
-                      <Sparkles className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" aria-hidden="true" />
+                      <Sparkles className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0 mt-0.5" aria-hidden="true" />
                       <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-bold uppercase tracking-wide opacity-80">
                           {unavailable ? 'Content unavailable' : kindLabel}
@@ -888,17 +872,13 @@ const MessageBubble = React.memo(
                       isOpened || isOwn
                         ? isOwn
                           ? 'bg-white/10 border-white/20 opacity-85 cursor-default'
-                          : isDark
-                            ? 'bg-white/[0.04] border-white/10 text-slate-400 cursor-default'
-                            : 'bg-slate-100 border-slate-200 text-slate-500 cursor-default'
-                        : isDark
-                          ? 'bg-purple-500/15 border-purple-500/40 text-purple-200 hover:bg-purple-500/25'
-                          : 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100'
+                          : 'bg-arv-surface-inset border-arv-line text-arv-ink-muted cursor-default'
+                        : 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_25%,transparent)] dark:text-[var(--arv-brand-soft-violet)]'
                     )}
                   >
                     <div className={cn(
                       'w-8 h-8 rounded-full flex items-center justify-center shrink-0',
-                      isOpened || isOwn ? 'bg-white/15' : 'bg-arvdoul-gradient text-white'
+                      isOpened || isOwn ? 'bg-white/15' : 'bg-arvdoul-gradient text-onmedia'
                     )}>
                       <EyeOff className="w-4 h-4" aria-hidden="true" />
                     </div>
@@ -984,7 +964,7 @@ const MessageBubble = React.memo(
                 return (
                   <div className="min-w-[230px] sm:min-w-[260px] space-y-2.5">
                     <div className="flex items-start gap-2">
-                      <BarChart3 className={cn('w-4 h-4 shrink-0 mt-0.5', isOwn ? 'text-white/90' : 'text-purple-400')} aria-hidden="true" />
+                      <BarChart3 className={cn('w-4 h-4 shrink-0 mt-0.5', isOwn ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]' : 'text-[var(--arv-brand-violet)]')} aria-hidden="true" />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold leading-snug">{message.pollQuestion || content || 'Poll'}</p>
                         <p className="text-[11px] opacity-75">
@@ -1015,17 +995,15 @@ const MessageBubble = React.memo(
                                   ? 'border-white/70 bg-white/20'
                                   : 'border-white/25 bg-white/10 hover:bg-white/15'
                                 : picked
-                                  ? 'border-purple-500 bg-purple-500/15'
-                                  : isDark
-                                    ? 'border-white/12 bg-white/5 hover:bg-white/10'
-                                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100',
+                                  ? 'border-[var(--arv-brand-violet)] bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)]'
+                                  : 'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)]',
                               isClosed && 'cursor-default opacity-85'
                             )}
                           >
                             <div
                               className={cn(
                                 'absolute inset-y-0 left-0 transition-all duration-300',
-                                isOwn ? 'bg-white/20' : 'bg-purple-500/20'
+                                isOwn ? 'bg-white/20' : 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)]'
                               )}
                               style={{ width: `${pct}%` }}
                             />
@@ -1126,10 +1104,10 @@ const MessageBubble = React.memo(
                       className={cn(
                         'min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-full flex items-center justify-center transition-transform active:scale-95 shadow-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         audioError
-                          ? 'bg-rose-500/25 text-rose-200 hover:bg-rose-500/35'
+                          ? 'bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_35%,transparent)]'
                           : isOwn
-                            ? 'bg-white text-purple-700 hover:bg-white/90'
-                            : 'text-white hover:brightness-105'
+                            ? 'bg-white text-[var(--arv-brand-violet)] hover:bg-white/90'
+                            : 'text-onmedia hover:brightness-105'
                       )}
                       style={!isOwn && !audioError ? { background: BRAND_GRADIENT } : undefined}
                       aria-label={audioError ? 'Retry voice message' : isPlayingAudio ? 'Pause voice message' : 'Play voice message'}
@@ -1148,7 +1126,7 @@ const MessageBubble = React.memo(
                           <Volume2 className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
                           {type === 'voice' ? 'Voice note' : 'Audio'}
                         </span>
-                        <span className={cn('text-[11px] tabular-nums', audioError ? 'text-rose-300 font-medium' : 'opacity-80')}>
+                        <span className={cn('text-[11px] tabular-nums', audioError ? 'text-[var(--arv-error)] font-medium' : 'opacity-80')}>
                           {timeLabel}
                         </span>
                       </div>
@@ -1175,8 +1153,8 @@ const MessageBubble = React.memo(
                               className={cn(
                                 'flex-1 rounded-full transition-colors duration-100',
                                 isPlayed
-                                  ? isOwn ? 'bg-white' : 'bg-purple-500 dark:bg-purple-400'
-                                  : isOwn ? 'bg-white/30' : isDark ? 'bg-white/15' : 'bg-slate-300'
+                                  ? isOwn ? 'bg-white' : 'bg-[var(--arv-brand-violet)] dark:bg-[var(--arv-surface-selected)]'
+                                  : isOwn ? 'bg-white/30' : 'bg-[var(--arv-text-muted)]'
                               )}
                               style={{ height: `${barHeight}%` }}
                             />
@@ -1190,7 +1168,7 @@ const MessageBubble = React.memo(
                       aria-label={`Playback speed ${playbackRate}x`}
                       className={cn(
                         'min-h-[44px] min-w-[44px] px-2 rounded-lg text-[10px] font-bold tabular-nums shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                        isOwn ? 'bg-white/20 text-white hover:bg-white/30' : isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                        isOwn ? 'bg-white/20 text-onmedia hover:bg-white/30' : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                       )}
                     >
                       {playbackRate}x
@@ -1215,13 +1193,11 @@ const MessageBubble = React.memo(
                       'block p-2 rounded-xl transition-colors border group/loc',
                       isOwn
                         ? 'bg-white/10 border-white/20 hover:bg-white/15'
-                        : isDark
-                          ? 'bg-white/5 border-white/10 hover:bg-white/10'
-                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)] flex items-center justify-center shrink-0">
                         <MapPin className="w-4 h-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -1247,12 +1223,10 @@ const MessageBubble = React.memo(
                       'w-full text-left p-2.5 rounded-xl border flex items-center gap-2.5 min-w-[200px] transition-colors',
                       isOwn
                         ? 'bg-white/10 border-white/20 hover:bg-white/15'
-                        : isDark
-                          ? 'bg-white/5 border-white/10 hover:bg-white/10'
-                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
-                    <div className="w-9 h-9 rounded-full bg-purple-500/20 text-purple-400 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center shrink-0">
                       <User className="w-4 h-4" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -1275,12 +1249,10 @@ const MessageBubble = React.memo(
                       'flex items-center gap-2.5 p-2 rounded-xl border transition-colors',
                       isOwn
                         ? 'bg-white/10 border-white/20 hover:bg-white/15'
-                        : isDark
-                          ? 'bg-white/5 border-white/10 hover:bg-white/10'
-                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
-                    <div className="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--arv-info)_20%,transparent)] text-[var(--arv-info)] flex items-center justify-center shrink-0">
                       <FileText className="w-4 h-4" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -1339,12 +1311,10 @@ const MessageBubble = React.memo(
                       className={cn(
                         'w-10 h-10 rounded-full flex items-center justify-center shrink-0',
                         isUnanswered
-                          ? (isOwn ? 'bg-rose-500/25 text-rose-100' : 'bg-rose-500/15 text-rose-400')
+                          ? (isOwn ? 'bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)]' : 'bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)]')
                           : isOwn
-                            ? 'bg-white/20 text-white'
-                            : isDark
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : 'bg-emerald-50 text-emerald-600'
+                            ? 'bg-white/20 text-onmedia'
+                            : 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] dark:text-[var(--arv-success)]'
                       )}
                     >
                       <CallIcon className="w-4 h-4" aria-hidden="true" />
@@ -1352,7 +1322,7 @@ const MessageBubble = React.memo(
                     <div className="min-w-0 flex-1">
                       <p className={cn(
                         'text-xs font-bold truncate',
-                        isMissed && !isOwn && (isDark ? 'text-rose-300' : 'text-rose-600')
+                        isMissed && !isOwn && 'text-[var(--arv-error)] dark:text-[var(--arv-error)]'
                       )}>
                         {content || defaultSummary}
                       </p>
@@ -1371,10 +1341,8 @@ const MessageBubble = React.memo(
                         className={cn(
                           'min-h-[40px] px-3 rounded-xl text-[11px] font-bold shrink-0 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
                           isOwn
-                            ? 'bg-white/20 hover:bg-white/30 text-white'
-                            : isDark
-                              ? 'bg-white/10 hover:bg-white/15 text-white'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
+                            ? 'bg-white/20 hover:bg-white/30 text-onmedia'
+                            : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                         )}
                       >
                         {callType === 'video' ? (
@@ -1421,12 +1389,8 @@ const MessageBubble = React.memo(
                     className={cn(
                       'min-h-[28px] px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1 border transition-transform active:scale-95 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       reactedByMe
-                        ? (isDark
-                          ? 'bg-purple-500/25 border-purple-400 text-purple-200'
-                          : 'bg-purple-50 border-purple-400 text-purple-700 font-semibold')
-                        : isDark
-                          ? 'bg-[#121B3A] text-white border-white/10 hover:border-purple-400/50'
-                          : 'bg-white text-slate-800 border-slate-200 hover:border-purple-400'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)] font-semibold dark:text-[var(--arv-brand-soft-violet)]'
+                        : 'bg-arv-surface-raised text-arv-ink border-arv-line hover:border-[var(--arv-brand-violet)]'
                     )}
                   >
                     <span>{emoji}</span>
@@ -1442,9 +1406,7 @@ const MessageBubble = React.memo(
                 title="View who reacted"
                 className={cn(
                   'min-h-[28px] px-2 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1 border transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark
-                    ? 'bg-[#121B3A] text-slate-300 border-white/10 hover:border-purple-400/50 hover:text-white'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-purple-400 hover:text-slate-900'
+                  'bg-arv-surface-raised text-arv-ink-secondary border-arv-line hover:border-[var(--arv-brand-violet)] hover:text-arv-ink'
                 )}
               >
                 <Users className="w-3 h-3" aria-hidden="true" />
@@ -1456,7 +1418,7 @@ const MessageBubble = React.memo(
                   <button
                     type="button"
                     aria-label="Close reaction breakdown"
-                    className="fixed inset-0 z-40 cursor-default bg-black/20 sm:bg-transparent"
+                    className="fixed inset-0 z-40 cursor-default arv-media-overlay sm:bg-transparent"
                     onClick={() => setShowReactionDetails(false)}
                   />
                   <div
@@ -1464,15 +1426,13 @@ const MessageBubble = React.memo(
                     aria-label="Message reactions breakdown"
                     className={cn(
                       'fixed inset-x-3 bottom-3 sm:absolute sm:inset-auto z-50 sm:w-64 rounded-2xl border shadow-2xl p-3 space-y-2',
-                      blurEnabled && 'backdrop-blur-2xl',
+                      blurEnabled && 'backdrop-blur',
                       preferMenuBelow ? 'sm:top-full sm:mt-2' : 'sm:bottom-full sm:mb-2',
                       isOwn ? 'sm:right-0' : 'sm:left-0',
-                      isDark
-                        ? (blurEnabled ? 'bg-[#080F2E]/95 border-white/15 text-slate-100' : 'bg-[#080F2E] border-white/15 text-slate-100')
-                        : (blurEnabled ? 'bg-white/95 border-slate-200 text-slate-900' : 'bg-white border-slate-200 text-slate-900')
+                      'bg-arv-surface-raised border-arv-line text-arv-ink'
                     )}
                   >
-                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/60 dark:border-white/10">
+                    <div className="flex items-center justify-between pb-1.5 border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:border-white/10">
                       <span className="text-xs font-bold">
                         Reactions · {Object.keys(reactions).length}
                       </span>
@@ -1491,7 +1451,10 @@ const MessageBubble = React.memo(
                         const profile = participantProfiles?.[reactorUid] || null;
                         const label = isMe
                           ? 'You'
-                          : (profile?.displayName || profile?.username || (reactorUid === message?.senderId ? senderName : null) || 'Member');
+                          : resolveActorName(
+                            [profile?.displayName, profile?.username, reactorUid === message?.senderId ? senderName : null],
+                            reactorUid
+                          );
                         const initial = String(label || '?').trim().charAt(0).toUpperCase() || '?';
                         return (
                           <button
@@ -1507,7 +1470,7 @@ const MessageBubble = React.memo(
                             className={cn(
                               'w-full min-h-[40px] px-2 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors',
                               isMe
-                                ? (isDark ? 'hover:bg-white/10 cursor-pointer' : 'hover:bg-slate-100 cursor-pointer')
+                                ? 'hover:bg-[var(--arv-surface-hover)] cursor-pointer'
                                 : 'cursor-default'
                             )}
                           >
@@ -1523,7 +1486,7 @@ const MessageBubble = React.memo(
                                 <span
                                   className={cn(
                                     'w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0',
-                                    isDark ? 'bg-white/10 text-slate-200' : 'bg-slate-200 text-slate-700'
+                                    'bg-arv-surface-inset text-arv-ink'
                                   )}
                                 >
                                   {initial}
@@ -1532,7 +1495,7 @@ const MessageBubble = React.memo(
                               <div className="min-w-0">
                                 <p className="text-xs font-semibold truncate">{label}</p>
                                 {isMe && (
-                                  <p className={cn('text-[10px]', isDark ? 'text-purple-300' : 'text-purple-600')}>
+                                  <p className={cn('text-[10px]', 'text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]')}>
                                     Tap to remove
                                   </p>
                                 )}
@@ -1549,23 +1512,18 @@ const MessageBubble = React.memo(
             </div>
           )}
 
-          {/* Timestamp, E2EE lock, delivery status */}
+          {/* Timestamp and delivery status */}
           <div
             className={cn(
               'flex items-center gap-1.5 text-[11px] px-1 tabular-nums flex-wrap',
               isOwn
-                ? isDark
-                  ? 'justify-end text-slate-400'
-                  : 'justify-end text-slate-500'
-                : isDark
-                  ? 'justify-start text-slate-400'
-                  : 'justify-start text-slate-500'
+                ? 'justify-end text-arv-ink-muted'
+                : 'justify-start text-arv-ink-muted'
             )}
           >
-            {message.encrypted && <Lock className="w-3 h-3 text-emerald-400" aria-label="End-to-end encrypted" />}
-            {isPinned && <Pin className="w-3 h-3 text-purple-400 rotate-45" aria-label="Pinned" />}
+            {isPinned && <Pin className="w-3 h-3 text-[var(--arv-brand-violet)] rotate-45" aria-label="Pinned" />}
             {(deliveryState === MESSAGE_DELIVERY_STATES.QUEUED || _queued) && (
-              <span className="text-amber-400 font-medium">Queued · Waiting for internet</span>
+              <span className="text-[var(--arv-warning)] font-medium">Queued · Waiting for internet</span>
             )}
             <span>{time}</span>
             {getStatusIcon()}
@@ -1573,12 +1531,12 @@ const MessageBubble = React.memo(
 
           {_failed && isOwn && (
             <div className="flex items-center justify-end gap-2 px-1 text-[11px]">
-              <span className="text-red-500 font-medium">{message._error || 'Not delivered'}</span>
+              <span className="text-[var(--arv-error)] font-medium">{message._error || 'Not delivered'}</span>
               {onRetry && (
                 <button
                   type="button"
                   onClick={() => onRetry(message)}
-                  className="min-h-[44px] px-2 inline-flex items-center gap-1 font-semibold text-purple-400 hover:text-purple-300"
+                  className="min-h-[44px] px-2 inline-flex items-center gap-1 font-semibold text-[var(--arv-brand-violet)] hover:text-[var(--arv-brand-violet)]"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>Retry</span>
@@ -1588,7 +1546,7 @@ const MessageBubble = React.memo(
                 <button
                   type="button"
                   onClick={() => onRemoveFailed(message)}
-                  className="min-h-[44px] px-2 inline-flex items-center font-medium text-slate-400 hover:text-slate-200"
+                  className="min-h-[44px] px-2 inline-flex items-center font-medium text-arv-ink-muted hover:text-arv-ink-muted"
                 >
                   Remove
                 </button>
@@ -1602,7 +1560,7 @@ const MessageBubble = React.memo(
               <button
                 type="button"
                 aria-label="Close reactions picker"
-                className="fixed inset-0 z-40 cursor-default bg-black/25 sm:bg-transparent"
+                className="fixed inset-0 z-40 cursor-default arv-media-overlay sm:bg-transparent"
                 onClick={() => {
                   setShowReactions(false);
                   setShowExtraEmojis(false);
@@ -1615,12 +1573,10 @@ const MessageBubble = React.memo(
                 className={cn(
                   'fixed inset-x-3 bottom-3 sm:absolute sm:inset-auto z-50 rounded-2xl shadow-2xl border',
                   showExtraEmojis ? 'sm:w-[320px] p-2.5' : 'sm:w-auto p-1.5',
-                  blurEnabled && 'backdrop-blur-2xl',
+                  blurEnabled && 'backdrop-blur',
                   preferMenuBelow ? 'sm:top-full sm:mt-2' : 'sm:bottom-full sm:mb-2',
                   isOwn ? 'sm:right-0' : 'sm:left-0',
-                  isDark
-                    ? (blurEnabled ? 'bg-[#080F2E]/95 border-white/15 text-slate-100' : 'bg-[#080F2E] border-white/15 text-slate-100')
-                    : (blurEnabled ? 'bg-white/95 border-slate-200 text-slate-900' : 'bg-white border-slate-200 text-slate-900')
+                  'bg-arv-surface-raised border-arv-line text-arv-ink'
                 )}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -1636,7 +1592,7 @@ const MessageBubble = React.memo(
                           aria-pressed={isActive}
                           className={cn(
                             'w-10 h-10 rounded-xl flex items-center justify-center text-lg hover:scale-110 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple shrink-0',
-                            isActive && (isDark ? 'bg-purple-500/30 ring-1 ring-purple-400' : 'bg-purple-100 ring-1 ring-purple-500')
+                            isActive && 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] ring-1 ring-[var(--arv-focus-ring)]'
                           )}
                         >
                           {emoji}
@@ -1652,8 +1608,8 @@ const MessageBubble = React.memo(
                     className={cn(
                       'w-9 h-9 rounded-xl flex items-center justify-center transition-colors shrink-0',
                       showExtraEmojis
-                        ? 'bg-purple-500/20 text-purple-400'
-                        : isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)]'
+                        : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
                     )}
                   >
                     {showExtraEmojis ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -1661,12 +1617,12 @@ const MessageBubble = React.memo(
                 </div>
 
                 {showExtraEmojis && (
-                  <div className={cn('pt-2 mt-2 border-t space-y-2', isDark ? 'border-white/10' : 'border-slate-200')}>
+                  <div className={cn('pt-2 mt-2 border-t space-y-2', 'border-arv-line')}>
                     <div className={cn(
                       'flex items-center gap-2 px-2.5 py-1.5 rounded-xl border',
-                      isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'
+                      'bg-arv-surface-inset border-arv-line'
                     )}>
-                      <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                      <Search className="w-3.5 h-3.5 text-arv-ink-muted shrink-0" aria-hidden="true" />
                       <input
                         type="search"
                         value={reactionSearch}
@@ -1675,7 +1631,7 @@ const MessageBubble = React.memo(
                         aria-label="Search reactions"
                         className={cn(
                           'w-full bg-transparent text-xs focus:outline-none',
-                          isDark ? 'text-white placeholder-slate-400' : 'text-slate-900 placeholder-slate-500'
+                          'text-arv-ink placeholder:text-arv-ink-muted'
                         )}
                       />
                       {reactionSearch && (
@@ -1683,7 +1639,7 @@ const MessageBubble = React.memo(
                           type="button"
                           onClick={() => setReactionSearch('')}
                           aria-label="Clear reaction search"
-                          className="text-slate-400 hover:text-slate-200"
+                          className="text-arv-ink-muted hover:text-arv-ink-muted"
                         >
                           <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -1692,7 +1648,7 @@ const MessageBubble = React.memo(
 
                     {recentReactions.length > 0 && !reactionSearch.trim() && (
                       <div className="space-y-1">
-                        <p className={cn('text-[10px] font-semibold uppercase tracking-wider px-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                        <p className={cn('text-[10px] font-semibold uppercase tracking-wider px-0.5', 'text-arv-ink-muted')}>
                           Recently used
                         </p>
                         <div className="flex flex-wrap gap-1">
@@ -1707,8 +1663,8 @@ const MessageBubble = React.memo(
                                 className={cn(
                                   'w-9 h-9 rounded-xl flex items-center justify-center text-base hover:scale-110 active:scale-95 transition-transform',
                                   isActive
-                                    ? (isDark ? 'bg-purple-500/30 ring-1 ring-purple-400' : 'bg-purple-100 ring-1 ring-purple-500')
-                                    : (isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200')
+                                    ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] ring-1 ring-[var(--arv-focus-ring)]'
+                                    : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)]'
                                 )}
                               >
                                 {emoji}
@@ -1728,10 +1684,8 @@ const MessageBubble = React.memo(
                           className={cn(
                             'px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors',
                             reactionCategory === category
-                              ? 'text-white'
-                              : isDark
-                                ? 'bg-white/5 text-slate-300 hover:bg-white/10'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              ? 'text-onmedia'
+                              : 'bg-arv-surface-inset text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
                           )}
                           style={reactionCategory === category ? { background: BRAND_GRADIENT } : undefined}
                         >
@@ -1753,8 +1707,8 @@ const MessageBubble = React.memo(
                             className={cn(
                               'w-9 h-9 rounded-xl flex items-center justify-center text-lg hover:scale-110 active:scale-95 transition-transform',
                               isActive
-                                ? (isDark ? 'bg-purple-500/30 ring-1 ring-purple-400' : 'bg-purple-100 ring-1 ring-purple-500')
-                                : (isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')
+                                ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] ring-1 ring-[var(--arv-focus-ring)]'
+                                : 'hover:bg-[var(--arv-surface-hover)]'
                             )}
                           >
                             {item.emoji}
@@ -1762,7 +1716,7 @@ const MessageBubble = React.memo(
                         );
                       })}
                       {filteredReactionCatalog.length === 0 && (
-                        <p className={cn('col-span-7 text-center py-4 text-xs', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                        <p className={cn('col-span-7 text-center py-4 text-xs', 'text-arv-ink-muted')}>
                           No matching reactions
                         </p>
                       )}
@@ -1785,12 +1739,10 @@ const MessageBubble = React.memo(
               <div
                 className={cn(
                   'absolute z-50 w-48 rounded-2xl shadow-2xl overflow-hidden border p-1.5',
-                  blurEnabled && 'backdrop-blur-2xl',
+                  blurEnabled && 'backdrop-blur',
                   preferMenuBelow ? 'top-full mt-2' : 'bottom-full mb-2',
                   isOwn ? 'right-0' : 'left-0',
-                  isDark
-                    ? (blurEnabled ? 'bg-[#0B1230]/95 border-white/15 text-slate-200' : 'bg-[#0B1230] border-white/15 text-slate-200')
-                    : (blurEnabled ? 'bg-white/95 border-slate-200 text-slate-800' : 'bg-white border-slate-200 text-slate-800')
+                  'bg-arv-surface-raised border-arv-line text-arv-ink'
                 )}
               >
                 <button
@@ -1798,7 +1750,7 @@ const MessageBubble = React.memo(
                   onClick={handleCopy}
                   className={cn(
                     'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2.5 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                    'hover:bg-[var(--arv-surface-hover)]'
                   )}
                 >
                   <Copy className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1813,7 +1765,7 @@ const MessageBubble = React.memo(
                   }}
                   className={cn(
                     'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                    'hover:bg-[var(--arv-surface-hover)]'
                   )}
                 >
                   <Reply className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1829,7 +1781,7 @@ const MessageBubble = React.memo(
                     }}
                     className={cn(
                       'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                      'hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <Share className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1845,7 +1797,7 @@ const MessageBubble = React.memo(
                   }}
                   className={cn(
                     'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                    'hover:bg-[var(--arv-surface-hover)]'
                   )}
                 >
                   <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1861,7 +1813,7 @@ const MessageBubble = React.memo(
                     }}
                     className={cn(
                       'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                      'hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <Pin className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1878,7 +1830,7 @@ const MessageBubble = React.memo(
                     }}
                     className={cn(
                       'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                      'hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1895,7 +1847,7 @@ const MessageBubble = React.memo(
                     }}
                     className={cn(
                       'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                      'hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <Clock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1912,7 +1864,7 @@ const MessageBubble = React.memo(
                     }}
                     className={cn(
                       'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                      'hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <Info className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1929,7 +1881,7 @@ const MessageBubble = React.memo(
                     }}
                     className={cn(
                       'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
-                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                      'hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1944,7 +1896,7 @@ const MessageBubble = React.memo(
                       onDelete(message);
                       setShowMenu(false);
                     }}
-                    className="w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-red-500 hover:bg-red-500/15"
+                    className="w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)]"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{isOwn ? 'Delete' : 'Delete for me'}</span>
@@ -1958,7 +1910,7 @@ const MessageBubble = React.memo(
                       onReport(message);
                       setShowMenu(false);
                     }}
-                    className="w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-red-500 hover:bg-red-500/15"
+                    className="w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)]"
                   >
                     <Flag className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Report</span>
@@ -1972,7 +1924,10 @@ const MessageBubble = React.memo(
         {/* Full image preview modal */}
         {previewImage && (
           <div
-            className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
+            ref={imagePreviewDialog.dialogRef}
+            onKeyDown={imagePreviewDialog.handleKeyDown}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
@@ -1986,7 +1941,7 @@ const MessageBubble = React.memo(
             <button
               type="button"
               onClick={() => setPreviewImage(null)}
-              className="absolute top-4 right-4 z-10 min-w-[44px] min-h-[44px] rounded-full bg-white/15 backdrop-blur-md text-white hover:bg-white/25 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="absolute top-4 right-4 z-10 min-w-[44px] min-h-[44px] rounded-full bg-white/15 backdrop-blur text-onmedia hover:bg-white/25 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               aria-label="Close image preview button"
             >
               <X className="w-6 h-6" aria-hidden="true" />

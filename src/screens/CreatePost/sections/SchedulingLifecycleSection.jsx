@@ -44,14 +44,14 @@ export default function SchedulingLifecycleSection() {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center font-bold text-xs tabular-nums">
             10
           </span>
           <div>
-            <h3 id="heading-schedule" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 id="heading-schedule" className="text-sm font-semibold text-arv-ink dark:text-arv-ink">
               Scheduling &amp; Lifecycle
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
               Publish timing, archival expiration, follower alerts, and readiness review
             </p>
           </div>
@@ -64,7 +64,7 @@ export default function SchedulingLifecycleSection() {
         <div>
           <label
             htmlFor="lifecycle-expires-at"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
           >
             Auto-Archive / Expiration Date (optional)
           </label>
@@ -83,19 +83,19 @@ export default function SchedulingLifecycleSection() {
 
       </div>
 
-      <div className="p-3.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] space-y-2">
-        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 block">
+      <div className="p-3.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08] space-y-2">
+        <span className="text-xs font-semibold text-arv-ink dark:text-arv-ink block">
           Pre-Publish Readiness Checklist
         </span>
         <ul className="space-y-1.5 text-xs">
           {checklist.map((item) => (
             <li key={item.label} className="flex items-center gap-2">
               {item.ok ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />
               ) : (
-                <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                <AlertCircle className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
               )}
-              <span className={item.ok ? 'text-slate-700 dark:text-slate-200' : 'text-amber-600 dark:text-amber-300'}>
+              <span className={item.ok ? 'text-arv-ink dark:text-arv-ink' : 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'}>
                 {item.label}
               </span>
             </li>

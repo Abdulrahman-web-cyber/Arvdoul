@@ -55,6 +55,10 @@ const DND_EXEMPT_TYPES = new Set([
   'purchase',
   'tip',
   'tip_received',
+  'content_removed',
+  'account_warning',
+  'account_restored',
+  'support_reply',
 ]);
 
 const CATEGORY_PREF_MAP = {

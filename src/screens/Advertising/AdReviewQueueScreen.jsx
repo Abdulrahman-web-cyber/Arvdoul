@@ -1,7 +1,7 @@
 // src/screens/Advertising/AdReviewQueueScreen.jsx
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import advertisingService from '../../services/advertisingService.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
@@ -70,7 +70,7 @@ export default function AdReviewQueueScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-white px-4 sm:px-6 lg:px-8 py-6">
+    <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas text-arv-ink dark:text-onmedia px-4 sm:px-6 lg:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -78,21 +78,21 @@ export default function AdReviewQueueScreen() {
               type="button"
               aria-label="Back to Advertising Center"
               onClick={() => navigate('/ads')}
-              className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center"
+              className="min-h-[44px] min-w-[44px] rounded-xl border border-arv-line dark:border-white/15 flex items-center justify-center"
             >
-              <Icons.ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
                 Ad Policy &amp; Dispute Review Queue
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                 Admin moderation for ad campaigns and billing refund requests (audited to moderation_logs)
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-white/[0.06]">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-secondary)_70%,transparent)] dark:bg-white/[0.06]">
             {['pending_review', 'approved', 'rejected'].map((st) => (
               <button
                 key={st}
@@ -100,8 +100,8 @@ export default function AdReviewQueueScreen() {
                 onClick={() => setStatusFilter(st)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize ${
                   statusFilter === st
-                    ? 'bg-white dark:bg-[#080F2E] text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-onmedia shadow-sm'
+                    : 'text-arv-ink-secondary dark:text-arv-ink-secondary'
                 }`}
               >
                 {st.replace('_', ' ')}
@@ -119,7 +119,7 @@ export default function AdReviewQueueScreen() {
             <section className="space-y-3">
               <h2 className="text-sm font-semibold">Campaign Reviews ({reviews.length})</h2>
               {reviews.length === 0 ? (
-                <div className={`${SURFACE_GLASS_CLASS} p-6 text-xs text-slate-500 dark:text-slate-400`}>
+                <div className={`${SURFACE_GLASS_CLASS} p-6 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary`}>
                   No campaigns in this queue.
                 </div>
               ) : (
@@ -130,17 +130,17 @@ export default function AdReviewQueueScreen() {
                         <p className="text-sm font-semibold">
                           {rev.campaign?.title || `Campaign ${rev.campaignId}`}
                         </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                           Advertiser: {rev.advertiserId}
                           {rev.sourcePostId ? ` · Source Post: ${rev.sourcePostId}` : ''}
                         </p>
                       </div>
-                      <span className="text-xs font-semibold capitalize text-amber-600 dark:text-amber-300">
+                      <span className="text-xs font-semibold capitalize text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                         {rev.status?.replace('_', ' ')}
                       </span>
                     </div>
                     {rev.notes && (
-                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                      <p className="text-xs text-arv-ink-secondary dark:text-arv-ink">
                         Submitter note: {rev.notes}
                       </p>
                     )}
@@ -161,7 +161,7 @@ export default function AdReviewQueueScreen() {
                             type="button"
                             disabled={busyId === rev.id}
                             onClick={() => handleReviewDecision(rev, 'approved')}
-                            className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-success)] text-onmedia text-xs font-semibold disabled:opacity-50"
                           >
                             Approve
                           </button>
@@ -169,7 +169,7 @@ export default function AdReviewQueueScreen() {
                             type="button"
                             disabled={busyId === rev.id}
                             onClick={() => handleReviewDecision(rev, 'rejected')}
-                            className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] text-onmedia text-xs font-semibold disabled:opacity-50"
                           >
                             Reject
                           </button>
@@ -184,7 +184,7 @@ export default function AdReviewQueueScreen() {
             <section className="space-y-3">
               <h2 className="text-sm font-semibold">Open Billing Disputes ({disputes.length})</h2>
               {disputes.length === 0 ? (
-                <div className={`${SURFACE_GLASS_CLASS} p-6 text-xs text-slate-500 dark:text-slate-400`}>
+                <div className={`${SURFACE_GLASS_CLASS} p-6 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary`}>
                   No open advertiser billing disputes.
                 </div>
               ) : (
@@ -193,7 +193,7 @@ export default function AdReviewQueueScreen() {
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-semibold">{d.reason}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                           Advertiser: {d.advertiserId}
                           {d.campaignId ? ` · Campaign: ${d.campaignId}` : ''}
                         </p>
@@ -218,7 +218,7 @@ export default function AdReviewQueueScreen() {
                           type="button"
                           disabled={busyId === d.id}
                           onClick={() => handleResolveDispute(d, 'approved')}
-                          className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-success)] text-onmedia text-xs font-semibold disabled:opacity-50"
                         >
                           Approve Refund
                         </button>
@@ -226,7 +226,7 @@ export default function AdReviewQueueScreen() {
                           type="button"
                           disabled={busyId === d.id}
                           onClick={() => handleResolveDispute(d, 'rejected')}
-                          className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] text-onmedia text-xs font-semibold disabled:opacity-50"
                         >
                           Reject
                         </button>

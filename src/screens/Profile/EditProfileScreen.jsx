@@ -70,15 +70,6 @@ const CREATOR_CATEGORIES = [
   'Community & Civic Governance', 'Entertainment & Comedy',
 ];
 
-const CREST_AURAS = [
-  { id: 'gold', label: 'Solar Gold', color: 'from-amber-400 to-yellow-500', swatch: 'linear-gradient(135deg,#FBBF24,#EAB308)' },
-  { id: 'purple', label: 'Imperial Purple', color: 'from-purple-500 to-indigo-600', swatch: 'linear-gradient(135deg,#A855F7,#4F46E5)' },
-  { id: 'royal', label: 'Crown Sapphire', color: 'from-blue-500 to-indigo-700', swatch: 'linear-gradient(135deg,#3B82F6,#4338CA)' },
-  { id: 'cyan', label: 'Astral Cyan', color: 'from-cyan-400 to-teal-500', swatch: 'linear-gradient(135deg,#22D3EE,#14B8A6)' },
-  { id: 'emerald', label: 'Sovereign Emerald', color: 'from-emerald-400 to-green-600', swatch: 'linear-gradient(135deg,#34D399,#16A34A)' },
-];
-const CREST_IDS = new Set(CREST_AURAS.map((a) => a.id));
-
 const DEFAULT_TAB_OPTIONS = [
   { id: 'posts', label: 'Posts' },
   { id: 'videos', label: 'Videos' },
@@ -166,7 +157,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const FORM_KEYS = [
   'displayName', 'username', 'bio', 'tagline', 'location', 'locationPrivacy', 'website', 'pronouns',
   'profession', 'education', 'gender', 'profileType', 'isPrivate', 'links', 'privacy',
-  'creatorCategory', 'inquiriesEmail', 'tipMessage', 'heraldicMotto', 'crestAura',
+  'creatorCategory', 'inquiriesEmail', 'tipMessage', 'heraldicMotto',
   'showLevel', 'showReputation', 'showStreak', 'defaultTab',
 ];
 
@@ -321,7 +312,6 @@ function profileToForm(src, ctx = {}) {
     inquiriesEmail: typeof s.inquiriesEmail === 'string' ? s.inquiriesEmail : '',
     tipMessage: typeof s.tipMessage === 'string' ? s.tipMessage : '',
     heraldicMotto: typeof s.heraldicMotto === 'string' ? s.heraldicMotto : '',
-    crestAura: CREST_IDS.has(s.crestAura) ? s.crestAura : 'gold',
     showLevel: s.showLevel !== false,
     showReputation: s.showReputation !== false,
     showStreak: s.showStreak !== false,
@@ -439,9 +429,7 @@ function prepareUpdates(form, opts) {
     raw.tipMessage = singleLine(form.tipMessage);
   }
   if (royalUnlocked) {
-    if (!CREST_IDS.has(form.crestAura)) errors.crestAura = 'Choose a valid crest aura';
     raw.heraldicMotto = singleLine(form.heraldicMotto);
-    raw.crestAura = form.crestAura;
   }
   return { errors, linkErrors, raw };
 }
@@ -840,7 +828,7 @@ const STYLES = `
 }
 .epf-root *,.epf-root *::before,.epf-root *::after{box-sizing:border-box}
 .epf-root[data-theme='dark'],.epf-theme[data-theme='dark']{
-  --epf-bg:#03071B;--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.80);--epf-text3:rgba(255,255,255,0.60);
+  --epf-bg:var(--arv-canvas);--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.80);--epf-text3:rgba(255,255,255,0.60);
   --epf-border:rgba(255,255,255,0.10);
   --epf-card-bg:linear-gradient(160deg,rgba(255,255,255,0.105),rgba(255,255,255,0.045) 46%,rgba(120,140,255,0.07));
   --epf-card-shadow:0 26px 50px -30px rgba(0,0,0,0.7),inset 0 1px 0 rgba(255,255,255,0.17),inset 0 -1px 0 rgba(0,136,255,0.12),inset 0 0 38px rgba(130,110,255,0.05);
@@ -853,10 +841,10 @@ const STYLES = `
   --epf-ok:#6EE7B7;--epf-warn:#FCD34D;--epf-err:#FB7185;--epf-err-bg:rgba(244,63,94,0.14);--epf-warn-bg:rgba(245,158,11,0.12);--epf-ok-bg:rgba(16,185,129,0.12);
   --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.14);--epf-amber-edge:rgba(245,158,11,0.34);
   --epf-bar-bg:linear-gradient(180deg,rgba(150,160,255,0.12),rgba(8,12,44,0.56));--epf-bar-edge:rgba(255,255,255,0.12);--epf-bar-shadow:0 -14px 34px -18px rgba(0,0,0,0.6);
-  --epf-page-glow:radial-gradient(68% 34% at 86% -4%,${brandRgba(0.17)},transparent 70%),radial-gradient(58% 28% at 0% 42%,rgba(5,91,251,0.10),transparent 70%),radial-gradient(48% 24% at 62% 100%,rgba(200,43,255,0.07),transparent 70%);
+  --epf-page-glow:radial-gradient(68% 34% at 86% -4%,${brandRgba(0.17)},transparent 70%),radial-gradient(58% 28% at 0% 42%,rgba(8,51,207,0.10),transparent 70%),radial-gradient(48% 24% at 62% 100%,rgba(200,43,255,0.07),transparent 70%);
 }
 .epf-root[data-theme='light'],.epf-theme[data-theme='light']{
-  --epf-bg:#F6F8FC;--epf-text:#0F172A;--epf-text2:#475569;--epf-text3:#64748B;
+  --epf-bg:var(--arv-canvas);--epf-text:#0F172A;--epf-text2:#475569;--epf-text3:#64748B;
   --epf-border:rgba(15,23,42,0.09);
   --epf-card-bg:linear-gradient(160deg,rgba(255,255,255,0.84),rgba(255,255,255,0.58) 52%,rgba(232,238,255,0.66));
   --epf-card-shadow:0 22px 44px -30px rgba(40,50,110,0.40),0 1px 2px rgba(15,23,42,0.05),inset 0 1px 0 #FFFFFF,inset 0 -1px 0 rgba(110,130,240,0.12),inset 0 0 30px rgba(255,255,255,0.55);
@@ -865,11 +853,11 @@ const STYLES = `
   --epf-rim:conic-gradient(from 200deg at 50% 50%,#FFFFFF,rgba(200,43,255,0.24) 22%,rgba(0,136,255,0.32) 46%,rgba(255,255,255,0.80) 66%,${brandRgba(0.22)} 84%,#FFFFFF);
   --epf-field:rgba(255,255,255,0.78);--epf-field-border:rgba(15,23,42,0.17);--epf-field-hover:rgba(255,255,255,0.96);
   --epf-field-shadow:inset 0 1px 0 rgba(255,255,255,0.9);
-  --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(68,49,247,0.10);--epf-accent-edge:rgba(68,49,247,0.36);
-  --epf-ok:#047857;--epf-warn:#92400E;--epf-err:#E11D48;--epf-err-bg:rgba(225,29,72,0.08);--epf-warn-bg:rgba(217,119,6,0.10);--epf-ok-bg:rgba(5,150,105,0.10);
+  --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(79,25,237,0.10);--epf-accent-edge:rgba(79,25,237,0.36);
+  --epf-ok:#047857;--epf-warn:#92400E;--epf-err:var(--arv-error);--epf-err-bg:rgba(225,29,72,0.08);--epf-warn-bg:rgba(217,119,6,0.10);--epf-ok-bg:rgba(5,150,105,0.10);
   --epf-amber:#92400E;--epf-amber-soft:rgba(217,119,6,0.11);--epf-amber-edge:rgba(217,119,6,0.36);
   --epf-bar-bg:linear-gradient(180deg,rgba(255,255,255,0.80),rgba(246,248,252,0.92));--epf-bar-edge:rgba(15,23,42,0.10);--epf-bar-shadow:0 -14px 30px -18px rgba(40,50,110,0.30);
-  --epf-page-glow:radial-gradient(68% 32% at 86% -4%,${brandRgba(0.09)},transparent 70%),radial-gradient(58% 26% at 0% 42%,rgba(5,91,251,0.06),transparent 70%);
+  --epf-page-glow:radial-gradient(68% 32% at 86% -4%,${brandRgba(0.09)},transparent 70%),radial-gradient(58% 26% at 0% 42%,rgba(8,51,207,0.06),transparent 70%);
 }
 .epf-root::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--epf-page-glow);z-index:0}
 .epf-main{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:12px 16px 32px;display:flex;flex-direction:column;gap:16px}
@@ -892,7 +880,7 @@ const STYLES = `
 .epf-summary-name{margin:0;font-size:15px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .epf-handle{font-family:var(--epf-mono);font-size:13px;color:var(--epf-accent-text);overflow-wrap:anywhere}
 
-.epf-card{position:relative;isolation:isolate;border-radius:22px;border:1px solid var(--epf-border);background:var(--epf-card-bg);box-shadow:var(--epf-card-shadow);scroll-margin-top:16px;-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%)}
+.epf-card{position:relative;isolation:isolate;border-radius:22px;border:1px solid var(--epf-border);background:var(--epf-card-bg);box-shadow:var(--epf-card-shadow);scroll-margin-top:16px;-webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(130%);backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(130%)}
 .epf-card::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--epf-spec),var(--epf-sheen);z-index:0}
 .epf-card::after{content:'';display:none;position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;z-index:2}
 @supports ((-webkit-mask-composite:xor) or (mask-composite:exclude)){
@@ -922,7 +910,6 @@ const STYLES = `
 .epf-textarea{resize:vertical;min-height:96px}
 .epf-input::placeholder,.epf-textarea::placeholder{color:var(--epf-text3)}
 .epf-input:hover,.epf-select:hover,.epf-textarea:hover{background:var(--epf-field-hover)}
-.epf-input:focus-visible,.epf-select:focus-visible,.epf-textarea:focus-visible,.epf-btn:focus-visible,.epf-pill:focus-visible,.epf-toggle:focus-visible,.epf-nav-btn:focus-visible,.epf-back:focus-visible,.epf-icon-btn:focus-visible,.epf-aura:focus-visible,.epf-avatar-btn:focus-visible{outline:2px solid var(--epf-accent);outline-offset:2px}
 .epf-input[aria-invalid='true'],.epf-select[aria-invalid='true'],.epf-textarea[aria-invalid='true']{border-color:var(--epf-err);background:var(--epf-err-bg)}
 .epf-input:disabled,.epf-select:disabled,.epf-textarea:disabled{opacity:.6;cursor:not-allowed}
 .epf-select{appearance:none;-webkit-appearance:none;padding-right:36px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--epf-text2) 50%),linear-gradient(135deg,var(--epf-text2) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
@@ -939,14 +926,14 @@ const STYLES = `
 .epf-btn:hover{background:var(--epf-field-hover)}
 .epf-btn:active{transform:scale(0.98)}
 .epf-btn:disabled{opacity:.55;cursor:not-allowed;transform:none}
-.epf-btn[data-variant='primary']{color:#FFFFFF;border-color:transparent;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 8px 18px -10px rgba(68,49,247,0.7),inset 0 1px 0 rgba(255,255,255,0.28)}
+.epf-btn[data-variant='primary']{color:#FFFFFF;border-color:transparent;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 8px 18px -10px rgba(79,25,237,0.7),inset 0 1px 0 rgba(255,255,255,0.28)}
 .epf-btn[data-variant='primary']:hover{filter:brightness(1.07);background-image:var(--epf-grad)}
 .epf-btn[data-variant='ghost']{background:transparent;border-color:transparent;color:var(--epf-text2)}
-.epf-btn[data-variant='danger']{color:#FFFFFF;border-color:transparent;background:#E11D48}
+.epf-btn[data-variant='danger']{color:#FFFFFF;border-color:transparent;background:var(--arv-error)}
 .epf-btn[data-variant='danger']:hover{background:#BE123C}
 .epf-btn[data-variant='danger-outline']{color:#FB7185;border-color:rgba(244,63,94,0.42);background:rgba(244,63,94,0.10)}
 .epf-btn[data-variant='danger-outline']:hover{background:rgba(244,63,94,0.18);border-color:rgba(244,63,94,0.65)}
-.epf-root[data-theme='light'] .epf-btn[data-variant='danger-outline'],.epf-theme[data-theme='light'] .epf-btn[data-variant='danger-outline']{color:#E11D48;border-color:rgba(225,29,72,0.38);background:rgba(225,29,72,0.06)}
+.epf-root[data-theme='light'] .epf-btn[data-variant='danger-outline'],.epf-theme[data-theme='light'] .epf-btn[data-variant='danger-outline']{color:var(--arv-error);border-color:rgba(225,29,72,0.38);background:rgba(225,29,72,0.06)}
 .epf-root[data-theme='light'] .epf-btn[data-variant='danger-outline']:hover,.epf-theme[data-theme='light'] .epf-btn[data-variant='danger-outline']:hover{background:rgba(225,29,72,0.12);border-color:rgba(225,29,72,0.58)}
 .epf-btn[data-size='sm']{min-height:44px;padding:0 12px;font-size:13px}
 .epf-icon-btn{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--epf-text2);cursor:pointer}
@@ -955,7 +942,7 @@ const STYLES = `
 .epf-icon-btn svg{width:18px;height:18px}
 .epf-icon-btn[aria-pressed='true']{color:var(--epf-amber);background:var(--epf-amber-soft)}
 .epf-icon-btn[data-danger='true']{color:var(--epf-err);background:var(--epf-err-bg)}
-.epf-icon-btn[data-danger='true']:hover{color:#FFFFFF;background:#E11D48}
+.epf-icon-btn[data-danger='true']:hover{color:#FFFFFF;background:var(--arv-error)}
 
 .epf-pills{display:flex;flex-wrap:wrap;gap:8px}
 .epf-pill{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--epf-field-border);background:var(--epf-field);color:var(--epf-text2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
@@ -1012,13 +999,6 @@ const STYLES = `
 .epf-empty{padding:20px;border-radius:16px;border:1px dashed var(--epf-field-border);text-align:center;color:var(--epf-text2);font-size:13px}
 .epf-empty svg{width:22px;height:22px;opacity:.5;margin-bottom:6px}
 
-.epf-aura-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-@media (min-width:600px){.epf-aura-grid{grid-template-columns:repeat(5,1fr)}}
-.epf-aura{min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:14px;border:1px solid var(--epf-field-border);background:var(--epf-field);color:var(--epf-text);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
-.epf-aura i{width:20px;height:20px;border-radius:50%;display:block}
-.epf-aura[aria-pressed='true']{border-color:var(--epf-amber-edge);background:var(--epf-amber-soft)}
-.epf-aura[aria-pressed='true'] i{box-shadow:0 0 0 2px var(--epf-bg),0 0 0 4px var(--epf-amber-edge)}
-
 .epf-bar{position:sticky;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:20;margin-top:8px;padding:12px 16px;background:var(--epf-bar-bg);border-top:1px solid var(--epf-bar-edge);border-radius:22px 22px 0 0;box-shadow:var(--epf-bar-shadow),inset 0 1px 0 rgba(255,255,255,0.14);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
 @media (min-width:1024px){.epf-bar{bottom:0;border-radius:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px))}}
 .epf-bar-inner{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:12px}
@@ -1036,7 +1016,7 @@ details.epf-more summary svg{width:16px;height:16px;transition:transform .15s ea
 .epf-modal-loading{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:10px;background:rgba(3,7,27,0.55);color:#FFFFFF;font-size:14px;font-weight:600}
 .epf-modal-loading svg{width:20px;height:20px}
 @supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
-  .epf-root[data-theme='dark'] .epf-card{--epf-card-bg:#0B1230;background:linear-gradient(160deg,rgba(30,38,92,0.94),rgba(14,20,62,0.96))}
+  .epf-root[data-theme='dark'] .epf-card{--epf-card-bg:var(--arv-surface-inset);background:linear-gradient(160deg,rgba(30,38,92,0.94),rgba(14,20,62,0.96))}
   .epf-root[data-theme='light'] .epf-card{background:rgba(255,255,255,0.95)}
   .epf-root[data-theme='dark'] .epf-bar{background:rgba(6,10,36,0.97)}
   .epf-root[data-theme='light'] .epf-bar{background:rgba(246,248,252,0.97)}
@@ -1055,10 +1035,10 @@ details.epf-more summary svg{width:16px;height:16px;transition:transform .15s ea
   .epf-btn:active{transform:none}
 }
 @media (forced-colors:active){
-  .epf-card,.epf-input,.epf-select,.epf-textarea,.epf-btn,.epf-pill,.epf-type,.epf-aura,.epf-bar{border:1px solid CanvasText;background:Canvas;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .epf-card,.epf-input,.epf-select,.epf-textarea,.epf-btn,.epf-pill,.epf-type,.epf-bar{border:1px solid CanvasText;background:Canvas;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
   .epf-card::before,.epf-card::after,.epf-root::before{display:none}
   .epf-modal-loading{background:Canvas;color:CanvasText}
-  .epf-pill[aria-pressed='true'],.epf-type[aria-pressed='true'],.epf-aura[aria-pressed='true'],.epf-toggle[aria-checked='true']{outline:2px solid Highlight}
+  .epf-pill[aria-pressed='true'],.epf-type[aria-pressed='true'][aria-pressed='true'],.epf-toggle[aria-checked='true']{outline:2px solid Highlight}
 }
 `;
 
@@ -1592,7 +1572,7 @@ const CreatorSection = memo(function CreatorSection({ baseId, category, email, t
 });
 
 const CivicRoyalSection = memo(function CivicRoyalSection({
-  baseId, royalUnlocked, motto, aura, showLevel, showReputation, showStreak, defaultTab, onChange, onOpenTitles, errors,
+  baseId, royalUnlocked, motto, showLevel, showReputation, showStreak, defaultTab, onChange, onOpenTitles, errors,
 }) {
   return (
     <Card id={`${baseId}-sec-civic`} icon={Crown} tone={royalUnlocked ? 'amber' : undefined} title="Royal & civic presentation"
@@ -1601,19 +1581,6 @@ const CivicRoyalSection = memo(function CivicRoyalSection({
         <div className="epf-stack">
           <TextField id={`${baseId}-motto`} name="heraldicMotto" label="House creed or motto" optional value={motto} onChange={onChange}
             maxLength={MOTTO_MAX} counter placeholder="In Aetere Dignitas" />
-          <div className="epf-field" role="group" aria-labelledby={`${baseId}-aura-label`}>
-            <span id={`${baseId}-aura-label`} className="epf-label">Crest aura</span>
-            <div className="epf-aura-grid">
-              {CREST_AURAS.map((a) => (
-                <button key={a.id} type="button" className="epf-aura" aria-pressed={aura === a.id} onClick={() => onChange('crestAura', a.id)}>
-                  <i style={{ background: a.swatch }} aria-hidden="true" />
-                  <span>{a.label}</span>
-                </button>
-              ))}
-            </div>
-            <p className="epf-hint">The aura is a cosmetic display choice. Titles and standing are earned and managed under Titles.</p>
-            <ErrorText>{errors.crestAura}</ErrorText>
-          </div>
         </div>
       ) : (
         <div className="epf-banner" data-tone="info">
@@ -1814,7 +1781,7 @@ const FIELD_LABELS = {
   locationPrivacy: 'location visibility', website: 'website', pronouns: 'pronouns', profession: 'profession',
   education: 'education', gender: 'gender', profileType: 'account type', isPrivate: 'private account',
   links: 'links', privacy: 'privacy settings', creatorCategory: 'creator category', inquiriesEmail: 'business email',
-  tipMessage: 'patronage note', heraldicMotto: 'house creed', crestAura: 'crest aura', showLevel: 'level badge',
+  tipMessage: 'patronage note', heraldicMotto: 'house creed', showLevel: 'level badge',
   showReputation: 'reputation', showStreak: 'streak', defaultTab: 'starting tab',
 };
 
@@ -1996,7 +1963,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       username: `${baseId}-username`, displayName: `${baseId}-displayName`, bio: `${baseId}-bio`, tagline: `${baseId}-tagline`,
       website: `${baseId}-website`, location: `${baseId}-location`, pronouns: `${baseId}-pronouns`, profession: `${baseId}-profession`,
       education: `${baseId}-education`, gender: `${baseId}-gender`, inquiriesEmail: `${baseId}-inquiries`, defaultTab: `${baseId}-tab`,
-      privacy: `${baseId}-sec-privacy-h`, profileType: `${baseId}-sec-type-h`, crestAura: `${baseId}-sec-civic-h`,
+      privacy: `${baseId}-sec-privacy-h`, profileType: `${baseId}-sec-type-h`, heraldicMotto: `${baseId}-sec-civic-h`,
     };
     return map[key] || null;
   }, [baseId]);
@@ -2226,10 +2193,12 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
               <ArrowLeft aria-hidden="true" focusable="false" />
             </button>
           )}
-          <div className="epf-head-text">
-            <h1 className="epf-title">Edit profile</h1>
-            <p className="epf-sub">Changes below apply when you save. Interaction preferences save instantly.</p>
-          </div>
+          {!hasTopAppBar && (
+            <div className="epf-head-text">
+              <h1 className="epf-title">Edit profile</h1>
+              <p className="epf-sub">Changes below apply when you save. Interaction preferences save instantly.</p>
+            </div>
+          )}
         </header>
 
         <div className="epf-summary epf-card" aria-label="Profile summary">
@@ -2356,7 +2325,6 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
             baseId={baseId}
             royalUnlocked={royalUnlocked}
             motto={form.heraldicMotto}
-            aura={form.crestAura}
             showLevel={form.showLevel}
             showReputation={form.showReputation}
             showStreak={form.showStreak}

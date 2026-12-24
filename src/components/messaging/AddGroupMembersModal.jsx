@@ -262,7 +262,7 @@ export default function AddGroupMembersModal({
       title="Add Group Members"
       size="md"
       className={cn(
-        isDark ? '!bg-[#090F2D] !border-white/10 !text-white' : '!bg-white !border-slate-200 !text-slate-900'
+        isDark ? '!bg-arv-surface-inset !border-white/10 !text-onmedia' : '!bg-white !border-arv-line !text-arv-ink'
       )}
     >
       <div className="space-y-4" data-material-tier={tier}>
@@ -278,8 +278,8 @@ export default function AddGroupMembersModal({
             className={cn(
               'w-full pl-10 pr-9 py-2.5 rounded-xl text-sm outline-none border transition-colors',
               isDark
-                ? 'bg-white/5 border-white/10 text-white placeholder:text-slate-500 focus:border-purple-500'
-                : 'bg-slate-100 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-purple-500'
+                ? 'bg-white/5 border-white/10 text-onmedia placeholder:text-arv-ink-secondary focus:border-[var(--arv-brand-violet)]'
+                : 'bg-arv-surface-inset border-arv-line text-arv-ink placeholder:text-arv-ink-muted focus:border-[var(--arv-brand-violet)]'
             )}
           />
           {query && (
@@ -305,8 +305,8 @@ export default function AddGroupMembersModal({
                 className={cn(
                   'inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full text-xs font-semibold border transition-colors',
                   isDark
-                    ? 'bg-purple-500/20 border-purple-500/40 text-purple-200 hover:bg-purple-500/30'
-                    : 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_30%,transparent)]'
+                    : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-selected)]'
                 )}
               >
                 <LazyImage
@@ -325,13 +325,13 @@ export default function AddGroupMembersModal({
         <div className="max-h-[45vh] overflow-y-auto space-y-1.5 pr-0.5">
           {(loadingDirectory || searching) && visibleCandidates.length === 0 && (
             <div className="flex items-center justify-center gap-2 py-8 text-xs opacity-70">
-              <Loader2 className="w-4 h-4 animate-spin text-purple-500" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--arv-brand-violet)]" aria-hidden="true" />
               <span>{searching ? 'Searching Arvdoul people...' : 'Loading contacts...'}</span>
             </div>
           )}
 
           {!searching && searchError && (
-            <div className="py-3 px-3 rounded-xl text-xs bg-rose-500/10 text-rose-400 border border-rose-500/20">
+            <div className="py-3 px-3 rounded-xl text-xs bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] border border-[color-mix(in_srgb,var(--arv-error)_20%,transparent)]">
               {searchError}
             </div>
           )}
@@ -364,14 +364,14 @@ export default function AddGroupMembersModal({
                   alreadyInGroup
                     ? isDark
                       ? 'bg-white/[0.02] border-white/[0.05] opacity-55 cursor-default'
-                      : 'bg-slate-50 border-slate-100 opacity-60 cursor-default'
+                      : 'bg-arv-canvas-elevated border-arv-line opacity-60 cursor-default'
                     : isSelected
                       ? isDark
-                        ? 'bg-purple-500/15 border-purple-500/45'
-                        : 'bg-purple-50 border-purple-300'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_45%,transparent)]'
+                        : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)]'
                       : isDark
                         ? 'bg-white/[0.03] border-white/[0.06] hover:bg-white/[0.07]'
-                        : 'bg-white border-slate-200/80 hover:bg-slate-50'
+                        : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -384,7 +384,7 @@ export default function AddGroupMembersModal({
                     {isOnline && (
                       <span
                         aria-label="Online"
-                        className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#090F2D]"
+                        className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[var(--arv-success)] ring-2 ring-white dark:ring-[var(--arv-surface-inset)]"
                       />
                     )}
                   </div>
@@ -392,7 +392,7 @@ export default function AddGroupMembersModal({
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-bold truncate">{candidate.displayName}</span>
                       {candidate.isVerified && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-sky-500 shrink-0" aria-hidden="true" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-hidden="true" />
                       )}
                     </div>
                     <p className="text-[11px] opacity-65 truncate">
@@ -402,7 +402,7 @@ export default function AddGroupMembersModal({
                 </div>
 
                 {alreadyInGroup ? (
-                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-500/15 opacity-80 shrink-0">
+                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_15%,transparent)] opacity-80 shrink-0">
                     In group
                   </span>
                 ) : (
@@ -410,10 +410,10 @@ export default function AddGroupMembersModal({
                     className={cn(
                       'w-6 h-6 rounded-full flex items-center justify-center border shrink-0 transition-colors',
                       isSelected
-                        ? 'text-white border-transparent'
+                        ? 'text-onmedia border-transparent'
                         : isDark
                           ? 'border-white/25 bg-white/5'
-                          : 'border-slate-300 bg-white'
+                          : 'border-arv-line bg-white'
                     )}
                     style={isSelected ? { background: BRAND_GRADIENT } : undefined}
                   >
@@ -426,14 +426,14 @@ export default function AddGroupMembersModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10">
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
             className={cn(
               'min-h-[44px] px-4 rounded-xl text-xs font-semibold transition-colors',
-              isDark ? 'bg-white/10 hover:bg-white/15 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              isDark ? 'bg-white/10 hover:bg-white/15 text-arv-ink-muted' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
             )}
           >
             Cancel
@@ -447,10 +447,10 @@ export default function AddGroupMembersModal({
             className={cn(
               'min-h-[44px] px-5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all disabled:opacity-45',
               selectedUsers.length > 0
-                ? 'text-white shadow-sm hover:brightness-105'
+                ? 'text-onmedia shadow-sm hover:brightness-105'
                 : isDark
-                  ? 'bg-white/10 text-slate-400'
-                  : 'bg-slate-200 text-slate-500'
+                  ? 'bg-white/10 text-arv-ink-muted'
+                  : 'bg-arv-surface-secondary text-arv-ink-secondary'
             )}
           >
             {submitting ? (

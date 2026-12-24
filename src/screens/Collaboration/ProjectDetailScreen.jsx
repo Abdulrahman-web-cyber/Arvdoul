@@ -9,6 +9,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
+import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { useAuth } from '@context/AuthContext';
 import { cn } from '../../lib/utils';
 import collaborationService, { COLLABORATION_CONFIG } from '../../services/collaborationService';
@@ -34,17 +35,18 @@ const formatRelativeTime = (value) => {
 };
 
 const STATUS_CONFIG = {
-  draft: { bg: 'bg-gray-500/20', text: 'text-gray-400', icon: FileText },
-  pending_review: { bg: 'bg-yellow-500/20', text: 'text-yellow-400', icon: Clock },
-  changes_requested: { bg: 'bg-red-500/20', text: 'text-red-400', icon: XCircle },
-  approved: { bg: 'bg-green-500/20', text: 'text-green-400', icon: CheckCircle },
-  published: { bg: 'bg-blue-500/20', text: 'text-blue-400', icon: Eye },
+  draft: { bg: 'bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)]', text: 'text-arv-ink-muted', icon: FileText },
+  pending_review: { bg: 'bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]', text: 'text-[var(--arv-warning)]', icon: Clock },
+  changes_requested: { bg: 'bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)]', text: 'text-[var(--arv-error)]', icon: XCircle },
+  approved: { bg: 'bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]', text: 'text-[var(--arv-success)]', icon: CheckCircle },
+  published: { bg: 'bg-[color-mix(in_srgb,var(--arv-info)_20%,transparent)]', text: 'text-[var(--arv-info)]', icon: Eye },
 };
 
 export default function ProjectDetailScreen() {
   const navigate = useNavigate();
   const { projectId } = useParams();
   const { theme } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
   const { user } = useAuth();
   const isDark = theme === 'dark';
 
@@ -251,7 +253,7 @@ export default function ProjectDetailScreen() {
   // Loading state
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={backgroundStyle}>
+      <div className="min-h-[100dvh] flex items-center justify-center" style={backgroundStyle}>
         <Loader2 className="w-8 h-8 animate-spin text-arvdoul-purple" />
       </div>
     );
@@ -260,11 +262,11 @@ export default function ProjectDetailScreen() {
   // Error state
   if (error || !project) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center" style={backgroundStyle}>
-        <p className="text-red-400 mb-4">{error || 'Project not found'}</p>
-        <button 
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center" style={backgroundStyle}>
+        <p className="text-[var(--arv-error)] mb-4">{error || 'Project not found'}</p>
+        <button type="button"
           onClick={() => navigate('/collaboration')}
-          className="px-4 py-2 rounded-lg bg-arvdoul-purple text-white"
+          className="px-4 py-2 rounded-lg bg-arvdoul-purple text-onmedia"
         >
           Back to Projects
         </button>
@@ -291,7 +293,7 @@ export default function ProjectDetailScreen() {
   ];
 
   return (
-    <div className="min-h-screen pb-20" style={backgroundStyle}>
+    <div className="min-h-[100dvh] pb-20" style={backgroundStyle}>
       {/* Header */}
       <motion.div
         initial={{ opacity: 0 }}
@@ -307,20 +309,22 @@ export default function ProjectDetailScreen() {
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full bg-gradient-to-br from-violet-900/70 to-blue-900/70" />
+            <div className="w-full h-full bg-gradient-to-br from-[color-mix(in_srgb,var(--arv-brand-violet)_70%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_70%,transparent)]" />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
-          
+
           {/* Back Button */}
-          <button
-            type="button"
-            aria-label="Go back"
-            onClick={() => navigate(-1)}
-            className="absolute top-4 left-4 p-2 rounded-full bg-black/30 backdrop-blur-sm text-white hover:bg-black/50 transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          
+          {!hasTopAppBar && (
+            <button
+              type="button"
+              aria-label="Go back"
+              onClick={() => navigate(-1)}
+              className="absolute top-4 left-4 p-2 rounded-full bg-black/30 backdrop-blur-sm text-onmedia hover:bg-black/50 transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+
           {/* More Options */}
           <div className="absolute top-4 right-4">
             <button
@@ -328,25 +332,25 @@ export default function ProjectDetailScreen() {
               onClick={() => setShowOptions(v => !v)}
               aria-label="Project options"
               aria-expanded={showOptions}
-              className="p-2 rounded-full bg-black/30 backdrop-blur-sm text-white hover:bg-black/50 transition-colors"
+              className="p-2 rounded-full bg-black/30 backdrop-blur-sm text-onmedia hover:bg-black/50 transition-colors"
             >
               <MoreVertical className="w-5 h-5" />
             </button>
             {showOptions && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setShowOptions(false)} />
-                <div className="absolute right-0 mt-2 z-50 w-52 rounded-xl bg-gray-900 border border-white/15 shadow-xl overflow-hidden">
+                <div className="absolute right-0 mt-2 z-50 w-52 rounded-xl bg-[var(--arv-bg-dark)] border border-white/15 shadow-xl overflow-hidden">
                   <button
                     type="button"
                     onClick={() => { setShowOptions(false); navigate('/collaboration?tab=partnerships'); }}
-                    className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-sm text-white hover:bg-white/10 transition-colors"
+                    className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-sm text-onmedia hover:bg-white/10 transition-colors"
                   >
-                    <Users className="w-4 h-4 text-purple-400" /> Brand Partnerships
+                    <Users className="w-4 h-4 text-[var(--arv-brand-violet)]" /> Brand Partnerships
                   </button>
                   <button
                     type="button"
                     onClick={() => { setShowOptions(false); handleShareProject(); }}
-                    className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-sm text-white hover:bg-white/10 transition-colors"
+                    className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-sm text-onmedia hover:bg-white/10 transition-colors"
                   >
                     <Share2 className="w-4 h-4" /> Share project
                   </button>
@@ -355,7 +359,7 @@ export default function ProjectDetailScreen() {
                       type="button"
                       onClick={() => { setShowOptions(false); handleDeleteProject(); }}
                       disabled={deleting}
-                      className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-500/10 disabled:opacity-50 transition-colors"
+                      className="w-full flex items-center gap-2 text-left px-4 py-2.5 text-sm text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] disabled:opacity-50 transition-colors"
                     >
                       <XCircle className="w-4 h-4" /> {deleting ? 'Deleting…' : 'Delete project'}
                     </button>
@@ -370,22 +374,22 @@ export default function ProjectDetailScreen() {
         <div className="px-4 -mt-12 relative z-10">
           <div className="flex items-end justify-between mb-4">
             <div>
-              <h1 className="text-2xl font-display font-bold text-white mb-1">
+              <h1 className="text-2xl font-display font-bold text-onmedia mb-1">
                 {project.name}
               </h1>
-              <p className="text-sm text-gray-300">{project.description}</p>
+              <p className="text-sm text-arv-ink-muted">{project.description}</p>
             </div>
             <div className={cn(
               "px-3 py-1 rounded-full text-sm font-medium",
-              STATUS_CONFIG[project.status]?.bg || 'bg-gray-500/20',
-              STATUS_CONFIG[project.status]?.text || 'text-gray-400'
+              STATUS_CONFIG[project.status]?.bg || 'bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)]',
+              STATUS_CONFIG[project.status]?.text || 'text-arv-ink-muted'
             )}>
               {project.status.replace('_', ' ').toUpperCase()}
             </div>
           </div>
-          
+
           {/* Meta */}
-          <div className="flex items-center gap-4 text-sm text-gray-400 mb-4">
+          <div className="flex items-center gap-4 text-sm text-arv-ink-muted mb-4">
             <div className="flex items-center gap-1">
               <Clock className="w-4 h-4" />
               Updated {project.updatedAt}
@@ -402,7 +406,7 @@ export default function ProjectDetailScreen() {
       <div className="px-4 mb-4">
         <div className={cn(
           "flex gap-1 p-1 rounded-arvdoul-lg",
-          isDark ? "bg-white/5" : "bg-gray-100"
+          isDark ? "bg-white/5" : "bg-arv-surface-inset"
         )}>
           {tabs.map((tab) => (
             <motion.button
@@ -412,8 +416,8 @@ export default function ProjectDetailScreen() {
               className={cn(
                 "flex-1 py-2 px-3 rounded-arvdoul-md text-sm font-medium transition-all",
                 activeTab === tab.id
-                  ? "bg-arvdoul-gradient text-white"
-                  : isDark ? "text-gray-400 hover:text-white" : "text-gray-600 hover:text-gray-900"
+                  ? "bg-arvdoul-gradient text-onmedia"
+                  : isDark ? "text-arv-ink-muted hover:text-onmedia" : "text-arv-ink-secondary hover:text-arv-ink"
               )}
             >
               {tab.label} ({tab.count})
@@ -427,7 +431,7 @@ export default function ProjectDetailScreen() {
         {activeTab === 'content' && (
           <div className="space-y-3">
             {content.length === 0 && (
-              <div className="py-12 text-center text-arvdoul-text-secondary">
+              <div className="py-12 text-center arv-text-secondary">
                 <FileText className="w-8 h-8 mx-auto mb-3 opacity-60" />
                 <p className="text-sm">No content versions yet. Add the first one below.</p>
               </div>
@@ -453,12 +457,12 @@ export default function ProjectDetailScreen() {
                     <LazyImage src={meta.thumbnail} alt={meta.title || 'Version'} className="w-16 h-16 rounded-lg object-cover" />
                   ) : (
                     <div className="w-16 h-16 rounded-lg bg-white/5 flex items-center justify-center">
-                      <FileText className="w-6 h-6 text-gray-500" />
+                      <FileText className="w-6 h-6 text-arv-ink-secondary" />
                     </div>
                   )}
                   <div className="flex-1 min-w-0">
-                    <h4 className="font-medium text-white truncate">{meta.title || `Version ${index + 1}`}</h4>
-                    <p className="text-xs text-gray-400 capitalize">
+                    <h4 className="font-medium text-onmedia truncate">{meta.title || `Version ${index + 1}`}</h4>
+                    <p className="text-xs text-arv-ink-muted capitalize">
                       {(meta.type || 'video')}{formatRelativeTime(item.createdAt) ? ` • ${formatRelativeTime(item.createdAt)}` : ''}
                     </p>
                   </div>
@@ -467,7 +471,7 @@ export default function ProjectDetailScreen() {
                     <StatusIcon className="w-4 h-4" />
                   </div>
                   {item.state === reviewStates.DRAFT && canEdit && (
-                    <button
+                    <button type="button"
                       onClick={() => handleSubmitVersion(item.id)}
                       disabled={busyVersionId === item.id}
                       className="px-3 py-1.5 rounded-lg bg-arvdoul-purple/20 text-arvdoul-purple text-xs font-semibold hover:bg-arvdoul-purple/30 disabled:opacity-50 transition-colors"
@@ -476,10 +480,10 @@ export default function ProjectDetailScreen() {
                     </button>
                   )}
                   {item.state === reviewStates.APPROVED && canPublish && (
-                    <button
+                    <button type="button"
                       onClick={() => handlePublish(item.id)}
                       disabled={busyVersionId === item.id}
-                      className="px-3 py-1.5 rounded-lg bg-green-500/20 text-green-400 text-xs font-semibold hover:bg-green-500/30 disabled:opacity-50 transition-colors"
+                      className="px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)] text-xs font-semibold hover:bg-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] disabled:opacity-50 transition-colors"
                     >
                       {busyVersionId === item.id ? 'Publishing…' : 'Publish'}
                     </button>
@@ -496,19 +500,19 @@ export default function ProjectDetailScreen() {
                   onChange={(e) => setDraftTitle(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleAddContent(); }}
                   placeholder="Name this content version"
-                  className="w-full px-3 py-2 rounded-lg bg-black/20 border border-arvdoul-border text-white text-sm outline-none focus:border-arvdoul-purple"
+                  className="w-full px-3 py-2 rounded-lg bg-black/20 border border-arvdoul-border text-onmedia text-sm outline-none focus:border-arvdoul-purple"
                 />
                 <div className="flex items-center gap-2 justify-end">
-                  <button
+                  <button type="button"
                     onClick={() => { setComposerOpen(false); setDraftTitle(''); }}
-                    className="px-3 py-1.5 rounded-lg text-arvdoul-text-secondary text-sm hover:text-white transition-colors"
+                    className="px-3 py-1.5 rounded-lg arv-text-secondary text-sm hover:text-onmedia transition-colors"
                   >
                     Cancel
                   </button>
-                  <button
+                  <button type="button"
                     onClick={handleAddContent}
                     disabled={creating || !draftTitle.trim()}
-                    className="px-4 py-1.5 rounded-lg bg-arvdoul-purple text-white text-sm font-semibold disabled:opacity-50 transition-opacity"
+                    className="px-4 py-1.5 rounded-lg bg-arvdoul-purple text-onmedia text-sm font-semibold disabled:opacity-50 transition-opacity"
                   >
                     {creating ? 'Creating…' : 'Create draft'}
                   </button>
@@ -521,7 +525,7 @@ export default function ProjectDetailScreen() {
                 onClick={() => setComposerOpen(true)}
                 className={cn(
                   "w-full py-3 rounded-arvdoul-lg border border-dashed border-arvdoul-border",
-                  "text-arvdoul-text-secondary hover:text-white hover:border-arvdoul-purple/50",
+                  "arv-text-secondary hover:text-onmedia hover:border-arvdoul-purple/50",
                   "flex items-center justify-center gap-2 transition-all"
                 )}
               >
@@ -538,7 +542,7 @@ export default function ProjectDetailScreen() {
               <motion.button
                 whileTap={{ scale: 0.97 }}
                 onClick={() => setInviteOpen(true)}
-                className="flex w-full items-center justify-center gap-2 py-2.5 rounded-arvdoul-lg text-sm font-medium bg-arvdoul-gradient text-white"
+                className="flex w-full items-center justify-center gap-2 py-2.5 rounded-arvdoul-lg text-sm font-medium bg-arvdoul-gradient text-onmedia"
               >
                 <Plus className="w-4 h-4" />
                 Invite member
@@ -546,7 +550,7 @@ export default function ProjectDetailScreen() {
             )}
 
             {team.length === 0 && (
-              <p className="py-12 text-center text-sm text-arvdoul-text-secondary">No team members yet.</p>
+              <p className="py-12 text-center text-sm arv-text-secondary">No team members yet.</p>
             )}
             {team.map((member, index) => {
               const memberId = member.userId || member.id;
@@ -571,8 +575,8 @@ export default function ProjectDetailScreen() {
                     </div>
                   )}
                   <div className="flex-1 min-w-0">
-                    <h4 className="font-medium text-white truncate">{member.name || memberId}</h4>
-                    {member.email && <p className="text-sm text-gray-400 truncate">{member.email}</p>}
+                    <h4 className="font-medium text-onmedia truncate">{member.name || memberId}</h4>
+                    {member.email && <p className="text-sm text-arv-ink-muted truncate">{member.email}</p>}
                   </div>
 
                   {canManageTeam && !isMemberOwner && memberId !== user?.uid ? (
@@ -582,7 +586,7 @@ export default function ProjectDetailScreen() {
                         value={member.role}
                         disabled={busy}
                         onChange={(e) => handleChangeRole(member, e.target.value)}
-                        className="px-2 py-1.5 rounded-arvdoul-md text-xs bg-arvdoul-surface border border-arvdoul-border text-white capitalize outline-none disabled:opacity-50"
+                        className="px-2 py-1.5 rounded-arvdoul-md text-xs bg-arvdoul-surface border border-arvdoul-border text-onmedia capitalize outline-none disabled:opacity-50"
                       >
                         <option value="admin">Admin</option>
                         <option value="editor">Editor</option>
@@ -593,7 +597,7 @@ export default function ProjectDetailScreen() {
                         disabled={busy}
                         onClick={() => handleRemoveMember(member)}
                         aria-label={`Remove ${member.name || memberId}`}
-                        className="p-1.5 rounded-full text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+                        className="p-1.5 rounded-full text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] transition-colors disabled:opacity-50"
                       >
                         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />}
                       </button>
@@ -601,7 +605,7 @@ export default function ProjectDetailScreen() {
                   ) : (
                     <span className={cn(
                       "px-2 py-1 rounded-full text-xs capitalize",
-                      isMemberOwner ? "bg-arvdoul-purple/20 text-arvdoul-purple" : "bg-gray-500/20 text-gray-400"
+                      isMemberOwner ? "bg-arvdoul-purple/20 text-arvdoul-purple" : "bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)] text-arv-ink-muted"
                     )}>
                       {member.role}
                     </span>
@@ -615,32 +619,32 @@ export default function ProjectDetailScreen() {
         {activeTab === 'reviews' && (
           <div className="space-y-3">
             {pendingReviews.length === 0 && decidedReviews.length === 0 && (
-              <p className="py-12 text-center text-sm text-arvdoul-text-secondary">No versions in the review workflow.</p>
+              <p className="py-12 text-center text-sm arv-text-secondary">No versions in the review workflow.</p>
             )}
 
             {pendingReviews.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-arvdoul-text-secondary">Awaiting review</h3>
+                <h3 className="text-xs font-semibold uppercase tracking-wider arv-text-secondary">Awaiting review</h3>
                 {pendingReviews.map((version) => (
                   <div key={version.id} className={cn("p-4 rounded-arvdoul-lg bg-arvdoul-surface border border-arvdoul-border")}>
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <h4 className="font-medium text-white truncate">{version.content?.title || 'Untitled version'}</h4>
-                        {formatRelativeTime(version.submittedAt) && (<p className="text-xs text-gray-400">Submitted {formatRelativeTime(version.submittedAt)}</p>)}
+                        <h4 className="font-medium text-onmedia truncate">{version.content?.title || 'Untitled version'}</h4>
+                        {formatRelativeTime(version.submittedAt) && (<p className="text-xs text-arv-ink-muted">Submitted {formatRelativeTime(version.submittedAt)}</p>)}
                       </div>
                       {canReview && (
                         <div className="flex items-center gap-2">
-                          <button
+                          <button type="button"
                             onClick={() => handleReview(version.id, 'approve')}
                             disabled={busyVersionId === version.id}
-                            className="px-3 py-1.5 rounded-lg bg-green-500/20 text-green-400 text-xs font-semibold hover:bg-green-500/30 disabled:opacity-50 transition-colors"
+                            className="px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)] text-xs font-semibold hover:bg-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] disabled:opacity-50 transition-colors"
                           >
                             Approve
                           </button>
-                          <button
+                          <button type="button"
                             onClick={() => handleReview(version.id, 'request_changes')}
                             disabled={busyVersionId === version.id}
-                            className="px-3 py-1.5 rounded-lg bg-yellow-500/20 text-yellow-400 text-xs font-semibold hover:bg-yellow-500/30 disabled:opacity-50 transition-colors"
+                            className="px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)] text-xs font-semibold hover:bg-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] disabled:opacity-50 transition-colors"
                           >
                             Request changes
                           </button>
@@ -654,21 +658,21 @@ export default function ProjectDetailScreen() {
 
             {decidedReviews.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-arvdoul-text-secondary">Decided</h3>
+                <h3 className="text-xs font-semibold uppercase tracking-wider arv-text-secondary">Decided</h3>
                 {decidedReviews.map((version) => {
                   const status = STATUS_CONFIG[version.state] || STATUS_CONFIG.draft;
                   const StatusIcon = status.icon;
                   return (
                     <div key={version.id} className={cn("p-4 rounded-arvdoul-lg bg-arvdoul-surface border border-arvdoul-border")}>
                       <div className="flex items-center justify-between gap-3 mb-2">
-                        <h4 className="font-medium text-white truncate">{version.content?.title || 'Untitled version'}</h4>
+                        <h4 className="font-medium text-onmedia truncate">{version.content?.title || 'Untitled version'}</h4>
                         <div className={cn("flex items-center gap-1.5 text-xs font-medium", status.text)}>
                           <StatusIcon className="w-4 h-4" />
                           <span className="capitalize">{version.state?.replace(/_/g, ' ')}</span>
                         </div>
                       </div>
                       {version.reviewFeedback && (
-                        <p className="text-sm text-gray-300">{version.reviewFeedback}</p>
+                        <p className="text-sm text-arv-ink-muted">{version.reviewFeedback}</p>
                       )}
                     </div>
                   );
@@ -697,10 +701,10 @@ export default function ProjectDetailScreen() {
               placeholder="teammate@example.com"
               className={cn(
                 "w-full px-4 py-2.5 rounded-arvdoul-md outline-none border",
-                "bg-arvdoul-surface border-arvdoul-border focus:border-arvdoul-purple text-white placeholder:text-arvdoul-text-secondary"
+                "bg-arvdoul-surface border-arvdoul-border focus:border-arvdoul-purple text-onmedia placeholder:text-[color:var(--arv-text-secondary)]"
               )}
             />
-            <p className="mt-1.5 text-xs text-arvdoul-text-secondary">
+            <p className="mt-1.5 text-xs arv-text-secondary">
               They join the project when they accept the invite with this email.
             </p>
           </div>
@@ -716,8 +720,8 @@ export default function ProjectDetailScreen() {
                   className={cn(
                     "px-3.5 py-2 rounded-arvdoul-md text-sm capitalize border transition-colors",
                     inviteForm.role === role
-                      ? "bg-arvdoul-purple text-white border-arvdoul-purple"
-                      : "bg-arvdoul-surface border-arvdoul-border text-arvdoul-text-secondary hover:text-white"
+                      ? "bg-arvdoul-purple text-onmedia border-arvdoul-purple"
+                      : "bg-arvdoul-surface border-arvdoul-border arv-text-secondary hover:text-onmedia"
                   )}
                 >
                   {role}
@@ -733,7 +737,7 @@ export default function ProjectDetailScreen() {
               onClick={() => setInviteOpen(false)}
               className={cn(
                 "px-4 py-2.5 rounded-arvdoul-md border text-sm font-medium",
-                "bg-arvdoul-surface border-arvdoul-border text-arvdoul-text-secondary",
+                "bg-arvdoul-surface border-arvdoul-border arv-text-secondary",
                 inviting && "opacity-50"
               )}
             >
@@ -744,7 +748,7 @@ export default function ProjectDetailScreen() {
               disabled={inviting || !inviteForm.email.trim()}
               onClick={handleInviteMember}
               className={cn(
-                "flex items-center gap-2 px-4 py-2.5 rounded-arvdoul-md text-sm font-medium text-white",
+                "flex items-center gap-2 px-4 py-2.5 rounded-arvdoul-md text-sm font-medium text-onmedia",
                 "bg-arvdoul-gradient",
                 (inviting || !inviteForm.email.trim()) && "opacity-50 cursor-not-allowed"
               )}

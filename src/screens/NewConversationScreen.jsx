@@ -5,7 +5,6 @@ import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
 import messagingService from '../services/messagesService';
 import userService from '../services/userService';
 import { getSocialGraphService } from '../services/socialGraphService.js';
@@ -35,7 +34,7 @@ import {
 import storageService from '../services/storageService';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
-import { pickDisplayName } from '../services/profileReadModel.js';
+import { pickDisplayName, resolveActorName } from '../services/profileReadModel.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { readWarmConnections, readWarmConversations } from '../utils/localContentCache.js';
 import { prefetchRoute } from '../utils/routePrefetcher.js';
@@ -74,22 +73,22 @@ function normalizeContact(u, selfUid, source = 'contact') {
   };
 }
 
-const DirectorySkeleton = ({ isDark, count = 6 }) => (
+const DirectorySkeleton = ({ count = 6 }) => (
   <div className="space-y-2 p-4" aria-label="Loading contacts">
     {Array.from({ length: count }).map((_, idx) => (
       <div
         key={idx}
         className={cn(
           'p-3 rounded-2xl border flex items-center gap-3 animate-pulse',
-          isDark ? 'bg-[#090F2D]/70 border-white/[0.06]' : 'bg-white border-slate-200/80'
+          'bg-arv-surface-raised border-arv-line'
         )}
       >
-        <div className={cn('w-11 h-11 rounded-full shrink-0', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+        <div className={cn('w-11 h-11 rounded-full shrink-0', 'bg-arv-surface-inset')} />
         <div className="flex-1 space-y-2 min-w-0">
-          <div className={cn('h-3.5 w-36 rounded-full', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-          <div className={cn('h-2.5 w-24 rounded-full', isDark ? 'bg-white/[0.06]' : 'bg-slate-100')} />
+          <div className={cn('h-3.5 w-36 rounded-full', 'bg-arv-surface-inset')} />
+          <div className={cn('h-2.5 w-24 rounded-full', 'bg-arv-surface-inset')} />
         </div>
-        <div className={cn('w-8 h-8 rounded-full shrink-0', isDark ? 'bg-white/[0.06]' : 'bg-slate-100')} />
+        <div className={cn('w-8 h-8 rounded-full shrink-0', 'bg-arv-surface-inset')} />
       </div>
     ))}
   </div>
@@ -99,7 +98,6 @@ const NewConversationScreen = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
-  const { isDark } = useTheme();
   const { loadConversations } = useMessagingStore();
   const { hasTopAppBar } = useLayoutChrome();
 
@@ -587,7 +585,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
         groupName.trim() ||
         `Group with ${selectedUsers
           .slice(0, 3)
-          .map((u) => pickDisplayName([u.displayName, u.username], { fallback: 'Member' }))
+          .map((u) => resolveActorName([u.displayName, u.username], u.uid || u.id))
           .join(', ')}${selectedUsers.length > 3 ? ` +${selectedUsers.length - 3}` : ''}`;
 
       const options = {
@@ -777,18 +775,18 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
     return (
       <div
         className={cn(
-          'min-h-screen flex flex-col items-center justify-center p-6 text-center',
-          isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+          'min-h-[100dvh] flex flex-col items-center justify-center p-6 text-center',
+          'arv-page'
         )}
       >
         <div
-          className="w-14 h-14 rounded-2xl flex items-center justify-center text-white mb-4 shadow-lg"
+          className="w-14 h-14 rounded-2xl flex items-center justify-center text-onmedia mb-4 shadow-lg"
           style={{ background: BRAND_GRADIENT }}
         >
           <Loader2 className="w-7 h-7 animate-spin" aria-hidden="true" />
         </div>
         <h2 className="text-base font-bold">Opening conversation</h2>
-        <p className={cn('text-xs mt-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+        <p className={cn('text-xs mt-1', 'text-arv-ink-muted')}>
           Preparing secure chat...
         </p>
       </div>
@@ -813,12 +811,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
         className={cn(
           'w-full px-3.5 py-2.5 rounded-2xl border text-left transition-all flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
           isSelected || isKeyboardFocused
-            ? isDark
-              ? 'bg-arvdoul-purple/15 border-arvdoul-purple/50'
-              : 'bg-purple-50 border-purple-300'
-            : isDark
-              ? 'bg-[#090F2D]/85 border-white/[0.06] hover:border-arvdoul-purple/40 hover:bg-[#0E1740]'
-              : 'bg-white border-slate-200/80 hover:border-purple-300 hover:bg-slate-50/80'
+            ? 'bg-arvdoul-purple/15 border-arvdoul-purple/50'
+            : 'bg-arv-surface-raised border-arv-line hover:border-arvdoul-purple/40 hover:bg-[var(--arv-surface-hover)]'
         )}
       >
         <div className="relative shrink-0">
@@ -833,8 +827,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
           {isOnline && (
             <span
               className={cn(
-                'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2',
-                isDark ? 'border-[#090F2D]' : 'border-white'
+                'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[var(--arv-success)] border-2',
+                'border-[var(--arv-canvas)]'
               )}
               aria-label="Online"
             />
@@ -846,26 +840,26 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
             <span
               className={cn(
                 'text-sm font-semibold truncate',
-                isDark ? 'text-white' : 'text-slate-900'
+                'text-arv-ink'
               )}
             >
               {u.displayName}
             </span>
             {u.isVerified && (
-              <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-hidden="true" />
             )}
             {u.level && (
-              <span className="text-[11px] font-semibold text-purple-400 tabular-nums shrink-0">
+              <span className="text-[11px] font-semibold text-[var(--arv-brand-violet)] tabular-nums shrink-0">
                 · Lv.{u.level}
               </span>
             )}
           </div>
           <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-            <p className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            <p className={cn('text-xs truncate', 'text-arv-ink-muted')}>
               @{u.username || uid.slice(0, 10)}
             </p>
             {isOnline && (
-              <span className="text-[11px] font-medium text-emerald-500 dark:text-emerald-400 shrink-0">
+              <span className="text-[11px] font-medium text-[var(--arv-success)] dark:text-[var(--arv-success)] shrink-0">
                 · Online
               </span>
             )}
@@ -877,10 +871,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
             className={cn(
               'w-6 h-6 rounded-full flex items-center justify-center shrink-0 border transition-all',
               isSelected
-                ? 'border-transparent text-white shadow-sm'
-                : isDark
-                  ? 'border-white/20 bg-white/[0.04]'
-                  : 'border-slate-300 bg-slate-50'
+                ? 'border-transparent text-onmedia shadow-sm'
+                : 'border-arv-line bg-arv-surface-inset'
             )}
             style={isSelected ? { background: BRAND_GRADIENT } : undefined}
             aria-hidden="true"
@@ -888,10 +880,10 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
             {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
           </div>
         ) : isOpening ? (
-          <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" aria-hidden="true" />
+          <Loader2 className="w-4 h-4 animate-spin text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
         ) : (
           <ChevronRight
-            className={cn('w-4 h-4 shrink-0', isDark ? 'text-slate-500' : 'text-slate-400')}
+            className={cn('w-4 h-4 shrink-0', 'text-arv-ink-muted')}
             aria-hidden="true"
           />
         )}
@@ -905,15 +897,15 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
     <div
       className={cn(
         'flex flex-col flex-1 min-h-0 h-full overflow-hidden font-sans',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+        'arv-page'
       )}
     >
       {/* Header (standalone mode) */}
       {!hasTopAppBar && (
         <header
           className={cn(
-            'shrink-0 border-b px-4 py-3 flex items-center justify-between gap-3 backdrop-blur-xl',
-            isDark ? 'bg-[#050B24]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
+            'shrink-0 border-b px-4 py-3 flex items-center justify-between gap-3 backdrop-blur',
+            'bg-arv-surface-raised border-arv-line'
           )}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -923,7 +915,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               onClick={() => navigate('/messages')}
               className={cn(
                 'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+                'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
               <ArrowLeft className="w-5 h-5" aria-hidden="true" />
@@ -932,7 +924,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               <h1 className="text-base font-bold tracking-tight truncate">
                 {mode === 'group' ? 'New Group' : 'New Conversation'}
               </h1>
-              <p className={cn('text-[11px] truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              <p className={cn('text-[11px] truncate', 'text-arv-ink-muted')}>
                 {mode === 'group'
                   ? selectedUsers.length > 0
                     ? `${selectedUsers.length} selected`
@@ -950,10 +942,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               className={cn(
                 'min-h-[44px] px-4 rounded-xl text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 selectedUsers.length >= 2 && !loading
-                  ? 'text-white hover:brightness-105 shadow-sm'
-                  : isDark
-                    ? 'bg-white/10 text-slate-500 cursor-not-allowed'
-                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  ? 'text-onmedia hover:brightness-105 shadow-sm'
+                  : 'bg-arv-surface-inset text-arv-ink-muted cursor-not-allowed'
               )}
               style={selectedUsers.length >= 2 && !loading ? { background: BRAND_GRADIENT } : undefined}
             >
@@ -967,7 +957,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
       <div
         className={cn(
           'shrink-0 border-b px-4 py-3 space-y-3',
-          isDark ? 'bg-[#050B24]/75 border-white/[0.08]' : 'bg-white/90 border-slate-200/80'
+          'bg-arv-surface-raised border-arv-line'
         )}
       >
         <div
@@ -975,7 +965,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
           aria-label="Conversation type"
           className={cn(
             'grid grid-cols-2 p-1 rounded-2xl border',
-            isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-slate-100 border-slate-200/80'
+            'bg-arv-surface-inset border-arv-line'
           )}
         >
           <button
@@ -986,10 +976,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
             className={cn(
               'min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all',
               mode === 'direct'
-                ? 'text-white shadow-sm'
-                : isDark
-                  ? 'text-slate-400 hover:text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                ? 'text-onmedia shadow-sm'
+                : 'text-arv-ink-secondary hover:text-arv-ink'
             )}
             style={mode === 'direct' ? { background: BRAND_GRADIENT } : undefined}
           >
@@ -1005,10 +993,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
             className={cn(
               'min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all',
               mode === 'group'
-                ? 'text-white shadow-sm'
-                : isDark
-                  ? 'text-slate-400 hover:text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                ? 'text-onmedia shadow-sm'
+                : 'text-arv-ink-secondary hover:text-arv-ink'
             )}
             style={mode === 'group' ? { background: BRAND_GRADIENT } : undefined}
           >
@@ -1024,13 +1010,11 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
         <div
           className={cn(
             'flex items-center gap-2 px-3 min-h-[44px] rounded-2xl border transition-colors',
-            isDark
-              ? 'bg-[#090F2D] border-white/10 focus-within:border-arvdoul-purple/70'
-              : 'bg-[#F6F8FC] border-slate-200/90 focus-within:border-arvdoul-purple/70'
+            'bg-[var(--arv-surface-input)] border-arv-line focus-within:border-arvdoul-purple/70'
           )}
         >
           <Search
-            className={cn('w-4 h-4 shrink-0', isDark ? 'text-slate-400' : 'text-slate-400')}
+            className={cn('w-4 h-4 shrink-0', 'text-arv-ink-muted')}
             aria-hidden="true"
           />
           <input
@@ -1043,10 +1027,10 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
             placeholder="Search people by name or @username..."
             className={cn(
               'flex-1 bg-transparent text-sm focus:outline-none min-w-0',
-              isDark ? 'text-white placeholder-slate-500' : 'text-slate-900 placeholder-slate-400'
+              'text-arv-ink placeholder:text-arv-ink-muted'
             )}
           />
-          {searching && <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" aria-hidden="true" />}
+          {searching && <Loader2 className="w-4 h-4 animate-spin text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />}
           {searchQuery && (
             <button
               type="button"
@@ -1054,7 +1038,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               aria-label="Clear search"
               className={cn(
                 'min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors',
-                isDark ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'text-slate-500 hover:bg-slate-200 hover:text-slate-900'
+                'text-arv-ink-muted hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
               )}
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -1068,7 +1052,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
         <div
           className={cn(
             'shrink-0 border-b px-4 py-3 space-y-3',
-            isDark ? 'bg-[#050B24]/60 border-white/[0.08]' : 'bg-white border-slate-200/80'
+            'bg-arv-surface-raised border-arv-line'
           )}
         >
           <div className="flex items-center gap-3">
@@ -1079,16 +1063,16 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               aria-label="Set group photo"
               className={cn(
                 'w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden border transition-colors',
-                isDark ? 'bg-[#090F2D] border-white/10 hover:border-purple-500/40' : 'bg-slate-100 border-slate-200 hover:border-purple-400',
+                'bg-arv-surface-inset border-arv-line hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]',
                 uploadingPhoto && 'opacity-60 cursor-wait'
               )}
             >
               {uploadingPhoto ? (
-                <Loader2 className="w-5 h-5 animate-spin text-purple-400" />
+                <Loader2 className="w-5 h-5 animate-spin text-[var(--arv-brand-violet)]" />
               ) : groupPhoto ? (
                 <LazyImage src={groupPhoto} alt="Group" className="w-full h-full object-cover" />
               ) : (
-                <Camera className={cn('w-5 h-5', isDark ? 'text-slate-400' : 'text-slate-500')} />
+                <Camera className={cn('w-5 h-5', 'text-arv-ink-muted')} />
               )}
             </button>
             <input
@@ -1106,9 +1090,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               placeholder="Group name (optional)"
               className={cn(
                 'flex-1 min-h-[44px] px-3.5 rounded-2xl text-sm border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-                isDark
-                  ? 'bg-[#090F2D] text-white border-white/10 placeholder-slate-500'
-                  : 'bg-[#F6F8FC] text-slate-900 border-slate-200 placeholder-slate-400'
+                'bg-[var(--arv-surface-input)] text-arv-ink border-arv-line placeholder:text-arv-ink-muted'
               )}
             />
           </div>
@@ -1122,9 +1104,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
                     key={targetId}
                     className={cn(
                       'flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-xl border text-xs font-medium shrink-0',
-                      isDark
-                        ? 'bg-arvdoul-purple/20 text-purple-200 border-arvdoul-purple/40'
-                        : 'bg-purple-50 text-purple-900 border-purple-200'
+                      'bg-arvdoul-purple/20 text-[var(--arv-brand-violet)] border-arvdoul-purple/40 dark:text-[var(--arv-brand-soft-violet)]'
                     )}
                   >
                     <LazyImage
@@ -1161,20 +1141,20 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               />
             </div>
           ) : searching && mergedSearchList.length === 0 ? (
-            <DirectorySkeleton isDark={isDark} count={5} />
+            <DirectorySkeleton count={5} />
           ) : mergedSearchList.length === 0 ? (
             <div className="p-10 text-center">
-              <UserPlus className={cn('w-10 h-10 mx-auto mb-3 opacity-45', isDark ? 'text-slate-400' : 'text-slate-500')} />
-              <p className={cn('text-sm font-medium', isDark ? 'text-slate-300' : 'text-slate-700')}>
+              <UserPlus className={cn('w-10 h-10 mx-auto mb-3 opacity-45', 'text-arv-ink-muted')} />
+              <p className={cn('text-sm font-medium', 'text-arv-ink-secondary')}>
                 No users matched “{searchQuery.trim()}”
               </p>
-              <p className={cn('text-xs mt-1', isDark ? 'text-slate-500' : 'text-slate-400')}>
+              <p className={cn('text-xs mt-1', 'text-arv-ink-muted')}>
                 Try searching by display name or @username
               </p>
             </div>
           ) : (
             <div className="p-4 space-y-2">
-              <p className={cn('text-xs font-semibold px-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              <p className={cn('text-xs font-semibold px-1', 'text-arv-ink-muted')}>
                 Results ({mergedSearchList.length})
               </p>
               <div className="space-y-1.5">
@@ -1183,7 +1163,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
             </div>
           )
         ) : loadingFriends && flatKeyboardList.length === 0 ? (
-          <DirectorySkeleton isDark={isDark} count={6} />
+          <DirectorySkeleton count={6} />
         ) : friendsError && flatKeyboardList.length === 0 ? (
           <div className="p-4">
             <ErrorState
@@ -1194,11 +1174,11 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
           </div>
         ) : flatKeyboardList.length === 0 ? (
           <div className="p-10 text-center">
-            <UserPlus className={cn('w-12 h-12 mx-auto mb-3 opacity-45', isDark ? 'text-slate-400' : 'text-slate-500')} />
-            <p className={cn('text-sm font-semibold', isDark ? 'text-slate-200' : 'text-slate-800')}>
+            <UserPlus className={cn('w-12 h-12 mx-auto mb-3 opacity-45', 'text-arv-ink-muted')} />
+            <p className={cn('text-sm font-semibold', 'text-arv-ink')}>
               No contacts available yet
             </p>
-            <p className={cn('text-xs mt-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            <p className={cn('text-xs mt-1', 'text-arv-ink-muted')}>
               Use the search bar above to find anyone on Arvdoul.
             </p>
           </div>
@@ -1210,33 +1190,31 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
                 onClick={() => setMode('group')}
                 className={cn(
                   'w-full px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors',
-                  isDark
-                    ? 'bg-[#090F2D] border-arvdoul-purple/30 hover:border-arvdoul-purple/60'
-                    : 'bg-white border-purple-200 hover:border-purple-400'
+                  'bg-arv-surface-inset border-arvdoul-purple/30 hover:border-arvdoul-purple/60'
                 )}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-onmedia shrink-0 shadow-sm"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <Users className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold truncate">Create a group chat</p>
-                    <p className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                    <p className={cn('text-xs truncate', 'text-arv-ink-muted')}>
                       Message multiple friends in one space
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-purple-400 shrink-0" aria-hidden="true" />
+                <ChevronRight className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
               </button>
             )}
 
             {recentsFiltered.length > 0 && (
               <section aria-label="Recent conversations" className="space-y-2">
-                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                  <Clock className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', 'text-arv-ink-muted')}>
+                  <Clock className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                   <span>Recent</span>
                 </div>
                 <div className="space-y-1.5">
@@ -1247,8 +1225,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
 
             {friendsFiltered.length > 0 && (
               <section aria-label="Friends" className="space-y-2">
-                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                  <Users className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', 'text-arv-ink-muted')}>
+                  <Users className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                   <span>Friends ({friendsFiltered.length})</span>
                 </div>
                 <div className="space-y-1.5">
@@ -1259,8 +1237,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
 
             {suggestedFiltered.length > 0 && (
               <section aria-label="Following and suggested" className="space-y-2">
-                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                  <Sparkles className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', 'text-arv-ink-muted')}>
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                   <span>Suggested</span>
                 </div>
                 <div className="space-y-1.5">
@@ -1276,11 +1254,11 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
       {(mode === 'group' || hasTopAppBar) && (
         <div
           className={cn(
-            'shrink-0 border-t px-4 py-3 flex items-center justify-between gap-3 backdrop-blur-xl',
-            isDark ? 'bg-[#050B24]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
+            'shrink-0 border-t px-4 py-3 flex items-center justify-between gap-3 backdrop-blur',
+            'bg-arv-surface-raised border-arv-line'
           )}
         >
-          <span className={cn('text-xs font-medium truncate tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
+          <span className={cn('text-xs font-medium truncate tabular-nums', 'text-arv-ink-muted')}>
             {mode === 'group'
               ? selectedUsers.length < 2
                 ? `Select ${2 - selectedUsers.length} more ${selectedUsers.length === 1 ? 'person' : 'people'} for a group`
@@ -1295,10 +1273,8 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
               className={cn(
                 'min-h-[44px] px-5 rounded-xl text-xs font-bold transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 selectedUsers.length >= 2 && !loading
-                  ? 'text-white hover:brightness-105 shadow-sm'
-                  : isDark
-                    ? 'bg-white/10 text-slate-500 cursor-not-allowed'
-                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  ? 'text-onmedia hover:brightness-105 shadow-sm'
+                  : 'bg-arv-surface-inset text-arv-ink-muted cursor-not-allowed'
               )}
               style={selectedUsers.length >= 2 && !loading ? { background: BRAND_GRADIENT } : undefined}
             >

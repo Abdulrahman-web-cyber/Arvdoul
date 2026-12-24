@@ -338,10 +338,10 @@ export default function CreateAudio() {
       {/* Studio Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Audio Studio
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Record voice notes, upload tracks, or master audio
           </p>
         </div>
@@ -360,9 +360,9 @@ export default function CreateAudio() {
                 },
               })
             }
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            <Sliders className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+            <Sliders className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
             <span>Open Studio</span>
           </button>
 
@@ -370,7 +370,7 @@ export default function CreateAudio() {
             type="button"
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -393,16 +393,16 @@ export default function CreateAudio() {
               className={cn(
                 'p-6 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark
-                  ? 'border-white/[0.12] bg-[#0F1B44]/45 hover:border-[#818CF8]'
-                  : 'border-slate-300 bg-slate-50/70 hover:border-arvdoul-indigo'
+                  ? 'border-white/[0.12] bg-[color-mix(in_srgb,var(--arv-surface-raised)_45%,transparent)] hover:border-[var(--arv-brand-electric)]'
+                  : 'border-arv-line bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)] hover:border-arvdoul-indigo'
               )}
             >
-              <div className="w-12 h-12 rounded-2xl bg-arvdoul-indigo/12 dark:bg-[#818CF8]/16 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-arvdoul-indigo/12 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_16%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center">
                 <Upload className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Choose Audio File</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-sm font-bold text-arv-ink dark:text-arv-ink">Choose Audio File</p>
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5">
                   {`MP3, WAV, AAC up to ${Math.round(MAX_FILE_SIZE_BYTES / (1024 * 1024))}MB`}
                 </p>
               </div>
@@ -416,25 +416,25 @@ export default function CreateAudio() {
               className={cn(
                 'w-full p-6 rounded-2xl border-2 flex flex-col items-center justify-center gap-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isRecording
-                  ? 'border-rose-500 bg-rose-500/10'
+                  ? 'border-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]'
                   : isDark
-                  ? 'border-white/[0.12] bg-[#0F1B44]/45 hover:border-rose-400'
-                  : 'border-slate-300 bg-slate-50/70 hover:border-rose-500'
+                  ? 'border-white/[0.12] bg-[color-mix(in_srgb,var(--arv-surface-raised)_45%,transparent)] hover:border-[var(--arv-error)]'
+                  : 'border-arv-line bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)] hover:border-[var(--arv-error)]'
               )}
             >
               <div
                 className={cn(
                   'w-12 h-12 rounded-2xl flex items-center justify-center transition-transform',
-                  isRecording ? 'bg-rose-500 text-white scale-105' : 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
+                  isRecording ? 'bg-[var(--arv-error)] text-onmedia scale-105' : 'bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]'
                 )}
               >
                 {isRecording ? <Square className="w-5 h-5" /> : <Mic className="w-6 h-6" />}
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                <p className="text-sm font-bold text-arv-ink dark:text-arv-ink tabular-nums">
                   {isRecording ? `Recording (${recordDuration}s)` : 'Record Live Voice'}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5">
                   {isRecording ? 'Tap to stop and attach' : 'Capture voice note or acoustic clip'}
                 </p>
               </div>
@@ -454,18 +454,18 @@ export default function CreateAudio() {
                 aria-label="Choose cover artwork"
                 className={cn(
                   'w-20 h-20 rounded-xl overflow-hidden border flex flex-col items-center justify-center flex-shrink-0 group relative focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'bg-[#0B1435] border-white/[0.1]' : 'bg-slate-100 border-slate-200'
+                  isDark ? 'bg-arv-surface-raised border-white/[0.1]' : 'bg-arv-surface-inset border-arv-line'
                 )}
               >
                 {coverUrl ? (
                   <LazyImage src={coverUrl} alt="Track cover art" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="text-center p-1 text-slate-400">
-                    <Image className="w-5 h-5 mx-auto mb-1 opacity-75 group-hover:text-arvdoul-indigo dark:group-hover:text-[#A5B4FC]" />
+                  <div className="text-center p-1 text-arv-ink-muted">
+                    <Image className="w-5 h-5 mx-auto mb-1 opacity-75 group-hover:text-arvdoul-indigo dark:group-hover:text-[var(--arv-brand-soft-violet)]" />
                     <span className="text-[11px] block font-medium">Cover</span>
                   </div>
                 )}
-                <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
+                <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-onmedia text-[10px] font-semibold">
                   Change
                 </div>
               </button>
@@ -478,12 +478,12 @@ export default function CreateAudio() {
                     value={trackTitle}
                     onChange={(e) => setTrackTitle(e.target.value)}
                     placeholder="Track title..."
-                    className="text-sm font-bold bg-transparent border-b border-transparent hover:border-arvdoul-indigo dark:hover:border-[#818CF8] focus:border-arvdoul-indigo dark:focus:border-[#818CF8] outline-none w-full text-slate-900 dark:text-slate-100 py-1"
+                    className="text-sm font-bold bg-transparent border-b border-transparent hover:border-arvdoul-indigo dark:hover:border-[var(--arv-brand-electric)] focus:border-arvdoul-indigo dark:focus:border-[var(--arv-brand-electric)] outline-none w-full text-arv-ink dark:text-arv-ink py-1"
                   />
                   <button
                     type="button"
                     onClick={removeAudio}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-arv-ink-muted hover:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     aria-label="Remove audio"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -496,11 +496,11 @@ export default function CreateAudio() {
                   value={artistName}
                   onChange={(e) => setArtistName(e.target.value)}
                   placeholder="Artist or creator name..."
-                  className="text-xs bg-transparent border-b border-transparent hover:border-arvdoul-indigo dark:hover:border-[#818CF8] focus:border-arvdoul-indigo dark:focus:border-[#818CF8] outline-none w-full text-slate-600 dark:text-slate-300 py-1"
+                  className="text-xs bg-transparent border-b border-transparent hover:border-arvdoul-indigo dark:hover:border-[var(--arv-brand-electric)] focus:border-arvdoul-indigo dark:focus:border-[var(--arv-brand-electric)] outline-none w-full text-arv-ink-secondary dark:text-arv-ink py-1"
                 />
 
-                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  <span className="font-medium text-arvdoul-indigo dark:text-[#A5B4FC]">{selectedGenre}</span>
+                <div className="flex items-center gap-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
+                  <span className="font-medium text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">{selectedGenre}</span>
                   {audioFile?.size && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -514,7 +514,7 @@ export default function CreateAudio() {
             <audio controls src={previewUrl || persistedAudioUrl} className="w-full h-10 rounded-xl dark:[color-scheme:dark]" />
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                 Ready to publish or edit multitrack
               </span>
               <button
@@ -530,7 +530,7 @@ export default function CreateAudio() {
                     },
                   })
                 }
-                className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 hover:opacity-95 transition-opacity focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia shadow-sm flex items-center gap-1.5 hover:opacity-95 transition-opacity focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Sliders className="w-3.5 h-3.5" />
@@ -563,7 +563,7 @@ export default function CreateAudio() {
 
         {/* Genre selector */}
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <p className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink">
             Audio Category
           </p>
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide py-0.5">
@@ -579,10 +579,10 @@ export default function CreateAudio() {
                   className={cn(
                     'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     active
-                      ? 'text-white shadow-sm'
+                      ? 'text-onmedia shadow-sm'
                       : isDark
-                      ? 'bg-[#0F1B44]/55 border border-white/[0.08] text-slate-300 hover:bg-[#142254]'
-                      : 'bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200'
+                      ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_55%,transparent)] border border-white/[0.08] text-arv-ink-muted hover:bg-arv-surface-raised'
+                      : 'bg-arv-surface-inset border border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                   )}
                 >
                   {genre}
@@ -596,7 +596,7 @@ export default function CreateAudio() {
         <div className="space-y-2">
           <label
             htmlFor="audio-caption-input"
-            className="text-xs font-semibold text-slate-600 dark:text-slate-300 block"
+            className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink block"
           >
             Caption &amp; Notes
           </label>
@@ -613,21 +613,21 @@ export default function CreateAudio() {
               maxLength={MAX_CAPTION_LENGTH}
               onChange={(e) => dispatch({ type: 'SET_CONTENT', payload: e.target.value })}
               placeholder="Share the story behind this track, recording gear, or collaborators..."
-              className="w-full min-h-[92px] bg-transparent resize-none outline-none text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              className="w-full min-h-[92px] bg-transparent resize-none outline-none text-sm text-arv-ink dark:text-arv-ink placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-secondary"
             />
-            <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <div className="flex items-center justify-between pt-2 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:border-white/[0.08] text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => insertTag('#NewMusic')}
-                  className="min-h-[44px] inline-flex items-center px-2 hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="min-h-[44px] inline-flex items-center px-2 hover:text-arvdoul-indigo dark:hover:text-[var(--arv-brand-soft-violet)] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   #NewMusic
                 </button>
                 <button
                   type="button"
                   onClick={() => insertTag('#ArvdoulAudio')}
-                  className="min-h-[44px] inline-flex items-center px-2 hover:text-arvdoul-indigo dark:hover:text-[#A5B4FC] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="min-h-[44px] inline-flex items-center px-2 hover:text-arvdoul-indigo dark:hover:text-[var(--arv-brand-soft-violet)] font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   #ArvdoulAudio
                 </button>
@@ -641,7 +641,7 @@ export default function CreateAudio() {
 
         <div
           aria-live="polite"
-          className="flex items-center justify-end gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums"
+          className="flex items-center justify-end gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums"
         >
           {autoSaveStatus === 'saving' && (
             <>
@@ -651,7 +651,7 @@ export default function CreateAudio() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
               <span>
                 Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

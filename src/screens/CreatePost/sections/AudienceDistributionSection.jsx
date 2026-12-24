@@ -98,21 +98,21 @@ export default function AudienceDistributionSection() {
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
     >
       <div className="flex items-center gap-2.5">
-        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+        <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center font-bold text-xs tabular-nums">
           03
         </span>
         <div>
-          <h3 id="heading-audience" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h3 id="heading-audience" className="text-sm font-semibold text-arv-ink dark:text-arv-ink">
             Audience &amp; Distribution
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Visibility, feed recommendation eligibility, sharing rights, and location
           </p>
         </div>
       </div>
 
       <div>
-        <span className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+        <span className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-2">
           Who can see this post
         </span>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -126,8 +126,8 @@ export default function AudienceDistributionSection() {
                 style={isSelected ? { background: BRAND_GRADIENT } : undefined}
                 className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold transition-all border ${
                   isSelected
-                    ? 'text-white border-transparent shadow-sm'
-                    : 'bg-slate-50 dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
+                    ? 'text-onmedia border-transparent shadow-sm'
+                    : 'bg-arv-canvas-elevated dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink border-arv-line dark:border-white/[0.08]'
                 }`}
               >
                 {opt.label}
@@ -147,16 +147,16 @@ export default function AudienceDistributionSection() {
           return (
             <label
               key={item.key}
-              className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#0F1B44] cursor-pointer"
+              className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_75%,transparent)] dark:bg-arv-surface-raised cursor-pointer"
             >
-              <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
+              <span className="text-xs font-medium text-arv-ink dark:text-arv-ink">
                 {item.label}
               </span>
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={() => toggleDist(item.key)}
-                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
+                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] rounded"
               />
             </label>
           );
@@ -167,7 +167,7 @@ export default function AudienceDistributionSection() {
         <div className="relative">
           <label
             htmlFor="dist-mention-input"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+            className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1.5"
           >
             Tag / Mention People
           </label>
@@ -193,15 +193,15 @@ export default function AudienceDistributionSection() {
             <button
               type="button"
               onClick={addMention}
-              className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#132252]"
+              className="min-h-[44px] px-3.5 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised"
             >
               Add
             </button>
           </div>
           {(searchingMentions || mentionSuggestions.length > 0) && (
-            <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] shadow-lg overflow-hidden z-20">
+            <div className="mt-1.5 rounded-xl border border-arv-line dark:border-white/[0.09] bg-white dark:bg-arv-surface-raised shadow-lg overflow-hidden z-20">
               {searchingMentions && mentionSuggestions.length === 0 ? (
-                <div className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+                <div className="px-3 py-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                   Searching creators...
                 </div>
               ) : (
@@ -210,7 +210,7 @@ export default function AudienceDistributionSection() {
                     key={candidate.uid || candidate.id || candidate.username}
                     type="button"
                     onClick={() => addMentionHandle(candidate.username)}
-                    className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-[#132252] transition-colors"
+                    className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised transition-colors"
                   >
                     <LazyImage
                       src={candidate.photoURL || '/assets/default-profile.png'}
@@ -218,10 +218,10 @@ export default function AudienceDistributionSection() {
                       className="w-7 h-7 rounded-full object-cover shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <p className="text-xs font-semibold text-arv-ink dark:text-arv-ink truncate">
                         {candidate.displayName || candidate.username}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <p className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                         @{candidate.username}
                       </p>
                     </div>
@@ -237,7 +237,7 @@ export default function AudienceDistributionSection() {
                   key={m}
                   type="button"
                   onClick={() => removeMention(m)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0F1B44] text-xs text-slate-700 dark:text-slate-200"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-arv-surface-inset dark:bg-arv-surface-raised text-xs text-arv-ink dark:text-arv-ink"
                 >
                   <span>@{m}</span>
                   <X className="w-3 h-3" />

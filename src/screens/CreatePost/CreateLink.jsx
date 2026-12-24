@@ -20,7 +20,7 @@ const LinkPreviewCard = React.memo(({ metadata }) => {
   const { title, description, image, siteName } = metadata;
   return (
     <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-2.5`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[#A5B4FC]">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">
         Link Card Preview
       </p>
       {image && (
@@ -29,21 +29,21 @@ const LinkPreviewCard = React.memo(({ metadata }) => {
           alt={title || 'Link preview image'}
           loading="lazy"
           referrerPolicy="no-referrer"
-          className="w-full h-44 object-cover rounded-xl border border-slate-200/70 dark:border-white/[0.08]"
+          className="w-full h-44 object-cover rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]"
           onError={(e) => {
             e.currentTarget.style.display = 'none';
           }}
         />
       )}
-      <h3 className="font-semibold text-base text-slate-900 dark:text-slate-100 line-clamp-2">
+      <h3 className="font-semibold text-base text-arv-ink dark:text-arv-ink line-clamp-2">
         {title || 'Untitled link'}
       </h3>
       {description && (
-        <p className="text-sm text-slate-600 dark:text-slate-300 line-clamp-3">
+        <p className="text-sm text-arv-ink-secondary dark:text-arv-ink line-clamp-3">
           {description}
         </p>
       )}
-      {siteName && <p className="text-xs font-medium text-arvdoul-indigo dark:text-[#A5B4FC]">{siteName}</p>}
+      {siteName && <p className="text-xs font-medium text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">{siteName}</p>}
     </div>
   );
 });
@@ -225,10 +225,10 @@ export default function CreateLink() {
     <div className="max-w-3xl mx-auto w-full py-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Share a Link
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Attach an article, resource, or web link with live preview metadata
           </p>
         </div>
@@ -239,7 +239,7 @@ export default function CreateLink() {
             onClick={() => setPreviewOpen((v) => !v)}
             aria-pressed={previewOpen}
             aria-label={previewOpen ? 'Switch to link editor' : 'Preview link card'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -250,7 +250,7 @@ export default function CreateLink() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
             aria-label="Save draft"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -267,12 +267,12 @@ export default function CreateLink() {
         <div>
           <label
             htmlFor="link-url-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block"
+            className="text-xs font-semibold text-arv-ink dark:text-arv-ink mb-1.5 block"
           >
             Web URL
           </label>
           <div className="relative">
-            <Link2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            <Link2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-arv-ink-muted pointer-events-none" />
             <input
               id="link-url-input"
               type="url"
@@ -287,18 +287,18 @@ export default function CreateLink() {
             />
           </div>
           {!isValidUrl && normalizedUrl.length > 0 && (
-            <p className="text-xs text-rose-500 mt-1.5" role="alert">
+            <p className="text-xs text-[var(--arv-error)] mt-1.5" role="alert">
               Please enter a valid http or https URL
             </p>
           )}
           {scraping && (
-            <div className="flex items-center gap-2 mt-2 text-xs text-arvdoul-indigo dark:text-[#A5B4FC]">
+            <div className="flex items-center gap-2 mt-2 text-xs text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">
               <LoadingSpinner size="xs" />
               <span>Fetching link metadata...</span>
             </div>
           )}
           {!scraping && scrapeNotice && isValidUrl && (
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1.5">
               {scrapeNotice}
             </p>
           )}
@@ -307,7 +307,7 @@ export default function CreateLink() {
         <div>
           <label
             htmlFor="link-title-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block tabular-nums"
+            className="text-xs font-semibold text-arv-ink dark:text-arv-ink mb-1.5 block tabular-nums"
           >
             Custom Title ({(link.title || '').length}/{MAX_TITLE_LENGTH})
           </label>
@@ -326,7 +326,7 @@ export default function CreateLink() {
         <div>
           <label
             htmlFor="link-description-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block tabular-nums"
+            className="text-xs font-semibold text-arv-ink dark:text-arv-ink mb-1.5 block tabular-nums"
           >
             Commentary ({content.length}/{MAX_DESCRIPTION_LENGTH})
           </label>
@@ -345,7 +345,7 @@ export default function CreateLink() {
         <div>
           <label
             htmlFor="link-thumb-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block"
+            className="text-xs font-semibold text-arv-ink dark:text-arv-ink mb-1.5 block"
           >
             Custom Thumbnail URL (optional)
           </label>
@@ -360,13 +360,13 @@ export default function CreateLink() {
             aria-invalid={Boolean(thumbError)}
           />
           {thumbError && (
-            <p className="text-xs text-rose-500 mt-1.5" role="alert">
+            <p className="text-xs text-[var(--arv-error)] mt-1.5" role="alert">
               {thumbError}
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-end text-xs text-slate-500 dark:text-slate-400 tabular-nums" aria-live="polite">
+        <div className="flex items-center justify-end text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums" aria-live="polite">
           {autoSaveStatus === 'saving' && (
             <span className="flex items-center gap-1.5">
               <LoadingSpinner size="xs" /> Saving draft...
@@ -374,7 +374,7 @@ export default function CreateLink() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
               Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}

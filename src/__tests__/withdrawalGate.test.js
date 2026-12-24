@@ -43,7 +43,7 @@ describe('withdrawal level gate', () => {
 
   test('the wallet read model exposes the fields the gate needs', () => {
     const src = read('src/services/walletService.js');
-    expect(src).toMatch(/level:\s*Number\(userData\.level\)/);
+    expect(src).toMatch(/level:\s*resolveLevelValue\(userData\.level\)/);
     expect(src).toContain('isVerified');
     expect(src).toContain('isCreator');
   });

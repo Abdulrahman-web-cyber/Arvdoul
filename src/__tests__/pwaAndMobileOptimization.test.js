@@ -43,6 +43,42 @@ describe('Phase 7: Mobile PWA, Hardware Adaptation & Low-End Optimization', () =
       });
     });
 
+    test('does not force Lite Mode on a modern 4-core phone without deviceMemory', () => {
+      const origCores = navigator.hardwareConcurrency;
+      const origMemory = navigator.deviceMemory;
+      const origConnection = navigator.connection;
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 4, configurable: true });
+      Object.defineProperty(navigator, 'deviceMemory', { value: undefined, configurable: true });
+      Object.defineProperty(navigator, 'connection', {
+        value: { saveData: false, effectiveType: '4g' },
+        configurable: true,
+      });
+
+      expect(getDeviceCapabilities().isLowEndDevice).toBe(false);
+
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: origCores, configurable: true });
+      Object.defineProperty(navigator, 'deviceMemory', { value: origMemory, configurable: true });
+      Object.defineProperty(navigator, 'connection', { value: origConnection, configurable: true });
+    });
+
+    test('classifies a 4-core device on 3g as low-end', () => {
+      const origCores = navigator.hardwareConcurrency;
+      const origMemory = navigator.deviceMemory;
+      const origConnection = navigator.connection;
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 4, configurable: true });
+      Object.defineProperty(navigator, 'deviceMemory', { value: 8, configurable: true });
+      Object.defineProperty(navigator, 'connection', {
+        value: { saveData: false, effectiveType: '3g' },
+        configurable: true,
+      });
+
+      expect(getDeviceCapabilities().isLowEndDevice).toBe(true);
+
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: origCores, configurable: true });
+      Object.defineProperty(navigator, 'deviceMemory', { value: origMemory, configurable: true });
+      Object.defineProperty(navigator, 'connection', { value: origConnection, configurable: true });
+    });
+
     test('classifies low-end device when saveData is enabled', () => {
       const origConnection = navigator.connection;
       Object.defineProperty(navigator, 'connection', {

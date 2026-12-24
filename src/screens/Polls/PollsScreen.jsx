@@ -221,19 +221,19 @@ export default function PollsScreen() {
   };
 
   return (
-    <div className="min-h-screen pb-32 pt-2 max-w-5xl mx-auto px-3 sm:px-6">
+    <div className="min-h-[100dvh] pb-32 pt-2 max-w-5xl mx-auto px-3 sm:px-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-blue-900/80 via-indigo-900/80 to-purple-900/80 border border-blue-500/30 shadow-2xl backdrop-blur-xl mb-8">
+      <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] via-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] to-[color-mix(in_srgb,var(--arv-brand-violet)_80%,transparent)] border border-[color-mix(in_srgb,var(--arv-info)_30%,transparent)] shadow-2xl backdrop-blur mb-8">
         <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <Sparkles className="w-4 h-4 text-blue-400" />
-              <span className="text-xs font-bold text-blue-300 uppercase tracking-wider">Community Voice & Insights</span>
+              <Sparkles className="w-4 h-4 text-[var(--arv-info)]" />
+              <span className="text-xs font-bold text-[var(--arv-info)] uppercase tracking-wider">Community Voice & Insights</span>
             </div>
-            <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight flex items-center gap-3">
-              Community Polls <Vote className="w-7 h-7 text-blue-400" />
+            <h1 className="text-2xl sm:text-4xl font-extrabold text-onmedia tracking-tight flex items-center gap-3">
+              Community Polls <Vote className="w-7 h-7 text-[var(--arv-info)]" />
             </h1>
-            <p className="text-gray-300 text-xs sm:text-sm mt-1 max-w-xl">
+            <p className="text-arv-ink-muted text-xs sm:text-sm mt-1 max-w-xl">
               Ask the creator economy a question, vote on trending topics, and discover audience consensus.
             </p>
           </div>
@@ -244,7 +244,7 @@ export default function PollsScreen() {
               onClick={handleRefresh}
               disabled={isRefreshing}
               aria-label="Refresh polls"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 text-white transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 text-onmedia transition-colors disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
             </button>
@@ -252,7 +252,7 @@ export default function PollsScreen() {
               type="button"
               onClick={() => setIsCreateOpen(true)}
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[44px] flex items-center gap-2 px-5 py-3 rounded-2xl text-white font-bold text-sm shadow-xl hover:opacity-95 transition-opacity whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] flex items-center gap-2 px-5 py-3 rounded-2xl text-onmedia font-bold text-sm shadow-xl hover:opacity-95 transition-opacity whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Create a Poll
             </button>
@@ -270,8 +270,8 @@ export default function PollsScreen() {
             style={selectedCategory === cat ? { background: BRAND_GRADIENT } : undefined}
             className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               selectedCategory === cat
-                ? 'text-white shadow-md'
-                : isDark ? 'bg-gray-800/80 text-gray-400 hover:text-white' : 'bg-white text-gray-700 shadow-sm'
+                ? 'text-onmedia shadow-md'
+                : isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_80%,transparent)] text-arv-ink-muted hover:text-onmedia' : 'bg-white text-arv-ink shadow-sm'
             }`}
           >
             {cat}
@@ -286,37 +286,37 @@ export default function PollsScreen() {
             <div
               key={i}
               className={`p-6 sm:p-7 rounded-3xl border animate-pulse ${
-                isDark ? 'bg-gray-900/40 border-gray-800/60' : 'bg-white/60 border-gray-200/60'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark)_40%,transparent)] border-[color-mix(in_srgb,var(--arv-border-strong)_60%,transparent)]' : 'bg-white/60 border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)]'
               }`}
             >
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-full bg-gray-300 dark:bg-white/10" />
+                <div className="w-10 h-10 rounded-full bg-arv-surface-secondary dark:bg-white/10" />
                 <div className="space-y-1.5 flex-1">
-                  <div className="w-28 h-3.5 rounded-lg bg-gray-300 dark:bg-white/10" />
-                  <div className="w-16 h-2.5 rounded-lg bg-gray-300 dark:bg-white/5" />
+                  <div className="w-28 h-3.5 rounded-lg bg-arv-surface-secondary dark:bg-white/10" />
+                  <div className="w-16 h-2.5 rounded-lg bg-arv-surface-secondary dark:bg-white/5" />
                 </div>
               </div>
-              <div className="w-3/4 h-5 rounded-lg bg-gray-300 dark:bg-white/10 mb-4" />
+              <div className="w-3/4 h-5 rounded-lg bg-arv-surface-secondary dark:bg-white/10 mb-4" />
               <div className="space-y-2.5">
-                <div className="h-11 rounded-2xl bg-gray-200 dark:bg-white/5" />
-                <div className="h-11 rounded-2xl bg-gray-200 dark:bg-white/5" />
+                <div className="h-11 rounded-2xl bg-arv-surface-secondary dark:bg-white/5" />
+                <div className="h-11 rounded-2xl bg-arv-surface-secondary dark:bg-white/5" />
               </div>
             </div>
           ))}
         </div>
       ) : loadError ? (
-        <div className={`p-8 rounded-3xl border text-center space-y-3 ${isDark ? 'bg-gray-900/70 border-gray-800 text-white' : 'bg-white border-gray-200 text-slate-900'}`}>
+        <div className={`p-8 rounded-3xl border text-center space-y-3 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark)_70%,transparent)] border-arv-line-strong text-onmedia' : 'bg-white border-arv-line text-arv-ink'}`}>
           <p className="text-sm font-semibold">{loadError}</p>
           <button
             type="button"
             onClick={() => loadPolls()}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia text-xs font-bold cursor-pointer"
           >
             Retry
           </button>
         </div>
       ) : polls.length === 0 ? (
-        <div className={`p-8 rounded-3xl border text-center space-y-2 ${isDark ? 'bg-gray-900/70 border-gray-800 text-slate-300' : 'bg-white border-gray-200 text-slate-600'}`}>
+        <div className={`p-8 rounded-3xl border text-center space-y-2 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark)_70%,transparent)] border-arv-line-strong text-arv-ink-muted' : 'bg-white border-arv-line text-arv-ink-secondary'}`}>
           <Vote className="w-8 h-8 mx-auto opacity-60" />
           <p className="text-sm font-semibold">No polls in {selectedCategory} yet.</p>
         </div>
@@ -332,7 +332,7 @@ export default function PollsScreen() {
               <div
                 key={poll.id}
                 className={`p-6 sm:p-7 rounded-3xl border transition-all duration-200 ${
-                  isDark ? 'bg-gray-900/80 border-gray-800' : 'bg-white border-gray-200 shadow-md'
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark)_80%,transparent)] border-arv-line-strong' : 'bg-white border-arv-line shadow-md'
                 }`}
               >
                 {/* Poll Header */}
@@ -341,24 +341,24 @@ export default function PollsScreen() {
                     {poll.creator?.avatar ? (
                       <LazyImage src={poll.creator.avatar} alt="" className="w-9 h-9 rounded-full object-cover" />
                     ) : (
-                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-purple-600/60 to-blue-600/60 flex items-center justify-center text-sm font-bold text-white shrink-0">
+                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_60%,transparent)] flex items-center justify-center text-sm font-bold text-onmedia shrink-0">
                         {(poll.creator?.name || '?').charAt(0).toUpperCase()}
                       </div>
                     )}
                     <div>
-                      <span className={`text-xs font-bold block ${isDark ? 'text-white' : 'text-gray-900'}`}>{resolveActorName([poll.creator?.name], poll.creator?.id || poll.creatorId)}</span>
-                      <span className={`text-[11px] ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{poll.creator?.username ? `${poll.creator.username} • ` : ''}{poll.category}</span>
+                      <span className={`text-xs font-bold block ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{resolveActorName([poll.creator?.name], poll.creator?.id || poll.creatorId)}</span>
+                      <span className={`text-[11px] ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>{poll.creator?.username ? `${poll.creator.username} • ` : ''}{poll.category}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className={`text-xs flex items-center gap-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
+                    <span className={`text-xs flex items-center gap-1 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                       <Clock className="w-3.5 h-3.5" /> {formatEndsIn(poll.endsAt)}
                     </span>
                   </div>
                 </div>
 
-                <h3 className={`text-base sm:text-lg font-extrabold mb-5 ${isDark ? 'text-white' : 'text-gray-900'}`}>{poll.question}</h3>
+                <h3 className={`text-base sm:text-lg font-extrabold mb-5 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{poll.question}</h3>
 
                 {/* Options Bars */}
                 <div className="space-y-3">
@@ -378,8 +378,8 @@ export default function PollsScreen() {
                           isOptionDisabled ? 'cursor-default' : 'cursor-pointer'
                         } ${
                           isSelected
-                            ? 'border-blue-500 bg-blue-500/10 shadow-lg'
-                            : isDark ? 'border-gray-800 bg-gray-800/40 hover:border-gray-700' : 'border-gray-200 bg-gray-50 hover:border-gray-300'
+                            ? 'border-[var(--arv-info)] bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] shadow-lg'
+                            : isDark ? 'border-arv-line-strong bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_40%,transparent)] hover:border-arv-line-strong' : 'border-arv-line bg-arv-canvas-elevated hover:border-arv-line'
                         }`}
                       >
                         {/* Fill Percentage Bar */}
@@ -389,21 +389,21 @@ export default function PollsScreen() {
                             animate={{ width: `${optPercentage}%` }}
                             transition={{ duration: 0.6, ease: 'easeOut' }}
                             className={`absolute inset-y-0 left-0 ${
-                              isSelected ? 'bg-blue-600/25' : isDark ? 'bg-gray-700/30' : 'bg-gray-200/70'
+                              isSelected ? 'bg-[color-mix(in_srgb,var(--arv-info)_25%,transparent)]' : isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_30%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_70%,transparent)]'
                             }`}
                           />
                         )}
 
-                        <div className={`relative z-10 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                        <div className={`relative z-10 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
                           <div className="flex items-center gap-2">
-                            {isSelected && <Check className={`w-4 h-4 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />}
+                            {isSelected && <Check className={`w-4 h-4 ${isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]'}`} />}
                             <span>{opt.text}</span>
                           </div>
 
                           {(hasVoted || isExpired) ? (
-                            <span className={`font-extrabold ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>{optPercentage}% ({optVotes.toLocaleString()})</span>
+                            <span className={`font-extrabold ${isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]'}`}>{optPercentage}% ({optVotes.toLocaleString()})</span>
                           ) : (
-                            <span className={`text-xs font-semibold ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{isVotingThis ? 'Voting…' : 'Tap to Vote →'}</span>
+                            <span className={`text-xs font-semibold ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>{isVotingThis ? 'Voting…' : 'Tap to Vote →'}</span>
                           )}
                         </div>
                       </button>
@@ -412,9 +412,9 @@ export default function PollsScreen() {
                 </div>
 
                 {/* Footer metadata */}
-                <div className={`flex items-center justify-between pt-4 mt-4 border-t text-xs ${isDark ? 'border-gray-800 text-gray-400' : 'border-gray-200 text-gray-600'}`}>
+                <div className={`flex items-center justify-between pt-4 mt-4 border-t text-xs ${isDark ? 'border-arv-line-strong text-arv-ink-muted' : 'border-arv-line text-arv-ink-secondary'}`}>
                   <span className="flex items-center gap-1.5">
-                    <Users className={`w-3.5 h-3.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} /> {totalVotes.toLocaleString()} Total Votes
+                    <Users className={`w-3.5 h-3.5 ${isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]'}`} /> {totalVotes.toLocaleString()} Total Votes
                   </span>
                 </div>
               </div>
@@ -436,17 +436,17 @@ export default function PollsScreen() {
               initial={{ scale: 0.95 }}
               animate={{ scale: 1 }}
               exit={{ scale: 0.95 }}
-              className={`w-full max-w-md p-6 rounded-3xl border ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white'} shadow-2xl space-y-4`}
+              className={`w-full max-w-md p-6 rounded-3xl border ${isDark ? 'bg-[var(--arv-bg-dark)] border-arv-line-strong' : 'bg-white'} shadow-2xl space-y-4`}
             >
-              <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-gray-800' : 'border-gray-200'}`}>
-                <h3 className={`text-lg font-bold flex items-center gap-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                  <Vote className={`w-5 h-5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} /> Create Community Poll
+              <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-arv-line-strong' : 'border-arv-line'}`}>
+                <h3 className={`text-lg font-bold flex items-center gap-2 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
+                  <Vote className={`w-5 h-5 ${isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]'}`} /> Create Community Poll
                 </h3>
                 <button
                   type="button"
                   onClick={() => setIsCreateOpen(false)}
                   aria-label="Close modal"
-                  className={isDark ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'}
+                  className={isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -454,7 +454,7 @@ export default function PollsScreen() {
 
               <form onSubmit={handleCreatePollSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Poll Question</label>
+                  <label className="block text-xs font-semibold text-arv-ink-muted uppercase tracking-wider mb-2">Poll Question</label>
                   <input aria-label="Poll Question"
                     type="text"
                     required
@@ -463,18 +463,18 @@ export default function PollsScreen() {
                     value={newQuestion}
                     onChange={(e) => setNewQuestion(e.target.value)}
                     className={`w-full p-3.5 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none ${
-                      isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50'
+                      isDark ? 'bg-[var(--arv-bg-dark-elevated)] border-arv-line-strong text-onmedia' : 'bg-arv-canvas-elevated'
                     }`}
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Category</label>
+                  <label className="block text-xs font-semibold text-arv-ink-muted uppercase tracking-wider">Category</label>
                   <select aria-label="Category"
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
                     className={`w-full p-3 rounded-xl text-xs border ${
-                      isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50'
+                      isDark ? 'bg-[var(--arv-bg-dark-elevated)] border-arv-line-strong text-onmedia' : 'bg-arv-canvas-elevated'
                     }`}
                   >
                     {CATEGORIES.filter((c) => c !== 'All').map((cat) => (
@@ -484,13 +484,13 @@ export default function PollsScreen() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Duration</label>
+                  <label className="block text-xs font-semibold text-arv-ink-muted uppercase tracking-wider">Duration</label>
                   <select
                     aria-label="Poll duration"
                     value={newDurationHours}
                     onChange={(e) => setNewDurationHours(Number(e.target.value))}
                     className={`w-full p-3 rounded-xl text-xs border ${
-                      isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                      isDark ? 'bg-[var(--arv-bg-dark-elevated)] border-arv-line-strong text-onmedia' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink'
                     }`}
                   >
                     {DURATION_OPTIONS.map((opt) => (
@@ -500,7 +500,7 @@ export default function PollsScreen() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  <label className="block text-xs font-semibold text-arv-ink-muted uppercase tracking-wider">
                     Options ({optionsList.length}/10)
                   </label>
                   {optionsList.map((opt, idx) => (
@@ -517,7 +517,7 @@ export default function PollsScreen() {
                           setOptionsList(copy);
                         }}
                         className={`flex-1 p-3 rounded-xl text-xs border ${
-                          isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'
+                          isDark ? 'bg-[var(--arv-bg-dark-elevated)] border-arv-line-strong text-onmedia' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink'
                         }`}
                       />
                       {optionsList.length > 2 && (
@@ -526,7 +526,7 @@ export default function PollsScreen() {
                           aria-label={`Remove option ${idx + 1}`}
                           onClick={() => setOptionsList(optionsList.filter((_, i) => i !== idx))}
                           className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                            isDark ? 'text-gray-400 hover:text-rose-400 hover:bg-rose-500/10' : 'text-gray-500 hover:text-rose-600 hover:bg-rose-50'
+                            isDark ? 'text-arv-ink-muted hover:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]' : 'text-arv-ink-secondary hover:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]'
                           }`}
                         >
                           <X className="w-4 h-4" />
@@ -538,7 +538,7 @@ export default function PollsScreen() {
                     <button
                       type="button"
                       onClick={() => setOptionsList([...optionsList, ''])}
-                      className="text-xs text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer min-h-[36px]"
+                      className="text-xs text-[var(--arv-info)] font-semibold hover:underline flex items-center gap-1 cursor-pointer min-h-[36px]"
                     >
                       <Plus className="w-3.5 h-3.5" /> Add Option
                     </button>
@@ -549,7 +549,7 @@ export default function PollsScreen() {
                   type="submit"
                   disabled={isCreating}
                   style={{ background: BRAND_GRADIENT }}
-                  className="w-full min-h-[48px] py-3.5 rounded-2xl font-bold text-white shadow-xl hover:opacity-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer transition-opacity"
+                  className="w-full min-h-[48px] py-3.5 rounded-2xl font-bold text-onmedia shadow-xl hover:opacity-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer transition-opacity"
                 >
                   {isCreating ? 'Publishing Poll…' : 'Publish Poll'}
                 </button>

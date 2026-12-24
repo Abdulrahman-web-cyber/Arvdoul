@@ -260,10 +260,10 @@ export default function EqualizerModule({
   return (
     <div className={cn(
       "rounded-2xl border p-4 transition-colors",
-      isDark ? "bg-[#03071B]/90 border-white/10" : "bg-white border-gray-200 shadow-sm"
+      isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] border-white/10" : "bg-white border-arv-line shadow-sm"
     )}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 mb-4 border-inherit">
-        <div className="text-xs font-bold uppercase tracking-wider text-gray-400">
+        <div className="text-xs font-bold uppercase tracking-wider text-arv-ink-muted">
           Parametric EQ · <span className="tabular-nums">{bands.length} bands</span>
         </div>
 
@@ -275,7 +275,7 @@ export default function EqualizerModule({
             aria-haspopup="menu"
             className={cn(
               "min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              isDark ? "bg-white/5 border-white/10 text-gray-200 hover:bg-white/10" : "bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100"
+              isDark ? "bg-white/5 border-white/10 text-arv-ink-muted hover:bg-white/10" : "bg-arv-canvas-elevated border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]"
             )}
           >
             <span>Preset: {presetName}</span>
@@ -288,7 +288,7 @@ export default function EqualizerModule({
               aria-label="EQ presets"
               className={cn(
                 "absolute right-12 top-full mt-1.5 w-48 rounded-xl border p-1.5 shadow-2xl z-40",
-                isDark ? "bg-[#080F2E] border-white/15 text-white" : "bg-white border-gray-200 text-gray-900"
+                isDark ? "bg-arv-surface-raised border-white/15 text-onmedia" : "bg-white border-arv-line text-arv-ink"
               )}
             >
               {EQ_PRESET_NAMES.map((name) => (
@@ -299,7 +299,7 @@ export default function EqualizerModule({
                   onClick={() => applyPreset(name)}
                   className={cn(
                     "w-full min-h-[44px] text-left px-3 rounded-lg text-xs font-semibold hover:bg-arvdoul-purple/15 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                    presetName === name && "text-purple-400"
+                    presetName === name && "text-[var(--arv-brand-violet)]"
                   )}
                 >
                   {name}
@@ -316,8 +316,8 @@ export default function EqualizerModule({
             className={cn(
               "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               eqEnabled
-                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
-                : "bg-gray-700/20 text-gray-500 border border-gray-600/30"
+                ? "bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)] border border-[color-mix(in_srgb,var(--arv-success)_40%,transparent)]"
+                : "bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_20%,transparent)] text-arv-ink-secondary border border-[color-mix(in_srgb,var(--arv-border-strong)_30%,transparent)]"
             )}
             title="Toggle EQ Power"
           >
@@ -330,7 +330,7 @@ export default function EqualizerModule({
         <div className="lg:col-span-3 space-y-3">
           <div className={cn(
             "relative w-full h-44 rounded-xl overflow-hidden border",
-            isDark ? "bg-[#0B1130] border-white/10" : "bg-slate-900 border-gray-300"
+            isDark ? "bg-arv-surface-raised border-white/10" : "bg-[var(--arv-bg-dark)] border-arv-line"
           )}>
             <canvas
               ref={canvasRef}
@@ -359,21 +359,21 @@ export default function EqualizerModule({
                       ? "ring-1 ring-arvdoul-purple border-arvdoul-purple bg-arvdoul-purple/10"
                       : isDark
                       ? "bg-white/5 border-white/10 hover:border-white/25"
-                      : "bg-gray-50 border-gray-200 hover:border-gray-300"
+                      : "bg-arv-canvas-elevated border-arv-line hover:border-arv-line"
                   )}
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded text-white tabular-nums" style={{ backgroundColor: b.color }}>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded text-onmedia tabular-nums" style={{ backgroundColor: b.color }}>
                       {b.id}
                     </span>
-                    <span className="text-[10px] font-semibold text-gray-400">{b.type}</span>
+                    <span className="text-[10px] font-semibold text-arv-ink-muted">{b.type}</span>
                   </div>
                   <div className="text-xs font-bold truncate tabular-nums">
                     {b.freq >= 1000 ? `${(b.freq / 1000).toFixed(1)} kHz` : `${b.freq} Hz`}
                   </div>
                   <div className={cn(
                     "text-[11px] font-medium mt-0.5 tabular-nums",
-                    b.gain > 0 ? "text-emerald-400" : b.gain < 0 ? "text-amber-400" : "text-gray-400"
+                    b.gain > 0 ? "text-[var(--arv-success)]" : b.gain < 0 ? "text-[var(--arv-warning)]" : "text-arv-ink-muted"
                   )}>
                     {b.gain > 0 ? `+${b.gain}` : b.gain} dB
                   </div>
@@ -385,11 +385,11 @@ export default function EqualizerModule({
           {activeBand && (
             <div className={cn(
               "rounded-xl border p-3 flex flex-wrap items-center gap-4",
-              isDark ? "bg-white/[0.03] border-white/10" : "bg-slate-50 border-slate-200"
+              isDark ? "bg-white/[0.03] border-white/10" : "bg-arv-canvas-elevated border-arv-line"
             )}>
               <div className="flex-1 min-w-[140px]">
                 <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-gray-400 font-medium">Band {activeBand.id} Frequency</span>
+                  <span className="text-arv-ink-muted font-medium">Band {activeBand.id} Frequency</span>
                   <span className="font-mono tabular-nums font-bold">
                     {activeBand.freq >= 1000 ? `${(activeBand.freq / 1000).toFixed(2)} kHz` : `${activeBand.freq} Hz`}
                   </span>
@@ -411,7 +411,7 @@ export default function EqualizerModule({
                 <>
                   <div className="flex-1 min-w-[130px]">
                     <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-gray-400 font-medium">Gain</span>
+                      <span className="text-arv-ink-muted font-medium">Gain</span>
                       <span className="font-mono tabular-nums font-bold">
                         {activeBand.gain > 0 ? `+${activeBand.gain}` : activeBand.gain} dB
                       </span>
@@ -431,7 +431,7 @@ export default function EqualizerModule({
 
                   <div className="flex-1 min-w-[110px]">
                     <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-gray-400 font-medium">Q Width</span>
+                      <span className="text-arv-ink-muted font-medium">Q Width</span>
                       <span className="font-mono tabular-nums font-bold">{Number(activeBand.q ?? 1).toFixed(1)}</span>
                     </div>
                     <input
@@ -456,7 +456,7 @@ export default function EqualizerModule({
                 aria-label={`Reset Band ${activeBand.id}`}
                 className={cn(
                   "min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                  isDark ? "border-white/10 hover:bg-white/10 text-gray-300" : "border-slate-200 hover:bg-slate-200 text-slate-700"
+                  isDark ? "border-white/10 hover:bg-white/10 text-arv-ink-muted" : "border-arv-line hover:bg-[var(--arv-surface-pressed)] text-arv-ink"
                 )}
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -468,32 +468,32 @@ export default function EqualizerModule({
 
         <div className={cn(
           "p-4 rounded-xl border flex flex-col justify-between",
-          isDark ? "bg-white/5 border-white/10" : "bg-gray-50 border-gray-200"
+          isDark ? "bg-white/5 border-white/10" : "bg-arv-canvas-elevated border-arv-line"
         )}>
           <div>
-            <div className="text-xs font-bold tracking-wider uppercase mb-1 text-gray-500">Master Loudness</div>
-            <div className={cn("flex items-center justify-between text-xs mb-3 tabular-nums", isDark ? "text-gray-400" : "text-slate-600")}>
-              <span>True Peak: <strong className={isDark ? "text-white" : "text-slate-900"}>{peakLabel} dB</strong></span>
+            <div className="text-xs font-bold tracking-wider uppercase mb-1 text-arv-ink-secondary">Master Loudness</div>
+            <div className={cn("flex items-center justify-between text-xs mb-3 tabular-nums", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
+              <span>True Peak: <strong className={isDark ? "text-onmedia" : "text-arv-ink"}>{peakLabel} dB</strong></span>
             </div>
 
             <div className="flex items-end justify-center gap-4 h-32 py-2">
               {/* One meter: an AnalyserNode downmixes to mono, so showing two
                   identical L/R bars would imply a separation we do not measure. */}
               <div className="flex flex-col items-center gap-1">
-                <div className="w-6 h-24 rounded-full bg-gray-700/40 overflow-hidden relative flex flex-col justify-end p-0.5">
+                <div className="w-6 h-24 rounded-full bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_40%,transparent)] overflow-hidden relative flex flex-col justify-end p-0.5">
                   <div
-                    className="w-full rounded-full transition-all duration-100 bg-gradient-to-t from-emerald-500 via-amber-400 to-rose-500"
+                    className="w-full rounded-full transition-all duration-100 bg-gradient-to-t from-[var(--arv-success)] via-[var(--arv-warning)] to-[var(--arv-error)]"
                     style={{ height: `${Math.max(2, meterPercent)}%` }}
                   />
                 </div>
-                <span className={cn("text-[10px] font-mono", isDark ? "text-gray-400" : "text-slate-600")}>Master</span>
-                <span className={cn("text-[10px] font-mono tabular-nums font-bold", isDark ? "text-white" : "text-slate-900")}>{lufsLabel}</span>
+                <span className={cn("text-[10px] font-mono", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>Master</span>
+                <span className={cn("text-[10px] font-mono tabular-nums font-bold", isDark ? "text-onmedia" : "text-arv-ink")}>{lufsLabel}</span>
               </div>
             </div>
           </div>
 
-          <div className={cn("pt-2 border-t text-center", isDark ? "border-white/10" : "border-slate-200")}>
-            <span className={cn("text-[11px] font-semibold tabular-nums", isDark ? "text-purple-400" : "text-purple-700")}>Target: -14 LUFS</span>
+          <div className={cn("pt-2 border-t text-center", isDark ? "border-white/10" : "border-arv-line")}>
+            <span className={cn("text-[11px] font-semibold tabular-nums", isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]")}>Target: -14 LUFS</span>
           </div>
         </div>
       </div>

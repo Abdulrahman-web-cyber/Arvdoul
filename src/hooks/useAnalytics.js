@@ -9,6 +9,7 @@ import { logger as __log } from '../utils/Logger.js';
 
 import { useCallback, useEffect } from 'react';
 import { useAnalyticsStore } from '../store/analyticsStore';
+import { useShallow } from 'zustand/react/shallow';
 
 /**
  * useAnalytics Hook
@@ -32,7 +33,22 @@ export const useAnalytics = (userId) => {
     loadDemographics,
     setTimeframe,
     refresh,
-  } = useAnalyticsStore();
+  } = useAnalyticsStore(useShallow((state) => ({
+    analytics: state.analytics,
+    loading: state.loading,
+    error: state.error,
+    timeframe: state.timeframe,
+    dailyStats: state.dailyStats,
+    ranking: state.ranking,
+    demographics: state.demographics,
+    growthRate: state.growthRate,
+    loadAnalytics: state.loadAnalytics,
+    loadDailyStats: state.loadDailyStats,
+    loadRanking: state.loadRanking,
+    loadDemographics: state.loadDemographics,
+    setTimeframe: state.setTimeframe,
+    refresh: state.refresh,
+  })));
 
   // Event tracking: forwarded to the real in-app metrics registry so the
   // counter is observable, not just logged. Exposed as `trackEvent` (the name

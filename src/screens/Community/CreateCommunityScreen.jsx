@@ -291,18 +291,18 @@ const CreateCommunityScreen = () => {
       label: 'Public',
       description: 'Anyone can see and join this community',
       icon: Globe,
-      color: 'text-emerald-500',
-      borderColor: 'border-emerald-500',
-      bgColor: 'bg-emerald-50 dark:bg-emerald-950/30'
+      color: 'text-[var(--arv-success)]',
+      borderColor: 'border-[var(--arv-success)]',
+      bgColor: 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-success)_30%,transparent)]'
     },
     {
       value: 'private',
       label: 'Private',
       description: 'Anyone can see but must request to join',
       icon: Lock,
-      color: 'text-amber-500',
-      borderColor: 'border-amber-500',
-      bgColor: 'bg-amber-50 dark:bg-amber-950/30'
+      color: 'text-[var(--arv-warning)]',
+      borderColor: 'border-[var(--arv-warning)]',
+      bgColor: 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)]'
     },
     {
       value: 'secret',
@@ -315,8 +315,8 @@ const CreateCommunityScreen = () => {
     }
   ];
 
-  const cardSurfaceClass = `${blurEnabled ? 'bg-white/85 dark:bg-[#090F2D]/80 backdrop-blur-xl' : 'bg-white dark:bg-[#090F2D]'} rounded-2xl p-6 border border-slate-200/80 dark:border-white/[0.08] shadow-sm`;
-  const inputSurfaceClass = 'w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple focus:border-transparent';
+  const cardSurfaceClass = `${blurEnabled ? 'bg-white/85 dark:bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] backdrop-blur' : 'bg-white dark:bg-arv-surface-inset'} rounded-2xl p-6 border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] shadow-sm`;
+  const inputSurfaceClass = 'w-full min-h-[44px] px-4 py-3 bg-arv-canvas-elevated dark:bg-white/[0.05] border border-arv-line dark:border-white/10 rounded-xl text-arv-ink dark:text-onmedia placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-muted focus:outline-none focus:ring-2 focus:ring-arvdoul-purple focus:border-transparent';
 
   const wizardSteps = [
     { num: 1, label: 'Basics' },
@@ -325,9 +325,9 @@ const CreateCommunityScreen = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B]">
+    <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas">
       {/* Progress Steps (TopAppBar handles back navigation and screen title) */}
-      <div className="border-b border-slate-200/80 dark:border-white/[0.08] pb-3 mb-4">
+      <div className="border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] pb-3 mb-4">
         <div className="max-w-2xl mx-auto px-4">
           <nav aria-label="Community creation steps" className="flex items-center justify-center gap-1 pt-3">
             {wizardSteps.map((item) => {
@@ -342,7 +342,7 @@ const CreateCommunityScreen = () => {
                     aria-current={isCurrent ? 'step' : undefined}
                     aria-label={`Step ${item.num}: ${item.label}`}
                     className={`min-h-[44px] px-2 flex items-center gap-2 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                      isVisited ? 'cursor-pointer hover:bg-slate-200/60 dark:hover:bg-white/10' : 'cursor-default'
+                      isVisited ? 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_60%,transparent)] dark:hover:bg-white/10' : 'cursor-default'
                     }`}
                   >
                     <span
@@ -350,24 +350,24 @@ const CreateCommunityScreen = () => {
                       className={`
                         w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors tabular-nums
                         ${step >= item.num
-                          ? 'text-white shadow-sm'
-                          : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-400'}
+                          ? 'text-onmedia shadow-sm'
+                          : 'bg-arv-surface-secondary dark:bg-white/10 text-arv-ink-secondary dark:text-arv-ink-secondary'}
                       `}
                     >
                       {isVisited ? <Check className="w-4 h-4" /> : item.num}
                     </span>
                     <span className={`hidden sm:inline text-xs font-semibold ${
                       isCurrent
-                        ? 'text-slate-900 dark:text-white'
+                        ? 'text-arv-ink dark:text-onmedia'
                         : isVisited
-                          ? 'text-arvdoul-purple dark:text-purple-200'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]'
+                          : 'text-arv-ink-secondary dark:text-arv-ink-secondary'
                     }`}>
                       {item.label}
                     </span>
                   </button>
                   {item.num < wizardSteps.length && (
-                    <div className={`w-8 sm:w-12 h-0.5 mx-1 ${isVisited ? 'bg-arvdoul-purple' : 'bg-slate-200 dark:bg-white/10'}`} />
+                    <div className={`w-8 sm:w-12 h-0.5 mx-1 ${isVisited ? 'bg-arvdoul-purple' : 'bg-arv-surface-secondary dark:bg-white/10'}`} />
                   )}
                 </div>
               );
@@ -386,13 +386,13 @@ const CreateCommunityScreen = () => {
             exit={{ opacity: 0, x: -20 }}
           >
             <div className={cardSurfaceClass}>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
+              <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-6">
                 Basic Information
               </h2>
 
               {/* Cover Image */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Cover Image
                 </label>
                 <div
@@ -400,7 +400,7 @@ const CreateCommunityScreen = () => {
                     relative h-40 rounded-xl border-2 border-dashed overflow-hidden transition-colors
                     ${formData.coverPreview
                       ? 'border-arvdoul-purple/50'
-                      : 'border-slate-300 dark:border-white/15 hover:border-arvdoul-purple/60'}
+                      : 'border-arv-line dark:border-white/15 hover:border-arvdoul-purple/60'}
                   `}
                 >
                   <button
@@ -416,7 +416,7 @@ const CreateCommunityScreen = () => {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-col items-center justify-center h-full text-arv-ink-secondary dark:text-arv-ink-secondary">
                         <ImageIcon className="w-8 h-8 mb-2" />
                         <span className="text-sm">Tap to upload cover image</span>
                       </div>
@@ -429,7 +429,7 @@ const CreateCommunityScreen = () => {
                       onClick={() => removeImage('cover')}
                       className="absolute top-2 right-2 min-w-[44px] min-h-[44px] flex items-center justify-center bg-black/65 hover:bg-black/85 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
-                      <X className="w-4 h-4 text-white" />
+                      <X className="w-4 h-4 text-onmedia" />
                     </button>
                   )}
                 </div>
@@ -447,7 +447,7 @@ const CreateCommunityScreen = () => {
 
               {/* Avatar */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Avatar
                 </label>
                 <div className="flex items-center gap-4">
@@ -459,7 +459,7 @@ const CreateCommunityScreen = () => {
                       w-24 h-24 rounded-full border-2 border-dashed cursor-pointer overflow-hidden transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                       ${formData.avatarPreview
                         ? 'border-arvdoul-purple/50'
-                        : 'border-slate-300 dark:border-white/15 hover:border-arvdoul-purple/60'}
+                        : 'border-arv-line dark:border-white/15 hover:border-arvdoul-purple/60'}
                     `}
                   >
                     {formData.avatarPreview ? (
@@ -469,19 +469,19 @@ const CreateCommunityScreen = () => {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-col items-center justify-center h-full text-arv-ink-secondary dark:text-arv-ink-secondary">
                         <Upload className="w-6 h-6 mb-1" />
                         <span className="text-xs">Upload</span>
                       </div>
                     )}
                   </button>
-                  <div className="flex-1 text-sm text-slate-500 dark:text-slate-400 space-y-2">
+                  <div className="flex-1 text-sm text-arv-ink-secondary dark:text-arv-ink-secondary space-y-2">
                     <p>Tap to upload an avatar. Recommended size: 400x400px.</p>
                     {formData.avatarPreview && (
                       <button
                         type="button"
                         onClick={() => removeImage('avatar')}
-                        className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         Remove avatar
                       </button>
@@ -502,8 +502,8 @@ const CreateCommunityScreen = () => {
 
               {/* Name */}
               <div className="mb-6">
-                <label htmlFor="community-name-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Community Name <span className="text-rose-500">*</span>
+                <label htmlFor="community-name-input" className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
+                  Community Name <span className="text-[var(--arv-error)]">*</span>
                 </label>
                 <input
                   id="community-name-input"
@@ -515,18 +515,18 @@ const CreateCommunityScreen = () => {
                   onChange={(e) => handleChange('name', e.target.value)}
                   placeholder="Enter community name"
                   maxLength={50}
-                  className={`${inputSurfaceClass} ${errors.name ? 'border-rose-500 dark:border-rose-500' : ''}`}
+                  className={`${inputSurfaceClass} ${errors.name ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : ''}`}
                 />
                 {errors.name && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {errors.name}
                   </p>
                 )}
                 <div className="flex justify-between mt-1 tabular-nums">
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                     3-50 characters
                   </span>
-                  <span className={`text-xs ${formData.name.length > 45 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400'}`}>
+                  <span className={`text-xs ${formData.name.length > 45 ? 'text-[var(--arv-error)]' : 'text-arv-ink-secondary dark:text-arv-ink-secondary'}`}>
                     {formData.name.length}/50
                   </span>
                 </div>
@@ -534,7 +534,7 @@ const CreateCommunityScreen = () => {
 
               {/* Description */}
               <div className="mb-6">
-                <label htmlFor="community-description-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label htmlFor="community-description-input" className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Description
                 </label>
                 <textarea
@@ -547,15 +547,15 @@ const CreateCommunityScreen = () => {
                   placeholder="What is this community about?"
                   rows={4}
                   maxLength={500}
-                  className={`${inputSurfaceClass} resize-none ${errors.description ? 'border-rose-500 dark:border-rose-500' : ''}`}
+                  className={`${inputSurfaceClass} resize-none ${errors.description ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : ''}`}
                 />
                 {errors.description && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {errors.description}
                   </p>
                 )}
                 <div className="flex justify-end tabular-nums">
-                  <span className={`text-xs ${formData.description.length > 450 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400'}`}>
+                  <span className={`text-xs ${formData.description.length > 450 ? 'text-[var(--arv-error)]' : 'text-arv-ink-secondary dark:text-arv-ink-secondary'}`}>
                     {formData.description.length}/500
                   </span>
                 </div>
@@ -564,10 +564,10 @@ const CreateCommunityScreen = () => {
               {/* Tags */}
               <div className="mb-6">
                 <div className="flex items-center justify-between mb-2">
-                  <label htmlFor="community-tag-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                  <label htmlFor="community-tag-input" className="block text-sm font-medium text-arv-ink dark:text-arv-ink">
                     Tags
                   </label>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
                     {formData.tags.length}/10 tags
                   </span>
                 </div>
@@ -576,7 +576,7 @@ const CreateCommunityScreen = () => {
                     {formData.tags.map((tag) => (
                       <span
                         key={tag}
-                        className="inline-flex items-center gap-1 pl-3 pr-1 min-h-[36px] bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 text-arvdoul-purple dark:text-purple-200 border border-arvdoul-purple/25 rounded-full text-sm font-medium"
+                        className="inline-flex items-center gap-1 pl-3 pr-1 min-h-[36px] bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] border border-arvdoul-purple/25 rounded-full text-sm font-medium"
                       >
                         <span>{tag}</span>
                         <button
@@ -608,12 +608,12 @@ const CreateCommunityScreen = () => {
                     onClick={addTag}
                     disabled={!formData.tagInput.trim() || formData.tags.length >= 10}
                     style={{ background: BRAND_GRADIENT }}
-                    className="min-h-[44px] px-4 rounded-xl text-white text-sm font-semibold shrink-0 disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] px-4 rounded-xl text-onmedia text-sm font-semibold shrink-0 disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     + Add
                   </button>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1.5">
                   Add up to 10 tags to help people find your community
                 </p>
               </div>
@@ -629,7 +629,7 @@ const CreateCommunityScreen = () => {
             exit={{ opacity: 0, x: -20 }}
           >
             <div className={cardSurfaceClass}>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
+              <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-6">
                 Privacy &amp; Access
               </h2>
 
@@ -642,7 +642,7 @@ const CreateCommunityScreen = () => {
                       flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all min-h-[44px] focus-within:ring-2 focus-within:ring-arvdoul-purple
                       ${formData.privacy === option.value
                         ? `${option.bgColor} ${option.borderColor}`
-                        : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'}
+                        : 'border-arv-line dark:border-white/10 hover:border-arv-line dark:hover:border-white/25'}
                     `}
                   >
                     <input
@@ -655,26 +655,26 @@ const CreateCommunityScreen = () => {
                     />
                     <option.icon className={`w-6 h-6 shrink-0 ${option.color}`} />
                     <div>
-                      <p className="font-medium text-slate-900 dark:text-white">{option.label}</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">{option.description}</p>
+                      <p className="font-medium text-arv-ink dark:text-onmedia">{option.label}</p>
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">{option.description}</p>
                     </div>
                   </label>
                 ))}
               </div>
 
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
+              <h3 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-4">
                 Community Settings
               </h3>
 
               {/* Settings */}
               <div className="space-y-4">
                 {/* Join Approval */}
-                <label className="flex items-center justify-between p-4 min-h-[44px] bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
+                <label className="flex items-center justify-between p-4 min-h-[44px] bg-arv-canvas-elevated dark:bg-white/[0.04] border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
                   <div className="flex items-center gap-3">
-                    <Users className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                    <Users className="w-5 h-5 text-arv-ink-secondary dark:text-arv-ink-secondary" />
                     <div>
-                      <p className="font-medium text-slate-900 dark:text-white">Require Approval</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">Users must be approved to join</p>
+                      <p className="font-medium text-arv-ink dark:text-onmedia">Require Approval</p>
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Users must be approved to join</p>
                     </div>
                   </div>
                   <input
@@ -686,12 +686,12 @@ const CreateCommunityScreen = () => {
                 </label>
 
                 {/* Invite Only */}
-                <label className="flex items-center justify-between p-4 min-h-[44px] bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
+                <label className="flex items-center justify-between p-4 min-h-[44px] bg-arv-canvas-elevated dark:bg-white/[0.04] border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
                   <div className="flex items-center gap-3">
-                    <Lock className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                    <Lock className="w-5 h-5 text-arv-ink-secondary dark:text-arv-ink-secondary" />
                     <div>
-                      <p className="font-medium text-slate-900 dark:text-white">Invite Only</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">Only admins can invite members</p>
+                      <p className="font-medium text-arv-ink dark:text-onmedia">Invite Only</p>
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Only admins can invite members</p>
                     </div>
                   </div>
                   <input
@@ -703,12 +703,12 @@ const CreateCommunityScreen = () => {
                 </label>
 
                 {/* Discovery */}
-                <label className="flex items-center justify-between p-4 min-h-[44px] bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
+                <label className="flex items-center justify-between p-4 min-h-[44px] bg-arv-canvas-elevated dark:bg-white/[0.04] border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
                   <div className="flex items-center gap-3">
-                    <Globe className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                    <Globe className="w-5 h-5 text-arv-ink-secondary dark:text-arv-ink-secondary" />
                     <div>
-                      <p className="font-medium text-slate-900 dark:text-white">Show in Discovery</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">Allow non-members to find this community</p>
+                      <p className="font-medium text-arv-ink dark:text-onmedia">Show in Discovery</p>
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Allow non-members to find this community</p>
                     </div>
                   </div>
                   <input
@@ -731,13 +731,13 @@ const CreateCommunityScreen = () => {
             exit={{ opacity: 0, x: -20 }}
           >
             <div className={cardSurfaceClass}>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
+              <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-6">
                 Community Rules
               </h2>
 
               {/* Rules */}
               <div className="mb-6">
-                <label htmlFor="community-rules-input" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label htmlFor="community-rules-input" className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                   Community Rules &amp; Guidelines
                 </label>
                 <textarea
@@ -750,33 +750,33 @@ const CreateCommunityScreen = () => {
                   placeholder="Define the rules and guidelines for your community..."
                   rows={6}
                   maxLength={2000}
-                  className={`${inputSurfaceClass} resize-none ${errors.rules ? 'border-rose-500 dark:border-rose-500' : ''}`}
+                  className={`${inputSurfaceClass} resize-none ${errors.rules ? 'border-[var(--arv-error)] dark:border-[var(--arv-error)]' : ''}`}
                 />
                 {errors.rules && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {errors.rules}
                   </p>
                 )}
                 <div className="flex justify-end tabular-nums">
-                  <span className={`text-xs ${formData.rules.length > 1800 ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400'}`}>
+                  <span className={`text-xs ${formData.rules.length > 1800 ? 'text-[var(--arv-error)]' : 'text-arv-ink-secondary dark:text-arv-ink-secondary'}`}>
                     {formData.rules.length}/2000
                   </span>
                 </div>
               </div>
 
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
+              <h3 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-4">
                 Moderation Settings
               </h3>
 
               {/* Moderation Settings */}
               <div className="space-y-4">
                 {/* Content Approval */}
-                <label className="flex items-center justify-between p-4 min-h-[44px] bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
+                <label className="flex items-center justify-between p-4 min-h-[44px] bg-arv-canvas-elevated dark:bg-white/[0.04] border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
                   <div className="flex items-center gap-3">
-                    <MessageCircle className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                    <MessageCircle className="w-5 h-5 text-arv-ink-secondary dark:text-arv-ink-secondary" />
                     <div>
-                      <p className="font-medium text-slate-900 dark:text-white">Content Approval</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">Posts require approval before going live</p>
+                      <p className="font-medium text-arv-ink dark:text-onmedia">Content Approval</p>
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Posts require approval before going live</p>
                     </div>
                   </div>
                   <input
@@ -788,12 +788,12 @@ const CreateCommunityScreen = () => {
                 </label>
 
                 {/* Slow Mode */}
-                <label className="flex items-center justify-between p-4 min-h-[44px] bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
+                <label className="flex items-center justify-between p-4 min-h-[44px] bg-arv-canvas-elevated dark:bg-white/[0.04] border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.06] rounded-xl cursor-pointer focus-within:ring-2 focus-within:ring-arvdoul-purple">
                   <div className="flex items-center gap-3">
-                    <Calendar className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                    <Calendar className="w-5 h-5 text-arv-ink-secondary dark:text-arv-ink-secondary" />
                     <div>
-                      <p className="font-medium text-slate-900 dark:text-white">Slow Mode</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">Limit message frequency in chat</p>
+                      <p className="font-medium text-arv-ink dark:text-onmedia">Slow Mode</p>
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Limit message frequency in chat</p>
                     </div>
                   </div>
                   <input
@@ -805,15 +805,15 @@ const CreateCommunityScreen = () => {
                 </label>
 
                 {formData.moderation.slowMode && (
-                  <div className="px-4 pt-2 pb-4 bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] rounded-xl -mt-2">
-                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  <div className="px-4 pt-2 pb-4 bg-arv-canvas-elevated dark:bg-white/[0.04] border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.06] rounded-xl -mt-2">
+                    <label className="block text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                       Slow Mode Delay (seconds)
                     </label>
                     <select
                       aria-label="Slow Mode Delay (seconds)"
                       value={formData.moderation.slowModeDelay}
                       onChange={(e) => handleNestedChange('moderation', 'slowModeDelay', parseInt(e.target.value, 10))}
-                      className="w-full min-h-[44px] px-4 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                      className="w-full min-h-[44px] px-4 py-2 bg-white dark:bg-arv-canvas border border-arv-line dark:border-white/10 rounded-lg text-arv-ink dark:text-onmedia focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                     >
                       <option value={5}>5 seconds</option>
                       <option value={10}>10 seconds</option>
@@ -828,10 +828,10 @@ const CreateCommunityScreen = () => {
 
               {/* Summary */}
               <div className="mt-8 p-4 bg-arvdoul-purple/10 dark:bg-arvdoul-purple/15 rounded-xl border border-arvdoul-purple/25">
-                <h4 className="font-semibold text-arvdoul-purple dark:text-purple-200 mb-2">
+                <h4 className="font-semibold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] mb-2">
                   Summary
                 </h4>
-                <div className="space-y-1 text-sm text-slate-800 dark:text-purple-200 tabular-nums">
+                <div className="space-y-1 text-sm text-arv-ink dark:text-[var(--arv-brand-soft-violet)] tabular-nums">
                   <p><strong>Name:</strong> {formData.name}</p>
                   <p><strong>Privacy:</strong> {formData.privacy.charAt(0).toUpperCase() + formData.privacy.slice(1)}</p>
                   <p><strong>Tags ({formData.tags.length}):</strong> {formData.tags.length > 0 ? formData.tags.join(', ') : 'None'}</p>
@@ -847,7 +847,7 @@ const CreateCommunityScreen = () => {
             <button
               type="button"
               onClick={handleBack}
-              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-arv-surface-inset border border-arv-line dark:border-white/10 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 text-arv-ink dark:text-arv-ink rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Back
             </button>
@@ -855,7 +855,7 @@ const CreateCommunityScreen = () => {
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-arv-surface-inset border border-arv-line dark:border-white/10 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 text-arv-ink dark:text-arv-ink rounded-xl font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Cancel
             </button>
@@ -866,7 +866,7 @@ const CreateCommunityScreen = () => {
               type="button"
               onClick={handleNext}
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[44px] px-6 py-3 text-white rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-6 py-3 text-onmedia rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Continue
             </button>
@@ -876,7 +876,7 @@ const CreateCommunityScreen = () => {
               onClick={handleSubmit}
               disabled={loading}
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[44px] px-6 py-3 text-white rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-6 py-3 text-onmedia rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               {loading ? 'Creating...' : 'Create Community'}
             </button>

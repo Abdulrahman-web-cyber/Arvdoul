@@ -232,7 +232,7 @@ const VideoAnalyticsScreen = () => {
   ];
 
   return (
-    <div className={`min-h-screen pb-24 ${isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'}`}>
+    <div className={`min-h-[100dvh] pb-24 ${'arv-page'}`}>
       {/* Standalone header only when TopAppBar is hidden */}
       {!hasTopAppBar && (
         <ScreenHeader
@@ -251,8 +251,8 @@ const VideoAnalyticsScreen = () => {
               onClick={() => setTimeRange(range)}
               className={`px-4 py-2 min-h-[44px] rounded-full text-sm font-medium transition-colors shrink-0 ${
                 timeRange === range
-                  ? 'text-white shadow-md'
-                  : isDark ? 'bg-white/10 text-white/70 hover:text-white' : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
+                  ? 'text-onmedia shadow-md'
+                  : isDark ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)] hover:text-onmedia' : 'bg-white text-arv-ink-secondary hover:text-arv-ink border border-arv-line'
               }`}
               style={timeRange === range ? { background: ARVDOUL_GRADIENT } : undefined}
             >
@@ -266,27 +266,27 @@ const VideoAnalyticsScreen = () => {
             type="button"
             onClick={() => navigate('/profile/analytics')}
             className={`px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
-              isDark ? 'bg-white/5 border-white/10 text-white/85 hover:bg-white/10' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
+              isDark ? 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] hover:bg-white/10' : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] shadow-sm'
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5 text-purple-500" />
+            <BarChart3 className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" />
             Creator Dashboard
           </button>
           <button
             type="button"
             onClick={() => navigate('/sparks')}
             className={`px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
-              isDark ? 'bg-white/5 border-white/10 text-white/85 hover:bg-white/10' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
+              isDark ? 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] hover:bg-white/10' : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] shadow-sm'
             }`}
           >
-            <Film className="w-3.5 h-3.5 text-blue-500" />
+            <Film className="w-3.5 h-3.5 text-[var(--arv-info)]" />
             Sparks Feed
           </button>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className={`max-w-5xl mx-auto px-4 flex border-b overflow-x-auto no-scrollbar ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+      <div className={`max-w-5xl mx-auto px-4 flex border-b overflow-x-auto no-scrollbar ${isDark ? 'border-white/10' : 'border-arv-line'}`}>
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -294,8 +294,8 @@ const VideoAnalyticsScreen = () => {
             onClick={() => setActiveTab(tab.id)}
             className={`flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === tab.id
-                ? `${isDark ? 'text-white' : 'text-slate-900'} border-b-2 border-purple-500`
-                : isDark ? 'text-white/55 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                ? `${isDark ? 'text-onmedia' : 'text-arv-ink'} border-b-2 border-[var(--arv-brand-violet)]`
+                : isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)] hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'
             }`}
           >
             <tab.icon className="w-4 h-4" />
@@ -313,14 +313,14 @@ const VideoAnalyticsScreen = () => {
                 <div
                   key={idx}
                   className={`h-32 rounded-2xl border ${
-                    isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
+                    isDark ? 'bg-white/5 border-white/10' : 'bg-white border-arv-line shadow-sm'
                   }`}
                 />
               ))}
             </div>
             <div
               className={`h-64 rounded-3xl border ${
-                isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
+                isDark ? 'bg-white/5 border-white/10' : 'bg-white border-arv-line shadow-sm'
               }`}
             />
           </div>
@@ -333,7 +333,7 @@ const VideoAnalyticsScreen = () => {
           />
         )}
         {!analytics && !loading && !loadError && (
-          <div className={`text-center py-16 ${isDark ? 'text-white/55' : 'text-slate-500'}`}>
+          <div className={`text-center py-16 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>
             No analytics available yet. Publish Sparks to see insights.
           </div>
         )}
@@ -363,7 +363,7 @@ const VideoAnalyticsScreen = () => {
  */
 const OverviewTab = ({ analytics }) => {
   const { isDark } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const { overview } = analytics;
 
   const num = (v, fmt = formatViewCount) => (v === null || v === undefined ? '—' : fmt(v));
@@ -374,42 +374,42 @@ const OverviewTab = ({ analytics }) => {
       value: num(overview.totalViews),
       change: overview.viewsChange,
       icon: Eye,
-      gradient: 'from-blue-500 to-cyan-500',
+      gradient: 'from-[var(--arv-info)] to-[var(--arv-info)]',
     },
     {
       label: 'Total Likes',
       value: num(overview.totalLikes),
       change: overview.likesChange,
       icon: Heart,
-      gradient: 'from-red-500 to-pink-500',
+      gradient: 'from-[var(--arv-error)] to-[var(--arv-brand-violet)]',
     },
     {
       label: 'Comments',
       value: num(overview.totalComments),
       change: overview.commentsChange,
       icon: MessageCircle,
-      gradient: 'from-purple-500 to-violet-500',
+      gradient: 'from-[var(--arv-brand-violet)] to-[var(--arv-brand-violet)]',
     },
     {
       label: 'Shares',
       value: num(overview.totalShares),
       change: overview.sharesChange,
       icon: Share2,
-      gradient: 'from-green-500 to-emerald-500',
+      gradient: 'from-[var(--arv-success)] to-[var(--arv-success)]',
     },
     {
       label: 'Watch Time',
       value: num(overview.totalWatchTime, formatWatchTime),
       change: overview.watchTimeChange,
       icon: Clock,
-      gradient: 'from-orange-500 to-amber-500',
+      gradient: 'from-[var(--arv-warning)] to-[var(--arv-warning)]',
     },
     {
       label: 'Avg. Completion',
       value: num(overview.avgCompletionRate, (v) => `${v}%`),
       change: overview.completionChange,
       icon: Play,
-      gradient: 'from-fuchsia-500 to-purple-500',
+      gradient: 'from-[var(--arv-brand-violet)] to-[var(--arv-brand-violet)]',
     },
   ];
 
@@ -425,17 +425,15 @@ const OverviewTab = ({ analytics }) => {
             initial={motionEnabled ? { opacity: 0, y: 20 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={motionEnabled ? { delay: index * 0.05 } : { duration: 0 }}
-            className={`p-4 rounded-2xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-            }`}
+            className="p-4 rounded-2xl arv-glass-c"
           >
             <div className="flex items-center justify-between mb-3">
               <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${stat.gradient} flex items-center justify-center`}>
-                <stat.icon className="w-5 h-5 text-white" />
+                <stat.icon className="w-5 h-5 text-onmedia" />
               </div>
               {typeof stat.change === 'number' && (
                 <div className={`flex items-center gap-1 text-sm ${
-                  stat.change >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                  stat.change >= 0 ? 'text-[var(--arv-success)]' : 'text-[var(--arv-error)]'
                 }`}>
                   {stat.change >= 0 ? (
                     <ArrowUpRight className="w-4 h-4" />
@@ -446,17 +444,17 @@ const OverviewTab = ({ analytics }) => {
                 </div>
               )}
             </div>
-            <p className={`text-sm ${isDark ? 'text-white/60' : 'text-slate-600'}`}>{stat.label}</p>
-            <p className={`text-2xl font-bold mt-1 tabular-nums ${isDark ? 'text-white' : 'text-slate-900'}`}>{stat.value}</p>
+            <p className={`text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>{stat.label}</p>
+            <p className={`text-2xl font-bold mt-1 tabular-nums ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{stat.value}</p>
           </motion.div>
         ))}
       </div>
 
       <GlassCard hoverable={false} className="p-6">
-        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-white' : 'text-slate-900'}`}>Views Over Time</h3>
+        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Views Over Time</h3>
         <div className="h-48 flex items-end justify-between gap-2">
           {series.length === 0 ? (
-            <div className={`w-full h-full flex items-center justify-center text-sm ${isDark ? 'text-white/45' : 'text-slate-500'}`}>
+            <div className={`w-full h-full flex items-center justify-center text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_45%,transparent)]' : 'text-arv-ink-secondary'}`}>
               No daily view data yet
             </div>
           ) : (
@@ -476,7 +474,7 @@ const OverviewTab = ({ analytics }) => {
             ))
           )}
         </div>
-        <div className={`flex justify-between mt-2 text-xs ${isDark ? 'text-white/45' : 'text-slate-500'}`}>
+        <div className={`flex justify-between mt-2 text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_45%,transparent)]' : 'text-arv-ink-secondary'}`}>
           <span>{series[0]?.date || ''}</span>
           <span>{series[series.length - 1]?.date || ''}</span>
         </div>
@@ -490,24 +488,24 @@ const OverviewTab = ({ analytics }) => {
  */
 const VideosTab = ({ videos }) => {
   const { isDark } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const navigate = useNavigate();
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className={`text-lg font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>Your Sparks</h3>
-        <span className={`text-xs font-medium ${isDark ? 'text-white/55' : 'text-slate-500'}`}>
+        <h3 className={`text-lg font-bold ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Your Sparks</h3>
+        <span className={`text-xs font-medium ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>
           {videos.length} {videos.length === 1 ? 'Spark' : 'Sparks'}
         </span>
       </div>
 
       {videos.length === 0 ? (
         <div className={`p-8 rounded-2xl border text-center space-y-3 ${
-          isDark ? 'bg-white/5 border-white/10 text-white/70' : 'bg-white border-slate-200 text-slate-600 shadow-sm'
+          isDark ? 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'bg-white border-arv-line text-arv-ink-secondary shadow-sm'
         }`}>
-          <Video className="w-10 h-10 mx-auto text-purple-500 opacity-80" />
-          <p className={`font-semibold text-sm ${isDark ? 'text-white' : 'text-slate-900'}`}>No Sparks published yet</p>
+          <Video className="w-10 h-10 mx-auto text-[var(--arv-brand-violet)] opacity-80" />
+          <p className={`font-semibold text-sm ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>No Sparks published yet</p>
           <p className="text-xs max-w-sm mx-auto">Upload your first Spark to track views, likes, comments, shares, and gifts here.</p>
           <GlassButton variant="gradient" onClick={() => navigate('/create-post?type=video')}>
             Create Spark
@@ -520,15 +518,13 @@ const VideosTab = ({ videos }) => {
             initial={motionEnabled ? { opacity: 0, y: 20 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={motionEnabled ? { delay: index * 0.05 } : { duration: 0 }}
-            className={`p-4 rounded-2xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}flex flex-col sm:flex-row gap-4 ${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-            }`}
+            className="p-4 rounded-2xl arv-glass-c flex flex-col sm:flex-row gap-4"
           >
             <button
               type="button"
               onClick={() => navigate(`/sparks/${video.id}`)}
               className={`w-full sm:w-24 h-40 sm:h-36 rounded-xl overflow-hidden flex-shrink-0 cursor-pointer ${
-                isDark ? 'bg-slate-800' : 'bg-slate-200'
+                isDark ? 'bg-[var(--arv-bg-dark-elevated)]' : 'bg-arv-surface-secondary'
               }`}
               aria-label={`Open ${video.title}`}
             >
@@ -550,7 +546,7 @@ const VideosTab = ({ videos }) => {
                 <button
                   type="button"
                   onClick={() => navigate(`/sparks/${video.id}`)}
-                  className={`font-semibold truncate text-left hover:underline ${isDark ? 'text-white' : 'text-slate-900'}`}
+                  className={`font-semibold truncate text-left hover:underline ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}
                 >
                   {video.title}
                 </button>
@@ -558,53 +554,53 @@ const VideosTab = ({ videos }) => {
                   type="button"
                   onClick={() => navigate(`/post/${video.id}/analytics`)}
                   className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 flex items-center gap-1 border transition-colors ${
-                    isDark ? 'bg-white/10 border-white/10 text-white hover:bg-white/15' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                    isDark ? 'bg-white/10 border-white/10 text-onmedia hover:bg-white/15' : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                   }`}
                 >
-                  <BarChart3 className="w-3.5 h-3.5 text-purple-500" />
+                  <BarChart3 className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" />
                   Detailed Analytics
                 </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
                 <div className="flex items-center gap-2">
-                  <Eye className={`w-4 h-4 ${isDark ? 'text-white/50' : 'text-slate-400'}`} />
-                  <span className={`text-sm tabular-nums ${isDark ? 'text-white/85' : 'text-slate-700'}`}>{formatViewCount(video.views)}</span>
+                  <Eye className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-muted'}`} />
+                  <span className={`text-sm tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]' : 'text-arv-ink'}`}>{formatViewCount(video.views)}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Heart className={`w-4 h-4 ${isDark ? 'text-white/50' : 'text-slate-400'}`} />
-                  <span className={`text-sm tabular-nums ${isDark ? 'text-white/85' : 'text-slate-700'}`}>{formatViewCount(video.likes)}</span>
+                  <Heart className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-muted'}`} />
+                  <span className={`text-sm tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]' : 'text-arv-ink'}`}>{formatViewCount(video.likes)}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <MessageCircle className={`w-4 h-4 ${isDark ? 'text-white/50' : 'text-slate-400'}`} />
-                  <span className={`text-sm tabular-nums ${isDark ? 'text-white/85' : 'text-slate-700'}`}>{formatViewCount(video.comments)}</span>
+                  <MessageCircle className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-muted'}`} />
+                  <span className={`text-sm tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]' : 'text-arv-ink'}`}>{formatViewCount(video.comments)}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Share2 className={`w-4 h-4 ${isDark ? 'text-white/50' : 'text-slate-400'}`} />
-                  <span className={`text-sm tabular-nums ${isDark ? 'text-white/85' : 'text-slate-700'}`}>{formatViewCount(video.shares)}</span>
+                  <Share2 className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-muted'}`} />
+                  <span className={`text-sm tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]' : 'text-arv-ink'}`}>{formatViewCount(video.shares)}</span>
                 </div>
               </div>
 
               <div className="mt-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Clock className={`w-4 h-4 ${isDark ? 'text-white/50' : 'text-slate-400'}`} />
-                  <span className={`text-xs ${isDark ? 'text-white/55' : 'text-slate-500'}`}>
+                  <Clock className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-muted'}`} />
+                  <span className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>
                     {video.watchTime == null ? 'Watch time not tracked' : `${formatWatchTime(video.watchTime)} watch time`}
                   </span>
                 </div>
-                <div className="text-emerald-500 text-sm font-medium">
+                <div className="text-[var(--arv-success)] text-sm font-medium">
                   {video.earnings == null ? '—' : formatCoinsAsUsd(video.earnings)}
                 </div>
               </div>
 
               <div className="mt-3">
                 <div className="flex items-center justify-between mb-1">
-                  <span className={`text-xs ${isDark ? 'text-white/55' : 'text-slate-500'}`}>Completion</span>
-                  <span className={`text-xs font-medium ${isDark ? 'text-white/85' : 'text-slate-700'}`}>
+                  <span className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>Completion</span>
+                  <span className={`text-xs font-medium ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]' : 'text-arv-ink'}`}>
                     {video.completionRate == null ? '—' : `${video.completionRate}%`}
                   </span>
                 </div>
-                <div className={`h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
+                <div className={`h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-arv-surface-secondary'}`}>
                   <div
                     className="h-full rounded-full"
                     style={{
@@ -627,7 +623,7 @@ const VideosTab = ({ videos }) => {
  */
 const AudienceTab = ({ audience }) => {
   const { isDark } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const hasAnyDemographics =
     audience.demographics.age.length > 0 ||
     audience.demographics.gender.length > 0 ||
@@ -636,10 +632,10 @@ const AudienceTab = ({ audience }) => {
   if (!hasAnyDemographics) {
     return (
       <div className={`p-8 rounded-3xl border text-center space-y-2 ${
-        isDark ? 'bg-white/5 border-white/10 text-white/70' : 'bg-white border-slate-200 text-slate-600 shadow-sm'
+        isDark ? 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'bg-white border-arv-line text-arv-ink-secondary shadow-sm'
       }`}>
-        <Users className="w-10 h-10 mx-auto text-purple-500 opacity-80" />
-        <p className={`font-semibold text-sm ${isDark ? 'text-white' : 'text-slate-900'}`}>No audience demographics yet</p>
+        <Users className="w-10 h-10 mx-auto text-[var(--arv-brand-violet)] opacity-80" />
+        <p className={`font-semibold text-sm ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>No audience demographics yet</p>
         <p className="text-xs max-w-sm mx-auto">Demographic breakdowns appear automatically once your Sparks gather viewer insights.</p>
       </div>
     );
@@ -651,16 +647,14 @@ const AudienceTab = ({ audience }) => {
         initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={motionEnabled ? undefined : { duration: 0 }}
-        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
-          isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-        }`}
+        className="p-6 rounded-3xl arv-glass-c"
       >
-        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-white' : 'text-slate-900'}`}>Age Distribution</h3>
+        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Age Distribution</h3>
         <div className="space-y-3">
           {audience.demographics.age.map((item) => (
             <div key={item.range} className="flex items-center gap-4">
-              <span className={`w-16 text-sm ${isDark ? 'text-white/60' : 'text-slate-600'}`}>{item.range}</span>
-              <div className={`flex-1 h-3 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
+              <span className={`w-16 text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>{item.range}</span>
+              <div className={`flex-1 h-3 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-arv-surface-secondary'}`}>
                 <motion.div
                   initial={motionEnabled ? { width: 0 } : false}
                   animate={{ width: `${item.percentage}%` }}
@@ -669,7 +663,7 @@ const AudienceTab = ({ audience }) => {
                   style={{ background: ARVDOUL_GRADIENT }}
                 />
               </div>
-              <span className={`w-12 text-right text-sm font-medium ${isDark ? 'text-white/85' : 'text-slate-700'}`}>{item.percentage}%</span>
+              <span className={`w-12 text-right text-sm font-medium ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]' : 'text-arv-ink'}`}>{item.percentage}%</span>
             </div>
           ))}
         </div>
@@ -679,11 +673,9 @@ const AudienceTab = ({ audience }) => {
         initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={motionEnabled ? { delay: 0.1 } : { duration: 0 }}
-        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
-          isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-        }`}
+        className="p-6 rounded-3xl arv-glass-c"
       >
-        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-white' : 'text-slate-900'}`}>Gender Distribution</h3>
+        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Gender Distribution</h3>
         <div className="flex flex-wrap justify-around gap-4">
           {audience.demographics.gender.map((item) => (
             <div key={item.type} className="text-center">
@@ -691,9 +683,9 @@ const AudienceTab = ({ audience }) => {
                 className="w-20 h-20 rounded-full mx-auto mb-2 flex items-center justify-center shadow-md"
                 style={{ background: ARVDOUL_GRADIENT }}
               >
-                <span className="text-white font-bold">{item.percentage}%</span>
+                <span className="text-onmedia font-bold">{item.percentage}%</span>
               </div>
-              <p className={`text-sm ${isDark ? 'text-white/65' : 'text-slate-600'}`}>{item.type}</p>
+              <p className={`text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)]' : 'text-arv-ink-secondary'}`}>{item.type}</p>
             </div>
           ))}
         </div>
@@ -703,17 +695,15 @@ const AudienceTab = ({ audience }) => {
         initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={motionEnabled ? { delay: 0.2 } : { duration: 0 }}
-        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
-          isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-        }`}
+        className="p-6 rounded-3xl arv-glass-c"
       >
-        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-white' : 'text-slate-900'}`}>Top Countries</h3>
+        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Top Countries</h3>
         <div className="space-y-3">
           {audience.topCountries.map((item, index) => (
             <div key={item.country} className="flex items-center gap-4">
-              <span className={`w-6 text-sm ${isDark ? 'text-white/45' : 'text-slate-400'}`}>{index + 1}</span>
-              <span className={`flex-1 ${isDark ? 'text-white/85' : 'text-slate-800'}`}>{item.country}</span>
-              <span className={`text-sm ${isDark ? 'text-white/60' : 'text-slate-600'}`}>{item.percentage}%</span>
+              <span className={`w-6 text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_45%,transparent)]' : 'text-arv-ink-muted'}`}>{index + 1}</span>
+              <span className={`flex-1 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]' : 'text-arv-ink'}`}>{item.country}</span>
+              <span className={`text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>{item.percentage}%</span>
             </div>
           ))}
         </div>
@@ -727,7 +717,7 @@ const AudienceTab = ({ audience }) => {
  */
 const RevenueTab = ({ revenue }) => {
   const { isDark } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [payout, setPayout] = useState({ loading: true, settings: null, pendingCoins: null, lastPayoutCoins: null });
@@ -791,17 +781,15 @@ const RevenueTab = ({ revenue }) => {
         initial={motionEnabled ? { opacity: 0, scale: 0.95 } : false}
         animate={{ opacity: 1, scale: 1 }}
         transition={motionEnabled ? undefined : { duration: 0 }}
-        className={`p-8 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}text-center ${
-          isDark ? 'bg-white/5 border-purple-500/30' : 'bg-white border-purple-200 shadow-sm'
-        }`}
+        className="p-8 rounded-3xl arv-glass-c text-center border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)]"
       >
-        <p className={`${isDark ? 'text-white/60' : 'text-slate-600'} mb-2`}>Total Earnings (USD)</p>
-        <p className={`text-5xl font-bold mb-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+        <p className={`${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} mb-2`}>Total Earnings (USD)</p>
+        <p className={`text-5xl font-bold mb-2 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
           {formatUsd(revenue.total)}
         </p>
         {typeof revenue.change === 'number' && (
           <div className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm ${
-            revenue.change >= 0 ? 'bg-emerald-500/20 text-emerald-500' : 'bg-rose-500/20 text-rose-500'
+            revenue.change >= 0 ? 'bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)]' : 'bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)]'
           }`}>
             {revenue.change >= 0 ? (
               <ArrowUpRight className="w-4 h-4" />
@@ -820,17 +808,15 @@ const RevenueTab = ({ revenue }) => {
             initial={motionEnabled ? { opacity: 0, y: 20 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={motionEnabled ? { delay: index * 0.05 } : { duration: 0 }}
-            className={`p-4 rounded-2xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-            }`}
+            className="p-4 rounded-2xl arv-glass-c"
           >
             <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/20 flex items-center justify-center">
-                <item.icon className="w-5 h-5 text-purple-500" />
+              <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] flex items-center justify-center">
+                <item.icon className="w-5 h-5 text-[var(--arv-brand-violet)]" />
               </div>
             </div>
-            <p className={`text-sm ${isDark ? 'text-white/55' : 'text-slate-500'}`}>{item.label}</p>
-            <p className={`text-xl font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+            <p className={`text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>{item.label}</p>
+            <p className={`text-xl font-bold ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
               {item.value == null ? 'Not tracked' : formatUsd(item.value)}
             </p>
           </motion.div>
@@ -841,28 +827,26 @@ const RevenueTab = ({ revenue }) => {
         initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={motionEnabled ? { delay: 0.2 } : { duration: 0 }}
-        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
-          isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-        }`}
+        className="p-6 rounded-3xl arv-glass-c"
       >
-        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-white' : 'text-slate-900'}`}>Payout Info</h3>
+        <h3 className={`text-lg font-bold mb-4 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Payout Info</h3>
         {payout.loading ? (
-          <p className={`text-sm ${isDark ? 'text-white/55' : 'text-slate-500'}`}>Loading payout status…</p>
+          <p className={`text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>Loading payout status…</p>
         ) : (
           <div className="space-y-3">
             <div className="flex justify-between">
-              <span className={isDark ? 'text-white/60' : 'text-slate-600'}>Payout Account</span>
-              <span className={`font-semibold ${accountConnected ? 'text-emerald-500' : 'text-amber-500'}`}>
+              <span className={isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}>Payout Account</span>
+              <span className={`font-semibold ${accountConnected ? 'text-[var(--arv-success)]' : 'text-[var(--arv-warning)]'}`}>
                 {accountConnected ? 'Connected' : 'Not connected'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className={isDark ? 'text-white/60' : 'text-slate-600'}>Pending Payout</span>
-              <span className={`font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{formatUsd(payout.pendingCoins)}</span>
+              <span className={isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}>Pending Payout</span>
+              <span className={`font-semibold ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{formatUsd(payout.pendingCoins)}</span>
             </div>
             <div className="flex justify-between">
-              <span className={isDark ? 'text-white/60' : 'text-slate-600'}>Last Payout</span>
-              <span className={`font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{formatUsd(payout.lastPayoutCoins)}</span>
+              <span className={isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}>Last Payout</span>
+              <span className={`font-semibold ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{formatUsd(payout.lastPayoutCoins)}</span>
             </div>
           </div>
         )}

@@ -7,6 +7,13 @@ import { getFirestoreInstance } from '../firebase/firebase.js';
 import { collection, query, where, orderBy, limit, getDocs, startAfter, doc, getDoc } from 'firebase/firestore';
 import { logger } from '../utils/Logger.js';
 import { PRIVATE_PROFILE_COLLECTION } from '../config/profileContracts.js';
+import { resolveLevelValue } from './profileReadModel.js';
+
+const finiteOrNull = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+};
 
 class WalletService {
   /**
@@ -33,12 +40,9 @@ class WalletService {
       // An absent balance field is *unknown*, not 0: the wallet card would
       // otherwise claim an empty ledger it never read. A present field of 0
       // stays a real 0.
-      const rawCoins = balanceData.coins ?? balanceData.coinBalance ?? null;
-      const coins = rawCoins == null ? null : Number(rawCoins);
-      const rawEarned = userData.totalEarned ?? userData.lifetimeCoinsEarned ?? null;
-      const totalEarned = rawEarned == null ? null : Number(rawEarned);
-      const rawSpent = userData.totalSpent ?? null;
-      const totalSpent = rawSpent == null ? null : Number(rawSpent);
+      const coins = finiteOrNull(balanceData.coins ?? balanceData.coinBalance);
+      const totalEarned = finiteOrNull(userData.totalEarned ?? userData.lifetimeCoinsEarned);
+      const totalSpent = finiteOrNull(userData.totalSpent);
 
       // `lockedCoins` is the server's authoritative hold (functions/monetization.js
       // requestWithdrawal increments it in the same transaction that writes the
@@ -46,8 +50,14 @@ class WalletService {
       // rows: the previous query only counted ['pending','processing'] and so
       // ignored `pending_review`, letting the wallet advertise more spendable
       // coins than the server would actually allow. The query is now display-only.
-      const lockedCoins = Number(balanceData.lockedCoins || 0);
-      const availableCoins = coins == null ? null : Math.max(0, coins - lockedCoins);
+      const lockedRaw = balanceData.lockedCoins;
+      const lockedCoins = lockedRaw == null || lockedRaw === ''
+        ? 0
+        : finiteOrNull(lockedRaw);
+      const normalizedLocked = lockedCoins == null ? null : Math.max(0, lockedCoins);
+      const availableCoins = coins == null || normalizedLocked == null
+        ? null
+        : Math.max(0, coins - normalizedLocked);
 
       // Gifts, tips and marketplace purchases spend purchased coin allocations
       // only (`functions/creatorFinance.js#spendPurchasedCoins`). The raw
@@ -91,7 +101,7 @@ class WalletService {
 
       // Fetch pending withdrawals for the itemised breakdown only when coins are actually locked.
       let pendingWithdrawals = 0;
-      if (lockedCoins > 0) {
+      if (normalizedLocked != null && normalizedLocked > 0) {
         try {
           const wCol = collection(db, 'withdrawal_requests');
           const wQ = query(
@@ -115,7 +125,7 @@ class WalletService {
         availableCoins,
         purchasedCoins,
         pendingCoins: pendingWithdrawals,
-        heldCoins: lockedCoins,
+        heldCoins: normalizedLocked,
         totalEarned,
         totalSpent,
         monetizationEligible: Boolean(userData.monetizationEligible || userData.isCreator),
@@ -125,7 +135,7 @@ class WalletService {
         // Null (not 1) when the profile has no level, so the screen's honest
         // "your level is not yet available" branch is reachable instead of a
         // fabricated "you are Level 1".
-        level: Number(userData.level) || null,
+        level: resolveLevelValue(userData.level),
         isVerified: Boolean(userData.isVerified || userData.verified),
         isCreator: Boolean(userData.isCreator),
         creatorTier: userData.creatorTier || userData.creatorStatus || null,
@@ -142,6 +152,7 @@ class WalletService {
    */
   async getTransactions(userId, maxResults = 25) {
     if (!userId) return [];
+    const boundedLimit = Math.min(100, Math.max(1, Math.trunc(Number(maxResults) || 25)));
 
     try {
       const db = await getFirestoreInstance();
@@ -150,7 +161,7 @@ class WalletService {
         txCol,
         where('userId', '==', userId),
         orderBy('createdAt', 'desc'),
-        limit(maxResults)
+        limit(boundedLimit)
       );
 
       const snap = await getDocs(q);

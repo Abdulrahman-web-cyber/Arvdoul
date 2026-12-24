@@ -13,6 +13,7 @@
  */
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 // Canonical admin helpers and audit writer — never re-declared locally, so an
 // account cannot be admin for one endpoint and not another (see AGENTS.md).
@@ -34,7 +35,7 @@ function coerce(flagName, value) {
 }
 
 /** Platform-wide flag overrides, for the client overlay. Admin-only. */
-exports.getFeatureFlagOverrides = functions.https.onCall(async (data, context) => {
+exports.getFeatureFlagOverrides = functions.https.onCall(callableOptions(), async (data, context) => {
   await assertAdmin(context);
   const snap = await db.collection('feature_flags').get();
   const overrides = {};
@@ -48,7 +49,7 @@ exports.getFeatureFlagOverrides = functions.https.onCall(async (data, context) =
 });
 
 /** Sets (or clears) a platform-wide override. Admin-only, audited. */
-exports.setFeatureFlagOverride = functions.https.onCall(async (data, context) => {
+exports.setFeatureFlagOverride = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'setFeatureFlagOverride', 60, 60000);
 

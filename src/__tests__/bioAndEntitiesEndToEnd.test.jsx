@@ -230,10 +230,10 @@ describe('Post entity helpers & ProfileFeedGrid Tagged tab', () => {
     const { rerender, container } = render(<ProfileSkeleton isDark={true} />);
     const heroLoader = screen.getByLabelText('Loading profile');
     expect(heroLoader).toHaveAttribute('aria-busy', 'true');
-    expect(container.firstChild.className).toContain('#03071B');
+    expect(container.firstChild.className).toContain('arv-page');
 
     rerender(<ProfileSkeleton isDark={false} />);
-    expect(container.firstChild.className).toContain('#F6F8FC');
+    expect(container.firstChild.className).toContain('arv-page');
 
     const { container: contentContainer } = render(
       <ProfileContentSkeleton isDark={true} activeTab="posts" viewMode="grid" />

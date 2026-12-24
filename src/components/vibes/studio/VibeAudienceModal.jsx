@@ -18,7 +18,9 @@ import { cn } from '../../../lib/utils';
 import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 import { VIBE_AUDIENCES, VIBE_AUDIENCE_OPTIONS } from '../../../config/vibeContracts.js';
 import { getStoryService } from '../../../services/storyService';
+import { useDialogA11y } from '../../../hooks/useDialogA11y.js';
 import { getSafeAvatarUrl } from '../../../utils/avatarUtils';
+import { resolveActorName } from '../../../services/profileReadModel.js';
 import { LazyImage } from '../../Shared/LazyImage';
 
 const AUDIENCE_ICONS = {
@@ -44,6 +46,7 @@ export default function VibeAudienceModal({
   onClose,
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
+  const { dialogRef, handleKeyDown } = useDialogA11y({ open, onClose });
   const [searchTerm, setSearchTerm] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -61,15 +64,6 @@ export default function VibeAudienceModal({
     }
   }, [open, initialTab, interactionControls.length]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
   const loadCloseCircle = useCallback(async () => {
     if (!userId) return;
     setCircleLoading(true);
@@ -85,7 +79,7 @@ export default function VibeAudienceModal({
         setCloseCircleMembers(
           res.members.map((p) => {
             const id = p.id || p.uid;
-            const name = p.displayName || p.name || 'Creator';
+            const name = resolveActorName([p.displayName, p.name, p.username], id);
             return {
               id,
               name,
@@ -104,7 +98,7 @@ export default function VibeAudienceModal({
       setCloseCircleMembers(
         ids.map((id) => {
           const p = byId.get(id) || {};
-          const name = p.displayName || p.name || 'Creator';
+          const name = resolveActorName([p.displayName, p.name, p.username], id);
           return {
             id,
             name,
@@ -146,7 +140,7 @@ export default function VibeAudienceModal({
           .filter((u) => (u.uid || u.id) !== userId)
           .map((u) => {
             const id = u.uid || u.id;
-            const name = u.displayName || u.name || 'User';
+            const name = resolveActorName([u.displayName, u.name, u.username], id);
             return {
               id,
               name,
@@ -219,31 +213,34 @@ export default function VibeAudienceModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 arv-media-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={onClose}
         >
           <motion.div
+            ref={dialogRef}
             initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={handleKeyDown}
             role="dialog"
             aria-modal="true"
             aria-label="Choose Vibe audience"
+            tabIndex={-1}
             className={cn(
-              'w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 border shadow-2xl max-h-[85vh] flex flex-col backdrop-blur-2xl',
-              isDark ? 'bg-[#0A102D]/95 border-white/15 text-white' : 'bg-[#F6F8FC]/95 border-slate-200 text-slate-900'
+              'w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 border shadow-2xl max-h-[85vh] flex flex-col backdrop-blur',
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_95%,transparent)] border-white/15 text-onmedia' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-arv-line text-arv-ink'
             )}
           >
             <div className={cn(
               'flex items-center justify-between pb-3 border-b',
-              isDark ? 'border-white/10' : 'border-slate-200'
+              isDark ? 'border-white/10' : 'border-arv-line'
             )}>
               <div>
                 <h3 className="text-base font-bold">
                   {activeTab === 'interactions' ? 'Vibe Interactions' : 'Who can view this Vibe?'}
                 </h3>
-                <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                <p className={cn('text-xs', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                   {activeTab === 'interactions'
                     ? 'Control who can reply, react, share, or send gifts.'
                     : 'Enforced server-side for feeds, profiles, and direct views.'}
@@ -255,7 +252,7 @@ export default function VibeAudienceModal({
                 aria-label="Close audience picker"
                 className={cn(
                   'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-200/70 text-slate-700'
+                  isDark ? 'hover:bg-white/10 text-arv-ink-muted' : 'hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_70%,transparent)] text-arv-ink'
                 )}
               >
                 <X className="w-5 h-5" />
@@ -268,7 +265,7 @@ export default function VibeAudienceModal({
                 aria-label="Vibe privacy sections"
                 className={cn(
                   'mt-3 p-1 rounded-2xl border grid grid-cols-2 gap-1',
-                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
+                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-arv-line'
                 )}
               >
                 <button
@@ -279,10 +276,10 @@ export default function VibeAudienceModal({
                   className={cn(
                     'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     activeTab === 'audience'
-                      ? 'text-white shadow-sm'
+                      ? 'text-onmedia shadow-sm'
                       : isDark
-                        ? 'text-slate-300 hover:bg-white/[0.06]'
-                        : 'text-slate-700 hover:bg-slate-100'
+                        ? 'text-arv-ink-muted hover:bg-white/[0.06]'
+                        : 'text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                   )}
                   style={activeTab === 'audience' ? { background: BRAND_GRADIENT } : undefined}
                 >
@@ -297,10 +294,10 @@ export default function VibeAudienceModal({
                   className={cn(
                     'min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     activeTab === 'interactions'
-                      ? 'text-white shadow-sm'
+                      ? 'text-onmedia shadow-sm'
                       : isDark
-                        ? 'text-slate-300 hover:bg-white/[0.06]'
-                        : 'text-slate-700 hover:bg-slate-100'
+                        ? 'text-arv-ink-muted hover:bg-white/[0.06]'
+                        : 'text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                   )}
                   style={activeTab === 'interactions' ? { background: BRAND_GRADIENT } : undefined}
                 >
@@ -318,7 +315,7 @@ export default function VibeAudienceModal({
                       key={control.id}
                       className={cn(
                         'p-3.5 rounded-2xl border space-y-2',
-                        isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-slate-200'
+                        isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-arv-line'
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -330,8 +327,8 @@ export default function VibeAudienceModal({
                           className={cn(
                             'min-h-[44px] rounded-xl border px-3 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple cursor-pointer',
                             isDark
-                              ? 'bg-[#03071B] border-white/15 text-white'
-                              : 'bg-[#F6F8FC] border-slate-300 text-slate-900'
+                              ? 'bg-arv-canvas border-white/15 text-onmedia'
+                              : 'bg-arv-canvas border-arv-line text-arv-ink'
                           )}
                         >
                           {policyOptions.map((option) => (
@@ -341,7 +338,7 @@ export default function VibeAudienceModal({
                       </div>
                     </div>
                   ))}
-                  <p className={cn('text-[11px] px-1 leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                  <p className={cn('text-[11px] px-1 leading-relaxed', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                     Defaults come from your Privacy Settings and can be customized per Vibe.
                   </p>
                 </div>
@@ -360,18 +357,18 @@ export default function VibeAudienceModal({
                       'w-full min-h-[56px] flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       active
                         ? isDark
-                          ? 'bg-white/10 border-white/40 text-white'
-                          : 'bg-indigo-50 border-indigo-400 text-slate-900'
+                          ? 'bg-white/10 border-white/40 text-onmedia'
+                          : 'bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] border-[var(--arv-info)] text-arv-ink'
                         : isDark
-                          ? 'bg-white/[0.03] border-white/10 text-slate-200 hover:bg-white/[0.06]'
-                          : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                          ? 'bg-white/[0.03] border-white/10 text-arv-ink-muted hover:bg-white/[0.06]'
+                          : 'bg-arv-canvas-elevated border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={cn(
                           'w-9 h-9 rounded-xl flex items-center justify-center shrink-0',
-                          active ? 'text-white' : isDark ? 'bg-white/10 text-slate-300' : 'bg-white text-slate-700 border border-slate-200'
+                          active ? 'text-onmedia' : isDark ? 'bg-white/10 text-arv-ink-muted' : 'bg-white text-arv-ink border border-arv-line'
                         )}
                         style={active ? { background: BRAND_GRADIENT } : undefined}
                       >
@@ -379,7 +376,7 @@ export default function VibeAudienceModal({
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-bold">{opt.label}</p>
-                        <p className={cn('text-xs line-clamp-1', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                        <p className={cn('text-xs line-clamp-1', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                           {opt.description}
                         </p>
                       </div>
@@ -388,8 +385,8 @@ export default function VibeAudienceModal({
                       className={cn(
                         'w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0',
                         active
-                          ? 'border-indigo-500 bg-indigo-500 text-white'
-                          : isDark ? 'border-white/30' : 'border-slate-300'
+                          ? 'border-[var(--arv-info)] bg-[var(--arv-info)] text-onmedia'
+                          : isDark ? 'border-white/30' : 'border-arv-line'
                       )}
                     >
                       {active && <Check className="w-3 h-3" aria-hidden="true" />}
@@ -402,7 +399,7 @@ export default function VibeAudienceModal({
               {audience === VIBE_AUDIENCES.CLOSE_CIRCLE && (
                 <div className={cn(
                   'mt-3 p-3 rounded-2xl border space-y-2.5',
-                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'
+                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-arv-canvas-elevated border-arv-line'
                 )}>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold tabular-nums">
@@ -413,14 +410,14 @@ export default function VibeAudienceModal({
                       onClick={() => setManagingCircle((v) => !v)}
                       className={cn(
                         'min-h-[44px] px-2.5 rounded-xl text-xs font-bold hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                        isDark ? 'text-indigo-300' : 'text-indigo-700'
+                        isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]'
                       )}
                     >
                       {managingCircle ? 'Done editing' : 'Edit members'}
                     </button>
                   </div>
                   {circleError && (
-                    <div role="alert" className={cn('flex items-center justify-between gap-2 text-xs', isDark ? 'text-rose-400' : 'text-rose-600')}>
+                    <div role="alert" className={cn('flex items-center justify-between gap-2 text-xs', isDark ? 'text-[var(--arv-error)]' : 'text-[var(--arv-error)]')}>
                       <span>{circleError}</span>
                       <button type="button" onClick={loadCloseCircle} className="min-h-[44px] px-2 underline font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
                         Retry
@@ -434,7 +431,7 @@ export default function VibeAudienceModal({
                           key={m.id}
                           className={cn(
                             'inline-flex items-center gap-1.5 pl-2.5 pr-1 min-h-[44px] py-1 rounded-full text-xs font-semibold',
-                            isDark ? 'bg-white/10 text-white' : 'bg-white border border-slate-200 text-slate-800'
+                            isDark ? 'bg-white/10 text-onmedia' : 'bg-white border border-arv-line text-arv-ink'
                           )}
                         >
                           <LazyImage src={m.avatar} alt="" className="w-5 h-5 rounded-full object-cover" />
@@ -445,7 +442,7 @@ export default function VibeAudienceModal({
                               disabled={circleBusyId === m.id}
                               onClick={() => handleRemoveFromCloseCircle(m.id)}
                               aria-label={`Remove ${m.name} from Close Circle`}
-                              className="w-11 h-11 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                              className="w-11 h-11 rounded-full flex items-center justify-center text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] hover:text-[var(--arv-error)] cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -461,13 +458,13 @@ export default function VibeAudienceModal({
               {audience === VIBE_AUDIENCES.SELECTED && (
                 <div className={cn(
                   'mt-3 p-3 rounded-2xl border space-y-2',
-                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'
+                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-arv-canvas-elevated border-arv-line'
                 )}>
                   <span className="text-xs font-bold block tabular-nums">
                     Selected Recipients ({selectedUsers.length})
                   </span>
                   {selectedUsers.length === 0 ? (
-                    <p className={cn('text-xs', isDark ? 'text-amber-300' : 'text-amber-700')}>
+                    <p className={cn('text-xs', isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]')}>
                       Search and pick at least one person below.
                     </p>
                   ) : (
@@ -479,7 +476,7 @@ export default function VibeAudienceModal({
                           onClick={() => toggleSelectedUser(u)}
                           className={cn(
                             'inline-flex items-center gap-1.5 pl-2.5 pr-3 min-h-[44px] py-1.5 rounded-full text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                            isDark ? 'bg-white/15 text-white' : 'bg-white border border-slate-300 text-slate-800'
+                            isDark ? 'bg-white/15 text-onmedia' : 'bg-white border border-arv-line text-arv-ink'
                           )}
                         >
                           <LazyImage src={u.avatar} alt="" className="w-5 h-5 rounded-full object-cover" />
@@ -497,20 +494,20 @@ export default function VibeAudienceModal({
                 <div className="pt-2 space-y-2">
                   <div className={cn(
                     'flex items-center gap-2 px-3 py-2 rounded-xl border',
-                    isDark ? 'bg-white/5 border-white/15' : 'bg-white border-slate-300'
+                    isDark ? 'bg-white/5 border-white/15' : 'bg-white border-arv-line'
                   )}>
-                    <Search className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <Search className="w-4 h-4 text-arv-ink-muted" aria-hidden="true" />
                     <input
                       type="text"
                       aria-label="Search users to add"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       placeholder="Search by name or @username…"
-                      className="w-full bg-transparent text-xs outline-none placeholder:text-slate-500"
+                      className="w-full bg-transparent text-xs outline-none placeholder:text-arv-ink-secondary"
                     />
                   </div>
                   {searchError && (
-                    <p className="text-xs text-rose-400 px-1">{searchError}</p>
+                    <p className="text-xs text-[var(--arv-error)] px-1">{searchError}</p>
                   )}
                   {searching ? (
                     <div className="flex items-center justify-center py-3 text-xs opacity-70 gap-1.5">
@@ -534,7 +531,7 @@ export default function VibeAudienceModal({
                               }}
                               className={cn(
                                 'w-full min-h-[44px] flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                                isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                                isDark ? 'hover:bg-white/10' : 'hover:bg-[var(--arv-surface-hover)]'
                               )}
                             >
                             <div className="flex items-center gap-2.5 min-w-0">
@@ -547,8 +544,8 @@ export default function VibeAudienceModal({
                             <span className={cn(
                               'px-2.5 py-1 rounded-lg font-bold text-[11px]',
                               isPicked
-                                ? 'bg-indigo-500 text-white'
-                                : isDark ? 'bg-white/10 text-white' : 'bg-slate-200 text-slate-800'
+                                ? 'bg-[var(--arv-info)] text-onmedia'
+                                : isDark ? 'bg-white/10 text-onmedia' : 'bg-arv-surface-secondary text-arv-ink'
                             )}>
                               {isPicked ? 'Added' : 'Add'}
                             </span>
@@ -566,7 +563,7 @@ export default function VibeAudienceModal({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 w-full min-h-[44px] py-3 rounded-2xl text-white font-bold text-sm shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="mt-2 w-full min-h-[44px] py-3 rounded-2xl text-onmedia font-bold text-sm shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               Confirm Audience

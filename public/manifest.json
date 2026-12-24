@@ -6,9 +6,9 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#03071B",
-  "theme_color": "#03071B",
-  "orientation": "portrait-primary",
+  "background_color": "#010220",
+  "theme_color": "#010220",
+  "orientation": "any",
   "categories": [
     "social",
     "entertainment",
@@ -39,7 +39,7 @@
     {
       "name": "Home Feed",
       "short_name": "Feed",
-      "description": "View latest posts, reels and stories",
+      "description": "View latest posts, Sparks and Vibes",
       "url": "/",
       "icons": [{ "src": "/icons/icon.png", "sizes": "192x192" }]
     },

@@ -6,6 +6,8 @@ import { createRoot } from 'react-dom/client';
 import AppBootstrap from './app/AppBootstrap.jsx';
 import { initI18n } from './i18n/index.js';
 import { backgroundSyncService } from './services/BackgroundSyncService.js';
+import { syncAdaptiveDocumentAttributes } from './utils/deviceCapabilities.js';
+import { tokens } from './design-system/tokens.js';
 import './styles/tailwind.css';
 
 // CRITICAL POLYFILL: window.matchMedia
@@ -90,6 +92,10 @@ function setupServiceWorker() {
 }
 setupServiceWorker();
 
+// Apply Lite Mode / reduced-transparency classes before React's first commit so a
+// low-end device never paints one frame of the heavy blur/shimmer treatment.
+syncAdaptiveDocumentAttributes();
+
 // Initialize app
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -137,7 +143,7 @@ try {
   
   // Show error screen using safe DOM APIs (never innerHTML with untrusted error strings)
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#000000 0%,#1a1a1a 100%);color:white;padding:20px;text-align:center;z-index:99999;';
+  overlay.style.cssText = `position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,${tokens.color.bg.dark} 0%,#1a1a1a 100%);color:white;padding:20px;text-align:center;z-index:99999;`;
 
   const card = document.createElement('div');
   const heading = document.createElement('h1');
@@ -150,7 +156,7 @@ try {
 
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.style.cssText = 'background:#4f46e5;color:white;border:none;padding:12px 24px;border-radius:8px;font-weight:600;cursor:pointer;';
+  btn.style.cssText = `background:${tokens.color.brand.indigo};color:white;border:none;padding:12px 24px;border-radius:8px;font-weight:600;cursor:pointer;`;
   btn.textContent = 'Reload App';
   btn.addEventListener('click', () => window.location.reload());
 

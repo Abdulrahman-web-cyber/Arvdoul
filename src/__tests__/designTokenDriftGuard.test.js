@@ -4,7 +4,7 @@
  * `src/design-system/tokens.js` / `tokens.css` are the SINGLE SOURCE OF TRUTH
  * for the brand gradient. Historically the app ignored them: a divergent family
  * (`#B416DB -> #872FE2 -> #4B6BFF -> #0EA3E6`) shipped in 27 files while the
- * tokens declared `#8B1EF3 -> #4431F7 -> #055BFB`, and the canonical gradient
+ * tokens now declare `#982CE8 -> #4F19ED -> #0833CF`, and the canonical gradient
  * was re-declared inline in half a dozen modules. The token file and its parity
  * test stayed green the whole time, so the "single source of truth" was a false
  * claim (the "impressive-looking but not wired" pattern).
@@ -36,15 +36,15 @@ const DIVERGENT = /#(B416DB|872FE2|4B6BFF|0EA3E6)/i;
 // in editorConstants and the legacy `rgba(138,43,226)` (BlueViolet) violet in the
 // search glass components and ThemeProvider — none in the brand family.
 const DIVERGENT_RGBA = /rgba?\(\s*(?:180\s*,\s*22\s*,\s*219|135\s*,\s*47\s*,\s*226|75\s*,\s*107\s*,\s*255|14\s*,\s*163\s*,\s*230|138\s*,\s*43\s*,\s*226)\b/i;
-const CANONICAL_LITERAL = /linear-gradient\(\s*135deg\s*,\s*#8B1EF3\s+0%\s*,\s*#4431F7\s+(?:50|52)%\s*,\s*#055BFB\s+100%\s*\)/;
+const CANONICAL_LITERAL = /linear-gradient\(\s*135deg\s*,\s*#982CE8\s+0%\s*,\s*#4F19ED\s+(?:50|52)%\s*,\s*#0833CF\s+100%\s*\)/;
 // Tailwind's default purple/pink/cyan ramp, used as a stand-in for the brand
 // gradient in GlassButton's `gradient` variant. The brand gradient is
-// `#8B1EF3 → #4431F7 → #055BFB`; a `from-purple-600 via-pink-600` triple is a
+// `#982CE8 → #4F19ED → #0833CF`; a `from-purple-600 via-pink-600` triple is a
 // second brand gradient and must not be introduced.
 const ROGUE_GRADIENT = /from-purple-600\s+via-pink-600\s+to-cyan-500/;
 // The general "brand mimic" family: a three-stop purple/violet/fuchsia →
 // pink/fuchsia/rose → cyan/blue/indigo ramp. It is a second brand gradient by
-// construction — a change to the canonical `#8B1EF3 → #4431F7 → #055BFB` would
+// construction — a change to the canonical `#982CE8 → #4F19ED → #0833CF` would
 // silently miss every site. The remaining brand *fills* (`from-purple-600
 // to-indigo-600`, solid `bg-purple-600`, dark surfaces, story ring pairs) are
 // the deliberate Arvdoul palette and are allowed; only the 3-stop mimic is
@@ -56,7 +56,7 @@ const ROGUE_BRAND_MIMIC =
 // caught the pink/rose-middle family, so 14 sites — including the design-system
 // `Button` primary itself (`from-violet-600 via-indigo-600 to-cyan-500`) — kept
 // shipping a second, near-identical brand gradient whose stops would never move
-// when the canonical `#8B1EF3 → #4431F7 → #055BFB` changes. All 14 are now
+// when the canonical `#982CE8 → #4F19ED → #0833CF` changes. All 14 are now
 // `bg-arvdoul-gradient`; this pins the whole shape out.
 const ROGUE_BRAND_MIMIC_NEUTRAL =
   /from-(?:purple|violet|fuchsia|indigo)-\d+\s+via-(?:indigo|blue|violet|purple)-\d+\s+to-(?:cyan|blue|indigo|teal)-\d+/;
@@ -117,7 +117,7 @@ describe('brand gradient — design system is the single source of truth (N104)'
   test('keyboard focus rings use the brand token, not the raw Tailwind brand family (N334)', () => {
     // 97 focus rings across 40 files used `focus:ring-purple-500` /
     // `ring-indigo-500` / `ring-blue-500` / `ring-violet-*`. The violet and
-    // purple-500 are NOT the brand violet (`#8B1EF3` is `arvdoul-purple`), so
+    // purple-500 are NOT the brand violet (`#982CE8` is `arvdoul-purple`), so
     // the app's focus affordance rendered a different colour than its brand.
     // Standardised on `ring-arvdoul-purple-500`. Semantic rings (emerald/amber/
     // red on success/warn/error controls) are intentionally exempt.
@@ -142,6 +142,17 @@ describe('brand gradient — design system is the single source of truth (N104)'
     expect(LIGHT_THEME.colors.surface).toBe(tokens.color.bg.lightElevated);
     expect(DARK_THEME.colors.background).toBe(tokens.color.bg.dark);
     expect(DARK_THEME.colors.text.primary).toBe(tokens.color.text.primaryDark);
+  });
+
+  test('ThemeProvider glass presets use the liquid-glass material tiers, not a local blur stack', () => {
+    for (const palette of [LIGHT_THEME, DARK_THEME]) {
+      expect(palette.glass).toEqual({
+        small: 'arv-glass-c',
+        medium: 'arv-glass-d',
+        large: 'arv-glass-f',
+        ultra: 'arv-glass-f',
+      });
+    }
   });
 
   test('no module outside the design system re-declares the canonical gradient literal', () => {

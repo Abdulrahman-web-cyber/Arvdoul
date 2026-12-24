@@ -220,7 +220,7 @@ export default function ReelsScreen() {
         cursor: cursorRef.current,
       });
     } catch (err) {
-      toast.error(err?.message || 'Failed to load more reels');
+      toast.error(err?.message || 'Failed to load more Sparks');
     }
   }, [loadingMore, cursorRef, user?.uid, activeTab, loadMore]);
 
@@ -447,15 +447,15 @@ export default function ReelsScreen() {
       __log.warn('[Reels] view not recorded', e?.message);
     })
   ), []);
-  useSparkViewTracking(activeReelId, user?.uid, recordReelView, 'Reels');
+  useSparkViewTracking(activeReelId, user?.uid, recordReelView, 'Sparks');
 
   if (feedLoading && reels.length === 0) {
     return (
       <div className={cn(
         "h-full w-full flex flex-col overflow-hidden transition-colors",
-        isDark ? "bg-[#03071B]" : "bg-[#F6F8FC]"
+        'arv-page'
       )}>
-        <TopAppLoadingBanner isAnimating={true} label="Loading sparks..." />
+        <TopAppLoadingBanner isAnimating={true} label="Loading Sparks…" />
         <div className="flex-1 min-h-0">
           <SparksSkeleton isDark={isDark} />
         </div>
@@ -465,17 +465,17 @@ export default function ReelsScreen() {
 
   if (!feedLoading && (!reels || reels.length === 0 || !currentReel)) {
     const backBtnClass = isDark
-      ? "bg-white/10 hover:bg-white/15 border-white/15 text-white"
-      : "bg-white hover:bg-slate-100 border-slate-200 text-slate-900 shadow-sm";
+      ? "bg-white/10 hover:bg-white/15 border-white/15 text-onmedia"
+      : "bg-white hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink shadow-sm";
     const secondaryBtnClass = isDark
-      ? "bg-white/10 hover:bg-white/15 border-white/10 text-white"
-      : "bg-white hover:bg-slate-100 border-slate-200 text-slate-900 shadow-sm";
+      ? "bg-white/10 hover:bg-white/15 border-white/10 text-onmedia"
+      : "bg-white hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink shadow-sm";
 
     if (feedError) {
       return (
         <div className={cn(
           "relative h-full w-full flex flex-col items-center justify-center p-6 text-center transition-colors",
-          isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
+          'arv-page'
         )}>
           {!hasTopAppBar && (
             <button
@@ -491,16 +491,16 @@ export default function ReelsScreen() {
             </button>
           )}
           <div role="alert" className="max-w-sm space-y-4">
-            <div aria-hidden="true" className="w-14 h-14 mx-auto rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center">
-              <AlertCircle className="w-7 h-7 text-red-400" />
+            <div aria-hidden="true" className="w-14 h-14 mx-auto rounded-2xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] flex items-center justify-center">
+              <AlertCircle className="w-7 h-7 text-[var(--arv-error)]" />
             </div>
             <h2 className="text-xl font-black tracking-tight">Could not load Sparks</h2>
-            <p className={cn("text-sm leading-relaxed", isDark ? "text-white/65" : "text-slate-600")}>{feedError}</p>
+            <p className={cn("text-sm leading-relaxed", isDark ? "text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)]" : "text-arv-ink-secondary")}>{feedError}</p>
             <div className="flex items-center justify-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setFeedNonce((n) => n + 1)}
-                className="min-h-[44px] px-6 rounded-2xl text-white font-bold text-sm shadow-lg hover:brightness-105 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-6 rounded-2xl text-onmedia font-bold text-sm shadow-lg hover:brightness-105 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Retry
@@ -523,7 +523,7 @@ export default function ReelsScreen() {
     return (
       <div className={cn(
         "relative h-full w-full flex flex-col items-center justify-center p-6 text-center overflow-hidden transition-colors",
-        isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
+        'arv-page'
       )}>
         {!hasTopAppBar && (
           <button
@@ -541,14 +541,14 @@ export default function ReelsScreen() {
         <div className="max-w-sm space-y-4 relative z-10">
           <div className={cn(
             "w-16 h-16 mx-auto rounded-2xl flex items-center justify-center border shadow-xl",
-            isDark ? "border-white/15 bg-white/[0.06]" : "border-slate-200 bg-white"
+            isDark ? "border-white/15 bg-white/[0.06]" : "border-arv-line bg-white"
           )}>
-            <Sparkles className="w-8 h-8 text-amber-400" aria-hidden="true" />
+            <Sparkles className="w-8 h-8 text-[var(--arv-warning)]" aria-hidden="true" />
           </div>
           <h2 className="text-2xl font-black tracking-tight">
             {activeTab === 'following' ? 'No Following Sparks Yet' : 'No Sparks Yet'}
           </h2>
-          <p className={cn("text-sm leading-relaxed", isDark ? "text-white/65" : "text-slate-600")}>
+          <p className={cn("text-sm leading-relaxed", isDark ? "text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)]" : "text-arv-ink-secondary")}>
             {activeTab === 'following'
               ? 'Follow more creators or switch back to For You to discover trending short videos.'
               : 'Be the first creator to ignite a spark with short videos and music.'}
@@ -558,7 +558,7 @@ export default function ReelsScreen() {
               <button
                 type="button"
                 onClick={() => setActiveTab('forYou')}
-                className="min-h-[44px] px-6 rounded-2xl text-white font-bold text-sm shadow-lg hover:brightness-105 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-6 rounded-2xl text-onmedia font-bold text-sm shadow-lg hover:brightness-105 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Switch to For You
@@ -567,7 +567,7 @@ export default function ReelsScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/create-post?type=video')}
-                className="min-h-[44px] px-6 rounded-2xl text-white font-bold text-sm shadow-lg hover:brightness-105 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-6 rounded-2xl text-onmedia font-bold text-sm shadow-lg hover:brightness-105 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Create Spark
@@ -593,16 +593,16 @@ export default function ReelsScreen() {
   const hasLongCaption = Boolean(currentReel.title && currentReel.title.length > 90);
   const railPillClass = isDark
     ? (blurEnabled
-        ? "bg-[#03071B]/50 border-white/15 text-white hover:bg-[#03071B]/75 backdrop-blur-xl"
-        : "bg-[#0B1435]/90 border-white/20 text-white hover:bg-[#0B1435]")
+        ? "bg-[color-mix(in_srgb,var(--arv-canvas)_50%,transparent)] border-white/15 text-onmedia hover:bg-[color-mix(in_srgb,var(--arv-canvas)_75%,transparent)] backdrop-blur"
+        : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/20 text-onmedia hover:bg-arv-surface-raised")
     : (blurEnabled
-        ? "bg-white/85 border-white/90 text-slate-900 hover:bg-white shadow-lg backdrop-blur-xl"
-        : "bg-white border-slate-200 text-slate-900 hover:bg-slate-50 shadow-lg");
+        ? "bg-white/85 border-white/90 text-arv-ink hover:bg-white shadow-lg backdrop-blur"
+        : "bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] shadow-lg");
 
   return (
     <div className={cn(
       "relative h-full w-full flex items-center justify-center lg:gap-6 lg:px-6 overflow-hidden transition-colors duration-300",
-      isDark ? "bg-[#03071B]" : "bg-[#F6F8FC]"
+      'arv-page'
     )}>
       {/* Subtle desktop theater ambiance */}
       {blurEnabled && (
@@ -638,19 +638,19 @@ export default function ReelsScreen() {
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         tabIndex={0}
-        aria-label="Reels player"
+        aria-label="Sparks player"
         className={cn(
-          "relative h-full w-full lg:max-w-[430px] lg:aspect-[9/16] lg:rounded-[28px] lg:border overflow-hidden select-none flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple text-white",
+          "relative h-full w-full lg:max-w-[430px] lg:aspect-[9/16] lg:rounded-[28px] lg:border overflow-hidden select-none flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple text-onmedia",
           hasTopAppBar ? "lg:max-h-[calc(100dvh-6.25rem)]" : "lg:max-h-[calc(100dvh-2rem)]",
           isDark
-            ? "lg:border-white/15 lg:shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-[#03071B]"
-            : "lg:border-slate-200/90 lg:shadow-[0_24px_70px_rgba(15,23,42,0.16)] bg-white"
+            ? "lg:border-white/15 lg:shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-black"
+            : "lg:border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] lg:shadow-[0_24px_70px_rgba(15,23,42,0.16)] bg-white"
         )}
       >
         {/* Background Reel Media / Video Player */}
         <div className={cn(
           "absolute inset-0 z-0 flex items-center justify-center",
-          isDark ? "bg-[#03071B]" : "bg-slate-900"
+          isDark ? "bg-black" : "bg-[var(--arv-bg-dark)]"
         )}>
           {currentReel.videoUrl || currentReel.muxPlaybackId ? (
             <video
@@ -676,28 +676,28 @@ export default function ReelsScreen() {
           ) : (
             <div className={cn(
               "w-full h-full flex items-center justify-center",
-              isDark ? "bg-[#080E27] text-white/60" : "bg-slate-100 text-slate-500"
+              isDark ? "bg-arv-surface-inset text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]" : "bg-arv-surface-inset text-arv-ink-secondary"
             )}>
-              <span className="text-sm font-semibold">Video unavailable</span>
+              <span className="text-sm font-semibold">Spark unavailable</span>
             </div>
           )}
 
           {/* Ambient Scrim Overlays */}
-          <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#03071B]/65 via-[#03071B]/20 to-transparent pointer-events-none" />
-          <div className="absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-[#03071B]/95 via-[#03071B]/55 to-transparent pointer-events-none" />
+          <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[color-mix(in_srgb,var(--arv-canvas)_65%,transparent)] via-[color-mix(in_srgb,var(--arv-canvas)_20%,transparent)] to-transparent pointer-events-none" />
+          <div className="absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] via-[color-mix(in_srgb,var(--arv-canvas)_55%,transparent)] to-transparent pointer-events-none" />
 
           {/* Top-Right TikTok-Style Sound Pill */}
           {effectiveMuted && (
             <button
               type="button"
               onClick={handleToggleSound}
-              aria-label="Tap to unmute reel"
+              aria-label="Tap to unmute Spark"
               className={cn(
-                "absolute top-16 sm:top-4 right-3 sm:right-4 z-30 min-h-[38px] px-3 py-1.5 rounded-full border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95",
-                blurEnabled ? "bg-black/60 backdrop-blur-xl hover:bg-black/75" : "bg-[#0B1435]/95 hover:bg-[#101C47]"
+                "absolute top-16 sm:top-4 right-3 sm:right-4 z-30 min-h-[38px] px-3 py-1.5 rounded-full border border-white/25 text-onmedia text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95",
+                blurEnabled ? "bg-black/60 backdrop-blur hover:bg-black/75" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] hover:bg-[var(--arv-surface-hover)]"
               )}
             >
-              <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+              <VolumeX className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" aria-hidden="true" />
               <span>{autoplayBlockedMute ? 'Tap for sound' : 'Sound off'}</span>
             </button>
           )}
@@ -707,7 +707,7 @@ export default function ReelsScreen() {
             type="button"
             onClick={handleCanvasTap}
             onDoubleClick={handleDoubleTap}
-            aria-label={isPlaying ? 'Pause reel' : 'Play reel'}
+            aria-label={isPlaying ? 'Pause Spark' : 'Play Spark'}
             className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple"
           />
 
@@ -720,14 +720,14 @@ export default function ReelsScreen() {
                   animate={{ scale: 1.3, opacity: 1 }}
                   exit={{ scale: 1.8, opacity: 0 }}
                   transition={{ duration: 0.6 }}
-                  className="absolute z-30 pointer-events-none text-rose-500 drop-shadow-md"
+                  className="absolute z-30 pointer-events-none text-[var(--arv-error)] drop-shadow-md"
                 >
                   <Heart className="w-28 h-28 fill-current" />
                 </motion.div>
               )}
             </AnimatePresence>
           ) : showHeartBurst && (
-            <div className="absolute z-30 pointer-events-none text-rose-500">
+            <div className="absolute z-30 pointer-events-none text-[var(--arv-error)]">
               <Heart className="w-28 h-28 fill-current" />
             </div>
           )}
@@ -744,8 +744,8 @@ export default function ReelsScreen() {
                   transition={{ duration: 0.25 }}
                   aria-hidden="true"
                   className={cn(
-                    "absolute z-20 w-16 h-16 rounded-full border border-white/20 flex items-center justify-center text-white pointer-events-none",
-                    blurEnabled ? "bg-[#03071B]/55 backdrop-blur-xl" : "bg-[#0B1435]/90"
+                    "absolute z-20 w-16 h-16 rounded-full border border-white/20 flex items-center justify-center text-onmedia pointer-events-none",
+                    blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_55%,transparent)] backdrop-blur" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)]"
                   )}
                 >
                   {tapFeedback === 'pause' ? (
@@ -759,7 +759,7 @@ export default function ReelsScreen() {
           ) : tapFeedback && isPlaying && (
             <div
               aria-hidden="true"
-              className="absolute z-20 w-16 h-16 rounded-full bg-[#0B1435]/90 border border-white/20 flex items-center justify-center text-white pointer-events-none"
+              className="absolute z-20 w-16 h-16 rounded-full bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border border-white/20 flex items-center justify-center text-onmedia pointer-events-none"
             >
               {tapFeedback === 'pause' ? (
                 <Pause className="w-7 h-7 fill-current" />
@@ -776,16 +776,16 @@ export default function ReelsScreen() {
             <div
               onClick={(e) => e.stopPropagation()}
               className={cn(
-                "absolute z-30 mx-6 max-w-[310px] rounded-3xl border border-white/15 p-5 text-center text-white shadow-2xl space-y-3",
-                blurEnabled ? "bg-[#03071B]/85 backdrop-blur-2xl" : "bg-[#0B1435]"
+                "absolute z-30 mx-6 max-w-[310px] rounded-3xl border border-white/15 p-5 text-center text-onmedia shadow-2xl space-y-3",
+                blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_85%,transparent)] backdrop-blur" : "bg-arv-surface-raised"
               )}
             >
-              <div className="w-11 h-11 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center">
-                <Lock className="w-5 h-5 text-amber-300" aria-hidden="true" />
+              <div className="w-11 h-11 mx-auto rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] flex items-center justify-center">
+                <Lock className="w-5 h-5 text-[var(--arv-warning)]" aria-hidden="true" />
               </div>
               <div>
                 <p className="text-sm font-bold">{reelPaywall?.title || 'Paid Spark'}</p>
-                <p className="text-xs text-white/75 mt-1">
+                <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] mt-1">
                   {Number(reelPaywall?.price) > 0
                     ? `Unlock this Spark for ${Number(reelPaywall.price)} coins to continue watching.`
                     : 'Unlock this Spark to continue watching.'}
@@ -796,7 +796,7 @@ export default function ReelsScreen() {
                   type="button"
                   onClick={handleUnlockReel}
                   disabled={unlockingReel}
-                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold text-onmedia inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {unlockingReel && <Loader2 className={cn("w-3.5 h-3.5", motionEnabled && "animate-spin")} aria-hidden="true" />}
@@ -809,7 +809,7 @@ export default function ReelsScreen() {
                 <button
                   type="button"
                   onClick={() => navigate(`/sparks/${currentReel?.canonicalPostId || currentReel?.id}`)}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-onmedia cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   Details
                 </button>
@@ -823,8 +823,8 @@ export default function ReelsScreen() {
                 hls.refreshPlaybackUrl();
               }}
               className={cn(
-                "absolute z-30 min-h-[44px] px-4 py-2.5 rounded-full border border-red-400/40 text-white text-xs font-semibold shadow-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                blurEnabled ? "bg-black/75 backdrop-blur-xl hover:bg-black/90" : "bg-[#0B1435] hover:bg-[#101C47]"
+                "absolute z-30 min-h-[44px] px-4 py-2.5 rounded-full border border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-onmedia text-xs font-semibold shadow-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                blurEnabled ? "bg-black/75 backdrop-blur hover:bg-black/90" : "bg-arv-surface-raised hover:bg-[var(--arv-surface-hover)]"
               )}
             >
               Stream interrupted — Tap to retry
@@ -837,7 +837,7 @@ export default function ReelsScreen() {
               aria-hidden="true"
               className={cn(
                 "absolute z-20 pointer-events-none w-12 h-12 rounded-full border border-white/20 flex items-center justify-center shadow-2xl",
-                blurEnabled ? "bg-black/45 backdrop-blur-md" : "bg-[#0B1435]/90"
+                blurEnabled ? "bg-black/45 backdrop-blur" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)]"
               )}
             >
               <div className={cn("w-6 h-6 rounded-full border-2 border-arvdoul-purple border-t-transparent", motionEnabled && "animate-spin")} />
@@ -853,10 +853,10 @@ export default function ReelsScreen() {
                 setIsPlaying(true);
                 triggerTapFeedback(true);
               }}
-              aria-label="Play reel"
+              aria-label="Play Spark"
               className={cn(
-                "absolute z-20 w-16 h-16 rounded-full border border-white/25 flex items-center justify-center text-white shadow-2xl hover:scale-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                blurEnabled ? "bg-[#03071B]/65 backdrop-blur-xl" : "bg-[#0B1435]/90"
+                "absolute z-20 w-16 h-16 rounded-full border border-white/25 flex items-center justify-center text-onmedia shadow-2xl hover:scale-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_65%,transparent)] backdrop-blur" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)]"
               )}
             >
               <Play className="w-8 h-8 ml-1 fill-current" />
@@ -874,10 +874,10 @@ export default function ReelsScreen() {
                 onClick={() => navigate(-1)}
                 className={cn(
                   "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                  blurEnabled ? "bg-[#03071B]/50 backdrop-blur-xl hover:bg-[#03071B]/75" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                  blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_50%,transparent)] backdrop-blur hover:bg-[color-mix(in_srgb,var(--arv-canvas)_75%,transparent)]" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] hover:bg-arv-surface-raised"
                 )}
               >
-                <ArrowLeft className="w-4 h-4 text-white" aria-hidden="true" />
+                <ArrowLeft className="w-4 h-4 text-onmedia" aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -885,7 +885,7 @@ export default function ReelsScreen() {
                 onClick={() => navigate('/sparks')}
                 className={cn(
                   "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                  blurEnabled ? "bg-[#03071B]/45 backdrop-blur-xl hover:bg-[#03071B]/70" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                  blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_45%,transparent)] backdrop-blur hover:bg-[color-mix(in_srgb,var(--arv-canvas)_70%,transparent)]" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] hover:bg-arv-surface-raised"
                 )}
               >
                 <ArvdoulEmblem size={24} theme="dark" />
@@ -893,7 +893,7 @@ export default function ReelsScreen() {
             </div>
 
             {/* Center: Following & For You Tabs */}
-            <div className="flex items-center gap-5 sm:gap-6" role="tablist" aria-label="Reels feed filter">
+            <div className="flex items-center gap-5 sm:gap-6" role="tablist" aria-label="Sparks feed filter">
               <button
                 type="button"
                 role="tab"
@@ -902,8 +902,8 @@ export default function ReelsScreen() {
                 className={cn(
                   "min-h-[44px] px-1.5 text-sm font-bold transition-all relative flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-lg",
                   activeTab === 'following'
-                    ? "text-white scale-105"
-                    : "text-white/65 hover:text-white"
+                    ? "text-onmedia scale-105"
+                    : "text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)] hover:text-onmedia"
                 )}
               >
                 Following
@@ -931,8 +931,8 @@ export default function ReelsScreen() {
                 className={cn(
                   "min-h-[44px] px-1.5 text-sm font-bold transition-all relative flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-lg",
                   activeTab === 'forYou'
-                    ? "text-white scale-105"
-                    : "text-white/65 hover:text-white"
+                    ? "text-onmedia scale-105"
+                    : "text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)] hover:text-onmedia"
                 )}
               >
                 For You
@@ -958,26 +958,26 @@ export default function ReelsScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/search')}
-                aria-label="Search reels"
+                aria-label="Search Sparks"
                 className={cn(
                   "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                  blurEnabled ? "bg-[#03071B]/50 backdrop-blur-xl hover:bg-[#03071B]/75" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                  blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_50%,transparent)] backdrop-blur hover:bg-[color-mix(in_srgb,var(--arv-canvas)_75%,transparent)]" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] hover:bg-arv-surface-raised"
                 )}
               >
-                <Search className="w-4 h-4 text-white" aria-hidden="true" />
+                <Search className="w-4 h-4 text-onmedia" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
                 onClick={() => navigate('/create-story')}
-                aria-label="Create Story"
+                aria-label="Create Vibe"
                 className={cn(
                   "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                  blurEnabled ? "bg-[#03071B]/50 backdrop-blur-xl hover:bg-[#03071B]/75" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                  blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_50%,transparent)] backdrop-blur hover:bg-[color-mix(in_srgb,var(--arv-canvas)_75%,transparent)]" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] hover:bg-arv-surface-raised"
                 )}
               >
-                <Camera className="w-4 h-4 text-white" aria-hidden="true" />
-                <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-arvdoul-glow-magenta text-white text-[9px] font-black flex items-center justify-center shadow" aria-hidden="true">
+                <Camera className="w-4 h-4 text-onmedia" aria-hidden="true" />
+                <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-arvdoul-glow-magenta text-onmedia text-[9px] font-black flex items-center justify-center shadow" aria-hidden="true">
                   +
                 </span>
               </button>
@@ -1002,7 +1002,7 @@ export default function ReelsScreen() {
               <LazyImage
                 src={currentReel.creator.avatar}
                 alt={currentReel.creator.name || ''}
-                className="w-full h-full rounded-full object-cover border-2 border-[#03071B]"
+                className="w-full h-full rounded-full object-cover border-2 border-[var(--arv-canvas)]"
               />
             </button>
             {currentReel.creator.id && currentReel.creator.id !== user?.uid && (
@@ -1013,9 +1013,9 @@ export default function ReelsScreen() {
                   ? 'Unfollow creator'
                   : (currentReel.creator.requestStatus === 'pending' ? 'Cancel follow request' : 'Follow creator')}
                 className={cn(
-                  "absolute -bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full text-white text-xs font-black flex items-center justify-center shadow-md border-2 border-[#03071B] transition-transform active:scale-90 after:content-[''] after:absolute after:-inset-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  "absolute -bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full text-onmedia text-xs font-black flex items-center justify-center shadow-md border-2 border-[var(--arv-canvas)] transition-transform active:scale-90 after:content-[''] after:absolute after:-inset-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   currentReel.creator.isFollowing
-                    ? "bg-emerald-500"
+                    ? "bg-[var(--arv-success)]"
                     : "bg-arvdoul-gradient"
                 )}
               >
@@ -1032,16 +1032,16 @@ export default function ReelsScreen() {
           <button
             type="button"
             onClick={handleLike}
-            aria-label={currentReel.isLiked ? 'Unlike reel' : 'Like reel'}
+            aria-label={currentReel.isLiked ? 'Unlike Spark' : 'Like Spark'}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn(
               "w-11 h-11 rounded-full border flex items-center justify-center transition-colors",
-              currentReel.isLiked ? "bg-rose-500/25 border-rose-500/70 text-rose-500" : railPillClass
+              currentReel.isLiked ? "bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_70%,transparent)] text-[var(--arv-error)]" : railPillClass
             )}>
-              <Heart className={cn("w-5 h-5", currentReel.isLiked && "fill-current text-rose-500")} aria-hidden="true" />
+              <Heart className={cn("w-5 h-5", currentReel.isLiked && "fill-current text-[var(--arv-error)]")} aria-hidden="true" />
             </div>
-            <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
+            <span className="text-[11px] font-bold text-onmedia drop-shadow tabular-nums">
               {currentReel.stats.likes == null ? '—' : currentReel.stats.likes.toLocaleString()}
             </span>
           </button>
@@ -1056,12 +1056,12 @@ export default function ReelsScreen() {
             <div className={cn("relative w-11 h-11 rounded-full border flex items-center justify-center transition-colors", railPillClass)}>
               <MessageCircle className="w-5 h-5" aria-hidden="true" />
               {commentsDisabled && (
-                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-slate-900 border border-white/25 flex items-center justify-center">
-                  <Lock className="w-2.5 h-2.5 text-white/80" aria-hidden="true" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--arv-bg-dark)] border border-white/25 flex items-center justify-center">
+                  <Lock className="w-2.5 h-2.5 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]" aria-hidden="true" />
                 </span>
               )}
             </div>
-            <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
+            <span className="text-[11px] font-bold text-onmedia drop-shadow tabular-nums">
               {currentReel.stats.comments == null ? '—' : currentReel.stats.comments.toLocaleString()}
             </span>
           </button>
@@ -1070,13 +1070,13 @@ export default function ReelsScreen() {
           <button
             type="button"
             onClick={handleShare}
-            aria-label="Share reel"
+            aria-label="Share Spark"
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn("w-11 h-11 rounded-full border flex items-center justify-center transition-colors", railPillClass)}>
               <Share2 className="w-5 h-5" aria-hidden="true" />
             </div>
-            <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
+            <span className="text-[11px] font-bold text-onmedia drop-shadow tabular-nums">
               {currentReel.stats.shares == null ? '—' : currentReel.stats.shares.toLocaleString()}
             </span>
           </button>
@@ -1085,16 +1085,16 @@ export default function ReelsScreen() {
           <button
             type="button"
             onClick={handleSave}
-            aria-label={currentReel.isSaved ? 'Unsave reel' : 'Save reel'}
+            aria-label={currentReel.isSaved ? 'Unsave Spark' : 'Save Spark'}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn(
               "w-11 h-11 rounded-full border flex items-center justify-center transition-colors",
-              currentReel.isSaved ? "bg-amber-500/25 border-amber-500/70 text-amber-400" : railPillClass
+              currentReel.isSaved ? "bg-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_70%,transparent)] text-[var(--arv-warning)]" : railPillClass
             )}>
-              <Bookmark className={cn("w-5 h-5", currentReel.isSaved && "fill-current text-amber-400")} aria-hidden="true" />
+              <Bookmark className={cn("w-5 h-5", currentReel.isSaved && "fill-current text-[var(--arv-warning)]")} aria-hidden="true" />
             </div>
-            <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
+            <span className="text-[11px] font-bold text-onmedia drop-shadow tabular-nums">
               {currentReel.stats.saves == null ? '—' : currentReel.stats.saves.toLocaleString()}
             </span>
           </button>
@@ -1105,18 +1105,18 @@ export default function ReelsScreen() {
               type="button"
               onClick={() => setGiftModal(true)}
               aria-label="Send a coin gift"
-              className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+              className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform text-[var(--arv-warning)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
             >
               <div className={cn(
                 "w-11 h-11 rounded-full border flex items-center justify-center shadow-md transition-colors",
-                blurEnabled && "backdrop-blur-xl",
+                blurEnabled && "backdrop-blur",
                 isDark
-                  ? "bg-amber-500/20 border-amber-500/45 hover:bg-amber-500/30"
-                  : "bg-white/90 border-amber-300 hover:bg-amber-50 shadow-lg"
+                  ? "bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_45%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)]"
+                  : "bg-white/90 border-[var(--arv-warning)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] shadow-lg"
               )}>
-                <Gift className="w-5 h-5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+                <Gift className="w-5 h-5 text-[var(--arv-warning)] dark:text-[var(--arv-warning)]" aria-hidden="true" />
               </div>
-              <span className="text-[11px] font-black text-amber-400 drop-shadow tabular-nums">
+              <span className="text-[11px] font-black text-[var(--arv-warning)] drop-shadow tabular-nums">
                 {currentReel.stats.gifts == null ? '—' : currentReel.stats.gifts.toLocaleString()}
               </span>
             </button>
@@ -1137,7 +1137,7 @@ export default function ReelsScreen() {
         </div>
 
         {/* Bottom Editorial Metadata Overlay (Unboxed over Gradient Scrim) */}
-        <div className="relative z-30 px-4 sm:px-5 pb-[96px] lg:pb-5 pr-16 space-y-2 text-white">
+        <div className="relative z-30 px-4 sm:px-5 pb-[96px] lg:pb-5 pr-16 space-y-2 text-onmedia">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1157,7 +1157,7 @@ export default function ReelsScreen() {
                   )}
                 </div>
                 {currentReel.creator.username && (
-                  <span className="text-[11px] text-white/75 block truncate drop-shadow">@{currentReel.creator.username}</span>
+                  <span className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] block truncate drop-shadow">@{currentReel.creator.username}</span>
                 )}
               </div>
             </button>
@@ -1169,10 +1169,10 @@ export default function ReelsScreen() {
                 className={cn(
                   "min-h-[44px] px-3.5 rounded-full text-xs font-bold transition-all whitespace-nowrap shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   currentReel.creator.isFollowing
-                    ? (blurEnabled ? "bg-white/15 backdrop-blur-md border-white/20 text-white" : "bg-[#0B1435]/90 border-white/20 text-white")
+                    ? (blurEnabled ? "bg-white/15 backdrop-blur border-white/20 text-onmedia" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/20 text-onmedia")
                     : currentReel.creator.requestStatus === 'pending'
-                      ? (blurEnabled ? "bg-white/15 backdrop-blur-md border-white/20 text-white/90" : "bg-[#0B1435]/90 border-white/20 text-white/90")
-                      : "text-white border-transparent shadow-md"
+                      ? (blurEnabled ? "bg-white/15 backdrop-blur border-white/20 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]" : "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/20 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]")
+                      : "text-onmedia border-transparent shadow-md"
                 )}
                 style={!currentReel.creator.isFollowing && currentReel.creator.requestStatus !== 'pending' ? { background: BRAND_GRADIENT } : undefined}
               >
@@ -1184,20 +1184,20 @@ export default function ReelsScreen() {
           </div>
 
           {currentReel.commercialDisclosure && (
-            <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-300 drop-shadow">
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--arv-warning)] drop-shadow">
               Paid partnership
             </span>
           )}
 
           {currentReel.title && (
             <div className="space-y-1">
-              <p className={cn("text-[13px] font-medium text-white/95 leading-snug drop-shadow-sm", !captionExpanded && "line-clamp-2")}>
+              <p className={cn("text-[13px] font-medium text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)] leading-snug drop-shadow-sm", !captionExpanded && "line-clamp-2")}>
                 <RichText
                   text={currentReel.title}
                   onNavigate={navigate}
-                  mentionClassName="text-purple-300 font-semibold hover:underline"
-                  hashtagClassName="text-sky-300 font-semibold hover:underline"
-                  linkClassName="text-sky-300 underline break-all"
+                  mentionClassName="text-[var(--arv-brand-violet)] font-semibold hover:underline"
+                  hashtagClassName="text-[var(--arv-info)] font-semibold hover:underline"
+                  linkClassName="text-[var(--arv-info)] underline break-all"
                   stopPropagation
                 />
               </p>
@@ -1205,7 +1205,7 @@ export default function ReelsScreen() {
                 <button
                   type="button"
                   onClick={() => setCaptionExpanded((v) => !v)}
-                  className="min-h-[28px] px-1 -ml-1 text-[11px] font-bold text-white/75 hover:text-white cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                  className="min-h-[28px] px-1 -ml-1 text-[11px] font-bold text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:text-onmedia cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                 >
                   {captionExpanded ? 'Show less' : 'More'}
                 </button>
@@ -1224,7 +1224,7 @@ export default function ReelsScreen() {
                     key={tag}
                     type="button"
                     onClick={() => navigate(`/search?q=${encodeURIComponent(`#${cleanTag}`)}`)}
-                    className="text-xs font-semibold text-sky-300 hover:text-sky-200 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                    className="text-xs font-semibold text-[var(--arv-info)] hover:text-[var(--arv-info)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                   >
                     #{cleanTag}
                   </button>
@@ -1235,19 +1235,19 @@ export default function ReelsScreen() {
 
           {/* Music Track Inline */}
           {currentReel.music && (
-            <div className="inline-flex items-center gap-2 max-w-full text-xs text-white/90">
-              <Music className="w-3.5 h-3.5 text-purple-300 flex-shrink-0" aria-hidden="true" />
+            <div className="inline-flex items-center gap-2 max-w-full text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]">
+              <Music className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] flex-shrink-0" aria-hidden="true" />
               <span className="truncate text-[11px] font-semibold drop-shadow">{currentReel.music}</span>
               <div className="flex items-end gap-0.5 h-3 flex-shrink-0 pl-0.5" aria-hidden="true">
-                <span className="w-0.5 h-2 bg-purple-300 rounded-full" />
-                <span className="w-0.5 h-3 bg-cyan-300 rounded-full" />
-                <span className="w-0.5 h-1.5 bg-sky-400 rounded-full" />
+                <span className="w-0.5 h-2 bg-[var(--arv-brand-violet)] rounded-full" />
+                <span className="w-0.5 h-3 bg-[var(--arv-info)] rounded-full" />
+                <span className="w-0.5 h-1.5 bg-[var(--arv-info)] rounded-full" />
               </div>
             </div>
           )}
 
           {/* Scrubbable Playback Progress */}
-          <div className="flex items-center gap-2.5 text-[11px] text-white/85 font-bold pt-0.5 tabular-nums">
+          <div className="flex items-center gap-2.5 text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] font-bold pt-0.5 tabular-nums">
             <span>{formatDuration(playback.currentTime)}</span>
             <div className="relative flex-1 min-h-[36px] flex items-center group/scrub">
               <div className="w-full h-1.5 group-hover/scrub:h-2 transition-all rounded-full bg-white/25 overflow-hidden">
@@ -1264,7 +1264,7 @@ export default function ReelsScreen() {
                 value={playback.progress}
                 onChange={(e) => handleSeek(e.target.value)}
                 onClick={(e) => e.stopPropagation()}
-                aria-label="Seek reel playback"
+                aria-label="Seek Spark playback"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />
             </div>
@@ -1275,7 +1275,7 @@ export default function ReelsScreen() {
               aria-label={effectiveMuted ? 'Unmute' : 'Mute'}
               className="min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center cursor-pointer hover:bg-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
-              {effectiveMuted ? <VolumeX className="w-4 h-4 text-rose-400" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
+              {effectiveMuted ? <VolumeX className="w-4 h-4 text-[var(--arv-error)]" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -1330,13 +1330,13 @@ export default function ReelsScreen() {
           type="button"
           onClick={handlePrevReel}
           disabled={currentReelIndex === 0}
-          aria-label="Previous reel"
+          aria-label="Previous Spark"
           className={cn(
             "w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-            blurEnabled && "backdrop-blur-xl",
+            blurEnabled && "backdrop-blur",
             isDark
-              ? (blurEnabled ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white" : "bg-[#0B1435] hover:bg-[#101C47] border-white/20 text-white")
-              : "bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg"
+              ? (blurEnabled ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-onmedia" : "bg-arv-surface-raised hover:bg-[var(--arv-surface-hover)] border-white/20 text-onmedia")
+              : "bg-white/95 hover:bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-lg"
           )}
         >
           <ChevronUp className="w-5 h-5" aria-hidden="true" />
@@ -1344,8 +1344,8 @@ export default function ReelsScreen() {
         <span className={cn(
           "text-[11px] font-bold tabular-nums px-2.5 py-1 rounded-full border",
           isDark
-            ? (blurEnabled ? "text-white/60 bg-white/[0.05] border-white/10" : "text-white/80 bg-[#0B1435] border-white/15")
-            : "text-slate-700 bg-white/90 border-slate-200/90 shadow-sm"
+            ? (blurEnabled ? "text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] bg-white/[0.05] border-white/10" : "text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] bg-arv-surface-raised border-white/15")
+            : "text-arv-ink bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm"
         )}>
           {currentReelIndex + 1} / {reels.length}
         </span>
@@ -1353,13 +1353,13 @@ export default function ReelsScreen() {
           type="button"
           onClick={handleNextReel}
           disabled={currentReelIndex >= reels.length - 1}
-          aria-label="Next reel"
+          aria-label="Next Spark"
           className={cn(
             "w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-            blurEnabled && "backdrop-blur-xl",
+            blurEnabled && "backdrop-blur",
             isDark
-              ? (blurEnabled ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white" : "bg-[#0B1435] hover:bg-[#101C47] border-white/20 text-white")
-              : "bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg"
+              ? (blurEnabled ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-onmedia" : "bg-arv-surface-raised hover:bg-[var(--arv-surface-hover)] border-white/20 text-onmedia")
+              : "bg-white/95 hover:bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-lg"
           )}
         >
           <ChevronDown className="w-5 h-5" aria-hidden="true" />

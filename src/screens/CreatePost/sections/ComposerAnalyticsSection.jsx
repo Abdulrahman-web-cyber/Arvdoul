@@ -66,14 +66,14 @@ export default function ComposerAnalyticsSection() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center font-bold text-xs tabular-nums">
             08
           </span>
           <div>
-            <h3 id="heading-analytics" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 id="heading-analytics" className="text-sm font-semibold text-arv-ink dark:text-arv-ink">
               Analytics &amp; Performance Preview
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
               Your 30-day creator baseline paired with post heuristic forecast
             </p>
           </div>
@@ -81,7 +81,7 @@ export default function ComposerAnalyticsSection() {
         <button
           type="button"
           onClick={() => navigate('/profile/analytics')}
-          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:border-arvdoul-indigo/40 dark:hover:border-[color-mix(in_srgb,var(--arv-brand-electric)_40%,transparent)] transition-colors flex items-center gap-1.5 whitespace-nowrap"
         >
           <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Creator Analytics</span>
@@ -89,21 +89,21 @@ export default function ComposerAnalyticsSection() {
       </div>
 
       <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
-        <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
-          <span className="text-slate-500 dark:text-slate-400 block text-[11px]">30d Reach</span>
-          <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+        <div className="p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
+          <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block text-[11px]">30d Reach</span>
+          <span className="font-semibold text-sm text-arv-ink dark:text-arv-ink">
             {loading ? '...' : reach30d}
           </span>
         </div>
-        <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
-          <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Posts (30d)</span>
-          <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+        <div className="p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
+          <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block text-[11px]">Posts (30d)</span>
+          <span className="font-semibold text-sm text-arv-ink dark:text-arv-ink">
             {loading ? '...' : posts30d}
           </span>
         </div>
-        <div className="p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08]">
-          <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Engagement</span>
-          <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+        <div className="p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
+          <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block text-[11px]">Engagement</span>
+          <span className="font-semibold text-sm text-arv-ink dark:text-arv-ink">
             {loading ? '...' : engagementRate}
           </span>
         </div>

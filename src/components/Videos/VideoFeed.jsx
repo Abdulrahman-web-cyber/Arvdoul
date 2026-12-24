@@ -54,7 +54,7 @@ const VideoFeed = memo(({
 }) => {
   const containerRef = useRef(null);
   const { isDark } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { blurEnabled, motionEnabled, autoplayVideo } = useAdaptiveMaterial();
   const storeIndex = useVideoStore((s) => s.currentIndex);
   const notInterestedIds = useVideoStore((s) => s.notInterestedIds);
   const storeSetIndex = useCallback((idx) => useVideoStore.getState().setCurrentIndex(idx), []);
@@ -68,10 +68,10 @@ const VideoFeed = memo(({
   const [selectedVideo, setSelectedVideo] = useState(null);
 
   const { user } = useAuth();
-  // Autoplay is a motion preference, not only a saved toggle: a viewer with
-  // `prefers-reduced-motion` gets a poster frame and a tap-to-play control.
+  // Autoplay is a motion AND data preference: reduced motion, Save-Data, Lite
+  // Mode and constrained networks all start on a poster with tap-to-play.
   const autoPlayEnabled = settingsService.getCachedSettings(user?.uid)?.playback?.autoPlayVideos !== false
-    && getDeviceCapabilities().prefersReducedMotion !== true;
+    && autoplayVideo;
 
   const videos = useMemo(() => {
     if (!Array.isArray(notInterestedIds) || notInterestedIds.length === 0) return rawVideos;
@@ -382,7 +382,7 @@ const VideoFeed = memo(({
   return (
     <div
       className={`relative w-full h-full overflow-hidden select-none ${
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+        'arv-page'
       }`}
     >
       {/* Floating Top Bar Navigation */}
@@ -439,7 +439,7 @@ const VideoFeed = memo(({
                 ) : (
                   <div
                     className={`h-full w-full flex items-center justify-center ${
-                      isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+                      'arv-page'
                     }`}
                   >
                     {posterSrc ? (
@@ -460,9 +460,9 @@ const VideoFeed = memo(({
 
         {loadingMore && videos.length > 0 && (
           <div className={`h-24 flex items-center justify-center ${
-            blurEnabled ? 'backdrop-blur-xl' : ''
+            blurEnabled ? 'backdrop-blur' : ''
           } ${
-            isDark ? 'bg-black/80' : 'bg-[#F6F8FC]/90'
+            isDark ? 'bg-black/80' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)]'
           }`}>
             <Loader2 className="w-8 h-8 text-arvdoul-purple animate-spin" />
           </div>
@@ -478,19 +478,19 @@ const VideoFeed = memo(({
             disabled={safeIndex === 0}
             aria-label="Previous Spark"
             className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-              blurEnabled ? 'backdrop-blur-xl' : ''
+              blurEnabled ? 'backdrop-blur' : ''
             } ${
               isDark
-                ? 'bg-[#0B1435] hover:bg-white/[0.15] border-white/15 text-white'
-                : 'bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg'
+                ? 'bg-arv-surface-raised hover:bg-white/[0.15] border-white/15 text-onmedia'
+                : 'bg-white/95 hover:bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-lg'
             }`}
           >
             <ChevronUp className="w-5 h-5" aria-hidden="true" />
           </button>
           <span className={`text-[11px] font-bold tabular-nums px-2.5 py-1 rounded-full border ${
             isDark
-              ? 'text-white/70 bg-[#0B1435] border-white/15'
-              : 'text-slate-700 bg-white/95 border-slate-200/90 shadow-sm'
+              ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)] bg-arv-surface-raised border-white/15'
+              : 'text-arv-ink bg-white/95 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm'
           }`}>
             {safeIndex + 1} / {videos.length}
           </span>
@@ -500,11 +500,11 @@ const VideoFeed = memo(({
             disabled={safeIndex >= videos.length - 1}
             aria-label="Next Spark"
             className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-              blurEnabled ? 'backdrop-blur-xl' : ''
+              blurEnabled ? 'backdrop-blur' : ''
             } ${
               isDark
-                ? 'bg-[#0B1435] hover:bg-white/[0.15] border-white/15 text-white'
-                : 'bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg'
+                ? 'bg-arv-surface-raised hover:bg-white/[0.15] border-white/15 text-onmedia'
+                : 'bg-white/95 hover:bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-lg'
             }`}
           >
             <ChevronDown className="w-5 h-5" aria-hidden="true" />
@@ -530,19 +530,19 @@ const VideoFeed = memo(({
             animate={{ opacity: 1 }}
             exit={motionEnabled ? { opacity: 0 } : { opacity: 1 }}
             className={`absolute inset-0 flex flex-col items-center justify-center p-8 z-30 ${
-              blurEnabled ? 'backdrop-blur-2xl' : ''
+              blurEnabled ? 'backdrop-blur' : ''
             } ${
-              isDark ? 'bg-[#03071B]/95' : 'bg-[#F6F8FC]/95'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)]'
             }`}
           >
-            <AlertCircle className="w-16 h-16 text-red-500 mb-4" />
-            <h3 className={`text-xl font-black mb-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>Could Not Load Sparks</h3>
-            <p className={`text-center mb-6 max-w-sm text-sm ${isDark ? 'text-white/60' : 'text-slate-600'}`}>{error}</p>
+            <AlertCircle className="w-16 h-16 text-[var(--arv-error)] mb-4" />
+            <h3 className={`text-xl font-black mb-2 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Could Not Load Sparks</h3>
+            <p className={`text-center mb-6 max-w-sm text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>{error}</p>
             <motion.button
               type="button"
               whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={onRefresh}
-              className="flex items-center gap-2 px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-xl cursor-pointer hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="flex items-center gap-2 px-6 py-3 min-h-[44px] rounded-full text-onmedia font-bold text-sm shadow-xl cursor-pointer hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               <RefreshCw className="w-4 h-4" />
@@ -588,22 +588,22 @@ VideoFeed.displayName = 'VideoFeed';
 
 const EmptyState = memo(({ onRefresh, isDark, motionEnabled = true }) => (
   <div className={`h-full flex flex-col items-center justify-center p-8 text-center ${
-    isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+    'arv-page'
   }`}>
     <div className={`w-24 h-24 mb-6 rounded-3xl border flex items-center justify-center shadow-2xl ${
-      isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200'
+      isDark ? 'bg-white/5 border-white/10' : 'bg-white border-arv-line'
     }`}>
-      <RefreshCw className={`w-10 h-10 ${isDark ? 'text-white/30' : 'text-slate-400'}`} />
+      <RefreshCw className={`w-10 h-10 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_30%,transparent)]' : 'text-arv-ink-muted'}`} />
     </div>
-    <h3 className={`text-2xl font-black mb-2 tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>No Sparks in Feed</h3>
-    <p className={`text-sm max-w-xs mb-6 ${isDark ? 'text-white/60' : 'text-slate-600'}`}>
+    <h3 className={`text-2xl font-black mb-2 tracking-tight ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>No Sparks in Feed</h3>
+    <p className={`text-sm max-w-xs mb-6 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>
       Explore trending creators and discover fresh Sparks across Arvdoul
     </p>
     <motion.button
       type="button"
       whileTap={motionEnabled ? { scale: 0.95 } : undefined}
       onClick={onRefresh}
-      className="px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-lg cursor-pointer hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+      className="px-6 py-3 min-h-[44px] rounded-full text-onmedia font-bold text-sm shadow-lg cursor-pointer hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
       style={{ background: BRAND_GRADIENT }}
     >
       Refresh Feed

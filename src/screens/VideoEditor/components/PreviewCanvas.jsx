@@ -296,10 +296,10 @@ export default function PreviewCanvas({
   return (
     <div
       ref={containerRef}
-      className={`relative flex flex-col items-center justify-between w-full h-full rounded-2xl sm:rounded-3xl p-2 sm:p-4 border overflow-hidden shadow-2xl backdrop-blur-md ${
+      className={`relative flex flex-col items-center justify-between w-full h-full rounded-2xl sm:rounded-3xl p-2 sm:p-4 border overflow-hidden shadow-2xl backdrop-blur ${
         isDark
-          ? 'bg-[#03071B]/85 border-white/10'
-          : 'bg-slate-200/80 border-slate-300'
+          ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_85%,transparent)] border-white/10'
+          : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_80%,transparent)] border-arv-line'
       }`}
     >
       {/* Active Audio Track Players */}
@@ -351,11 +351,11 @@ export default function PreviewCanvas({
 
           {!hasVisibleVisual && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
-              <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-purple-400 mb-2">
+              <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-[var(--arv-brand-violet)] mb-2">
                 <Play className="w-5 h-5 ml-0.5" />
               </div>
-              <p className="text-xs sm:text-sm font-semibold text-white/85">Preview Canvas Ready</p>
-              <p className="text-[11px] text-white/50 mt-0.5">Import media below or add text, stickers, and voiceover</p>
+              <p className="text-xs sm:text-sm font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]">Preview Canvas Ready</p>
+              <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] mt-0.5">Import media below or add text, stickers, and voiceover</p>
             </div>
           )}
 
@@ -378,7 +378,7 @@ export default function PreviewCanvas({
             <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(rgba(255,255,255,0.16)_1px,transparent_0)] [background-size:3px_3px] opacity-40 mix-blend-overlay" />
           )}
           {activeEffect === 'light_leak' && (
-            <div className="absolute inset-0 pointer-events-none bg-gradient-to-tr from-amber-500/35 via-rose-500/20 to-transparent mix-blend-screen" />
+            <div className="absolute inset-0 pointer-events-none bg-gradient-to-tr from-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] via-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] to-transparent mix-blend-screen" />
           )}
           {activeEffect === 'vignette' && (
             <div className="absolute inset-0 pointer-events-none shadow-[inset_0_0_100px_rgba(0,0,0,0.85)]" />
@@ -400,7 +400,7 @@ export default function PreviewCanvas({
                   isLocked ? 'cursor-not-allowed' : 'cursor-move'
                 } ${
                   isSelected
-                    ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-black shadow-md bg-black/75 backdrop-blur-md'
+                    ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-black shadow-md bg-black/75 backdrop-blur'
                     : 'hover:ring-1 hover:ring-white/40'
                 }`}
                 style={{
@@ -417,7 +417,7 @@ export default function PreviewCanvas({
               >
                 <div className="font-bold tracking-wide drop-shadow-md whitespace-nowrap flex items-center gap-1.5">
                   <span>{textClip.text || textClip.title || 'Text Overlay'}</span>
-                  {isLocked && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
+                  {isLocked && <Lock className="w-3 h-3 text-[var(--arv-warning)] shrink-0" />}
                 </div>
               </div>
             );
@@ -435,7 +435,7 @@ export default function PreviewCanvas({
                 onPointerDown={(e) => handleOverlayPointerDown(e, sticker, 50, 50)}
                 className={`absolute touch-none select-none p-2 rounded-2xl ${
                   isLocked ? 'cursor-not-allowed' : 'cursor-move'
-                } ${isSelected ? 'ring-2 ring-cyan-400 shadow-lg' : ''}`}
+                } ${isSelected ? 'ring-2 ring-[var(--arv-info)] shadow-lg' : ''}`}
                 style={{
                   top: `${pos.y}%`,
                   left: `${pos.x}%`,
@@ -451,12 +451,12 @@ export default function PreviewCanvas({
 
         {/* Top-Left Status Badges */}
         <div className="absolute top-3 left-3 flex items-center gap-1.5 z-20 pointer-events-none">
-          <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-[11px] font-semibold tracking-wide shadow-md">
-            <Eye className="w-3.5 h-3.5 text-cyan-400" />
+          <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur border border-white/20 text-onmedia text-[11px] font-semibold tracking-wide shadow-md">
+            <Eye className="w-3.5 h-3.5 text-[var(--arv-info)]" />
             <span>{isFreezeFrame ? 'Freeze' : stabilizeMode !== 'off' ? `Stab: ${stabilizeMode}` : 'Original'}</span>
           </div>
           {resolutionLabel && (
-            <div className="px-2 py-0.5 rounded-full bg-indigo-600/80 backdrop-blur-md border border-indigo-400/40 text-white text-[10px] font-extrabold tracking-wider shadow-md">
+            <div className="px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] backdrop-blur border border-[color-mix(in_srgb,var(--arv-info)_40%,transparent)] text-onmedia text-[10px] font-extrabold tracking-wider shadow-md">
               {resolutionLabel}
             </div>
           )}
@@ -474,26 +474,26 @@ export default function PreviewCanvas({
 
         {/* Corner Crop Brackets */}
         <div className="absolute inset-2 sm:inset-3 pointer-events-none z-10">
-          <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-indigo-400/80 rounded-tl-lg" />
-          <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-indigo-400/80 rounded-tr-lg" />
-          <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-indigo-400/80 rounded-bl-lg" />
-          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-indigo-400/80 rounded-br-lg" />
+          <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] rounded-tl-lg" />
+          <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] rounded-tr-lg" />
+          <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] rounded-bl-lg" />
+          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] rounded-br-lg" />
         </div>
       </div>
 
       {/* Bottom Controls Bar Below Preview */}
       <div className={`w-full flex items-center justify-between gap-2 sm:gap-4 mt-3 px-2 py-1.5 rounded-xl border ${
         isDark
-          ? 'bg-[#080F2E]/85 border-white/10'
-          : 'bg-white/95 border-slate-200'
+          ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_85%,transparent)] border-white/10'
+          : 'bg-white/95 border-arv-line'
       }`}>
         {/* Timecode Indicator */}
         <div className={`flex items-center gap-1 text-xs sm:text-sm font-mono tabular-nums font-semibold tracking-wider ${
-          isDark ? 'text-gray-200' : 'text-slate-800'
+          isDark ? 'text-arv-ink-muted' : 'text-arv-ink'
         }`}>
-          <span className="text-purple-400 font-bold">{formatTimecode(currentTime)}</span>
-          <span className="text-gray-500">/</span>
-          <span className={isDark ? 'text-gray-400' : 'text-slate-600'}>{formatTimecode(duration)}</span>
+          <span className="text-[var(--arv-brand-violet)] font-bold">{formatTimecode(currentTime)}</span>
+          <span className="text-arv-ink-secondary">/</span>
+          <span className={isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}>{formatTimecode(duration)}</span>
         </div>
 
         {/* Center Transport Controls */}
@@ -504,7 +504,7 @@ export default function PreviewCanvas({
             aria-label="Previous Frame"
             title="Previous Frame (Left Arrow)"
             className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
-              isDark ? 'text-gray-300 hover:text-white hover:bg-white/10' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              isDark ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
             }`}
           >
             <SkipBack className="w-4 h-4 fill-current" />
@@ -516,7 +516,7 @@ export default function PreviewCanvas({
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause' : 'Play'}
             title="Play / Pause (Space)"
-            className={`min-w-[44px] min-h-[44px] rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-sm transition-all duration-150 active:scale-95 ${focusRing}`}
+            className={`min-w-[44px] min-h-[44px] rounded-full bg-arvdoul-gradient hover:opacity-95 text-onmedia flex items-center justify-center shadow-sm transition-all duration-150 active:scale-95 ${focusRing}`}
           >
             {isPlaying ? (
               <Pause className="w-5 h-5 fill-current" />
@@ -531,7 +531,7 @@ export default function PreviewCanvas({
             aria-label="Next Frame"
             title="Next Frame (Right Arrow)"
             className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
-              isDark ? 'text-gray-300 hover:text-white hover:bg-white/10' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              isDark ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
             }`}
           >
             <SkipForward className="w-4 h-4 fill-current" />
@@ -545,8 +545,8 @@ export default function PreviewCanvas({
             title={isLooping ? 'Looping enabled' : 'Enable loop'}
             className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
               isLooping
-                ? 'text-purple-400 bg-arvdoul-purple/15'
-                : isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                ? 'text-[var(--arv-brand-violet)] bg-arvdoul-purple/15'
+                : isDark ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
             }`}
           >
             <Repeat className="w-4 h-4" />
@@ -561,11 +561,11 @@ export default function PreviewCanvas({
               onClick={onToggleMute}
               aria-pressed={isMuted}
               aria-label={isMuted ? 'Unmute' : 'Mute'}
-              className={`min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors ${focusRing} ${isDark ? 'text-gray-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'}`}
+              className={`min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors ${focusRing} ${isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'}`}
               title={isMuted ? 'Unmute' : 'Mute'}
             >
               {isMuted || volume === 0 ? (
-                <VolumeX className="w-4 h-4 text-rose-400" />
+                <VolumeX className="w-4 h-4 text-[var(--arv-error)]" />
               ) : (
                 <Volume2 className="w-4 h-4" />
               )}
@@ -579,7 +579,7 @@ export default function PreviewCanvas({
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange?.(parseFloat(e.target.value))}
               className={`w-14 sm:w-20 h-2 rounded-lg appearance-none cursor-pointer accent-arvdoul-purple ${focusRing} ${
-                isDark ? 'bg-white/20' : 'bg-slate-300'
+                isDark ? 'bg-white/20' : 'bg-arv-surface-secondary'
               }`}
             />
           </div>
@@ -592,8 +592,8 @@ export default function PreviewCanvas({
             aria-pressed={showGrid}
             className={`min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
               showGrid
-                ? 'text-cyan-500 bg-cyan-500/10'
-                : isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                ? 'text-[var(--arv-info)] bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)]'
+                : isDark ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
             }`}
           >
             <Grid3x3 className="w-4 h-4" />
@@ -605,7 +605,7 @@ export default function PreviewCanvas({
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             title="Toggle Fullscreen"
             className={`min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors active:scale-95 ${focusRing} ${
-              isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+              isDark ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
             }`}
           >
             {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}

@@ -45,7 +45,48 @@ import {
 } from 'react-konva';
 import Cropper from 'react-easy-crop';
 import { toast } from 'sonner';
-import * as Icons from 'lucide-react';
+import {
+  X,
+  Undo2,
+  Redo2,
+  Download,
+  Check,
+  Crop,
+  SlidersHorizontal,
+  Wand2,
+  Type,
+  Pencil,
+  Shapes,
+  Smile,
+  ImagePlus,
+  Layers,
+  History,
+  MousePointer2,
+  Hand,
+  Grid3x3,
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
+  Copy,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw,
+  RotateCw,
+  Minus,
+  Plus,
+  Maximize2,
+  Sparkles,
+  SplitSquareHorizontal,
+  Sun,
+  Moon,
+  AlertCircle,
+  SlidersVertical,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+} from 'lucide-react';
 import Konva from 'konva';
 import { v4 as uuidv4 } from 'uuid';
 // NOTE: browser-image-compression is loaded on demand inside imageEffects.js
@@ -68,53 +109,49 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Icons (resolved defensively so a lucide-react rename can never crash render)
+ * Icons
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const pick = (...names) => {
-  for (const n of names) if (Icons[n]) return Icons[n];
-  return Icons.Circle || (() => null);
-};
-const IClose = pick('X');
-const IUndo = pick('Undo2', 'Undo');
-const IRedo = pick('Redo2', 'Redo');
-const IDownload = pick('Download');
-const ICheck = pick('Check');
-const ICrop = pick('Crop');
-const ISliders = pick('SlidersHorizontal', 'Sliders');
-const IWand = pick('Wand2', 'WandSparkles', 'Sparkles');
-const IType = pick('Type');
-const IPencil = pick('Pencil', 'PenTool');
-const IShapes = pick('Shapes', 'Square');
-const ISmile = pick('Smile');
-const IImagePlus = pick('ImagePlus', 'Image');
-const ILayers = pick('Layers');
-const IHistory = pick('History');
-const IPointer = pick('MousePointer2', 'MousePointer');
-const IHand = pick('Hand');
-const IGrid = pick('Grid3x3', 'Grid3X3', 'Grid');
-const IEye = pick('Eye');
-const IEyeOff = pick('EyeOff');
-const ILock = pick('Lock');
-const IUnlock = pick('Unlock', 'LockOpen');
-const ICopy = pick('Copy');
-const ITrash = pick('Trash2', 'Trash');
-const IUp = pick('ArrowUp', 'ChevronUp');
-const IDown = pick('ArrowDown', 'ChevronDown');
-const IRotCCW = pick('RotateCcw');
-const IRotCW = pick('RotateCw');
-const IMinus = pick('Minus');
-const IPlus = pick('Plus');
-const IMaximize = pick('Maximize2', 'Maximize');
-const ISparkles = pick('Sparkles');
-const ICompare = pick('SplitSquareHorizontal', 'SquareSplitHorizontal', 'Columns2', 'Columns', 'Eye');
-const ISun = pick('Sun');
-const IMoon = pick('Moon');
-const IAlert = pick('AlertCircle', 'CircleAlert');
-const IProps = pick('SlidersVertical', 'Settings2', 'Settings');
-const IAlignL = pick('AlignLeft');
-const IAlignC = pick('AlignCenter');
-const IAlignR = pick('AlignRight');
+const IClose = X;
+const IUndo = Undo2;
+const IRedo = Redo2;
+const IDownload = Download;
+const ICheck = Check;
+const ICrop = Crop;
+const ISliders = SlidersHorizontal;
+const IWand = Wand2;
+const IType = Type;
+const IPencil = Pencil;
+const IShapes = Shapes;
+const ISmile = Smile;
+const IImagePlus = ImagePlus;
+const ILayers = Layers;
+const IHistory = History;
+const IPointer = MousePointer2;
+const IHand = Hand;
+const IGrid = Grid3x3;
+const IEye = Eye;
+const IEyeOff = EyeOff;
+const ILock = Lock;
+const IUnlock = Unlock;
+const ICopy = Copy;
+const ITrash = Trash2;
+const IUp = ArrowUp;
+const IDown = ArrowDown;
+const IRotCCW = RotateCcw;
+const IRotCW = RotateCw;
+const IMinus = Minus;
+const IPlus = Plus;
+const IMaximize = Maximize2;
+const ISparkles = Sparkles;
+const ICompare = SplitSquareHorizontal;
+const ISun = Sun;
+const IMoon = Moon;
+const IAlert = AlertCircle;
+const IProps = SlidersVertical;
+const IAlignL = AlignLeft;
+const IAlignC = AlignCenter;
+const IAlignR = AlignRight;
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Design tokens (shared with the Signup / Login / OTP / Verify / Setup screens)
@@ -126,71 +163,71 @@ const ACCENT = '#7A6BFF';
 const THEMES = {
   dark: {
     colorScheme: 'dark',
-    '--bg': '#03071B',
-    '--top-bg': '#070E2A',
-    '--dock-bg': '#070E2A',
-    '--text': '#F3F5FF',
-    '--text-2': '#B4BEDF',
-    '--text-3': '#8490B8',
-    '--accent-text': '#B8AAFF',
+    '--bg': 'var(--arv-canvas)',
+    '--top-bg': 'var(--arv-surface-inset)',
+    '--dock-bg': 'var(--arv-surface-inset)',
+    '--text': 'var(--arv-text-primary)',
+    '--text-2': 'var(--arv-text-secondary)',
+    '--text-3': 'var(--arv-text-muted)',
+    '--accent-text': 'var(--arv-brand-soft-violet)',
     '--card-border': 'rgba(255,255,255,0.10)',
-    '--card-shadow': '0 24px 60px -24px rgba(0,0,0,0.72), 0 10px 28px -18px rgba(65,49,247,0.32)',
-    '--field-bg': '#0E193F',
-    '--field-bg-focus': '#132252',
-    '--field-bg-solid': '#0A1332',
+    '--card-shadow': '0 24px 60px -24px rgba(0,0,0,0.72), 0 10px 28px -18px rgba(79,25,237,0.32)',
+    '--field-bg': 'var(--arv-surface-raised)',
+    '--field-bg-focus': 'var(--arv-surface-raised)',
+    '--field-bg-solid': 'var(--arv-surface-inset)',
     '--field-border': 'rgba(255,255,255,0.10)',
-    '--field-border-hover': 'rgba(174,169,255,0.48)',
+    '--field-border-hover': 'rgba(160,129,232,0.48)',
     '--field-focus': '#9B8BFF',
-    '--field-ring': 'rgba(117,99,255,0.23)',
+    '--field-ring': 'rgba(79,25,237,0.23)',
     '--danger': '#FF879B',
     '--danger-ring': 'rgba(255,90,120,0.18)',
-    '--success': '#49E3AC',
+    '--success': 'var(--arv-success)',
     '--warn': '#FFC46B',
-    '--pop-bg': '#0A1332',
+    '--pop-bg': 'var(--arv-surface-inset)',
     '--pop-shadow': '0 24px 60px -12px rgba(0,0,0,0.72)',
-    '--pop-active': '#162457',
-    '--pop-selected': '#1E2F70',
+    '--pop-active': 'var(--arv-surface-hover)',
+    '--pop-selected': 'var(--arv-surface-selected)',
     '--line': 'rgba(255,255,255,0.09)',
-    '--dot': 'rgba(165,178,255,0.08)',
+    '--dot': 'rgba(160,129,232,0.08)',
     '--glow-a': 'transparent',
     '--glow-b': 'transparent',
-    '--btn-shadow': '0 12px 28px -12px rgba(68,49,247,0.55), inset 0 1px 0 rgba(255,255,255,0.28)',
+    '--btn-shadow': '0 12px 28px -12px rgba(79,25,237,0.55), inset 0 1px 0 rgba(255,255,255,0.28)',
     '--focus-outline': '#A99BFF',
-    '--ie-canvas': '#050A22',
+    '--ie-canvas': tokens.color.bg.dark,
   },
   light: {
     colorScheme: 'light',
-    '--bg': '#F6F8FC',
-    '--top-bg': 'color-mix(in srgb, #F6F8FC 86%, transparent)',
-    '--dock-bg': 'color-mix(in srgb, #F6F8FC 90%, transparent)',
-    '--text': '#101735',
-    '--text-2': '#4D587B',
-    '--text-3': '#7783A5',
+    '--bg': 'var(--arv-canvas)',
+    '--top-bg': 'color-mix(in srgb, var(--arv-canvas) 86%, transparent)',
+    '--dock-bg': 'color-mix(in srgb, var(--arv-canvas) 90%, transparent)',
+    '--text': 'var(--arv-text-primary)',
+    '--text-2': 'var(--arv-text-secondary)',
+    '--text-3': 'var(--arv-text-muted)',
     '--accent-text': tokens.color.brand.indigo,
     '--card-border': 'rgba(80,91,177,0.18)',
-    '--card-shadow': '0 24px 56px -26px rgba(48,56,140,0.27), 0 10px 26px -18px rgba(68,49,247,0.20)',
+    '--card-shadow': '0 24px 56px -26px rgba(48,56,140,0.27), 0 10px 26px -18px rgba(79,25,237,0.20)',
     '--field-bg': 'rgba(255,255,255,0.55)',
     '--field-bg-focus': 'rgba(255,255,255,0.85)',
     '--field-bg-solid': '#FFFFFF',
     '--field-border': 'rgba(61,76,147,0.18)',
-    '--field-border-hover': 'rgba(68,49,247,0.38)',
+    '--field-border-hover': 'rgba(79,25,237,0.38)',
     '--field-focus': tokens.color.brand.indigo,
-    '--field-ring': 'rgba(68,49,247,0.15)',
+    '--field-ring': 'rgba(79,25,237,0.15)',
     '--danger': '#D42A49',
     '--danger-ring': 'rgba(212,42,73,0.13)',
     '--success': '#0E9468',
-    '--warn': '#B45309',
+    '--warn': 'var(--arv-warning-light)',
     '--pop-bg': 'rgba(250,251,255,0.97)',
     '--pop-shadow': '0 24px 56px -14px rgba(40,50,130,0.30)',
-    '--pop-active': 'rgba(68,49,247,0.075)',
-    '--pop-selected': 'rgba(68,49,247,0.13)',
+    '--pop-active': 'var(--arv-surface-hover)',
+    '--pop-selected': 'var(--arv-surface-selected)',
     '--line': 'rgba(61,76,147,0.16)',
-    '--dot': 'rgba(68,49,247,0.09)',
+    '--dot': 'rgba(79,25,237,0.09)',
     '--glow-a': brandRgba(0.07),
-    '--glow-b': 'rgba(5,91,251,0.07)',
-    '--btn-shadow': '0 12px 26px -12px rgba(68,49,247,0.36), inset 0 1px 0 rgba(255,255,255,0.28)',
+    '--glow-b': 'rgba(8,51,207,0.07)',
+    '--btn-shadow': '0 12px 26px -12px rgba(79,25,237,0.36), inset 0 1px 0 rgba(255,255,255,0.28)',
     '--focus-outline': tokens.color.brand.indigo,
-    '--ie-canvas': '#E6ECF7',
+    '--ie-canvas': tokens.color.bg.light,
   },
 };
 
@@ -254,7 +291,7 @@ const STYLES = `
 .ie-stagewrap{position:absolute;inset:0}
 .ie-float{position:absolute;z-index:6;display:flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--card-border);border-radius:16px;
   background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);box-shadow:var(--card-shadow)}
-.ie-root[data-theme="dark"] .ie-float{background:#0A1332;-webkit-backdrop-filter:none;backdrop-filter:none}
+.ie-root[data-theme="dark"] .ie-float{background:var(--arv-surface-inset);-webkit-backdrop-filter:none;backdrop-filter:none}
 .ie-float .ie-iconbtn{width:36px;height:36px;border-radius:11px;border-color:transparent;background:transparent}
 .ie-float .ie-iconbtn:hover:not(:disabled){background:var(--pop-active)}
 .ie-float .ie-iconbtn[data-active="true"]{background:${GRADIENT}}
@@ -406,7 +443,7 @@ const FONT_LIST = [
 const EXPORT_PRESETS = {
   INSTAGRAM_SQUARE: { width: 1080, height: 1080, label: 'Instagram Square' },
   INSTAGRAM_PORTRAIT: { width: 1080, height: 1350, label: 'Instagram Portrait' },
-  INSTAGRAM_STORY: { width: 1080, height: 1920, label: 'Story / Reel' },
+  INSTAGRAM_STORY: { width: 1080, height: 1920, label: 'Story / Spark' },
   FULL_HD: { width: 1920, height: 1080, label: 'Full HD' },
   X_POST: { width: 1600, height: 900, label: 'Wide Post' },
   YOUTUBE_THUMB: { width: 1280, height: 720, label: 'Thumbnail' },
@@ -1328,7 +1365,7 @@ const ExportDialog = memo(function ExportDialog({ onClose, onExport, naturalW, n
                   <div>
                     <span className="ie-label">Background</span>
                     <div className="ie-seg" role="group" aria-label="Background">
-                      {[['auto', 'Auto'], ['#FFFFFF', 'White'], ['#000000', 'Black'], ['#03071B', 'Midnight']].map(([v, l]) => (
+                      {[['auto', 'Auto'], ['#FFFFFF', 'White'], ['#000000', 'Black'], ['var(--arv-canvas)', 'Midnight']].map(([v, l]) => (
                         <button key={v} type="button" aria-pressed={bg === v} onClick={() => setBg(v)}>{l}</button>
                       ))}
                     </div>

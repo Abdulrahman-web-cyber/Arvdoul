@@ -198,7 +198,7 @@ describe('Top-10 Upgrade 3: Compact EventCard, Isolated PollCard, Liquid Glass &
   test('Global liquid glass utilities keep a restrained depth and Lite Mode fallbacks', () => {
     const cssSrc = read('src/styles/tailwind.css');
     expect(cssSrc).toMatch(/\.arv-glass-a/);
-    expect(cssSrc).toMatch(/blur\(20px\)\s*saturate\(150%\)/);
+    expect(cssSrc).toMatch(/blur\(var\(--arv-glass-blur\)\)\s*saturate\(var\(--arv-glass-saturate\)\)/);
     expect(cssSrc).toMatch(/html\.arvdoul-lite-mode\s+:where\(\.arv-glass-a/);
   });
 });

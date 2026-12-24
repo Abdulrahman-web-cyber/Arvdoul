@@ -130,6 +130,11 @@ describe('public/ asset integrity', () => {
     expect(offenders).toEqual([]);
   });
 
+  test('the manifest allows rotation for landscape video playback', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'manifest.json'), 'utf8'));
+    expect(manifest.orientation).toBe('any');
+  });
+
   test('every manifest icon exists and its declared size matches', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'manifest.json'), 'utf8'));
     const offenders = [];

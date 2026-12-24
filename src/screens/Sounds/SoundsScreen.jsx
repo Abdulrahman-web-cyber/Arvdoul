@@ -1,12 +1,12 @@
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/Sounds/SoundsScreen.jsx
 //
-// Viral audio tracks, real-time waveform playback, reels creation integration, and audio stem library
+// Viral audio tracks, real-time waveform playback, Spark creation integration, and audio stem library
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, Music, Bookmark, Plus, TrendingUp, Video, Sliders, Flame, Search, Disc } from "lucide-react";
+import { Play, Pause, Music, Bookmark, Plus, TrendingUp, Video, Sliders, Flame, Search, Disc, Clock, Zap } from "lucide-react";
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -90,8 +90,8 @@ export default function SoundsScreen() {
     toast.success(res.saved ? 'Saved to your sound library! 🎧' : 'Removed from saved sounds');
   };
 
-  const handleUseInReel = (snd) => {
-    toast.success(`Opening Reel Creator with "${snd.title}"! 🎬`);
+  const handleUseInSpark = (snd) => {
+    toast.success(`Opening Spark Creator with "${snd.title}"! 🎬`);
     navigate('/create-post', { state: { selectedAudio: snd } });
   };
 
@@ -134,15 +134,15 @@ export default function SoundsScreen() {
   );
 
   return (
-    <div className="min-h-screen pb-36 pt-2 max-w-5xl mx-auto px-3 sm:px-6">
+    <div className="min-h-[100dvh] pb-36 pt-2 max-w-5xl mx-auto px-3 sm:px-6">
       {/* Hidden Native Audio Element */}
       <audio
         ref={audioRef}
         onTimeUpdate={() => {
           if (audioRef.current) {
             const cur = audioRef.current.currentTime;
-            const dur = audioRef.current.duration || 30;
-            setProgress((cur / dur) * 100);
+            const dur = audioRef.current.duration;
+            if (Number.isFinite(dur) && dur > 0) setProgress((cur / dur) * 100);
           }
         }}
         onEnded={() => {
@@ -155,20 +155,20 @@ export default function SoundsScreen() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <Flame className="w-4 h-4 text-orange-500" />
-            <span className="text-xs font-bold text-orange-400 uppercase tracking-wider">Music & Sound Library</span>
+            <Flame className="w-4 h-4 text-[var(--arv-warning)]" />
+            <span className="text-xs font-bold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] uppercase tracking-wider">Music & Sound Library</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2">
-            Trending Creator Sounds <Disc className="w-6 h-6 text-purple-400 animate-spin" style={{ animationDuration: '8s' }} />
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-arv-ink dark:text-onmedia tracking-tight flex items-center gap-2">
+            Trending Creator Sounds <Disc className="w-6 h-6 text-[var(--arv-brand-violet)] animate-spin" style={{ animationDuration: '8s' }} />
           </h1>
-          <p className="text-gray-400 text-xs sm:text-sm mt-1">
-            Discover viral audio tracks, add music to your reels, mix waveforms, and publish original audio stems.
+          <p className="text-arv-ink-secondary dark:text-arv-ink-secondary text-xs sm:text-sm mt-1">
+            Discover viral audio tracks, add music to your Sparks, mix waveforms, and publish original audio stems.
           </p>
         </div>
 
-        <button
+        <button type="button"
           onClick={() => setIsUploadOpen(true)}
-          className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-arvdoul-gradient text-white font-bold text-sm shadow-sm hover:opacity-95 transition-all"
+          className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-arvdoul-gradient text-onmedia font-bold text-sm shadow-sm hover:opacity-95 transition-all"
         >
           <Plus className="w-4 h-4" /> Upload Sound
         </button>
@@ -177,27 +177,27 @@ export default function SoundsScreen() {
       {/* Search & Genre Filters */}
       <div className="space-y-4 mb-6">
         <div className="relative">
-          <Search className="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-arv-ink-muted absolute left-4 top-1/2 -translate-y-1/2" />
           <input aria-label="Search sounds, artists, genres or BPM..."
             type="text"
             placeholder="Search sounds, artists, genres or BPM..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className={`w-full pl-11 pr-4 py-3 rounded-2xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none ${
-              isDark ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-200'
+              isDark ? 'bg-[var(--arv-bg-dark)] border-arv-line-strong text-onmedia' : 'bg-white border-arv-line'
             }`}
           />
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
           {GENRES.map((g) => (
-            <button
+            <button type="button"
               key={g}
               onClick={() => setSelectedGenre(g)}
               className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                 selectedGenre === g
-                  ? 'bg-arvdoul-gradient text-white shadow-sm'
-                  : isDark ? 'bg-white/[0.06] text-slate-300 hover:text-white border border-white/10' : 'bg-white text-slate-700 border border-slate-200/80 shadow-xs'
+                  ? 'bg-arvdoul-gradient text-onmedia shadow-sm'
+                  : isDark ? 'bg-white/[0.06] text-arv-ink-muted hover:text-onmedia border border-white/10' : 'bg-white text-arv-ink border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-xs'
               }`}
             >
               {g}
@@ -211,6 +211,26 @@ export default function SoundsScreen() {
         {loading && sounds.length === 0 ? (
           <div className="py-8 flex justify-center">
             <TopAppLoadingBanner isAnimating={true} label="Loading sounds..." />
+          </div>
+        ) : filteredSounds.length === 0 ? (
+          <div className={`rounded-3xl border p-10 sm:p-14 text-center space-y-3 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark)_60%,transparent)] border-arv-line-strong' : 'bg-white border-arv-line shadow-sm'}`}>
+            <Music className="w-10 h-10 mx-auto text-[color-mix(in_srgb,var(--arv-brand-violet)_70%,transparent)]" aria-hidden="true" />
+            <h2 className="text-base font-bold text-arv-ink dark:text-onmedia">
+              {searchQuery.trim() || selectedGenre !== 'All' ? 'No matching sounds' : 'No sounds yet'}
+            </h2>
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary max-w-sm mx-auto">
+              {searchQuery.trim() || selectedGenre !== 'All'
+                ? 'Try a different search or genre.'
+                : 'Be the first to publish an original track to the library.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsUploadOpen(true)}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia text-xs font-bold inline-flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              Upload Sound
+            </button>
           </div>
         ) : (
           filteredSounds.map((snd, index) => {
@@ -228,69 +248,69 @@ export default function SoundsScreen() {
               >
                 {/* Left Info */}
                 <div className="flex items-center gap-4 min-w-0">
-                  <span className="text-sm font-extrabold text-gray-500 w-5">{index + 1}</span>
+                  <span className="text-sm font-extrabold text-arv-ink-secondary w-5">{index + 1}</span>
 
                   <button type="button" aria-label={`${isThisPlaying ? 'Pause' : 'Play'} ${snd.title || 'sound'}`} className="relative w-14 h-14 rounded-2xl overflow-hidden shrink-0 group cursor-pointer" onClick={() => handlePlaySound(snd)}>
                     {snd.coverUrl ? (
                       <LazyImage src={snd.coverUrl} alt="" className="w-full h-full object-cover" />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-purple-700/70 to-blue-700/70 flex items-center justify-center">
-                        <Music className="w-5 h-5 text-white/70" />
+                      <div className="w-full h-full bg-gradient-to-br from-[color-mix(in_srgb,var(--arv-brand-violet)_70%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_70%,transparent)] flex items-center justify-center">
+                        <Music className="w-5 h-5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]" />
                       </div>
                     )}
                     <div className="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity">
                       {isThisPlaying ? (
-                        <Pause className="w-6 h-6 text-white" />
+                        <Pause className="w-6 h-6 text-onmedia" />
                       ) : (
-                        <Play className="w-6 h-6 text-white" />
+                        <Play className="w-6 h-6 text-onmedia" />
                       )}
                     </div>
                   </button>
 
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-sm text-white truncate">{snd.title}</h3>
+                      <h3 className="font-bold text-sm text-arv-ink dark:text-onmedia truncate">{snd.title}</h3>
                       {snd.isTrending && (
-                        <span className="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-400 text-[10px] font-extrabold flex items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)] text-[10px] font-extrabold flex items-center gap-1">
                           <TrendingUp className="w-3 h-3" /> Viral
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-400 truncate">{snd.artist || '—'} • {snd.genre || 'Audio'}</p>
-                    <div className="flex items-center gap-3 text-[11px] text-gray-500 mt-1">
-                      <span>⏱️ {snd.duration || '—'}</span>
-                      {snd.bpm != null && <span>⚡️ {snd.bpm} BPM</span>}
+                    <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary truncate">{snd.artist || '—'} • {snd.genre || 'Audio'}</p>
+                    <div className="flex items-center gap-3 text-[11px] text-arv-ink-secondary mt-1">
+                      <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" aria-hidden="true" /> {snd.duration || '—'}</span>
+                      {snd.bpm != null && <span className="inline-flex items-center gap-1"><Zap className="w-3 h-3" aria-hidden="true" /> {snd.bpm} BPM</span>}
                     </div>
                   </div>
                 </div>
 
                 {/* Right Interactive Buttons */}
                 <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                  <button
+                  <button type="button"
                     onClick={() => handleToggleSave(snd.id)}
                     className={`p-2.5 rounded-xl border text-xs transition-all ${
                       isSaved
-                        ? 'border-purple-500 bg-purple-500/20 text-purple-400'
-                        : isDark ? 'border-gray-700 bg-gray-800 text-gray-400 hover:text-white' : 'border-gray-200'
+                        ? 'border-[var(--arv-brand-violet)] bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)]'
+                        : isDark ? 'border-arv-line-strong bg-[var(--arv-bg-dark-elevated)] text-arv-ink-muted hover:text-onmedia' : 'border-arv-line'
                     }`}
                     title="Save Sound"
                   >
-                    <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-purple-400' : ''}`} />
+                    <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-[var(--arv-brand-violet)]' : ''}`} />
                   </button>
 
-                  <button
+                  <button type="button"
                     onClick={() => handleOpenAudioEditor(snd)}
-                    className="p-2.5 rounded-xl border border-gray-700 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-semibold flex items-center gap-1"
+                    className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 ${isDark ? 'border-arv-line-strong bg-[var(--arv-bg-dark-elevated)] hover:bg-[var(--arv-bg-dark-glass)] text-arv-ink-muted' : 'border-arv-line bg-white hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'}`}
                     title="Open in Audio Editor"
                   >
                     <Sliders className="w-4 h-4" />
                   </button>
 
-                  <button
-                    onClick={() => handleUseInReel(snd)}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md"
+                  <button type="button"
+                    onClick={() => handleUseInSpark(snd)}
+                    className="px-4 py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia font-bold text-xs flex items-center gap-1.5 shadow-md hover:opacity-95"
                   >
-                    <Video className="w-4 h-4" /> Use in Reel
+                    <Video className="w-4 h-4" /> Use in Spark
                   </button>
                 </div>
               </div>
@@ -308,20 +328,20 @@ export default function SoundsScreen() {
                 <LazyImage src={currentSound.coverUrl} alt="" className="w-12 h-12 rounded-xl object-cover" />
               ) : (
                 <div className="w-12 h-12 rounded-xl bg-arvdoul-gradient flex items-center justify-center shrink-0">
-                  <Music className="w-5 h-5 text-white" />
+                  <Music className="w-5 h-5 text-onmedia" />
                 </div>
               )}
               <div className="min-w-0">
-                <h4 className={`font-bold text-xs truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentSound.title}</h4>
-                <p className={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{currentSound.artist || '—'}</p>
+                <h4 className={`font-bold text-xs truncate ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{currentSound.title}</h4>
+                <p className={`text-[11px] truncate ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>{currentSound.artist || '—'}</p>
               </div>
             </div>
 
             {/* Waveform bar (real analyzed peaks, neutral bars when unknown) */}
             <div className="flex-1 w-full flex items-center gap-3">
-              <button
+              <button type="button"
                 onClick={() => handlePlaySound(currentSound)}
-                className="w-10 h-10 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white flex items-center justify-center shadow-sm shrink-0"
+                className="w-10 h-10 rounded-full bg-arvdoul-gradient hover:opacity-95 text-onmedia flex items-center justify-center shadow-sm shrink-0"
               >
                 {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
               </button>
@@ -335,8 +355,8 @@ export default function SoundsScreen() {
                     key={idx}
                     className={`flex-1 rounded-full transition-all duration-200 ${
                       (idx / arr.length) * 100 <= progress
-                        ? 'bg-purple-400'
-                        : 'bg-gray-700'
+                        ? 'bg-[var(--arv-brand-violet)]'
+                        : 'bg-[var(--arv-bg-dark-glass)]'
                     }`}
                     style={{ height: `${barHeight}%` }}
                   />
@@ -345,11 +365,11 @@ export default function SoundsScreen() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => handleUseInReel(currentSound)}
-                className="px-4 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl text-xs font-bold flex items-center gap-1"
+              <button type="button"
+                onClick={() => handleUseInSpark(currentSound)}
+                className="px-4 py-2 bg-arvdoul-gradient text-onmedia rounded-xl text-xs font-bold flex items-center gap-1 hover:opacity-95"
               >
-                <Video className="w-3.5 h-3.5" /> Make Reel
+                <Video className="w-3.5 h-3.5" /> Make Spark
               </button>
             </div>
           </div>
@@ -371,18 +391,18 @@ export default function SoundsScreen() {
               exit={{ scale: 0.95 }}
               className="w-full max-w-md p-6 rounded-3xl arv-glass-f space-y-4"
             >
-              <div className="flex items-center justify-between pb-3 border-b border-gray-800">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <Music className="w-5 h-5 text-purple-400" /> Upload Original Sound
+              <div className="flex items-center justify-between pb-3 border-b border-arv-line-strong">
+                <h3 className="text-lg font-bold text-onmedia flex items-center gap-2">
+                  <Music className="w-5 h-5 text-[var(--arv-brand-violet)]" /> Upload Original Sound
                 </h3>
-                <button onClick={() => setIsUploadOpen(false)} className="text-gray-400 hover:text-white">
+                <button type="button" onClick={() => setIsUploadOpen(false)} className="text-arv-ink-muted hover:text-onmedia">
                   ✕
                 </button>
               </div>
 
               <form onSubmit={handleUploadAudio} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Track Title</label>
+                  <label className="block text-xs font-semibold text-arv-ink-muted uppercase tracking-wider mb-2">Track Title</label>
                   <input aria-label="Track Title"
                     type="text"
                     required
@@ -390,17 +410,17 @@ export default function SoundsScreen() {
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     className={`w-full p-3.5 rounded-xl text-sm border focus:ring-2 focus:ring-arvdoul-purple outline-none ${
-                      isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50'
+                      isDark ? 'bg-[var(--arv-bg-dark-elevated)] border-arv-line-strong text-onmedia' : 'bg-arv-canvas-elevated'
                     }`}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Genre / Mood</label>
+                  <label className="block text-xs font-semibold text-arv-ink-muted uppercase tracking-wider mb-2">Genre / Mood</label>
                   <select aria-label="Genre / Mood"
                     value={newGenre}
                     onChange={(e) => setNewGenre(e.target.value)}
-                    className={`w-full p-3.5 rounded-xl text-xs border ${isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-gray-50'}`}
+                    className={`w-full p-3.5 rounded-xl text-xs border ${isDark ? 'bg-[var(--arv-bg-dark-elevated)] border-arv-line-strong text-onmedia' : 'bg-arv-canvas-elevated'}`}
                   >
                     {GENRES.map((g) => (
                       <option key={g}>{g}</option>
@@ -409,15 +429,15 @@ export default function SoundsScreen() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Audio File</label>
-                  <label className="p-6 border-2 border-dashed border-gray-700 rounded-2xl text-center space-y-2 block cursor-pointer hover:border-purple-500/60 transition-colors">
-                    <Music className="w-8 h-8 text-purple-400 mx-auto" />
+                  <label className="block text-xs font-semibold text-arv-ink-muted uppercase tracking-wider mb-2">Audio File</label>
+                  <label className="p-6 border-2 border-dashed border-arv-line-strong rounded-2xl text-center space-y-2 block cursor-pointer hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)] transition-colors">
+                    <Music className="w-8 h-8 text-[var(--arv-brand-violet)] mx-auto" />
                     {selectedFile ? (
-                      <p className="text-xs font-bold text-white break-all">{selectedFile.name} ({(selectedFile.size / 1024 / 1024).toFixed(1)} MB)</p>
+                      <p className="text-xs font-bold text-onmedia break-all">{selectedFile.name} ({(selectedFile.size / 1024 / 1024).toFixed(1)} MB)</p>
                     ) : (
-                      <p className="text-xs font-bold text-white">Select MP3, WAV or AAC Audio File</p>
+                      <p className="text-xs font-bold text-onmedia">Select MP3, WAV or AAC Audio File</p>
                     )}
-                    <span className="text-[10px] text-gray-400 block">Max 25MB — the real file is uploaded to Storage; no demo audio is used</span>
+                    <span className="text-[10px] text-arv-ink-muted block">Max 25MB — the real file is uploaded to Storage; no demo audio is used</span>
                     <input
                       type="file"
                       accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg"
@@ -438,7 +458,7 @@ export default function SoundsScreen() {
 
                 <button
                   type="submit"
-                  className="w-full py-4 rounded-2xl font-bold bg-arvdoul-gradient text-white shadow-sm hover:opacity-95"
+                  className="w-full py-4 rounded-2xl font-bold bg-arvdoul-gradient text-onmedia shadow-sm hover:opacity-95"
                 >
                   🚀 Publish to Sound Library
                 </button>

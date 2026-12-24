@@ -36,11 +36,11 @@ const VideoTopBar = memo(({
 
   const iconBtnClass = isDark
     ? (blurEnabled
-        ? 'bg-black/45 border-white/20 text-white/90 hover:text-white hover:bg-white/15 backdrop-blur-xl'
-        : 'bg-[#080F2E]/95 border-white/20 text-white/90 hover:text-white hover:bg-[#0D163E]')
+        ? 'bg-black/45 border-white/20 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] hover:text-onmedia hover:bg-white/15 backdrop-blur'
+        : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/20 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] hover:text-onmedia hover:bg-arv-surface-raised')
     : (blurEnabled
-        ? 'bg-white/90 border-slate-200/90 text-slate-800 hover:text-slate-950 hover:bg-white backdrop-blur-xl'
-        : 'bg-white border-slate-200/90 text-slate-800 hover:text-slate-950 hover:bg-slate-50');
+        ? 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink hover:text-arv-ink hover:bg-white backdrop-blur'
+        : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]');
 
   return (
     <header
@@ -48,7 +48,7 @@ const VideoTopBar = memo(({
       className={`absolute top-0 left-0 right-0 z-30 pt-3 sm:pt-4 pb-2 px-3 sm:px-5 flex items-center justify-between gap-2 pointer-events-auto select-none ${
         isDark
           ? 'bg-gradient-to-b from-black/70 via-black/30 to-transparent'
-          : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent lg:from-[#F6F8FC]/90 lg:via-[#F6F8FC]/45 lg:to-transparent'
+          : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent lg:from-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] lg:via-[color-mix(in_srgb,var(--arv-canvas)_45%,transparent)] lg:to-transparent'
       }`}
     >
       {/* Left: Official ARVDOUL Brand Logo */}
@@ -59,14 +59,14 @@ const VideoTopBar = memo(({
             onClick={() => navigate('/home')}
             aria-label="Arvdoul Home"
             className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-              isDark ? '' : (blurEnabled ? 'bg-white/85 backdrop-blur-xl border border-slate-200/80 shadow-md' : 'bg-white border border-slate-200 shadow-md')
+              isDark ? '' : (blurEnabled ? 'bg-white/85 backdrop-blur border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-md' : 'bg-white border border-arv-line shadow-md')
             }`}
           >
             <ArvdoulEmblem size={30} theme={isDark ? 'dark' : 'light'} />
           </button>
         </div>
         <div className={`hidden sm:inline-flex items-center rounded-full ${
-          isDark ? '' : (blurEnabled ? 'bg-white/85 lg:bg-transparent backdrop-blur-xl lg:backdrop-blur-none px-2.5 py-1 lg:p-0 border border-slate-200/80 lg:border-0 shadow-md lg:shadow-none' : 'bg-white lg:bg-transparent px-2.5 py-1 lg:p-0 border border-slate-200 lg:border-0 shadow-md lg:shadow-none')
+          isDark ? '' : (blurEnabled ? 'bg-white/85 lg:bg-transparent backdrop-blur lg:backdrop-blur-none px-2.5 py-1 lg:p-0 border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] lg:border-0 shadow-md lg:shadow-none' : 'bg-white lg:bg-transparent px-2.5 py-1 lg:p-0 border border-arv-line lg:border-0 shadow-md lg:shadow-none')
         }`}>
           <ArvdoulLogo
             variant="full"
@@ -82,11 +82,11 @@ const VideoTopBar = memo(({
       <nav
         aria-label="Sparks feed channels"
         className={`flex items-center gap-1 sm:gap-2 px-1.5 py-0.5 rounded-full border shadow-lg overflow-x-auto no-scrollbar min-w-0 ${
-          blurEnabled ? 'backdrop-blur-2xl' : ''
+          blurEnabled ? 'backdrop-blur' : ''
         } ${
           isDark
-            ? (blurEnabled ? 'bg-black/45 border-white/15' : 'bg-[#080F2E]/95 border-white/15')
-            : (blurEnabled ? 'bg-white/90 border-slate-200/90 shadow-[0_8px_24px_rgba(15,23,42,0.12)]' : 'bg-white border-slate-200 shadow-md')
+            ? (blurEnabled ? 'bg-black/45 border-white/15' : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/15')
+            : (blurEnabled ? 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-[0_8px_24px_rgba(15,23,42,0.12)]' : 'bg-white border-arv-line shadow-md')
         }`}
       >
         {CHANNELS.map((tab) => {
@@ -99,16 +99,16 @@ const VideoTopBar = memo(({
               aria-pressed={isActive}
               className={`relative min-h-[44px] px-2.5 sm:px-3.5 text-xs sm:text-sm font-extrabold tracking-wide whitespace-nowrap shrink-0 cursor-pointer transition-all flex items-center gap-1 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 isActive
-                  ? isDark ? 'text-white' : 'text-slate-950'
-                  : isDark ? 'text-white/65 hover:text-white/95' : 'text-slate-600 hover:text-slate-950'
+                  ? isDark ? 'text-onmedia' : 'text-arv-ink'
+                  : isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)] hover:text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)]' : 'text-arv-ink-secondary hover:text-arv-ink'
               }`}
             >
               {tab.featured && (
                 <Sparkles
                   className={`w-3.5 h-3.5 ${
                     isDark
-                      ? isActive ? 'text-amber-300 fill-amber-300' : 'text-amber-300/80'
-                      : isActive ? 'text-amber-500 fill-amber-500' : 'text-amber-500/80'
+                      ? isActive ? 'text-[var(--arv-warning)] fill-[var(--arv-warning)]' : 'text-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)]'
+                      : isActive ? 'text-[var(--arv-warning)] fill-[var(--arv-warning)]' : 'text-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)]'
                   }`}
                   aria-hidden="true"
                 />
@@ -155,11 +155,11 @@ const VideoTopBar = memo(({
             onClick={onOpenReels}
             className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-all shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               isDark
-                ? (blurEnabled ? 'bg-black/45 backdrop-blur-xl border-white/20 text-amber-300 hover:text-amber-200 hover:bg-white/15' : 'bg-[#080F2E]/95 border-white/20 text-amber-300 hover:text-amber-200 hover:bg-[#0D163E]')
-                : (blurEnabled ? 'bg-white/90 backdrop-blur-xl border-slate-200/90 text-amber-600 hover:text-amber-700 hover:bg-white' : 'bg-white border-slate-200/90 text-amber-600 hover:text-amber-700 hover:bg-slate-50')
+                ? (blurEnabled ? 'bg-black/45 backdrop-blur border-white/20 text-[var(--arv-warning)] hover:text-[var(--arv-warning)] hover:bg-white/15' : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/20 text-[var(--arv-warning)] hover:text-[var(--arv-warning)] hover:bg-arv-surface-raised')
+                : (blurEnabled ? 'bg-white/90 backdrop-blur border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-[var(--arv-warning)] hover:text-[var(--arv-warning)] hover:bg-white' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-[var(--arv-warning)] hover:text-[var(--arv-warning)] hover:bg-[var(--arv-surface-hover)]')
             }`}
-            title="Open Fullscreen Reels"
-            aria-label="Open Fullscreen Reels"
+            title="Open Fullscreen Sparks"
+            aria-label="Open Fullscreen Sparks"
           >
             <Flame className="w-4 h-4" />
           </motion.button>
@@ -182,13 +182,13 @@ const VideoTopBar = memo(({
           whileTap={motionEnabled ? { scale: 0.9 } : undefined}
           whileHover={motionEnabled ? { scale: 1.05 } : undefined}
           onClick={onCreateVideo || (() => navigate('/create-post?type=video'))}
-          className="relative w-11 h-11 rounded-full border border-white/30 flex items-center justify-center text-white shadow-xl cursor-pointer transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="relative w-11 h-11 rounded-full border border-white/30 flex items-center justify-center text-onmedia shadow-xl cursor-pointer transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           style={{ background: BRAND_GRADIENT }}
           title="Create Spark"
           aria-label="Create Spark"
         >
           <Camera className="w-4 h-4" />
-          <span className={`absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-cyan-400 text-black flex items-center justify-center text-[10px] font-black border shadow-sm ${
+          <span className={`absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--arv-info)] text-onaccent flex items-center justify-center text-[10px] font-black border shadow-sm ${
             isDark ? 'border-black' : 'border-white'
           }`}>
             +

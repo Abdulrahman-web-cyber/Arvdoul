@@ -29,6 +29,7 @@ import { getProfileHandle } from '../../utils/shareUtils';
 import { pickDisplayName, pickHandle } from '../../services/profileReadModel.js';
 import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { LazyImage } from '../Shared/LazyImage';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 const ProfileQRScannerModal = memo(({
   isOpen,
@@ -75,6 +76,11 @@ const ProfileQRScannerModal = memo(({
       streamRef.current = null;
     }
   }, []);
+
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    open: isOpen,
+    onClose: () => { stopCamera(); onClose?.(); },
+  });
 
   // Parse QR string into target user identifier
 
@@ -375,38 +381,29 @@ const ProfileQRScannerModal = memo(({
     }
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        stopCamera();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, stopCamera, onClose]);
-
   if (!isOpen) return null;
 
   const modal = (
     <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center p-4 pt-16 pb-20 sm:py-8 bg-black/75 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[1200] flex items-center justify-center p-4 pt-16 pb-20 sm:py-8 arv-media-overlay animate-fade-in"
       onClick={() => {
         stopCamera();
         onClose();
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Scan Profile QR Code"
+        aria-labelledby="qr-scanner-title"
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
         onClick={(e) => e.stopPropagation()}
         className={cn(
           "relative w-full max-w-sm rounded-3xl p-5 sm:p-6 border shadow-2xl transition-all max-h-[calc(100dvh-11.5rem)] sm:max-h-[85dvh] overflow-y-auto",
           isDark
-            ? "bg-[#0B1230] border-white/[0.14] text-white shadow-[0_20px_50px_rgba(3,7,27,0.75)]"
-            : "bg-white border-slate-200 text-slate-900 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
+            ? "bg-arv-surface-inset border-white/[0.14] text-onmedia shadow-[0_20px_50px_rgba(3,7,27,0.75)]"
+            : "bg-white border-arv-line text-arv-ink shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
         )}
       >
         {/* Close Button */}
@@ -416,7 +413,7 @@ const ProfileQRScannerModal = memo(({
             stopCamera();
             onClose();
           }}
-          className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-slate-400 hover:text-slate-600 dark:hover:text-white z-10 cursor-pointer"
+          className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors text-arv-ink-muted hover:text-arv-ink-secondary dark:hover:text-onmedia z-10 cursor-pointer"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
@@ -424,25 +421,25 @@ const ProfileQRScannerModal = memo(({
 
         {/* Modal Header */}
         <div className="text-center mb-4">
-          <div className="w-12 h-12 mx-auto mb-2 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white shadow-sm">
+          <div className="w-12 h-12 mx-auto mb-2 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-onmedia shadow-sm">
             <ScanLine className="w-6 h-6" />
           </div>
-          <h3 className="text-lg font-bold">Scan Profile QR Code</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h3 id="qr-scanner-title" className="text-lg font-bold">Scan Profile QR Code</h3>
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5">
             Scan another user's Arvdoul code to instantly open their profile
           </p>
         </div>
 
         {/* Mode Selector Switch */}
-        <div className="flex p-1 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 mb-4">
+        <div className="flex p-1 rounded-2xl bg-arv-surface-inset dark:bg-white/5 border border-arv-line dark:border-white/10 mb-4">
           <button
             type="button"
             onClick={() => setActiveMode('camera')}
             className={cn(
               "flex-1 min-h-[40px] py-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer",
               activeMode === 'camera'
-                ? "bg-white dark:bg-[#1a233a] text-purple-600 dark:text-purple-400 shadow-sm"
-                : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                ? "bg-white dark:bg-arv-surface-raised text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] shadow-sm"
+                : "text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia"
             )}
           >
             <Camera className="w-3.5 h-3.5" />
@@ -459,8 +456,8 @@ const ProfileQRScannerModal = memo(({
             className={cn(
               "flex-1 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
               activeMode === 'upload'
-                ? "bg-white dark:bg-[#1a233a] text-purple-600 dark:text-purple-400 shadow-sm"
-                : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                ? "bg-white dark:bg-arv-surface-raised text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] shadow-sm"
+                : "text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia"
             )}
           >
             <Upload className="w-3.5 h-3.5" />
@@ -476,8 +473,8 @@ const ProfileQRScannerModal = memo(({
             className={cn(
               "flex-1 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
               activeMode === 'manual'
-                ? "bg-white dark:bg-[#1a233a] text-purple-600 dark:text-purple-400 shadow-sm"
-                : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                ? "bg-white dark:bg-arv-surface-raised text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] shadow-sm"
+                : "text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia"
             )}
           >
             <Search className="w-3.5 h-3.5" />
@@ -499,7 +496,7 @@ const ProfileQRScannerModal = memo(({
 
         {/* 1. Camera Viewfinder */}
         {activeMode === 'camera' && (
-          <div className="relative w-full aspect-square rounded-2xl overflow-hidden bg-black mb-4 border border-purple-500/20 shadow-inner flex items-center justify-center">
+          <div className="relative w-full aspect-square rounded-2xl overflow-hidden bg-black mb-4 border border-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)] shadow-inner flex items-center justify-center">
             {cameraAllowed ? (
               <>
                 <video
@@ -513,32 +510,32 @@ const ProfileQRScannerModal = memo(({
                 {/* Optical Reticle Frame */}
                 <div className="absolute inset-8 pointer-events-none">
                   {/* Corners */}
-                  <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-purple-500 rounded-tl-xl" />
-                  <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-purple-500 rounded-tr-xl" />
-                  <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-purple-500 rounded-bl-xl" />
-                  <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-purple-500 rounded-br-xl" />
+                  <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-[var(--arv-brand-violet)] rounded-tl-xl" />
+                  <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-[var(--arv-brand-violet)] rounded-tr-xl" />
+                  <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-[var(--arv-brand-violet)] rounded-bl-xl" />
+                  <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-[var(--arv-brand-violet)] rounded-br-xl" />
 
                   {/* Animated Optical Reticle Sweep */}
-                  <div className="absolute inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-sky-400 to-transparent animate-[bounce_2.5s_ease-in-out_infinite]" />
+                  <div className="absolute inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-[var(--arv-info)] to-transparent animate-[bounce_2.5s_ease-in-out_infinite]" />
                 </div>
 
                 <div className="absolute bottom-2 inset-x-0 text-center pointer-events-none">
-                  <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-medium text-white/90">
+                  <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur text-[10px] font-medium text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]">
                     Align QR code within the frame
                   </span>
                 </div>
               </>
             ) : cameraError ? (
               <div className="p-5 text-center space-y-3">
-                <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <AlertCircle className="w-8 h-8 text-[var(--arv-warning)] mx-auto" />
+                <p className="text-xs text-arv-ink-muted leading-relaxed">
                   {cameraError}
                 </p>
                 <div className="flex gap-2 justify-center">
                   <button
                     type="button"
                     onClick={startCamera}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-purple-600 text-white flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--arv-brand-violet)] text-onmedia flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Camera</span>
@@ -546,15 +543,15 @@ const ProfileQRScannerModal = memo(({
                   <button
                     type="button"
                     onClick={() => setActiveMode('manual')}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 text-white"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 text-onmedia"
                   >
                     Type Username
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-2 text-slate-400">
-                <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
+              <div className="flex flex-col items-center gap-2 text-arv-ink-muted">
+                <Loader2 className="w-8 h-8 animate-spin text-[var(--arv-brand-violet)]" />
                 <span className="text-xs">Requesting camera access...</span>
               </div>
             )}
@@ -566,15 +563,15 @@ const ProfileQRScannerModal = memo(({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full aspect-square rounded-2xl border-2 border-dashed border-purple-500/30 hover:border-purple-500 p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-purple-500/5 mb-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="w-full aspect-square rounded-2xl border-2 border-dashed border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] hover:border-[var(--arv-brand-violet)] p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-[color-mix(in_srgb,var(--arv-surface-selected)_5%,transparent)] mb-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            <div className="w-14 h-14 rounded-2xl bg-purple-600/10 text-purple-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <div className="w-14 h-14 rounded-2xl bg-[color-mix(in_srgb,var(--arv-brand-violet)_10%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
               <Upload className="w-7 h-7" />
             </div>
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+            <span className="text-xs font-bold text-arv-ink dark:text-arv-ink">
               Select QR Code Image
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[200px]">
+            <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary mt-1 max-w-[200px]">
               Tap to browse photos or screenshots of an Arvdoul QR code
             </span>
           </button>
@@ -584,11 +581,11 @@ const ProfileQRScannerModal = memo(({
         {activeMode === 'manual' && (
           <form onSubmit={handleManualSubmit} className="space-y-4 mb-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary">
                 Enter Arvdoul Username or Global ID
               </label>
               <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-arv-ink-muted" />
                 <input aria-label="e.g., alex_creator or ARV-123"
                   type="text"
                   value={manualInput}
@@ -597,8 +594,8 @@ const ProfileQRScannerModal = memo(({
                   className={cn(
                     "w-full pl-10 pr-3 py-2.5 rounded-2xl text-xs sm:text-sm font-medium border outline-none",
                     isDark
-                      ? "bg-white/5 border-white/10 focus:border-purple-500 text-white placeholder-slate-500"
-                      : "bg-slate-50 border-slate-200 focus:border-purple-600 text-slate-900 placeholder-slate-400"
+                      ? "bg-white/5 border-white/10 focus:border-[var(--arv-brand-violet)] text-onmedia placeholder:text-arv-ink-muted"
+                      : "bg-arv-canvas-elevated border-arv-line focus:border-[var(--arv-brand-violet)] text-arv-ink placeholder:text-arv-ink-muted"
                   )}
                   autoFocus
                 />
@@ -609,7 +606,7 @@ const ProfileQRScannerModal = memo(({
               type="submit"
               disabled={isProcessing || !manualInput.trim()}
               style={{ background: BRAND_GRADIENT }}
-              className="w-full py-2.5 rounded-2xl text-xs font-bold text-white shadow-md shadow-arvdoul-purple/25 hover:opacity-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              className="w-full py-2.5 rounded-2xl text-xs font-bold text-onmedia shadow-md shadow-arvdoul-purple/25 hover:opacity-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
               <UserCheck className="w-4 h-4" />
               <span>Find & Open Profile</span>
@@ -619,15 +616,15 @@ const ProfileQRScannerModal = memo(({
 
         {/* Lookup Error Banner */}
         {scanHint && !scannedResult && !lookupError && (
-          <div className="mx-4 mb-3 rounded-xl bg-amber-500/15 px-3 py-2 text-xs text-amber-200" role="status" aria-live="polite">
+          <div className="mx-4 mb-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] px-3 py-2 text-xs text-[var(--arv-warning)]" role="status" aria-live="polite">
             {scanHint}
           </div>
         )}
         {lookupError && !scannedResult && (
-          <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-start justify-between gap-2.5 animate-fade-in mb-3">
+          <div className="p-3 rounded-2xl bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] flex items-start justify-between gap-2.5 animate-fade-in mb-3">
             <div className="flex items-start gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-              <p className="text-xs text-rose-500 dark:text-rose-300 leading-snug">
+              <AlertCircle className="w-4 h-4 text-[var(--arv-error)] shrink-0 mt-0.5" />
+              <p className="text-xs text-[var(--arv-error)] dark:text-[var(--arv-error)] leading-snug">
                 {lookupError}
               </p>
             </div>
@@ -637,7 +634,7 @@ const ProfileQRScannerModal = memo(({
                 setLookupError(null);
                 if (activeMode === 'camera') startCamera();
               }}
-              className="shrink-0 px-2.5 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-[11px] font-bold text-rose-600 dark:text-rose-200 cursor-pointer"
+              className="shrink-0 px-2.5 py-1 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[11px] font-bold text-[var(--arv-error)] dark:text-[var(--arv-error)] cursor-pointer"
             >
               Retry
             </button>
@@ -646,17 +643,17 @@ const ProfileQRScannerModal = memo(({
 
         {/* Scanned Result Banner */}
         {scannedResult && (
-          <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-3 animate-fade-in mb-3">
+          <div className="p-3 rounded-2xl bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] flex items-center gap-3 animate-fade-in mb-3">
             {scannedResult.photoURL ? (
-              <LazyImage src={scannedResult.photoURL} alt="" className="w-9 h-9 rounded-full object-cover shrink-0 ring-2 ring-emerald-500/40" />
+              <LazyImage src={scannedResult.photoURL} alt="" className="w-9 h-9 rounded-full object-cover shrink-0 ring-2 ring-[color-mix(in_srgb,var(--arv-success)_40%,transparent)]" />
             ) : (
-              <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+              <CheckCircle2 className="w-5 h-5 text-[var(--arv-success)] shrink-0" />
             )}
             <div className="truncate min-w-0">
-              <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 truncate">
+              <div className="text-xs font-bold text-[var(--arv-success)] dark:text-[var(--arv-success)] truncate">
                 Found {scannedResult.displayName}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                 {scannedResult.username ? `Opening @${scannedResult.username}...` : 'Opening profile...'}
               </div>
             </div>
@@ -665,7 +662,7 @@ const ProfileQRScannerModal = memo(({
 
         {/* Footer info */}
         <div className="text-center">
-          <span className="text-[10px] text-slate-400">
+          <span className="text-[10px] text-arv-ink-muted">
             Powered by Arvdoul Global Universal Identity Matrix
           </span>
         </div>

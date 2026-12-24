@@ -28,16 +28,16 @@ const normalise = (str) =>
 const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) => (
   <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-3`}>
     <div className="flex items-center justify-between gap-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[#A5B4FC]">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">
         Poll Preview
       </p>
       {closesAt && (
-        <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+        <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
           Closes {new Date(closesAt).toLocaleString()}
         </span>
       )}
     </div>
-    <h3 className="font-semibold text-base text-slate-900 dark:text-slate-100">
+    <h3 className="font-semibold text-base text-arv-ink dark:text-arv-ink">
       {question || 'Your poll question'}
     </h3>
     <div className="space-y-2">
@@ -47,17 +47,17 @@ const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) 
           className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border ${SURFACE_WELL_CLASS}`}
         >
           {allowMultiple ? (
-            <CheckSquare className="w-4 h-4 text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0" />
+            <CheckSquare className="w-4 h-4 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] shrink-0" />
           ) : (
-            <Circle className="w-4 h-4 text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0" />
+            <Circle className="w-4 h-4 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] shrink-0" />
           )}
-          <span className="text-sm text-slate-800 dark:text-slate-200">
+          <span className="text-sm text-arv-ink dark:text-arv-ink">
             {opt.value || `Option ${idx + 1}`}
           </span>
         </div>
       ))}
     </div>
-    <p className="text-xs text-slate-500 dark:text-slate-400">
+    <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
       Live vote counts appear after publishing
     </p>
   </div>
@@ -191,10 +191,10 @@ export default function CreatePoll() {
     <div className="max-w-3xl mx-auto w-full py-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Create Poll
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Gather community votes with clear choices
           </p>
         </div>
@@ -205,7 +205,7 @@ export default function CreatePoll() {
             onClick={() => setPreviewOpen((v) => !v)}
             aria-pressed={previewOpen}
             aria-label={previewOpen ? 'Switch to poll editor' : 'Preview poll'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -216,7 +216,7 @@ export default function CreatePoll() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
             aria-label="Save draft"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -233,7 +233,7 @@ export default function CreatePoll() {
         <div>
           <label
             htmlFor="poll-question-input"
-            className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block tabular-nums"
+            className="text-xs font-semibold text-arv-ink dark:text-arv-ink mb-1.5 block tabular-nums"
           >
             Question ({state.content.length}/{MAX_QUESTION_LEN})
           </label>
@@ -255,7 +255,7 @@ export default function CreatePoll() {
         </div>
 
         <div>
-          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2 block tabular-nums">
+          <span className="text-xs font-semibold text-arv-ink dark:text-arv-ink mb-2 block tabular-nums">
             Options ({rawOptions.length}/{MAX_OPTIONS})
           </span>
           <div className="space-y-2.5">
@@ -275,14 +275,14 @@ export default function CreatePoll() {
                   onKeyDown={(e) => handleOptionKeyDown(e, idx)}
                   placeholder={`Option ${idx + 1}`}
                   maxLength={MAX_OPTION_LEN}
-                  className="flex-1 bg-transparent py-2 text-sm text-slate-800 dark:text-slate-100 outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                  className="flex-1 bg-transparent py-2 text-sm text-arv-ink dark:text-arv-ink outline-none placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-secondary"
                   aria-label={`Option ${idx + 1}`}
                 />
                 <button
                   type="button"
                   onClick={() => removeOption(opt.id)}
                   disabled={rawOptions.length <= MIN_OPTIONS}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-arv-ink-muted hover:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   aria-label={`Remove option ${idx + 1}`}
                   title={rawOptions.length <= MIN_OPTIONS ? 'At least 2 options required' : 'Remove option'}
                 >
@@ -296,7 +296,7 @@ export default function CreatePoll() {
             type="button"
             onClick={addOption}
             disabled={rawOptions.length >= MAX_OPTIONS}
-            className="mt-3 min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl transition-opacity flex items-center gap-1.5 disabled:opacity-45 hover:opacity-95 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="mt-3 min-h-[44px] px-4 py-2 text-xs font-semibold text-onmedia rounded-xl transition-opacity flex items-center gap-1.5 disabled:opacity-45 hover:opacity-95 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
             aria-label="Add poll option"
           >
@@ -305,9 +305,9 @@ export default function CreatePoll() {
           </button>
         </div>
 
-        <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-3">
+        <div className="pt-2 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10 space-y-3">
           {showMultipleChoice && (
-            <label className="flex items-center gap-2.5 text-sm text-slate-800 dark:text-slate-200 cursor-pointer min-h-[44px]">
+            <label className="flex items-center gap-2.5 text-sm text-arv-ink dark:text-arv-ink cursor-pointer min-h-[44px]">
               <input
                 type="checkbox"
                 checked={!!poll.allowMultiple}
@@ -315,7 +315,7 @@ export default function CreatePoll() {
                   dispatch({ type: 'SET_ALLOW_MULTIPLE', payload: e.target.checked })
                 }
                 aria-label="Allow multiple choices"
-                className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               />
               <span>Allow multiple choices</span>
             </label>
@@ -325,13 +325,13 @@ export default function CreatePoll() {
             <label
               id="poll-expiry-label"
               htmlFor="poll-expiry-picker"
-              className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5"
+              className="text-xs font-semibold text-arv-ink dark:text-arv-ink block mb-1.5"
             >
               Poll expiry (optional)
             </label>
             <Suspense
               fallback={
-                <div className="min-h-[44px] px-3.5 flex items-center text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-[#0F1B44] rounded-xl border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="min-h-[44px] px-3.5 flex items-center text-xs text-arv-ink-secondary dark:text-arv-ink-secondary bg-arv-surface-inset dark:bg-arv-surface-raised rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
                   Loading date picker...
                 </div>
               }
@@ -351,7 +351,7 @@ export default function CreatePoll() {
           </div>
         </div>
 
-        <div className="flex items-center justify-end text-xs text-slate-500 dark:text-slate-400 tabular-nums" aria-live="polite">
+        <div className="flex items-center justify-end text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums" aria-live="polite">
           {autoSaveStatus === 'saving' && (
             <span className="flex items-center gap-1.5">
               <LoadingSpinner size="xs" /> Saving draft...
@@ -359,7 +359,7 @@ export default function CreatePoll() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
               Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}

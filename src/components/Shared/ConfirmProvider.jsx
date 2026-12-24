@@ -15,8 +15,8 @@ import { cn } from '../../lib/utils';
 const ConfirmContext = createContext(null);
 
 const TONE_BUTTONS = {
-  danger: 'bg-red-600 hover:bg-red-500 focus-visible:ring-red-500',
-  primary: 'bg-purple-600 hover:bg-purple-500 focus-visible:ring-arvdoul-purple',
+  danger: 'bg-[var(--arv-error)] hover:bg-[var(--arv-error)] focus-visible:ring-[var(--arv-error)]',
+  primary: 'bg-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-selected)] focus-visible:ring-arvdoul-purple',
 };
 
 /**
@@ -102,7 +102,7 @@ export function ConfirmProvider({ children }) {
       >
         <div className="space-y-4">
           {request?.description && (
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-sm text-arv-ink-secondary dark:text-arv-ink leading-relaxed">
               {request.description}
             </p>
           )}
@@ -110,7 +110,7 @@ export function ConfirmProvider({ children }) {
             <button
               type="button"
               onClick={() => settle(false)}
-              className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-200 dark:bg-white/10 text-slate-800 dark:text-slate-100 hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-opacity"
+              className="px-4 py-2 rounded-xl text-sm font-semibold bg-arv-surface-secondary dark:bg-white/10 text-arv-ink dark:text-arv-ink hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--arv-focus-ring)] transition-opacity"
             >
               {request?.cancelText || 'Cancel'}
             </button>
@@ -118,7 +118,7 @@ export function ConfirmProvider({ children }) {
               type="button"
               onClick={() => settle(true)}
               className={cn(
-                'px-4 py-2 rounded-xl text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 transition-opacity',
+                'px-4 py-2 rounded-xl text-sm font-semibold text-onmedia focus:outline-none focus-visible:ring-2 transition-opacity',
                 TONE_BUTTONS[request?.tone] || TONE_BUTTONS.danger
               )}
             >
@@ -135,7 +135,7 @@ export function ConfirmProvider({ children }) {
       >
         <div className="space-y-4">
           {promptRequest?.description && (
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-sm text-arv-ink-secondary dark:text-arv-ink leading-relaxed">
               {promptRequest.description}
             </p>
           )}
@@ -149,13 +149,13 @@ export function ConfirmProvider({ children }) {
             }}
             aria-label={promptRequest?.title || 'Value'}
             placeholder={promptRequest?.placeholder || ''}
-            className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="w-full px-3 py-2 rounded-xl text-sm bg-arv-surface-inset dark:bg-white/10 text-arv-ink dark:text-arv-ink border border-arv-line dark:border-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           />
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => settlePrompt(false)}
-              className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-200 dark:bg-white/10 text-slate-800 dark:text-slate-100 hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-opacity"
+              className="px-4 py-2 rounded-xl text-sm font-semibold bg-arv-surface-secondary dark:bg-white/10 text-arv-ink dark:text-arv-ink hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--arv-focus-ring)] transition-opacity"
             >
               {promptRequest?.cancelText || 'Cancel'}
             </button>
@@ -164,7 +164,7 @@ export function ConfirmProvider({ children }) {
               disabled={Boolean(promptRequest?.required) && !promptValue.trim()}
               onClick={() => settlePrompt(true)}
               className={cn(
-                'px-4 py-2 rounded-xl text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed',
+                'px-4 py-2 rounded-xl text-sm font-semibold text-onmedia focus:outline-none focus-visible:ring-2 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed',
                 TONE_BUTTONS[promptRequest?.tone] || TONE_BUTTONS.primary
               )}
             >

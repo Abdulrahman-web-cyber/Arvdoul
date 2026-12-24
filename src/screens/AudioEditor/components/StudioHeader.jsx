@@ -65,8 +65,8 @@ export default function StudioHeader({
 
   return (
     <header className={cn(
-      "sticky top-0 z-30 px-3 sm:px-4 py-2 border-b flex items-center justify-between gap-2 backdrop-blur-xl transition-colors",
-      isDark ? "bg-[#03071B]/95 border-white/10 text-white" : "bg-white/95 border-gray-200 text-gray-900 shadow-sm"
+      "sticky top-0 z-30 px-3 sm:px-4 py-2 border-b flex items-center justify-between gap-2 backdrop-blur transition-colors",
+      isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/10 text-onmedia" : "bg-white/95 border-arv-line text-arv-ink shadow-sm"
     )}>
       {/* Left: Close, Logo & Project Name */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -76,7 +76,7 @@ export default function StudioHeader({
           aria-label="Exit studio"
           className={cn(
             "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center border transition cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-            isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-gray-300" : "bg-gray-100 border-gray-200 hover:bg-gray-200 text-gray-700"
+            isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-arv-ink-muted" : "bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-pressed)] text-arv-ink"
           )}
           title="Exit Studio"
         >
@@ -89,7 +89,7 @@ export default function StudioHeader({
 
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-semibold tracking-wider text-purple-400">ARVDOUL</span>
+            <span className="text-[11px] font-semibold tracking-wider text-[var(--arv-brand-violet)]">ARVDOUL</span>
             <span className="text-[11px] font-bold opacity-65">Audio Studio</span>
           </div>
           {isRenaming ? (
@@ -104,7 +104,7 @@ export default function StudioHeader({
               }}
               className={cn(
                 'text-sm font-bold bg-transparent border-b outline-none w-[150px] sm:w-64 py-1 focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-sm',
-                isDark ? 'border-white/30 text-white' : 'border-gray-300 text-gray-900'
+                isDark ? 'border-white/30 text-onmedia' : 'border-arv-line text-arv-ink'
               )}
               aria-label="Session name"
             />
@@ -131,7 +131,7 @@ export default function StudioHeader({
           aria-label="Undo"
           className={cn(
             "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-30 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-            isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            isDark ? "text-arv-ink-muted hover:text-onmedia hover:bg-white/5" : "text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]"
           )}
           title="Undo (Ctrl+Z)"
         >
@@ -144,7 +144,7 @@ export default function StudioHeader({
           aria-label="Redo"
           className={cn(
             "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-30 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-            isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            isDark ? "text-arv-ink-muted hover:text-onmedia hover:bg-white/5" : "text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]"
           )}
           title="Redo (Ctrl+Y)"
         >
@@ -154,7 +154,7 @@ export default function StudioHeader({
 
       {/* Right: local session status & Export Button */}
       <div className="flex items-center gap-2 relative">
-        <div className="hidden md:flex items-center gap-1 text-[11px] font-medium text-emerald-400 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+        <div className="hidden md:flex items-center gap-1 text-[11px] font-medium text-[var(--arv-success)] px-2.5 py-1 rounded-full bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]">
           <Check className="w-3 h-3" aria-hidden="true" />
           <span>This session</span>
         </div>
@@ -167,7 +167,7 @@ export default function StudioHeader({
             aria-expanded={showExportMenu}
             aria-haspopup="menu"
             title={hasSource ? 'Export mix' : 'Load audio into the session first'}
-            className="min-h-[44px] px-3.5 sm:px-4 rounded-xl font-bold text-xs text-white shadow-lg flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 sm:px-4 rounded-xl font-bold text-xs text-onmedia shadow-lg flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -181,8 +181,8 @@ export default function StudioHeader({
               role="menu"
               aria-label="Export options"
               className={cn(
-                "absolute right-0 mt-2 w-56 rounded-xl border p-1.5 shadow-2xl z-50 backdrop-blur-2xl",
-                isDark ? "bg-[#080F2E]/95 border-white/15 text-white" : "bg-white border-gray-200 text-gray-900"
+                "absolute right-0 mt-2 w-56 rounded-xl border p-1.5 shadow-2xl z-50 backdrop-blur",
+                isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/15 text-onmedia" : "bg-white border-arv-line text-arv-ink"
               )}
             >
               <button
@@ -192,14 +192,14 @@ export default function StudioHeader({
                 className="w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-xs font-semibold hover:bg-arvdoul-purple/15 flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <span>Master WAV (16-bit PCM)</span>
-                <span className={cn("text-[10px]", isDark ? "text-gray-400" : "text-slate-500")}>Lossless</span>
+                <span className={cn("text-[10px]", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>Lossless</span>
               </button>
-              <div className={cn("my-1 border-t", isDark ? "border-white/10" : "border-slate-200")} />
+              <div className={cn("my-1 border-t", isDark ? "border-white/10" : "border-arv-line")} />
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => handleExportOption('Post')}
-                className="w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-xs font-bold text-purple-400 hover:bg-arvdoul-purple/15 flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-xs font-bold text-[var(--arv-brand-violet)] hover:bg-arvdoul-purple/15 flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Send className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Send to Create Post</span>

@@ -101,4 +101,27 @@ describe('notification in-app routing', () => {
     const screen = read('src/screens/NotificationsScreen.jsx');
     expect(screen).toContain('actionUrl: fn.actionUrl || fn.metadata?.actionUrl');
   });
+
+  test('moderation, support and verification outcomes reach the affected member', () => {
+    const admin = read('functions/admin.js');
+    // A report decision that removes/warns content must not live only in the
+    // admin queue the member cannot read.
+    expect(admin).toContain("type: 'content_removed'");
+    expect(admin).toContain("type: 'account_warning'");
+    expect(admin).toMatch(/actionUrl: '\/help'/);
+    // A support agent reply must open the member's ticket surface.
+    expect(admin).toMatch(/type: 'support_reply'/);
+    // Verification approval/rejection/revocation changes the public badge.
+    expect(admin).toMatch(/type: 'verification'/);
+    expect(admin).toContain("actionUrl: '/profile/me'");
+    // Account-level actions and direct content removal also reach the member.
+    expect(admin).toContain("title: action === 'suspend' ? 'Account suspended' : 'Account banned'");
+    // A restore/unban must tell the member their account is usable again.
+    expect(admin).toContain("type: 'account_restored'");
+    expect(admin).toContain('await notifyContentRemoval(ownerId, { contentId, contentType });');
+    // writeNotification persists `message`; a `body` key would render an empty
+    // inbox row while the producer believed it had explained the decision.
+    expect(admin).not.toMatch(/\n\s*body:/);
+    expect(admin).toMatch(/message: 'A moderator removed content associated with your account/);
+  });
 });

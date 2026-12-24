@@ -23,7 +23,7 @@ const TrendingSection = memo(({
   onStoryPress = null,
 }) => {
   const { isDark, spring } = useTheme();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
 
   const Icon =
     type === 'creators'
@@ -39,22 +39,20 @@ const TrendingSection = memo(({
       <div className="flex items-center justify-between gap-3 mb-3 px-0.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0"
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-onmedia shrink-0"
             style={{ background: BRAND_GRADIENT }}
           >
             <Icon className="w-4 h-4" aria-hidden="true" />
           </div>
           <h2 className={cn(
-            'text-base sm:text-lg font-bold tracking-tight truncate',
-            isDark ? 'text-white' : 'text-slate-900'
+            'text-base sm:text-lg font-bold tracking-tight truncate text-arv-ink'
           )}>
             {title}
           </h2>
         </div>
         {!loading && items.length > 0 && (
           <span className={cn(
-            'text-xs font-medium tabular-nums shrink-0',
-            isDark ? 'text-slate-400' : 'text-slate-500'
+            'text-xs font-medium tabular-nums shrink-0 text-arv-ink-muted'
           )}>
             Top {items.length}
           </span>
@@ -65,23 +63,16 @@ const TrendingSection = memo(({
         initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
         transition={motionEnabled ? spring.card : { duration: 0 }}
-        className={cn(
-          'rounded-2xl overflow-hidden border',
-          blurEnabled && 'backdrop-blur-2xl',
-          isDark
-            ? blurEnabled ? 'bg-white/[0.04] border-white/10' : 'bg-[#080F2D] border-white/10'
-            : 'bg-white border-slate-200/90 shadow-sm'
-        )}
+        className="arv-glass-c rounded-2xl overflow-hidden"
         style={isDark ? { boxShadow: `0 20px 56px -22px ${brandRgba(0.18)}` } : undefined}
       >
         {loading ? (
-          <LoadingSkeleton type={type} isDark={isDark} />
+          <LoadingSkeleton type={type} />
         ) : items.length === 0 ? (
-          <EmptyTrend isDark={isDark} type={type} />
+          <EmptyTrend type={type} />
         ) : (
           <div className={cn(
-            'grid grid-cols-1 md:grid-cols-2',
-            isDark ? 'divide-y md:divide-y-0 divide-white/[0.07]' : 'divide-y md:divide-y-0 divide-slate-100'
+            'grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 divide-[var(--arv-border-subtle)]'
           )}>
             {items.map((item, index) => {
               const creatorId = item?.id || item?.uid || null;
@@ -93,7 +84,6 @@ const TrendingSection = memo(({
                   index={index}
                   type={type}
                   onClick={() => onItemClick?.(item)}
-                  isDark={isDark}
                   motionEnabled={motionEnabled}
                   vibeRing={ring}
                   onStoryPress={onStoryPress}
@@ -114,7 +104,6 @@ const TrendingItem = memo(({
   index,
   type,
   onClick,
-  isDark,
   motionEnabled = true,
   vibeRing = null,
   onStoryPress = null,
@@ -142,33 +131,31 @@ const TrendingItem = memo(({
       }}
       className={cn(
         'w-full min-h-[60px] flex items-center gap-3.5 px-4 py-3 text-left cursor-pointer',
-        'transition-colors duration-150 md:border-b',
-        isDark
-          ? 'hover:bg-white/[0.05] md:border-white/[0.07] md:odd:border-r'
-          : 'hover:bg-slate-50/90 md:border-slate-100 md:odd:border-r',
+        'transition-colors duration-150 md:border-b hover:bg-[var(--arv-surface-hover)] md:border-arv-line md:odd:border-r',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple/60'
       )}
     >
       <span
         className={cn(
           'w-7 text-sm font-bold tabular-nums shrink-0 text-center',
-          !isTopThree && (isDark ? 'text-slate-500' : 'text-slate-400')
+          isTopThree
+            ? 'text-[var(--arv-brand-indigo)] dark:text-[var(--arv-brand-soft-violet)]'
+            : 'text-arv-ink-muted'
         )}
-        style={isTopThree ? { color: isDark ? '#A78BFA' : tokens.color.brand.indigo } : undefined}
       >
         {rankLabel}
       </span>
 
       {type === 'creators' ? (
-        <CreatorContent item={item} isDark={isDark} vibeRing={vibeRing} onStoryPress={onStoryPress} onPress={onClick} />
+        <CreatorContent item={item} vibeRing={vibeRing} onStoryPress={onStoryPress} onPress={onClick} />
       ) : type === 'hashtags' ? (
-        <HashtagContent item={item} isDark={isDark} />
+        <HashtagContent item={item} />
       ) : (
-        <DefaultContent item={item} type={type} isDark={isDark} />
+        <DefaultContent item={item} type={type} />
       )}
 
       <ChevronRight
-        className={cn('w-4 h-4 ml-auto shrink-0 opacity-60', isDark ? 'text-slate-400' : 'text-slate-500')}
+        className="w-4 h-4 ml-auto shrink-0 opacity-60 text-arv-ink-muted"
         aria-hidden="true"
       />
     </motion.div>
@@ -177,7 +164,7 @@ const TrendingItem = memo(({
 
 TrendingItem.displayName = 'TrendingItem';
 
-const CreatorContent = memo(({ item, isDark, vibeRing = null, onStoryPress = null, onPress = null }) => {
+const CreatorContent = memo(({ item, vibeRing = null, onStoryPress = null, onPress = null }) => {
   const creatorId = item.id || item.uid || '';
   const displayName = resolveActorName([item.displayName, item.name, item.username], creatorId);
   const handle = pickHandle([item.username, item.handle]);
@@ -198,18 +185,16 @@ const CreatorContent = memo(({ item, isDark, vibeRing = null, onStoryPress = nul
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
           <span className={cn(
-            'font-semibold text-sm truncate',
-            isDark ? 'text-white' : 'text-slate-900'
+            'font-semibold text-sm truncate text-arv-ink'
           )}>
             {displayName}
           </span>
           {isVerified && (
-            <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-label="Verified" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-label="Verified" />
           )}
         </div>
         <div className={cn(
-          'flex items-center gap-1.5 text-xs truncate',
-          isDark ? 'text-slate-400' : 'text-slate-500'
+          'flex items-center gap-1.5 text-xs truncate text-arv-ink-muted'
         )}>
           {handle && <span className="truncate">@{handle}</span>}
           {handle && <span aria-hidden="true">·</span>}
@@ -222,22 +207,20 @@ const CreatorContent = memo(({ item, isDark, vibeRing = null, onStoryPress = nul
 
 CreatorContent.displayName = 'CreatorContent';
 
-const HashtagContent = memo(({ item, isDark }) => {
+const HashtagContent = memo(({ item }) => {
   const rawTag = String(item.hashtag || item.value || item.label || item.name || '').replace(/^#/, '');
   return (
     <div className="flex-1 min-w-0">
       <div className="flex items-center gap-1.5">
         <Hash className="w-3.5 h-3.5 shrink-0" style={{ color: tokens.color.brand.violet }} aria-hidden="true" />
         <span className={cn(
-          'font-semibold text-sm truncate',
-          isDark ? 'text-white' : 'text-slate-900'
+          'font-semibold text-sm truncate text-arv-ink'
         )}>
           {rawTag}
         </span>
       </div>
       <div className={cn(
-        'text-xs mt-0.5 tabular-nums',
-        isDark ? 'text-slate-400' : 'text-slate-500'
+        'text-xs mt-0.5 tabular-nums text-arv-ink-muted'
       )}>
         {formatCount(item.count ?? item.postCount)} public posts
       </div>
@@ -247,17 +230,15 @@ const HashtagContent = memo(({ item, isDark }) => {
 
 HashtagContent.displayName = 'HashtagContent';
 
-const DefaultContent = memo(({ item, type, isDark }) => (
+const DefaultContent = memo(({ item, type }) => (
   <div className="flex-1 min-w-0">
     <div className={cn(
-      'font-semibold text-sm truncate',
-      isDark ? 'text-white' : 'text-slate-900'
+      'font-semibold text-sm truncate text-arv-ink'
     )}>
       {item.title || item.name}
     </div>
     <div className={cn(
-      'text-xs mt-0.5 flex items-center gap-1.5 tabular-nums',
-      isDark ? 'text-slate-400' : 'text-slate-500'
+      'text-xs mt-0.5 flex items-center gap-1.5 tabular-nums text-arv-ink-muted'
     )}>
       {type === 'videos' && <span>{formatCount(item.views ?? item.viewCount)} views</span>}
       {type === 'posts' && <span>{formatCount(item.comments ?? item.commentCount)} comments</span>}
@@ -267,23 +248,22 @@ const DefaultContent = memo(({ item, type, isDark }) => (
 
 DefaultContent.displayName = 'DefaultContent';
 
-const LoadingSkeleton = memo(({ type, isDark }) => (
+const LoadingSkeleton = memo(({ type }) => (
   <div className="grid grid-cols-1 md:grid-cols-2">
     {[...Array(6)].map((_, i) => (
       <div
         key={i}
         className={cn(
-          'flex items-center gap-3.5 px-4 py-3.5 animate-pulse border-b',
-          isDark ? 'border-white/[0.06] md:odd:border-r' : 'border-slate-100 md:odd:border-r'
+          'flex items-center gap-3.5 px-4 py-3.5 animate-pulse border-b border-arv-line md:odd:border-r'
         )}
       >
-        <div className={cn('w-6 h-4 rounded', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+        <div className="w-6 h-4 rounded bg-arv-surface-inset" />
         {type === 'creators' && (
-          <div className={cn('w-10 h-10 rounded-full shrink-0', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+          <div className="w-10 h-10 rounded-full shrink-0 bg-arv-surface-inset" />
         )}
         <div className="flex-1 space-y-1.5">
-          <div className={cn('h-3.5 w-32 rounded', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-          <div className={cn('h-3 w-20 rounded', isDark ? 'bg-white/5' : 'bg-slate-100')} />
+          <div className="h-3.5 w-32 rounded bg-arv-surface-inset" />
+          <div className="h-3 w-20 rounded bg-arv-surface-inset" />
         </div>
       </div>
     ))}
@@ -292,11 +272,8 @@ const LoadingSkeleton = memo(({ type, isDark }) => (
 
 LoadingSkeleton.displayName = 'LoadingSkeleton';
 
-const EmptyTrend = memo(({ isDark, type }) => (
-  <div className={cn(
-    'p-8 text-center',
-    isDark ? 'text-slate-400' : 'text-slate-500'
-  )}>
+const EmptyTrend = memo(({ type }) => (
+  <div className="p-8 text-center text-arv-ink-secondary">
     <TrendingUp className="w-9 h-9 mx-auto mb-2.5 opacity-45" aria-hidden="true" />
     <p className="text-sm font-medium">No trending {type} right now</p>
   </div>

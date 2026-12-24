@@ -105,7 +105,7 @@ const ProfileAvatar = memo(({
         className={cn(
           'relative z-10 overflow-hidden transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
           radiusClass,
-          !hasStory && 'border border-slate-200/80 dark:border-white/15',
+          !hasStory && 'border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/15',
           (onPress || (hasStory && onStoryPress) || isOwner) ? 'cursor-pointer active:scale-[0.97]' : 'cursor-default'
         )}
         style={{ width: size, height: size }}
@@ -128,12 +128,12 @@ const ProfileAvatar = memo(({
           )}>
             <div className={cn(
               'w-10 h-10 rounded-full flex items-center justify-center',
-              'bg-white/90 dark:bg-slate-900/90',
+              'bg-white/90 dark:bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)]',
               'opacity-0 hover:opacity-100',
               'transition-opacity duration-200'
             )}>
               <svg
-                className="w-5 h-5 text-slate-700 dark:text-slate-200"
+                className="w-5 h-5 text-arv-ink dark:text-arv-ink"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -162,12 +162,12 @@ const ProfileAvatar = memo(({
           className={cn(
             'absolute -top-0.5 -right-0.5 z-20',
             'flex items-center justify-center rounded-full',
-            'bg-[#F6F8FC] dark:bg-[#03071B] border border-slate-200/80 dark:border-white/15'
+            'bg-arv-canvas dark:bg-arv-canvas border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/15'
           )}
           style={{ width: levelBadgeSize * 0.8, height: levelBadgeSize * 0.8 }}
           aria-label="Verified account"
         >
-          <BadgeCheck className="w-full h-full text-sky-500" />
+          <BadgeCheck className="w-full h-full text-[var(--arv-info)]" />
         </div>
       )}
 
@@ -177,8 +177,8 @@ const ProfileAvatar = memo(({
           className={cn(
             'absolute -bottom-1 -right-1 z-20',
             'flex items-center justify-center rounded-full',
-            'font-bold text-white text-xs',
-            'border-2 border-[#F6F8FC] dark:border-[#03071B]'
+            'font-bold text-onmedia text-xs',
+            'border-2 border-[var(--arv-canvas)] dark:border-[var(--arv-canvas)]'
           )}
           style={{
             width: levelBadgeSize,

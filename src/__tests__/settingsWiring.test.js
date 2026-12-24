@@ -65,6 +65,20 @@ describe('settings wiring', () => {
     expect(screen).toMatch(/updateUserProfile\(uid, \{ isPrivate: val \}\)/);
   });
 
+  test('the long settings page has a working section jump-nav with real anchors', () => {
+    const screen = read('src/screens/SettingsScreen.jsx');
+    expect(screen).toContain('data-settings-jumpnav="true"');
+    expect(screen).toContain('aria-label="Settings sections"');
+    expect(screen).toContain('scrollToSetting(section.id)');
+    expect(screen).toContain("aria-current={isActive ? 'location' : undefined}");
+    expect(screen).toContain('IntersectionObserver');
+    const navIds = [...screen.matchAll(/\{ id: '(settings-[^']+)', label:/g)].map((m) => m[1]);
+    const sectionIds = [...screen.matchAll(/<Section id="(settings-[^"]+)"/g)].map((m) => m[1]);
+    expect(navIds.length).toBeGreaterThanOrEqual(9);
+    expect([...new Set(navIds)].sort()).toEqual([...new Set(sectionIds)].sort());
+    expect(screen).toContain('arv-type-page');
+  });
+
   test('settings expose no toggle the app cannot honour', () => {
     // spatialAudio had no spatial-audio graph and streamQuality no HLS ladder;
     // both were persisted and read by nothing. Removed rather than shipped as

@@ -1,6 +1,6 @@
 // src/screens/AIStudio/AIStudioScreen.jsx
 //
-// Comprehensive AI toolkit: Viral Hooks, Caption Crafter, Reel Scriptwriter, Prompt Studio,
+// Comprehensive AI toolkit: Viral Hooks, Caption Crafter, Spark Scriptwriter, Prompt Studio,
 // Viral Analyzer, Global Localization, and Voiceover TTS & Transcription.
 
 import { useState, useRef } from 'react';
@@ -39,7 +39,7 @@ import { cn } from '../../lib/utils';
 const TABS = [
   { id: 'copilot', label: 'AI Co-Pilot', icon: MessageSquare },
   { id: 'captions', label: 'Captions & Hooks', icon: Flame },
-  { id: 'scripts', label: 'Reel Scriptwriter', icon: Video },
+  { id: 'scripts', label: 'Spark Scriptwriter', icon: Video },
   { id: 'voiceover', label: 'Voiceover & Transcribe', icon: Mic },
   { id: 'prompts', label: 'Image Prompts', icon: ImageIcon },
   { id: 'sentiment', label: 'Viral Retention', icon: TrendingUp },
@@ -388,15 +388,15 @@ export default function AIStudioScreen() {
   };
 
   const cardSurface = isDark
-    ? 'bg-[#080F2E] border-white/[0.08] text-white'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-arv-surface-raised border-white/[0.08] text-onmedia'
+    : 'bg-white border-arv-line text-arv-ink';
 
   const inputSurface = isDark
-    ? 'bg-[#03071B] border-white/10 text-white placeholder:text-slate-500'
-    : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400';
+    ? 'bg-arv-canvas border-white/10 text-onmedia placeholder:text-arv-ink-secondary'
+    : 'bg-arv-canvas-elevated border-arv-line text-arv-ink placeholder:text-arv-ink-muted';
 
   return (
-    <div className="min-h-screen pb-28 pt-3 max-w-6xl mx-auto px-3 sm:px-6">
+    <div className="min-h-[100dvh] pb-28 pt-3 max-w-6xl mx-auto px-3 sm:px-6">
       {/* Studio Header */}
       <div
         className={cn(
@@ -405,7 +405,7 @@ export default function AIStudioScreen() {
         )}
       >
         <div className="space-y-2 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2 text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary">
             <span>Arvdoul Creator Studio</span>
             <span aria-hidden="true">·</span>
             <span>Copy, Scripts, Voiceover &amp; Localization</span>
@@ -413,7 +413,7 @@ export default function AIStudioScreen() {
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-display">
             AI Creator Co-Pilot
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+          <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary leading-relaxed">
             Draft hooks, direct multi-scene video scripts, synthesize studio voiceovers, transcribe audio, and localize posts directly into your Arvdoul workflow.
           </p>
         </div>
@@ -421,7 +421,7 @@ export default function AIStudioScreen() {
         <button
           type="button"
           onClick={() => navigate('/create-post')}
-          className="px-5 py-2.5 bg-arvdoul-gradient text-white rounded-xl font-semibold text-sm flex items-center gap-2 hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-5 py-2.5 bg-arvdoul-gradient text-onmedia rounded-xl font-semibold text-sm flex items-center gap-2 hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Sparkles className="w-4 h-4" />
           Open Create Post
@@ -432,7 +432,7 @@ export default function AIStudioScreen() {
       <div
         className={cn(
           'flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-xl border mb-6 scrollbar-none',
-          isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-slate-100 border-slate-200'
+          isDark ? 'bg-arv-surface-raised border-white/[0.08]' : 'bg-arv-surface-inset border-arv-line'
         )}
       >
         {TABS.map((tab) => {
@@ -447,9 +447,9 @@ export default function AIStudioScreen() {
                 'flex items-center gap-2 px-3.5 py-2 rounded-lg font-medium text-xs sm:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                 isActive
                   ? isDark
-                    ? 'bg-arvdoul-gradient text-white'
-                    : 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-arvdoul-gradient text-onmedia'
+                    : 'bg-white text-arv-ink shadow-sm'
+                  : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia'
               )}
             >
               <Icon className="w-4 h-4" />
@@ -461,10 +461,10 @@ export default function AIStudioScreen() {
 
       {/* Honest AI-unavailable banner */}
       {aiError && (
-        <div className="mb-6 p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 flex items-start gap-3">
+        <div className="mb-6 p-4 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] flex items-start gap-3">
           <div>
-            <p className="text-sm font-semibold text-amber-600 dark:text-amber-300 mb-1">AI Studio unavailable</p>
-            <p className="text-xs text-amber-800/80 dark:text-amber-200/80 leading-relaxed">{aiError}</p>
+            <p className="text-sm font-semibold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] mb-1">AI Studio unavailable</p>
+            <p className="text-xs text-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)] dark:text-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)] leading-relaxed">{aiError}</p>
           </div>
         </div>
       )}
@@ -481,7 +481,7 @@ export default function AIStudioScreen() {
             transition={{ duration: 0.16 }}
             className={cn('rounded-2xl border p-5 sm:p-6 space-y-4', cardSurface)}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-arv-line dark:border-white/10">
               <div className="flex items-center gap-2 font-semibold text-base">
                 <Sparkles className="w-4 h-4 text-arvdoul-purple" />
                 <span>Live Creator Co-Pilot</span>
@@ -493,10 +493,10 @@ export default function AIStudioScreen() {
                   className={cn(
                     'min-h-[36px] px-3 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer',
                     copilotWebSearch
-                      ? 'border-arvdoul-purple bg-arvdoul-purple/15 text-arvdoul-purple dark:text-white'
+                      ? 'border-arvdoul-purple bg-arvdoul-purple/15 text-arvdoul-purple dark:text-onmedia'
                       : isDark
-                        ? 'border-white/10 bg-[#03071B] text-slate-400'
-                        : 'border-slate-200 bg-slate-50 text-slate-600'
+                        ? 'border-white/10 bg-arv-canvas text-arv-ink-muted'
+                        : 'border-arv-line bg-arv-canvas-elevated text-arv-ink-secondary'
                   )}
                 >
                   <Globe className="w-3.5 h-3.5" />
@@ -520,7 +520,7 @@ export default function AIStudioScreen() {
                     }}
                     className={cn(
                       'min-h-[36px] px-2.5 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer',
-                      isDark ? 'border-white/10 text-slate-300 hover:bg-white/5' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      isDark ? 'border-white/10 text-arv-ink-muted hover:bg-white/5' : 'border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -531,8 +531,8 @@ export default function AIStudioScreen() {
             </div>
 
             {copilotMessages.length === 0 ? (
-              <div className={cn('rounded-xl border border-dashed p-6 space-y-4', isDark ? 'border-white/10' : 'border-slate-300')}>
-                <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+              <div className={cn('rounded-xl border border-dashed p-6 space-y-4', isDark ? 'border-white/10' : 'border-arv-line')}>
+                <p className="text-sm font-medium text-arv-ink-secondary dark:text-arv-ink">
                   Brainstorm post angles, research live trends with citations, or outline a series.
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -547,7 +547,7 @@ export default function AIStudioScreen() {
                       onClick={() => handleSendCopilot(starter)}
                       className={cn(
                         'px-3 py-2 rounded-xl text-xs font-medium border text-left transition-colors cursor-pointer',
-                        isDark ? 'border-white/10 bg-[#03071B] text-slate-300 hover:border-arvdoul-purple' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-arvdoul-purple'
+                        isDark ? 'border-white/10 bg-arv-canvas text-arv-ink-muted hover:border-arvdoul-purple' : 'border-arv-line bg-arv-canvas-elevated text-arv-ink hover:border-arvdoul-purple'
                       )}
                     >
                       {starter}
@@ -565,11 +565,11 @@ export default function AIStudioScreen() {
                       msg.role === 'user'
                         ? isDark
                           ? 'bg-arvdoul-purple/15 border-arvdoul-purple/30 ml-8'
-                          : 'bg-indigo-50 border-indigo-200 ml-8'
+                          : 'bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] border-[var(--arv-info)] ml-8'
                         : cn(inputSurface, 'mr-4')
                     )}
                   >
-                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-arv-ink-secondary dark:text-arv-ink-secondary">
                       <span>{msg.role === 'user' ? 'You' : msg.model || 'Co-Pilot'}</span>
                       {msg.role === 'model' && !msg.streaming && msg.text && (
                         <div className="flex items-center gap-2 normal-case tracking-normal">
@@ -598,7 +598,7 @@ export default function AIStudioScreen() {
                       {msg.text || (msg.streaming ? 'Thinking...' : '')}
                     </p>
                     {Array.isArray(msg.citations) && msg.citations.length > 0 && (
-                      <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap gap-1.5">
+                      <div className="pt-2 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10 flex flex-wrap gap-1.5">
                         {msg.citations.map((cite) => (
                           <a
                             key={cite.url}
@@ -607,7 +607,7 @@ export default function AIStudioScreen() {
                             rel="noopener noreferrer"
                             className={cn(
                               'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border hover:underline',
-                              isDark ? 'border-white/10 bg-white/5 text-sky-300' : 'border-slate-200 bg-white text-sky-700'
+                              isDark ? 'border-white/10 bg-white/5 text-[var(--arv-info)]' : 'border-arv-line bg-white text-[var(--arv-info)]'
                             )}
                           >
                             <ExternalLink className="w-3 h-3 shrink-0" />
@@ -650,7 +650,7 @@ export default function AIStudioScreen() {
                   type="button"
                   onClick={() => copilotAbortRef.current?.abort()}
                   aria-label="Stop streaming"
-                  className="min-h-[44px] px-4 rounded-xl bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl bg-[var(--arv-error)] text-onmedia text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
                   <span>Stop</span>
@@ -659,7 +659,7 @@ export default function AIStudioScreen() {
                 <button
                   type="submit"
                   disabled={!copilotInput.trim()}
-                  className="min-h-[44px] px-4 rounded-xl bg-arvdoul-gradient text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl bg-arvdoul-gradient text-onmedia text-xs font-semibold flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Ask</span>
@@ -686,7 +686,7 @@ export default function AIStudioScreen() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                   What is your post about?
                 </label>
                 <textarea
@@ -703,7 +703,7 @@ export default function AIStudioScreen() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                   Voice &amp; Tone
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -722,10 +722,10 @@ export default function AIStudioScreen() {
                       className={cn(
                         'p-2.5 rounded-xl text-xs font-medium border text-left transition-colors cursor-pointer',
                         captionTone === t.id
-                          ? 'border-arvdoul-purple bg-arvdoul-purple/10 text-arvdoul-purple dark:text-white font-semibold'
+                          ? 'border-arvdoul-purple bg-arvdoul-purple/10 text-arvdoul-purple dark:text-onmedia font-semibold'
                           : isDark
-                          ? 'border-white/10 bg-[#03071B] text-slate-400 hover:border-white/20'
-                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300'
+                          ? 'border-white/10 bg-arv-canvas text-arv-ink-muted hover:border-white/20'
+                          : 'border-arv-line bg-arv-canvas-elevated text-arv-ink-secondary hover:border-arv-line'
                       )}
                     >
                       {t.label}
@@ -738,7 +738,7 @@ export default function AIStudioScreen() {
                 type="button"
                 onClick={handleGenerateCaption}
                 disabled={loading}
-                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white flex items-center justify-center gap-2 hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer"
+                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia flex items-center justify-center gap-2 hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer"
               >
                 {loading ? <LoadingSpinner size="sm" /> : <><Sparkles className="w-4 h-4" /> Generate Caption</>}
               </button>
@@ -763,14 +763,14 @@ export default function AIStudioScreen() {
                     )}
 
                     <div className={cn('p-4 rounded-xl border', inputSurface)}>
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-2">
+                      <span className="text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary block mb-2">
                         Complete Post Caption
                       </span>
                       <p className="text-sm whitespace-pre-line leading-relaxed">{generatedCaption.body}</p>
                     </div>
                   </div>
                 ) : (
-                  <div className="h-64 flex flex-col items-center justify-center text-center p-6 text-slate-500 border border-dashed border-slate-300 dark:border-white/10 rounded-xl">
+                  <div className="h-64 flex flex-col items-center justify-center text-center p-6 text-arv-ink-secondary border border-dashed border-arv-line dark:border-white/10 rounded-xl">
                     <Sparkles className="w-8 h-8 text-arvdoul-purple/50 mb-2" />
                     <p className="font-medium text-sm">Enter a topic and select Generate to craft a post caption.</p>
                   </div>
@@ -778,16 +778,16 @@ export default function AIStudioScreen() {
               </div>
 
               {generatedCaption && (
-                <div className="flex items-center gap-3 pt-5 border-t border-slate-200 dark:border-white/10 mt-6">
+                <div className="flex items-center gap-3 pt-5 border-t border-arv-line dark:border-white/10 mt-6">
                   <button
                     type="button"
                     onClick={() => handleCopy(generatedCaption.body)}
                     className={cn(
                       'flex-1 py-2.5 rounded-xl text-sm font-semibold border flex items-center justify-center gap-2 transition-colors cursor-pointer',
-                      isDark ? 'border-white/15 bg-white/5 hover:bg-white/10 text-white' : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-900'
+                      isDark ? 'border-white/15 bg-white/5 hover:bg-white/10 text-onmedia' : 'border-arv-line bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                     )}
                   >
-                    {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                    {copied ? <Check className="w-4 h-4 text-[var(--arv-success)]" /> : <Copy className="w-4 h-4" />}
                     {copied ? 'Copied' : 'Copy Caption'}
                   </button>
                   <button
@@ -800,7 +800,7 @@ export default function AIStudioScreen() {
                         },
                       })
                     }
-                    className="flex-1 py-2.5 bg-arvdoul-gradient text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
+                    className="flex-1 py-2.5 bg-arvdoul-gradient text-onmedia rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
                   >
                     <ArrowRight className="w-4 h-4" /> Use in Create Post
                   </button>
@@ -823,7 +823,7 @@ export default function AIStudioScreen() {
             <div className={cn('p-6 rounded-2xl border space-y-4', cardSurface)}>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                     Video Concept / Script Goal
                   </label>
                   <input
@@ -838,7 +838,7 @@ export default function AIStudioScreen() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                     Script Style
                   </label>
                   <select
@@ -858,7 +858,7 @@ export default function AIStudioScreen() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                     Duration Target
                   </label>
                   <select
@@ -881,7 +881,7 @@ export default function AIStudioScreen() {
                 type="button"
                 onClick={handleGenerateScript}
                 disabled={loading}
-                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white flex items-center justify-center gap-2 hover:opacity-95 cursor-pointer"
+                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia flex items-center justify-center gap-2 hover:opacity-95 cursor-pointer"
               >
                 {loading ? <LoadingSpinner size="sm" /> : <><Video className="w-4 h-4" /> Write Video Storyboard</>}
               </button>
@@ -889,11 +889,11 @@ export default function AIStudioScreen() {
 
             {generatedScript && (
               <div className={cn('p-6 rounded-2xl border space-y-4', cardSurface)}>
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-arv-line dark:border-white/10">
                   <div>
                     <h3 className="text-lg font-bold">{generatedScript.title}</h3>
                     {generatedScript.estimatedPacing && generatedScript.suggestedBgm && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                         Pacing: {generatedScript.estimatedPacing} · Audio: {generatedScript.suggestedBgm}
                       </p>
                     )}
@@ -904,7 +904,7 @@ export default function AIStudioScreen() {
                       onClick={() => handleCopy(generatedScript.rawScriptText)}
                       className={cn(
                         'px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer',
-                        isDark ? 'border-white/15 bg-white/5 text-white' : 'border-slate-200 bg-slate-50 text-slate-900'
+                        isDark ? 'border-white/15 bg-white/5 text-onmedia' : 'border-arv-line bg-arv-canvas-elevated text-arv-ink'
                       )}
                     >
                       Copy Script
@@ -916,7 +916,7 @@ export default function AIStudioScreen() {
                           state: { script: generatedScript },
                         })
                       }
-                      className="px-4 py-2 bg-arvdoul-gradient text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      className="px-4 py-2 bg-arvdoul-gradient text-onmedia rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5" /> Open in Video Editor Pro
                     </button>
@@ -924,7 +924,7 @@ export default function AIStudioScreen() {
                 </div>
 
                 <div className={cn('p-4 rounded-xl border', inputSurface)}>
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block mb-2">
+                  <span className="text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary block mb-2">
                     Multi-scene script
                   </span>
                   <p className="text-sm whitespace-pre-line leading-relaxed">{generatedScript.rawScriptText}</p>
@@ -951,13 +951,13 @@ export default function AIStudioScreen() {
                   <Volume2 className="w-4 h-4 text-arvdoul-purple" />
                   Studio Voiceover Synthesis
                 </div>
-                <div className="flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/10">
+                <div className="flex items-center gap-1 p-1 rounded-xl border border-arv-line dark:border-white/10">
                   <button
                     type="button"
                     onClick={() => setVoiceMode('single')}
                     className={cn(
                       'px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors',
-                      voiceMode === 'single' ? 'bg-arvdoul-gradient text-white' : 'text-slate-500 dark:text-slate-400'
+                      voiceMode === 'single' ? 'bg-arvdoul-gradient text-onmedia' : 'text-arv-ink-secondary dark:text-arv-ink-secondary'
                     )}
                   >
                     Single Voice
@@ -967,7 +967,7 @@ export default function AIStudioScreen() {
                     onClick={() => setVoiceMode('duo')}
                     className={cn(
                       'px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors',
-                      voiceMode === 'duo' ? 'bg-arvdoul-gradient text-white' : 'text-slate-500 dark:text-slate-400'
+                      voiceMode === 'duo' ? 'bg-arvdoul-gradient text-onmedia' : 'text-arv-ink-secondary dark:text-arv-ink-secondary'
                     )}
                   >
                     <Users className="w-3 h-3" /> Podcast Duo
@@ -979,7 +979,7 @@ export default function AIStudioScreen() {
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 1 Name</label>
+                      <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Speaker 1 Name</label>
                       <input
                         type="text"
                         aria-label="Speaker 1 name"
@@ -989,7 +989,7 @@ export default function AIStudioScreen() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 1 Voice</label>
+                      <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Speaker 1 Voice</label>
                       <select
                         aria-label="Speaker 1 voice"
                         value={hostVoice}
@@ -1009,7 +1009,7 @@ export default function AIStudioScreen() {
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 2 Name</label>
+                      <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Speaker 2 Name</label>
                       <input
                         type="text"
                         aria-label="Speaker 2 name"
@@ -1019,7 +1019,7 @@ export default function AIStudioScreen() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Speaker 2 Voice</label>
+                      <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Speaker 2 Voice</label>
                       <select
                         aria-label="Speaker 2 voice"
                         value={guestVoice}
@@ -1041,7 +1041,7 @@ export default function AIStudioScreen() {
               ) : (
                 <>
                   <div>
-                    <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                    <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                       Voiceover Script
                     </label>
                     <textarea
@@ -1058,7 +1058,7 @@ export default function AIStudioScreen() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                      <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                         Voice Talent
                       </label>
                       <select
@@ -1073,7 +1073,7 @@ export default function AIStudioScreen() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                      <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                         Delivery Style
                       </label>
                       <input
@@ -1097,14 +1097,14 @@ export default function AIStudioScreen() {
                     ? !hostLine.trim() || !guestLine.trim()
                     : !voiceText.trim())
                 }
-                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-50 cursor-pointer"
               >
                 {loading ? <LoadingSpinner size="sm" /> : <><Mic className="w-4 h-4" /> {voiceMode === 'duo' ? 'Synthesize Podcast Duo' : 'Synthesize Voiceover'}</>}
               </button>
 
               {generatedVoiceover && (
                 <div className={cn('p-4 rounded-xl border space-y-3', inputSurface)}>
-                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center justify-between text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                     <span>Voice: {voiceName}</span>
                     {generatedVoiceover.model && <span>{generatedVoiceover.model}</span>}
                   </div>
@@ -1115,7 +1115,7 @@ export default function AIStudioScreen() {
                       download={`arvdoul-voiceover-${Date.now()}.wav`}
                       className={cn(
                         'px-3.5 py-2 rounded-lg text-xs font-semibold border flex items-center gap-1.5',
-                        isDark ? 'border-white/15 bg-white/5 text-white' : 'border-slate-200 bg-white text-slate-900'
+                        isDark ? 'border-white/15 bg-white/5 text-onmedia' : 'border-arv-line bg-white text-arv-ink'
                       )}
                     >
                       <Download className="w-3.5 h-3.5" /> Download WAV
@@ -1130,7 +1130,7 @@ export default function AIStudioScreen() {
                           },
                         })
                       }
-                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-arvdoul-purple text-white flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-arvdoul-purple text-onmedia flex items-center gap-1.5 cursor-pointer"
                     >
                       <Sliders className="w-3.5 h-3.5" /> Send to Audio Studio
                     </button>
@@ -1147,7 +1147,7 @@ export default function AIStudioScreen() {
                           },
                         });
                       }}
-                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-arvdoul-gradient text-white flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-arvdoul-gradient text-onmedia flex items-center gap-1.5 cursor-pointer"
                     >
                       <ArrowRight className="w-3.5 h-3.5" /> Post Audio
                     </button>
@@ -1163,7 +1163,7 @@ export default function AIStudioScreen() {
                   <Upload className="w-4 h-4 text-arvdoul-blue" />
                   Audio &amp; Voice Transcription
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary leading-relaxed">
                   Upload a voice memo, podcast snippet, or video audio track to generate clean transcripts and timed caption lines.
                 </p>
 
@@ -1181,7 +1181,7 @@ export default function AIStudioScreen() {
                   disabled={loading}
                   className={cn(
                     'w-full py-6 rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 text-xs font-semibold transition-colors cursor-pointer',
-                    isDark ? 'border-white/20 bg-[#03071B] hover:border-arvdoul-purple' : 'border-slate-300 bg-slate-50 hover:border-arvdoul-purple'
+                    isDark ? 'border-white/20 bg-arv-canvas hover:border-arvdoul-purple' : 'border-arv-line bg-arv-canvas-elevated hover:border-arvdoul-purple'
                   )}
                 >
                   <Upload className="w-5 h-5 text-arvdoul-purple" />
@@ -1190,7 +1190,7 @@ export default function AIStudioScreen() {
 
                 {transcriptResult && (
                   <div className={cn('p-4 rounded-xl border space-y-2', inputSurface)}>
-                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center justify-between text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                       <span className="truncate">{transcriptResult.fileName}</span>
                       <button
                         type="button"
@@ -1216,7 +1216,7 @@ export default function AIStudioScreen() {
                       },
                     })
                   }
-                  className="w-full py-2.5 rounded-xl bg-arvdoul-gradient text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <ArrowRight className="w-3.5 h-3.5" /> Draft Post from Transcript
                 </button>
@@ -1241,7 +1241,7 @@ export default function AIStudioScreen() {
               </h3>
 
               <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                   Subject &amp; Scene
                 </label>
                 <textarea
@@ -1258,7 +1258,7 @@ export default function AIStudioScreen() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                     Style
                   </label>
                   <select
@@ -1275,7 +1275,7 @@ export default function AIStudioScreen() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">
                     Aspect Ratio
                   </label>
                   <select
@@ -1284,7 +1284,7 @@ export default function AIStudioScreen() {
                     onChange={(e) => setPromptRatio(e.target.value)}
                     className={cn('w-full p-3 rounded-xl text-xs border tabular-nums', inputSurface)}
                   >
-                    <option value="9:16">9:16 (Reels &amp; Stories)</option>
+                    <option value="9:16">9:16 (Sparks &amp; Vibes)</option>
                     <option value="1:1">1:1 (Square Post)</option>
                     <option value="16:9">16:9 (Landscape Video)</option>
                   </select>
@@ -1295,7 +1295,7 @@ export default function AIStudioScreen() {
                 type="button"
                 onClick={handleGeneratePrompt}
                 disabled={loading}
-                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white flex items-center justify-center gap-2 hover:opacity-95 cursor-pointer"
+                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia flex items-center justify-center gap-2 hover:opacity-95 cursor-pointer"
               >
                 {loading ? <LoadingSpinner size="sm" /> : <><Sparkles className="w-4 h-4" /> Craft Master Prompt</>}
               </button>
@@ -1310,7 +1310,7 @@ export default function AIStudioScreen() {
                     <p className="text-xs font-mono break-words leading-relaxed">{generatedPrompt.prompt}</p>
                   </div>
                 ) : (
-                  <div className="h-48 flex items-center justify-center text-center text-slate-500 border border-dashed border-slate-300 dark:border-white/10 rounded-xl">
+                  <div className="h-48 flex items-center justify-center text-center text-arv-ink-secondary border border-dashed border-arv-line dark:border-white/10 rounded-xl">
                     <p className="text-xs">Crafted prompt parameters will appear here.</p>
                   </div>
                 )}
@@ -1320,7 +1320,7 @@ export default function AIStudioScreen() {
                 <button
                   type="button"
                   onClick={() => handleCopy(generatedPrompt.prompt)}
-                  className="w-full py-2.5 mt-4 bg-arvdoul-blue hover:opacity-95 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 mt-4 bg-arvdoul-blue hover:opacity-95 text-onmedia rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Copy className="w-4 h-4" /> Copy Prompt for Generation
                 </button>
@@ -1340,7 +1340,7 @@ export default function AIStudioScreen() {
             className="space-y-6"
           >
             <div className={cn('p-6 rounded-2xl border space-y-4', cardSurface)}>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+              <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary">
                 Paste caption or transcript for retention audit
               </label>
               <textarea
@@ -1354,7 +1354,7 @@ export default function AIStudioScreen() {
                 type="button"
                 onClick={handleAnalyzeViral}
                 disabled={loading}
-                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia flex items-center justify-center gap-2 cursor-pointer"
               >
                 {loading ? <LoadingSpinner size="sm" /> : <><TrendingUp className="w-4 h-4" /> Analyze Retention &amp; Clarity</>}
               </button>
@@ -1363,13 +1363,13 @@ export default function AIStudioScreen() {
             {viralAnalysis && (
               <div className={cn('p-6 rounded-2xl border space-y-3', cardSurface)}>
                 <div className="flex items-center gap-2">
-                  <Lightbulb className="w-4 h-4 text-amber-500" />
+                  <Lightbulb className="w-4 h-4 text-[var(--arv-warning)]" />
                   <h4 className="font-semibold text-sm">Retention &amp; Hook Breakdown</h4>
                 </div>
                 <p className="text-sm whitespace-pre-line leading-relaxed">
                   {viralAnalysis.rawAnalysis}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                   Quantitative reach metrics depend on live audience response and are never estimated locally.
                 </p>
               </div>
@@ -1388,7 +1388,7 @@ export default function AIStudioScreen() {
             className="space-y-6"
           >
             <div className={cn('p-6 rounded-2xl border space-y-4', cardSurface)}>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+              <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary">
                 Content to Localize Globally
               </label>
               <textarea
@@ -1402,7 +1402,7 @@ export default function AIStudioScreen() {
                 type="button"
                 onClick={handleLocalize}
                 disabled={loading}
-                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-white flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 rounded-xl font-semibold bg-arvdoul-gradient text-onmedia flex items-center justify-center gap-2 cursor-pointer"
               >
                 {loading ? <LoadingSpinner size="sm" /> : <><Globe className="w-4 h-4" /> Localize into 5 Languages</>}
               </button>
@@ -1412,7 +1412,7 @@ export default function AIStudioScreen() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {translations.map((item, idx) => (
                   <div key={item.code || idx} className={cn('p-4 rounded-xl border space-y-2', cardSurface)}>
-                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center justify-between text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                       <span className="font-semibold uppercase">{item.code}</span>
                       {item.untranslated && <span>Untranslated</span>}
                     </div>

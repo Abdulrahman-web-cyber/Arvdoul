@@ -75,31 +75,6 @@ export const formatCommentCount = formatViewCount;
 export const formatShareCount = formatViewCount;
 
 /**
- * Get initials from a name (max 2 characters)
- * @param {string} name - Full name or display name
- * @returns {string} Initials (1-2 characters)
- * @example getInitials("John Doe") => "JD"
- * @example getInitials("Alice") => "AL"
- */
-export const getInitials = (name) => {
-  if (!name || typeof name !== 'string') {
-    return '??';
-  }
-
-  const trimmed = name.trim();
-  if (trimmed.length === 0) {
-    return '??';
-  }
-
-  const parts = trimmed.split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  }
-  
-  return trimmed.substring(0, 2).toUpperCase();
-};
-
-/**
  * Resolve a thumbnail URL for a video.
  * Honest by design: thumbnails are only ever real user/video data. No fake
  * placeholder image services (picsum/unsplash). Returns '' when no real

@@ -65,14 +65,14 @@ export default function PromotionIntentSection() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[#818CF8]/14 text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center justify-center font-bold text-xs tabular-nums">
+          <span className="w-8 h-8 rounded-xl bg-arvdoul-indigo/10 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)] text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center justify-center font-bold text-xs tabular-nums">
             07
           </span>
           <div>
-            <h3 id="heading-promotion" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 id="heading-promotion" className="text-sm font-semibold text-arv-ink dark:text-arv-ink">
               Promotion &amp; Ad Campaign Setup
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
               Spark-style promotion that preserves your original post and organic engagement
             </p>
           </div>
@@ -80,19 +80,19 @@ export default function PromotionIntentSection() {
         <button
           type="button"
           onClick={() => navigate('/ads/create')}
-          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-indigo/40 dark:hover:border-[#818CF8]/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:border-arvdoul-indigo/40 dark:hover:border-[color-mix(in_srgb,var(--arv-brand-electric)_40%,transparent)] transition-colors flex items-center gap-1.5 whitespace-nowrap"
         >
           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Open Ads Center</span>
         </button>
       </div>
 
-      <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#0F1B44] cursor-pointer">
+      <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_80%,transparent)] dark:bg-arv-surface-raised cursor-pointer">
         <div>
-          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 block">
+          <span className="text-xs font-semibold text-arv-ink dark:text-arv-ink block">
             Create an Ad Campaign when this post publishes
           </span>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary">
             Billed strictly from your separate Advertiser Account in the Advertising Center (never Virtual Coins).
           </span>
         </div>
@@ -100,21 +100,21 @@ export default function PromotionIntentSection() {
           type="checkbox"
           checked={enabled}
           onChange={(e) => updatePromo({ enabled: e.target.checked })}
-          className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded shrink-0"
+          className="w-4 h-4 accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] rounded shrink-0"
         />
       </label>
 
       {enabled && (
         <div className="space-y-4 pt-1">
-          <div className="p-3 rounded-xl bg-arvdoul-indigo/8 dark:bg-[#818CF8]/10 border border-arvdoul-indigo/20 dark:border-[#818CF8]/20 text-xs text-slate-700 dark:text-slate-200 flex items-start gap-2.5">
-            <Layers className="w-4 h-4 text-arvdoul-indigo dark:text-[#A5B4FC] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="p-3 rounded-xl bg-arvdoul-indigo/8 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_10%,transparent)] border border-arvdoul-indigo/20 dark:border-[color-mix(in_srgb,var(--arv-brand-electric)_20%,transparent)] text-xs text-arv-ink dark:text-arv-ink flex items-start gap-2.5">
+            <Layers className="w-4 h-4 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               Original post preservation active: Likes, comments, shares, and saves from paid delivery stay attributed directly to your published post without creating duplicates.
             </span>
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+            <span className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-2">
               Promotion Type
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -127,14 +127,14 @@ export default function PromotionIntentSection() {
                     onClick={() => updatePromo({ promotionKind: k.id })}
                     className={`p-3 rounded-xl border text-left transition-colors ${
                       active
-                        ? 'border-arvdoul-indigo/50 dark:border-[#818CF8]/45 bg-arvdoul-indigo/8 dark:bg-[#818CF8]/14'
-                        : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44]'
+                        ? 'border-arvdoul-indigo/50 dark:border-[color-mix(in_srgb,var(--arv-brand-electric)_45%,transparent)] bg-arvdoul-indigo/8 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)]'
+                        : 'border-arv-line dark:border-white/[0.08] bg-white dark:bg-arv-surface-raised'
                     }`}
                   >
-                    <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="block text-xs font-semibold text-arv-ink dark:text-arv-ink">
                       {k.label}
                     </span>
-                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <span className="block text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5">
                       {k.desc}
                     </span>
                   </button>
@@ -144,7 +144,7 @@ export default function PromotionIntentSection() {
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+            <span className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-2">
               Campaign Objective
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -157,14 +157,14 @@ export default function PromotionIntentSection() {
                     onClick={() => updatePromo({ objective: obj.id })}
                     className={`p-2.5 rounded-xl border text-left transition-colors ${
                       active
-                        ? 'border-arvdoul-indigo/50 dark:border-[#818CF8]/45 bg-arvdoul-indigo/8 dark:bg-[#818CF8]/14'
-                        : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44]'
+                        ? 'border-arvdoul-indigo/50 dark:border-[color-mix(in_srgb,var(--arv-brand-electric)_45%,transparent)] bg-arvdoul-indigo/8 dark:bg-[color-mix(in_srgb,var(--arv-brand-electric)_14%,transparent)]'
+                        : 'border-arv-line dark:border-white/[0.08] bg-white dark:bg-arv-surface-raised'
                     }`}
                   >
-                    <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="block text-xs font-semibold text-arv-ink dark:text-arv-ink">
                       {obj.label}
                     </span>
-                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="block text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary">
                       {obj.desc}
                     </span>
                   </button>
@@ -174,7 +174,7 @@ export default function PromotionIntentSection() {
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+            <span className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-2">
               Eligible Placements
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -188,8 +188,8 @@ export default function PromotionIntentSection() {
                     style={active ? { background: BRAND_GRADIENT } : undefined}
                     className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
                       active
-                        ? 'text-white border-transparent shadow-sm'
-                        : 'bg-slate-50 dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/[0.08]'
+                        ? 'text-onmedia border-transparent shadow-sm'
+                        : 'bg-arv-canvas-elevated dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink border-arv-line dark:border-white/[0.08]'
                     }`}
                   >
                     {pl.label}
@@ -203,7 +203,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-budget-type"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Budget Pacing
               </label>
@@ -221,7 +221,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-daily-budget"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 {(promo.budgetType || 'daily') === 'lifetime' ? 'Total Budget (USD)' : 'Daily Budget (USD)'}
               </label>
@@ -243,7 +243,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-duration-days"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Duration (Days)
               </label>
@@ -263,7 +263,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-min-age"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Minimum Target Age
               </label>
@@ -283,7 +283,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-bid-cap"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Max Bid Cap (USD)
               </label>
@@ -304,7 +304,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-freq-cap"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Daily Cap / Viewer
               </label>
@@ -323,7 +323,7 @@ export default function PromotionIntentSection() {
           </div>
 
           {state.scheduledTime && (
-            <div className="p-2.5 rounded-xl border border-blue-500/25 bg-blue-500/10 text-xs text-blue-700 dark:text-blue-200 flex items-center gap-2">
+            <div className="p-2.5 rounded-xl border border-[color-mix(in_srgb,var(--arv-info)_25%,transparent)] bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] text-xs text-[var(--arv-info)] dark:text-[var(--arv-info)] flex items-center gap-2">
               <CalendarClock className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 Scheduled post sync: campaign start date automatically aligns with {new Date(state.scheduledTime).toLocaleString()}.
@@ -335,7 +335,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-location-input"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Target Locations
               </label>
@@ -357,7 +357,7 @@ export default function PromotionIntentSection() {
                 <button
                   type="button"
                   onClick={() => addTag('targetLocations', locationInput, setLocationInput)}
-                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  className="min-h-[44px] px-3.5 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold text-arv-ink dark:text-arv-ink"
                 >
                   Add
                 </button>
@@ -369,7 +369,7 @@ export default function PromotionIntentSection() {
                       key={loc}
                       type="button"
                       onClick={() => removeTag('targetLocations', loc)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0F1B44] text-xs text-slate-700 dark:text-slate-200"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-arv-surface-inset dark:bg-arv-surface-raised text-xs text-arv-ink dark:text-arv-ink"
                     >
                       <span>{loc}</span>
                       <X className="w-3 h-3" aria-hidden="true" />
@@ -382,7 +382,7 @@ export default function PromotionIntentSection() {
             <div>
               <label
                 htmlFor="promo-interest-input"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
               >
                 Target Interests
               </label>
@@ -404,7 +404,7 @@ export default function PromotionIntentSection() {
                 <button
                   type="button"
                   onClick={() => addTag('targetInterests', interestInput, setInterestInput)}
-                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  className="min-h-[44px] px-3.5 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold text-arv-ink dark:text-arv-ink"
                 >
                   Add
                 </button>
@@ -416,7 +416,7 @@ export default function PromotionIntentSection() {
                       key={item}
                       type="button"
                       onClick={() => removeTag('targetInterests', item)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0F1B44] text-xs text-slate-700 dark:text-slate-200"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-arv-surface-inset dark:bg-arv-surface-raised text-xs text-arv-ink dark:text-arv-ink"
                     >
                       <span>{item}</span>
                       <X className="w-3 h-3" aria-hidden="true" />
@@ -430,7 +430,7 @@ export default function PromotionIntentSection() {
           <div>
             <label
               htmlFor="promo-compliance-notes"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink mb-1"
             >
               Ad Review Notes (optional)
             </label>
@@ -444,10 +444,10 @@ export default function PromotionIntentSection() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] text-xs tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08] text-xs tabular-nums">
             <div>
-              <span className="text-slate-500 dark:text-slate-400">Planned Campaign Budget: </span>
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
+              <span className="text-arv-ink-secondary dark:text-arv-ink-secondary">Planned Campaign Budget: </span>
+              <span className="font-semibold text-arv-ink dark:text-arv-ink">
                 ${dailyUsd}/day · ${totalEstimatedUsd} over {promo.durationDays || 7} days
               </span>
             </div>
@@ -456,9 +456,9 @@ export default function PromotionIntentSection() {
                 type="checkbox"
                 checked={Boolean(promo.submitForReview)}
                 onChange={(e) => updatePromo({ submitForReview: e.target.checked })}
-                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[#818CF8] rounded"
+                className="w-4 h-4 accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] rounded"
               />
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
+              <span className="font-semibold text-arv-ink dark:text-arv-ink">
                 Submit immediately for ad review
               </span>
             </label>

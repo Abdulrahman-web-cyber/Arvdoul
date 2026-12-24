@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '@context/AuthContext';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { cn } from '../lib/utils';
 import {
   ArrowLeft, HardDrive, Database, Download, Trash2, RefreshCw,
@@ -31,6 +32,7 @@ function formatBytes(bytes) {
 export default function DataUsageScreen() {
   const navigate = useNavigate();
   const { theme, isDark: resolvedIsDark } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
   const { user } = useAuth();
   const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
@@ -164,15 +166,15 @@ export default function DataUsageScreen() {
     : null;
 
   const cardSurface = isDark
-    ? (blurEnabled ? "bg-[#080F2E]/85 backdrop-blur-xl border-white/[0.09]" : "bg-[#080F2E] border-white/[0.09]")
-    : "bg-white border-slate-200/90 shadow-sm";
-  const primaryText = isDark ? "text-white" : "text-slate-900";
-  const mutedText = isDark ? "text-slate-400" : "text-slate-500";
+    ? (blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-surface-raised)_85%,transparent)] backdrop-blur border-white/[0.09]" : "bg-arv-surface-raised border-white/[0.09]")
+    : "bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm";
+  const primaryText = isDark ? "text-onmedia" : "text-arv-ink";
+  const mutedText = isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary";
 
   return (
     <div
       data-material-tier={materialTier}
-      className={cn("min-h-screen pb-24 transition-colors", primaryText)}
+      className={cn("min-h-[100dvh] pb-24 transition-colors", primaryText)}
       style={{ background: brandCanvasBackground(isDark) }}
     >
       <div className="max-w-2xl mx-auto px-4 pt-4">
@@ -182,17 +184,19 @@ export default function DataUsageScreen() {
           className="mb-6"
         >
           <div className="flex items-center gap-3 mb-4">
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              aria-label="Go back"
-              className={cn(
-                "min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center border transition-colors cursor-pointer",
-                isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-white" : "bg-white border-slate-200 hover:bg-slate-100 text-slate-900"
-              )}
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
+            {!hasTopAppBar && (
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                aria-label="Go back"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center border transition-colors cursor-pointer",
+                  isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-onmedia" : "bg-white border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink"
+                )}
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            )}
             <h1 className={cn("text-2xl font-display font-bold", primaryText)}>
               Data Usage
             </h1>
@@ -203,7 +207,7 @@ export default function DataUsageScreen() {
             <div className="flex items-center justify-between gap-4 mb-4">
               <div className="flex items-center gap-3 min-w-0">
                 <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md"
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-onmedia shrink-0 shadow-md"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <HardDrive className="w-6 h-6" />
@@ -224,7 +228,7 @@ export default function DataUsageScreen() {
             {/* Progress Bar */}
             <div className={cn(
               "h-3 rounded-full overflow-hidden",
-              isDark ? "bg-white/10" : "bg-slate-200"
+              isDark ? "bg-white/10" : "bg-arv-surface-secondary"
             )}>
               <motion.div
                 initial={motionEnabled ? { width: 0 } : false}
@@ -251,7 +255,7 @@ export default function DataUsageScreen() {
             <div className="flex items-center gap-3 min-w-0">
               <div className={cn(
                 "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
-                isDark ? "bg-white/5 text-slate-300" : "bg-slate-100 text-slate-600"
+                isDark ? "bg-white/5 text-arv-ink-muted" : "bg-arv-surface-inset text-arv-ink-secondary"
               )}>
                 <Database className="w-5 h-5" />
               </div>
@@ -274,8 +278,8 @@ export default function DataUsageScreen() {
             className={cn(
               "w-full mt-3 min-h-[44px] py-2.5 px-4 rounded-2xl font-semibold text-sm border transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50",
               isDark
-                ? "border-rose-500/35 text-rose-400 hover:bg-rose-500/10"
-                : "border-rose-200 text-rose-600 bg-rose-50/70 hover:bg-rose-100"
+                ? "border-[color-mix(in_srgb,var(--arv-error)_35%,transparent)] text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]"
+                : "border-[var(--arv-error)] text-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]/70 hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)]"
             )}
           >
             {clearing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
@@ -293,11 +297,11 @@ export default function DataUsageScreen() {
           </h2>
           <div className={cn("rounded-3xl border p-5", cardSurface)}>
             <div className="flex items-start gap-3 mb-4">
-              <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-[var(--arv-warning)] flex-shrink-0 mt-0.5" />
               <div>
                 <p className={cn("font-bold text-sm", primaryText)}>Download Your Data</p>
                 <p className={cn("text-xs mt-1 leading-relaxed", mutedText)}>
-                  Generates a portable JSON archive of your account, profile, posts, reels, stories, and connections.
+                  Generates a portable JSON archive of your account, profile, posts, Sparks, Vibes, and connections.
                 </p>
               </div>
             </div>
@@ -306,7 +310,7 @@ export default function DataUsageScreen() {
               type="button"
               onClick={handleExportData}
               disabled={exporting}
-              className="w-full min-h-[48px] py-3 px-4 rounded-2xl text-white text-sm font-bold shadow-md hover:opacity-95 transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full min-h-[48px] py-3 px-4 rounded-2xl text-onmedia text-sm font-bold shadow-md hover:opacity-95 transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               style={{ background: BRAND_GRADIENT }}
             >
               {exporting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
@@ -314,7 +318,7 @@ export default function DataUsageScreen() {
             </button>
 
             {lastExport && (
-              <div className="mt-4 flex items-center gap-2 text-xs text-emerald-500 font-semibold">
+              <div className="mt-4 flex items-center gap-2 text-xs text-[var(--arv-success)] font-semibold">
                 <CheckCircle className="w-4 h-4 shrink-0" />
                 <span>Last export downloaded: {lastExport.size} ({lastExport.at})</span>
               </div>

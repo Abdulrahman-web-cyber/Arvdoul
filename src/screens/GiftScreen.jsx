@@ -19,6 +19,7 @@ import { Coins, Loader2, Send, Heart, Crown, Gem, Rocket, Sparkles, Gift } from 
 import { VIRTUAL_GIFTS as GIFTS } from '../data/videoData';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 
 const GIFT_ICON_MAP = {
   heart: Heart,
@@ -42,6 +43,7 @@ export default function GiftScreen() {
   const isDark = theme !== 'light';
   const isSelfGift = Boolean(user?.uid && userId === user.uid);
   const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
+  const { hasTopAppBar } = useLayoutChrome();
 
   const [recipient, setRecipient] = useState(null);
   const [balance, setBalance] = useState(null);
@@ -51,12 +53,12 @@ export default function GiftScreen() {
   const [sending, setSending] = useState(false);
 
   const colors = {
-    bg: isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900',
+    bg: isDark ? 'bg-arv-canvas text-arv-ink-muted' : 'bg-arv-canvas text-arv-ink',
     card: isDark
-      ? cn('bg-white/[0.03] border-white/[0.08]', blurEnabled ? 'backdrop-blur-2xl' : '')
-      : cn('bg-white/95 border-slate-200/90 shadow-sm', blurEnabled ? 'backdrop-blur-xl' : ''),
-    text: isDark ? 'text-white' : 'text-slate-900',
-    secondary: isDark ? 'text-slate-400' : 'text-slate-600',
+      ? cn('bg-white/[0.03] border-white/[0.08]', blurEnabled ? 'backdrop-blur' : '')
+      : cn('bg-white/95 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm', blurEnabled ? 'backdrop-blur' : ''),
+    text: isDark ? 'text-onmedia' : 'text-arv-ink',
+    secondary: isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary',
   };
 
   useEffect(() => {
@@ -68,7 +70,7 @@ export default function GiftScreen() {
         if (!cancelled && profile) {
           setRecipient({
             id: userId,
-            name: profile.displayName || profile.username,
+            name: profile.displayName || profile.username || `user ${String(userId).slice(0, 6)}`,
             avatar: profile.photoURL,
           });
         }
@@ -141,13 +143,13 @@ export default function GiftScreen() {
   };
 
   return (
-    <div data-material-tier={tier} className={cn('min-h-screen pb-16 transition-colors', colors.bg)}>
+    <div data-material-tier={tier} className={cn('min-h-[100dvh] pb-16 transition-colors', colors.bg)}>
       <ScreenHeader
         title="Send Gift"
-        onBack={() => navigate(-1)}
+        onBack={hasTopAppBar ? undefined : () => navigate(-1)}
         actions={
           <div className={cn('min-h-[44px] flex items-center gap-1.5 text-sm font-semibold tabular-nums px-3 py-1.5 rounded-xl border', colors.card, colors.text)}>
-            <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />
+            <Coins className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
             <span>
               {balanceLoading
                 ? '…'
@@ -167,7 +169,7 @@ export default function GiftScreen() {
           ) : (
             <div
               style={{ background: BRAND_GRADIENT }}
-              className="w-14 h-14 rounded-full flex items-center justify-center text-white font-bold text-xl shadow-md shrink-0"
+              className="w-14 h-14 rounded-full flex items-center justify-center text-onmedia font-bold text-xl shadow-md shrink-0"
             >
               {(pickDisplayName([recipient?.name], { fallback: '?' })).charAt(0).toUpperCase()}
             </div>
@@ -193,18 +195,18 @@ export default function GiftScreen() {
                 className={cn(
                   'min-h-[108px] rounded-2xl p-4 border transition-all cursor-pointer flex flex-col items-center justify-center gap-1.5',
                   isSelected
-                    ? 'border-purple-500 bg-purple-500/15 shadow-lg'
+                    ? 'border-[var(--arv-brand-violet)] bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] shadow-lg'
                     : colors.card
                 )}
               >
                 <div className={cn(
                   'w-10 h-10 rounded-xl flex items-center justify-center',
-                  isSelected ? 'text-purple-400 bg-purple-500/20' : 'text-amber-500 bg-amber-500/10'
+                  isSelected ? 'text-[var(--arv-brand-violet)] bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)]' : 'text-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]'
                 )}>
                   {renderGiftIcon(g, 'w-5 h-5')}
                 </div>
                 <p className={cn('text-sm font-semibold', colors.text)}>{g.name}</p>
-                <p className="text-xs text-amber-500 font-semibold tabular-nums">{g.coins} coins</p>
+                <p className="text-xs text-[var(--arv-warning)] font-semibold tabular-nums">{g.coins} coins</p>
               </motion.button>
             );
           })}
@@ -216,7 +218,7 @@ export default function GiftScreen() {
           onClick={handleSend}
           disabled={sending || !recipient || isSelfGift}
           style={{ background: BRAND_GRADIENT }}
-          className="min-h-[48px] w-full py-3.5 rounded-2xl font-bold text-white shadow-lg flex items-center justify-center gap-2 transition hover:brightness-110 disabled:opacity-50 cursor-pointer"
+          className="min-h-[48px] w-full py-3.5 rounded-2xl font-bold text-onmedia shadow-lg flex items-center justify-center gap-2 transition hover:brightness-110 disabled:opacity-50 cursor-pointer"
         >
           {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
           <span>{sending ? 'Sending…' : `Send ${selected.name} (${selected.coins} coins)`}</span>

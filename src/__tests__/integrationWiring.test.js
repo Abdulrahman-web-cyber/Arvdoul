@@ -589,6 +589,16 @@ describe('stories are archived before they expire', () => {
   });
 });
 
+describe('Vibes reporting reaches the moderation queue', () => {
+  test('StoriesScreen exposes a report control wired to reportStory', () => {
+    const src = read('src/screens/StoriesScreen.jsx');
+    expect(src).toContain("import { REPORT_REASONS } from '../utils/videoUtils.js';");
+    expect(src).toContain('aria-label="Report this Vibe"');
+    expect(src).toContain('getStoryService().reportStory(currentItem.id, reportReason)');
+    expect(src).toContain('if (effectivePaused) return;');
+  });
+});
+
 describe('saved videos are surfaced', () => {
   // `videoService.saveVideo` writes `users/{uid}/saved_videos`, but nothing
   // read it — saving a video was a black hole. SavedScreen now merges them.

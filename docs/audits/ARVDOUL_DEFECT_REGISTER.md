@@ -262,10 +262,14 @@ Blocked, Unresolved.
 | --- | --- |
 | Feature | Stories / Vibes |
 | Severity | Low |
-| Status | Unresolved |
+| Status | Fixed, Tested |
 | Root cause | When `publishVibe` is unavailable, the client writes `stories/{id}` directly. `fanout_tasks` is server-write-only, so no follower feed entry is created. |
-| Impact | Emulator/offline development only; production uses the callable. |
-| Remaining risk | A production deploy that loses the callable would publish invisible stories |
+| Impact | A callable outage (or a client forced onto the direct path) published a story visible only from the author's profile, absent from every follower feed. |
+| Affected files | `functions/storyFanout.js`, `functions/stories.js` |
+| Repair | A `stories/{storyId}` create trigger ensures one `fanout_tasks/story_{storyId}` task for every published public story. It runs in a transaction and leaves the callable's existing task untouched, so `publishVibe` is still the normal writer and the direct fallback is now covered. Private and removed stories do not fan out. |
+| Regression test | `src/__tests__/storyFanoutFallbackGuard.test.js` |
+| Verification | 3 behavioural tests + full suite |
+| Remaining risk | The trigger adds one server read per published story; a task the callable wrote a moment earlier is detected and skipped |
 
 ---
 
@@ -1054,15 +1058,15 @@ Full evidence, scope and deployment unknowns: `docs/audits/PLATFORM_COMPREHENSIV
 | N988 | Account deletion | High | Fixed | deleted account media remained | no purge/queue call | storage page + Supabase media queue | `accountDeletionTruthGuard` |
 | N989 | Stories / rules | High | Fixed | story list exposed non-public Vibes | list rule weaker than get | list applies active/privacy/block checks | `runtimeFixesEndToEnd` |
 | N990 | Notifications | High | Fixed | forged mention notifications delivered | source not verified | verify stored message and mentions | `runtimeFixesEndToEnd` |
-| N991 | App Check | High | Unresolved | bot/abuse control is inert | no site key; partial callable coverage | ship key + gate every callable | none yet |
+| N991 | App Check | High | Partial (Batch 23) | bot/abuse control stays inert without attestation | no site key shipped; callable coverage was partial | all 239 top-level callables now pass `callableOptions()`, so `ENFORCE_APP_CHECK=true` gates every endpoint. Shipping `VITE_FIREBASE_APPCHECK_SITE_KEY` and setting `ENFORCE_APP_CHECK=true` on the deployment remain external steps. | `appCheckCallableCoverageGuard` |
 | N992 | Link preview | High | Fixed | DNS rebinding could reach internal IPs | validate-then-refetch | pin validated DNS address across redirects | `callableAuthGate` |
 | N993 | Storage | Medium | Fixed | temp uploads persisted | no sweeper | `purgeTempStorage` every six hours | `retentionSweep` |
 | N994 | RTDB / typing | Medium | Unresolved | removed member can read/inject typing | auth-only rule | participant check | none yet |
 | N995 | Messaging / dedupe | Medium | Fixed | dedupe row could be overwritten | update checked new sender only | stored sender + owner-scoped read | `messageDedupeGuard` |
 | N996 | Functions / secrets | Medium | Fixed | secret compare was not constant-time | `!==` | constant-time helpers; no service-role fallback | `securityServices` |
-| N997 | Performance / feed | Critical | Partly fixed | author badges cost 20 shard reads each | counts hydrated though not rendered | `withCounts:false` for author standing; extend to inbox/chat | `platformAuditPhase1` |
+| N997 | Performance / feed | Critical | Fixed (Batch 22) | author badges no longer pay for follower counter shards | counts were hydrated though no badge rendered them | `useAuthorStanding` keeps `withCounts:false`; the inbox and chat hydration paths are pinned to the same shape by `performanceAndCachingFixes`. | `performanceAndCachingFixes` |
 | N998 | Performance / feed | Critical | Partly fixed | cold feed issues many point reads | 10 shards × 7 fields per post | overlay only the served page; shard batching remains | `financialAndScaleHardening` |
-| N999 | Performance / inbox | High | Unresolved | every snapshot runs one unread query per conversation | per-conversation shard reads | cache by activity / server row count | none yet |
+| N999 | Performance / inbox | High | Partial (Batch 22) | repeated inbox snapshots re-read every conversation's unread shards | the unread map was rebuilt from Firestore on every snapshot | `_fetchUnreadCounts` now caches `uid:conversationId` for 15s keyed by the conversation's real `lastActivity`; typing/read-state changes invalidate the entry, and `clearCache` drops it. A cold inbox still reads the shards once; a server row-count projection remains the next step. | `inboxUnreadCache` |
 | N1000 | Performance / Vibes | High | Fixed | multiple cold Vibes audience scans | cache key included page size | viewer-scoped warm public page + viewer-only peer cache | `financialAndScaleHardening` |
 | N1001 | Performance / Vibes UI | High | Fixed | playback re-renders whole screen at ~60 fps | progress committed on every animation frame | 10 Hz progress throttle + completion commit | `platformAuditPhase1` |
 | N1002 | Performance / PostCard | High | Fixed | lists outside Home did per-card reads | only Home/Detail render PostCard | Home passes batched viewer/follow state | `financialAndScaleHardening` |
@@ -1071,14 +1075,14 @@ Full evidence, scope and deployment unknowns: `docs/audits/PLATFORM_COMPREHENSIV
 | N1005 | Performance / profile | Medium | Fixed | cache hit re-resolved relationship per post | legacy author privacy missing | one edge per distinct author | `performanceAndCachingFixes` |
 | N1006 | Reliability / retention | Medium | Fixed | retention sweeps never matched | writers omitted `expireAt` | stamp field | `retentionSweep` |
 | N1007 | Reliability / cleanup | Medium | Fixed | rate-limit shards orphaned forever | parent-only delete | delete shards with parent | `retentionSweep` |
-| N1008 | Build / performance | High | Partly fixed | ineffective dynamic imports and large vendors | mixed static/dynamic imports | all ineffective imports made static; vendor split remains P3 | `financialAndScaleHardening` |
+| N1008 | Build / performance | High | Fixed (Batch 22) | ineffective dynamic imports and large vendors | mixed static/dynamic imports | every ineffective dynamic import is now static (including `featureFlagService` in `AppBootstrap`), the build reports no `INEFFECTIVE_DYNAMIC_IMPORT` warning, and vendor chunks stay behind the N1071 budget. | `lazyChunkAndNotificationPagingGuard`, `bundleBudgetGuard` |
 | N1009 | Payments / architecture | High | Fixed | possible double credit across webhooks | two receivers/stores | gateway marker + legacy skip | `financialIntegrityHardening` |
 | N1010 | Payments / provider | High | Verify-on-provider | renewals may stop silently | payload shape depends on endpoint API version | check Stripe dashboard | none yet |
 | N1011 | Ads / billing | High | Fixed | ad spend and prepaid balance diverge | rewarded `watchAd` incremented campaign spend from client watch duration without debiting the prepaid account | `recordAdDeliveryEvent` is the only billing writer; `watchAd` logs the view only | `financialAndScaleHardening` |
 | N1012 | Server / rate limit | Medium | Fixed | in-memory rate windows grow | per-process maps | prune + evict to 5,000 cap | `platformAuditPhase1` |
 | N1013 | Supabase / rate limit | Medium | Fixed | throttling disappeared on DB fault | fail-open helper | fail closed by default | `financialAndScaleHardening` |
 | N1014 | Reliability / push | Medium | Unresolved | queue retention needs live observation | new expire field not yet deployed | observe after deploy | `retentionSweep` |
-| N1015 | Coverage | Low | Partly fixed | money/messaging code thinly covered | low test depth | added finance/scale guards; deeper tests remain | `financialAndScaleHardening` |
+| N1015 | Coverage | Low | Partly fixed | money/messaging code thinly covered | low test depth | added finance/scale guards plus `walletOverviewHonesty` (unknown-vs-zero balance, hold arithmetic, purchased allocations, ledger bound) and the unread-cache/private-key reset test; deeper live/call/edge integration remains. | `financialAndScaleHardening`, `walletOverviewHonesty`, `inboxUnreadCache` |
 | N1016 | Creator economy / ledger | High | Fixed | gateway webhook replay reset `remainingCoins` | allocation seeded on every replay | seed only when ledger reports `applied` | `financialIntegrityHardening` |
 | N1017 | Payouts | High | Fixed | Supabase pending earnings had no release path | depended on Firebase scheduler | `creatorEarningsRelease` runs in outbox worker | `financialAndScaleHardening` |
 | N1018 | Account deletion | High | Fixed | sent messages survived account deletion | sender messages not swept | page `collectionGroup('messages')` by sender + media queue | `accountDeletionTruthGuard` |
@@ -1143,9 +1147,9 @@ Full evidence, architecture map, coverage register and remediation plan: `docs/a
 | N1068 | Documentation / honesty | Medium | Fixed (Batch 16) | readiness claims cannot be trusted | stale README/readiness/status counts and claims | `npm run test:record` writes `docs/verification/latest-run.json` from the Jest JSON summary and updates README/status/audit; `docsVerificationCounts` fails CI when any quoted count drifts. | `docsVerificationCounts`, `record-verification` |
 | N1069 | PWA / navigation | Low | Fixed (Batch 13) | PWA Creator Studio shortcut opens 404 | manifest `/creator-dashboard` has no route | use `/creator/dashboard` | manifest route guard |
 | N1070 | CSP / privacy | Low | Open | weaker XSS exfiltration boundary | broad `https:` sources and `unsafe-inline` | header CSP with nonces/hashes; restrict connect/img | CSP guard extension |
-| N1071 | Bundle / performance | Low | Partial (Batch 16) | slow first load on low-end mobile | 714 KiB editor chunk, 10.34 MiB total JS, no preload budget | Added `npm run check:bundle` (automatic `postbuild`): 750 KiB per-chunk / 11 MiB total ceiling. Splitting ImageEditor, selective `modulePreload` and the dependency audit remain. | `bundleBudgetGuard`, `npm run build` |
+| N1071 | Bundle / performance | Low | Fixed (Batch 18) | slow first load on low-end mobile | `ImageEditor` namespace-imported the whole icon library, shipping a 714 KiB editor chunk; total JS was 10.34 MiB and there was no preload budget. | Added `npm run check:bundle` (automatic `postbuild`), now ratcheted to 650 KiB per chunk / 10.25 MiB total; selective `modulePreload` preloads the shell graph. `ImageEditor` now imports its icons by name: 194.7 KiB (−519 KiB); total 10,186.4 KiB across 299 chunks (−630.5 KiB, −215 chunks). The dependency audit remains separately tracked. | `bundleBudgetGuard`, `createPostPerformanceGuard`, `startupPayloadGuard`, `npm run build` |
 | N1072 | Functions / latency | Low | Open | cold-start latency on first action | ~245 trigger sites; no minInstances | group hot callables; minInstances; p95 SLO | latency test |
-| N1073 | SEO / routing | Low | Open | crawlers hit protected `/explore`; origin split | static sitemap/robots | generate sitemap from public routes + canonical domain | sitemap guard |
+| N1073 | SEO / routing | Low | Fixed (Batch 20) | crawlers could hit protected routes; sitemap and robots could drift | static, hand-edited sitemap/robots | `scripts/generate-crawler-files.mjs` owns the public route list and writes both files on `prebuild`; protected prefixes are disallowed; a canonical `SITE_ORIGIN` replaces the Firebase origin | `sitemapPublicRoutesGuard` |
 
 ---
 
@@ -1175,9 +1179,9 @@ supersede Batch 12 where they differ.
 | N1068 | Fixed | Counts are generated from `.jest-summary.json` into `docs/verification/latest-run.json`; README, `ARVDOUL_STATUS.md` and the comprehensive audit are rewritten by `scripts/record-verification.mjs`. | The recorder is a manual `npm run test:record` step; the guard fails if the committed counts drift. | `docsVerificationCounts`, `record-verification` |
 | N1069 | Fixed | `manifest.json` Creator Studio shortcut points at a real route. | — | `manifestRouteGuard` |
 | N1070 | Partial | `firebase.json` serves an enforced CSP header derived from the meta policy. | `connect-src`/`frame-src` still allow broad `https:`; nonces/hashes are not implemented. | `securityHeadersGuard` |
-| N1071 | Partial | Added `npm run check:bundle` (also `postbuild`): 750 KiB per-chunk / 11 MiB total-JS ceiling. Measured top chunk is ImageEditor at 714 KiB, total 10.34 MiB. | No chunk split for ImageEditor, no selective `modulePreload`, no dependency audit. The budget is a regression fence, not a size fix. | `bundleBudgetGuard`, `npm run build` output |
+| N1071 | Fixed | Added `npm run check:bundle` (also `postbuild`), ratcheted to 650 KiB per-chunk / 10.25 MiB total-JS; selective `modulePreload` preloads the shell graph while filtering route-only vendors. `ImageEditor` was split from 714 KiB to 194.7 KiB by replacing its dynamic `Icons[name]` namespace with named imports; total is 10,186.4 KiB across 299 chunks. | The dependency audit is still separate debt; the budget is a regression fence, not a promise that every route is small. | `bundleBudgetGuard`, `createPostPerformanceGuard`, `startupPayloadGuard`, `npm run build` output |
 | N1072 | Open | No `minInstances`/hot-callable grouping was added; that is a deployment decision. | Needs a Functions deployment with cost approval. | — |
-| N1073 | Partial | `/explore` removed from `robots.txt` and `sitemap.xml`; a guard rejects protected routes in crawler files. | Sitemap is still hand-written and uses the Firebase app origin rather than a canonical product domain. | `sitemapPublicRoutesGuard` |
+| N1073 | Fixed | `scripts/generate-crawler-files.mjs` derives both crawler files from one public-route list, runs on `prebuild`, and the guard also checks the generated bytes. Protected prefixes are disallowed. | The canonical domain is an ops input (`SITE_ORIGIN`); the checked-in default remains the Firebase Hosting origin. | `sitemapPublicRoutesGuard` |
 
 ---
 
@@ -1242,11 +1246,11 @@ in-repo; the open rows are launch blockers, not code nits.
 | N1110 | Calls / TURN | High | **Open** | calls cannot traverse NAT without a relay | no coturn/SFU provisioned | deploy coturn with `TURN_STATIC_AUTH_SECRET`, set `TURN_URLS`, smoke-test; then enable `messaging.calls` | `turnCredentials`; manual |
 | N1111 | Legal / business | High | **Open** | cannot legally take money or process personal data at scale | no confirmed entity/TIN/NDPC/KYB/support/backups | CAC, FIRS, NDPC, Paystack KYB, policies, support rota, backups | manual/legal |
 | N1112 | Media / cost | Medium | **Open** | one 50 MB video is 5% of Supabase Free | 1 GB free bucket | model storage before video cohorts; Supabase Pro or external store/CDN | `docs/ENVIRONMENT.md` §6 |
-| N1113 | Privacy / processors | Medium | **Open** | Nominatim/MyMemory receive browser requests; Nominatim policy expects ~1 req/s and an identifiable app | direct client calls | proxy/rate-limit or replace; disclose the processor | manual |
+| N1113 | Privacy / processors | Medium | **Partial (Batch 19)** | Nominatim/MyMemory receive browser requests; Nominatim policy expects ~1 req/s and an identifiable app | each surface called the provider directly with only a 350 ms debounce and a per-component cache; there was no global pacing and no visible Nominatim notice | shared `src/utils/nominatimClient.js` now serialises every search/reverse lookup at 1.1 s, caches for 10 minutes, sends `credentials: omit` / `referrerPolicy: no-referrer`, supports abort, and surfaces provider failures; composer, event and profile surfaces show `LocationProviderNotice`. A server proxy is still needed to hide the viewer IP. | `nominatimClient.test.js` |
 | N1114 | Email | Low | Decision | no custom transactional email needed for launch | SendGrid is legacy Functions only | use Firebase Auth templates; revisit Resend/Brevo only for real product email | `docs/ENVIRONMENT.md` §6 |
 | N1115 | Deploy / Functions | Medium | **Open** | an operator can accidentally deploy a second backend | `firebase.json` still declares `functions/` | remove the block when the last callable migrates; CI deploy stays scoped | `ciDeployGate` |
-| N1116 | SEO / routing | Low | **Open** | sitemap uses Firebase app origin | hand-written sitemap (N1073) | generate from public routes + canonical domain | `sitemapPublicRoutesGuard` |
-| N1117 | Bundle | Low | **Open** | slow first load on low-end mobile | 372 KiB entry / 10.58 MiB total JS; ImageEditor 714 KiB (N1071) | split ImageEditor, selective preload, dependency audit | `bundleBudgetGuard` |
+| N1116 | SEO / routing | Low | Fixed (Batch 21) | sitemap and document-head canonical/og:url still shipped the Firebase app origin | only the crawler generator knew about an origin; `index.html` was static | `SITE_ORIGIN` now drives both the crawler files and a Vite `transformIndexHtml` rewrite of canonical, og:url, og:image, twitter:image and JSON-LD url. The checked-in default stays Firebase for local builds; production must set `SITE_ORIGIN`. | `sitemapPublicRoutesGuard` |
+| N1117 | Bundle | Low | **Partial (Batch 18)** | slow first load on low-end mobile | Entry is 342.1 KiB / 10,188.8 KiB total across 299 chunks; `ImageEditor` is 191.2 KiB. The largest chunks are now `hls-vendor` 565.7 KiB, `firebase-firestore` 501.8 KiB and `tiptap-vendor` 423.0 KiB. | Selective preload and the editor split are done; dependency audit and route-level payload budgets remain. | `bundleBudgetGuard`, `startupPayloadGuard` |
 | N1118 | Operations | High | **Open** | no production monitoring/backup/on-call | local Prometheus/Grafana files are not a service | deploy health/metrics, alert routes, backups, restore drill, on-call | manual |
 
 **Batch 15 supersedes:** N1070 is now **Fixed** for the blanket-source half
@@ -1260,3 +1264,88 @@ N1070/N1104 stay **Partial** overall. N1056/N1109 and N1063/N1106 remain open.
 `npm run check:edge` 7/7 entrypoints and 11 Edge pure-logic tests green;
 `npm run build` clean (bundle budget 10,584.7 KiB). No deployed provider,
 emulator journey, App Check, payment, TURN, browser/device or load test was run.
+
+## Batch 17 — platform polish, Vibe reporting and mobile shell (N1119–N1124, 2026-12-21)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1119 | Vibes / moderation | High | Fixed | A viewer had no way to report a Vibe, so abusive or illegal content could only be reported after it was shared elsewhere. `reportStory` existed on the service and the Edge gateway but no surface called it. | The service method was never wired into `StoriesScreen`; the existing `REPORT_REASONS` list was only used by video comments. | Added a flag control for other people's live Vibes, a reason picker, pending/error states and a real `reportStory` call. Campaign/own/read-only Vibes are excluded; the viewer pauses while the sheet is open. | `integrationWiring` |
+| N1120 | Shell / HTML | Medium | Fixed | A comment before `<!DOCTYPE html>` made the document's first token a comment. Browser quirks handling and validators are sensitive to this ordering; the shell must not depend on lenient parsing. | The old shell banner comment was inserted above the doctype. | Doctype is the first token; the shell comment follows it. | `performanceAndCachingFixes` |
+| N1121 | Mobile shell / PWA | High | Fixed | On notched iPhones/Androids, safe-area padding was not guaranteed because the viewport did not opt into `viewport-fit=cover`, so bottom navigation and sheets could sit under the home indicator. | The viewport meta lacked `viewport-fit=cover`. | Added `viewport-fit=cover`; existing `env(safe-area-inset-*)` padding now applies. | `performanceAndCachingFixes` |
+| N1122 | Performance / low-end devices | Medium | Fixed | A real 4-core/4 GB budget Android on 4G was no longer classified as low-end, so it kept blur, autoplay and oversized caches; meanwhile Safari's missing `deviceMemory` had to stay non-low-end. | The previous simplification dropped budget-mobile detection entirely to avoid penalising Safari's `4` default. | Budget-mobile detection now requires a real `deviceMemory` reading, a mobile UA and ≤4 cores/≤4 GB; a modern 4-core phone without `deviceMemory` stays standard. | `lowEndAndMonetizationFixes`, `pwaAndMobileOptimization` |
+| N1123 | Vibes / keyboard a11y | Medium | Fixed | Arrow keys changed the Vibe behind an open report/share/gift/viewers/highlight/delete sheet, so keyboard users could act on content they could no longer see. | The viewer's window-level key handler ignored `effectivePaused` and every overlay state. | The viewer keyboard handler now returns while `effectivePaused` is true; dialogs own Escape and arrows. | `integrationWiring` |
+| N1124 | PWA / video | Low | Fixed | An installed app was locked to portrait, so landscape Sparks playback rotated away from the video. | `manifest.json` declared `portrait-primary`. | Orientation is `any`; the player handles its own orientation. | `publicAssetIntegrity` |
+
+**Open blockers unchanged:** N1105 (99 UI-called callables have no Edge route; CI does not deploy Functions), N1107 (no live checkout/payments), N1108 (free-tier capacity), N1106 (Edge App Check), N1109 (index budget), N1110 (TURN), N1111 (legal/KYB), N1118 (production monitoring/backups). These are operational/business or cross-backend items and were not changed in this pass.
+
+**Residual Vibe service surface:** `commentOnStory`, `searchStories`, `subscribeToFeed`, `subscribeToInsights`, `updateCountdown`, `addCollaborator`/`removeCollaborator`, `setCloseCircle`, `trackShare` (alias of `shareVibe`), `reportVibeReply`, `getQueueStatus` and highlight remove/reorder still have no screen caller. They are reachable API surface, not shipped UI features; either wire them to a real control or delete them in a later batch. Server-side Story collaboration (`publishVibe` stores `collaborators`) has no composer field yet.
+
+**Verification for Batch 17 (2026-12-21):** full Jest `425/425` suites, `4,168` passed, `5` skipped, `0` failed; ESLint `0` errors; `npm run build` clean (bundle budget report `10,816.9 KiB` across `514` chunks); `npm audit --omit=dev --audit-level=high` exits `0` (no high/critical; residual moderate/low advisories live in the `firebase-admin`/Express server dependency tree). Target-specific guards: `integrationWiring`, `performanceAndCachingFixes`, `publicAssetIntegrity`, `lowEndAndMonetizationFixes`, `pwaAndMobileOptimization`, `docsVerificationCounts`.
+
+## Batch 18 — bundle split: stop shipping the whole icon library (N1125, 2026-12-21)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1125 | Bundle / low-end devices | Medium | Fixed | Opening Image Studio downloaded a 714 KiB editor chunk because the build could not tree-shake a dynamic icon lookup; the whole app also carried 10.8 MiB of JS. Low-end phones paid that cost before any editor interaction. | `ImageEditor.jsx` imported `* as Icons from 'lucide-react'` and selected icons dynamically with `Icons[name]`, so Rollup had to keep the whole library in the editor graph. The composer guard that was meant to catch namespace imports explicitly excluded `ImageEditor.jsx`. | Replaced the namespace with explicit named imports and direct aliases; removed four advertising namespace imports too. Added a global guard against any `import * as ... from 'lucide-react'`, removed the ImageEditor exclusion, split lucide into `lucide-vendor`, and ratcheted the build budget to 650 KiB/chunk / 10.25 MiB total. Measured: editor `714 → 194.7 KiB`, total `10,816.9 → 10,184.3 KiB`, chunks `514 → 299`, entry gzip `105.16 → 96.85 KiB`. | `bundleBudgetGuard`, `createPostPerformanceGuard`, `startupPayloadGuard`, `npm run build` |
+
+**Verification for Batch 18 (2026-12-21):** full Jest `425/425` suites, `4,169` passed, `5` skipped, `0` failed; ESLint `0` errors; `npm run build` clean with `10,184.3 KiB` across `299` chunks (largest `hls-vendor` `565.7 KiB`; `ImageEditor` `194.7 KiB`); `npm audit --omit=dev --audit-level=high` exits `0`. The remaining budget debt is the large vendor set (`hls-vendor`, `firebase-firestore`, `tiptap-vendor`) and the dependency audit, not the editor.
+
+## Batch 19 — Nominatim pacing, caching and disclosure (N1126, 2026-12-21)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1126 | Location / provider policy | Medium | Fixed | Typing quickly could send several Nominatim requests per second, violating the provider's ~1 req/s policy and risking a block; the provider also received the page referrer, and profiles, posts and events never told users who received their query. | Each surface built its own Nominatim URL, kept a private cache and relied on a 350 ms debounce. Reverse geocoding had a separate path. | Added `src/utils/nominatimClient.js`: one global 1.1 s request slot, 10-minute bounded cache, `credentials: omit`, `referrerPolicy: no-referrer`, abort support, coordinate validation and honest provider errors. `useLocationSearch`, `ProfileLocationModal`'s GPS lookup and every location surface now use it, with a shared `LocationProviderNotice`. The viewer IP is still exposed to OpenStreetMap; a server proxy remains the full fix under N1113. | `nominatimClient.test.js` |
+
+**Verification for Batch 19 (2026-12-21):** full Jest `426/426` suites, `4,175` passed, `5` skipped, `0` failed; the client test proves two searches are spaced by `NOMINATIM_MIN_INTERVAL_MS`, a repeated query is served from cache, short queries send nothing, invalid coordinates are rejected, and a `429` surfaces as an error. ESLint `0` errors; `npm run build` clean.
+
+## Batch 20 — crawler files generated from one public-route list (N1127, 2026-12-21)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1127 | SEO / crawl hygiene | Low | Fixed | `sitemap.xml` and `robots.txt` could drift from the real public routes, and a new public page could be missing from the sitemap while a protected route stayed advertised. | Both files were hand-edited independently; the sitemap origin was hard-coded to Firebase Hosting. | `scripts/generate-crawler-files.mjs` owns `PUBLIC_ROUTES` and `PROTECTED_PREFIXES`, renders both files, and runs on `prebuild`. `SITE_ORIGIN` (or `VITE_SITE_ORIGIN`) switches the canonical origin; non-http(s) values are rejected. The guard now compares the checked-in bytes with the generator, checks every public route appears once, and pins the prebuild hook. | `sitemapPublicRoutesGuard` |
+
+**Verification for Batch 20 (2026-12-21):** full Jest `426/426` suites, `4,181` passed, `5` skipped, `0` failed; `sitemapPublicRoutesGuard` covers generator equality, public-route coverage, protected-route exclusion, canonical-origin validation and the `prebuild` hook. ESLint `0` errors; `npm run build` clean. It also removed the ineffective dynamic `featureFlagService` import in `AppBootstrap` (the singleton was already statically bundled elsewhere), eliminating Vite's `INEFFECTIVE_DYNAMIC_IMPORT` warning.
+
+## Batch 21 — canonical origin covers the built document head (N1128, 2026-12-21)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1128 | SEO / sharing | Low | Fixed | A crawler or share card could read the Firebase Hosting origin as canonical even when the app was served from the product domain, splitting search equity and social previews. | The crawler generator knew about `SITE_ORIGIN`, but `index.html` kept a hard-coded canonical, `og:url`, `og:image`, `twitter:image` and JSON-LD URL. | `rewriteOrigin()` rewrites every default-origin occurrence, and a build-only Vite `transformIndexHtml` plugin applies it when `SITE_ORIGIN` / `VITE_SITE_ORIGIN` is set. The default build keeps the Firebase origin; production sets the canonical one. | `sitemapPublicRoutesGuard` |
+
+**Verification for Batch 21 (2026-12-21):** full Jest `426/426` suites, `4,182` passed, `5` skipped, `0` failed; a build with `SITE_ORIGIN=https://arvdoul.com` produced canonical, `og:url`, `og:image`, `twitter:image` and JSON-LD URLs on that origin plus matching crawler files; the default build remains on the Firebase origin. ESLint `0` errors; bundle `10,186.4 KiB` across `299` chunks.
+
+## Batch 22 — wallet honesty, session-key reset and inbox read cache (N1129-N1130, 2026-12-21)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair / next action | Regression test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1129 | Wallet | Medium | Fixed | A corrupt numeric balance or lifetime total rendered `NaN`, and `getTransactions` accepted an unbounded `maxResults`. | raw `Number()` coercion and no page clamp | `finiteOrNull` keeps unknown values `null`; an absent hold means 0, an invalid hold means availability unknown; level uses the shared `resolveLevelValue`; the ledger page is capped at 100. | `walletOverviewHonesty` |
+| N1130 | Security / session reset | High | Fixed | Sign-out called `clearCache()`, which called a non-existent `unlockedPrivateKeys.clear()`; the `TypeError` stopped the rest of the reset, leaving unlocked E2EE keys and session caches in memory. | `SessionPrivateKeyMap` exposed set/get/delete but not clear | added `SessionPrivateKeyMap.clear()` and a regression test that seeds a key, clears the cache and asserts it is gone. | `inboxUnreadCache` |
+
+**Verification for Batch 22 (2026-12-21):** full Jest `428/428` suites, `4,190` passed, `5` skipped, `0` failed; wallet numeric tests, inbox unread activity-cache tests and the private-key reset test pass. ESLint `0` errors; build clean at `299` chunks / `10,187.8 KiB` (entry `342.1 KiB`).
+
+## Batch 23 — App Check coverage on every callable (N991, 2026-12-23)
+
+Every top-level `functions/*.js` callable now passes `callableOptions()` to
+`functions.https.onCall(...)` — 239 call sites across 29 modules, including the
+multi-line `.https\n.onCall(...)` form. With `ENFORCE_APP_CHECK=true`, App Check
+is therefore enforced on every endpoint instead of the earlier subset; with the
+flag unset the runtime stays attestation-optional, so local/emulator work is
+unchanged. The remaining work is deployment, not code: ship
+`VITE_FIREBASE_APPCHECK_SITE_KEY` to the client and set `ENFORCE_APP_CHECK=true`
+for the functions deployment.
+
+**Verification for Batch 23 (2026-12-23):** `appCheckCallableCoverageGuard`
+(`2` tests) fails any bare callable or module without the shared options import;
+`callableAuthGate`, `deployIntegrity`, `functionsContract`,
+`functionsInventoryGuard` and the new guard pass (`5` suites, `43` tests);
+`node --check functions/*.js` and ESLint are clean.
+
+## Batch 24 — frontend master inventory, surface tokens and image-editor contrast (N1131-N1133, 2026-12-23)
+
+| ID | Area | Severity | Status | Defect | Root cause | Fix | Guard |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1131 | Image editor / light theme | High | Fixed | The image editor's light theme set `--text` to `var(--arv-surface-raised)` — a near-white surface token used as text on the light canvas (`#E7E6FD`), producing roughly 1.1:1 contrast. | A surface token was mistaken for a text token in the local editor palette. | Both editor themes now read `--arv-text-primary` / `--arv-text-secondary` / `--arv-text-muted`; the canvas colours come from `tokens.color.bg`. | `createPostDarkThemePolish` |
+| N1132 | Design system | High | Fixed | 29 JSX modules hardcoded app-surface hexes (`#08102C`, `#0B143D`, `#060B24`, `#0E1638`, `#04081D`, …) that bypassed the dark/light token system. | Local surface values accumulated across editors, admin, wallet, chat, video and profile overlays. | Replaced with `--arv-canvas*` / `--arv-surface-*` semantic variables; layered values use `color-mix()` where opacity was intended. `ImageEditor`'s paint palette remains tracked debt. | `surfaceTokenDriftGuard` |
+| N1133 | Frontend architecture | Medium | Fixed | There was no authoritative route/module inventory, so a new route or screen could disappear from design coverage silently. | The large `AppRoutes.jsx` and 276 screen/component modules were only visible by reading the tree. | Added AST-generated `frontend-route-inventory.json` (178 routes) and `frontend-component-inventory.json` (163 screens, 78 components, 34 overlays, 1 layout), plus `FRONTEND_MASTER_BLUEPRINT.md`. Guards fail when a live route or module is unlisted. | `frontendInventoryCoverageGuard`, `frontendComponentInventoryGuard` |
+
+**Verification for Batch 24 (2026-12-23):** full Jest `432/432` suites, `4,200` passed, `5` skipped, `0` failed; ESLint `0` errors; build clean at `299` chunks / `10,188.8 KiB` (entry `342.1 KiB`). Public intro, login, about and 404 were rendered in dark and light where available; authenticated visual verification remains pending.

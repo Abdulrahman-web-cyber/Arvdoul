@@ -94,14 +94,14 @@ const AdjustTool = memo(({
   );
 
   return (
-    <div className={`w-full space-y-4 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+    <div className={`w-full space-y-4 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
       {/* Presets Section */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-white/60' : 'text-slate-500'}`}>
+          <span className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>
             Presets
           </span>
-          <Sparkles className={`w-4 h-4 ${isDark ? 'text-white/40' : 'text-slate-400'}`} />
+          <Sparkles className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-muted'}`} />
         </div>
         <div className="flex flex-wrap gap-2">
           {PRESETS.map((preset) => (
@@ -114,10 +114,10 @@ const AdjustTool = memo(({
               aria-pressed={activePreset === preset.name}
               className={`min-h-[44px] px-3.5 py-2 text-xs font-medium rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 activePreset === preset.name
-                  ? 'bg-arvdoul-gradient text-white shadow-md'
+                  ? 'bg-arvdoul-gradient text-onmedia shadow-md'
                   : isDark
-                    ? 'bg-white/10 text-white/80 hover:bg-white/20'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:bg-white/20'
+                    : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
               }`}
             >
               {preset.name}
@@ -231,8 +231,8 @@ const AdjustTool = memo(({
       </Section>
 
       {/* Reset Button */}
-      <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
-        <span className={`text-xs tabular-nums ${isDark ? 'text-white/60' : 'text-slate-500'}`}>
+      <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-white/10' : 'border-arv-line'}`}>
+        <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>
           {modifiedCount > 0 ? `${modifiedCount} adjustments modified` : 'No changes'}
         </span>
         <motion.button
@@ -245,8 +245,8 @@ const AdjustTool = memo(({
           }}
           className={`min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl transition-colors flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
             isDark
-              ? 'bg-white/10 hover:bg-white/20 text-white/90'
-              : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              ? 'bg-white/10 hover:bg-white/20 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]'
+              : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
           }`}
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -293,11 +293,11 @@ const AdjustmentSlider = memo(({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs">
         <div className="flex items-center gap-2">
-          <Icon className={`w-3.5 h-3.5 ${isModified ? 'text-arvdoul-purple' : isDark ? 'text-white/60' : 'text-slate-500'}`} />
-          <span className={`font-medium ${isDark ? 'text-white/90' : 'text-slate-800'}`}>{label}</span>
+          <Icon className={`w-3.5 h-3.5 ${isModified ? 'text-arvdoul-purple' : isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`} />
+          <span className={`font-medium ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]' : 'text-arv-ink'}`}>{label}</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`font-mono text-xs tabular-nums ${isModified ? 'text-arvdoul-purple font-semibold' : isDark ? 'text-white/60' : 'text-slate-500'}`}>
+          <span className={`font-mono text-xs tabular-nums ${isModified ? 'text-arvdoul-purple font-semibold' : isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>
             {formattedValue}
           </span>
           {isModified && (
@@ -308,7 +308,7 @@ const AdjustmentSlider = memo(({
                 onPointerUp?.();
               }}
               aria-label={`Reset ${label}`}
-              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-white/60 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70'}`}
+              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_70%,transparent)]'}`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -324,7 +324,7 @@ const AdjustmentSlider = memo(({
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerUp={onPointerUp}
         onKeyUp={onPointerUp}
-        className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-arvdoul-purple bg-slate-200 dark:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+        className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-arvdoul-purple bg-arv-surface-secondary dark:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
       />
     </div>
   );
@@ -358,29 +358,29 @@ const Section = memo(({
 }) => {
   const { isDark } = useTheme();
   return (
-    <div className={`rounded-2xl border overflow-hidden ${isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
+    <div className={`rounded-2xl border overflow-hidden ${isDark ? 'bg-white/5 border-white/10' : 'bg-arv-canvas-elevated border-arv-line'}`}>
       <button
         type="button"
         onClick={onToggle}
         className={`min-h-[44px] w-full flex items-center justify-between p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-          isDark ? 'hover:bg-white/5' : 'hover:bg-slate-100/80'
+          isDark ? 'hover:bg-white/5' : 'hover:bg-[color-mix(in_srgb,var(--arv-surface-hover)_80%,transparent)]'
         }`}
         aria-expanded={expanded}
       >
         <div className="flex items-center gap-2">
-          <Icon className={`w-4 h-4 ${isDark ? 'text-white/60' : 'text-slate-500'}`} />
-          <span className={`text-sm font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>{title}</span>
-          <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>({count})</span>
+          <Icon className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`} />
+          <span className={`text-sm font-medium ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{title}</span>
+          <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>({count})</span>
           {modified > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-arvdoul-purple/20 text-arvdoul-purple dark:text-purple-200 tabular-nums">
+            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-arvdoul-purple/20 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] tabular-nums">
               {modified}
             </span>
           )}
         </div>
         {expanded ? (
-          <ChevronUp className={`w-4 h-4 ${isDark ? 'text-white/50' : 'text-slate-400'}`} />
+          <ChevronUp className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-muted'}`} />
         ) : (
-          <ChevronDown className={`w-4 h-4 ${isDark ? 'text-white/50' : 'text-slate-400'}`} />
+          <ChevronDown className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-muted'}`} />
         )}
       </button>
       <AnimatePresence initial={false}>

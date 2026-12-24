@@ -16,6 +16,7 @@
 const admin = require('firebase-admin');
 const { buildUserSearchTokens } = require('./searchTokens');
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { logger } = require('./logger');
 const { assertAdmin } = require('./auth');
 const { writeAudit } = require('./admin');
@@ -254,7 +255,7 @@ exports.reconcilePrivacyBoundary = functions
 
 // Manual backfill for an operator. Admin-only; rate limited by the caller's
 // own cadence (the sweep is cheap for already-clean documents).
-exports.backfillPrivacyBoundary = functions.https.onCall(async (data, context) => {
+exports.backfillPrivacyBoundary = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   const maxUsers = Math.min(Math.max(Number(data?.maxUsers) || MAX_USERS_PER_RUN, 1), 5000);
   const summary = await sweep({ maxUsers });

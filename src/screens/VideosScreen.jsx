@@ -9,8 +9,10 @@ import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { useShallow } from 'zustand/react/shallow';
 import { useVideoStore } from '../store/videoStore';
 import videoService from '../services/videoService';
+import { resolveActorName } from '../services/profileReadModel.js';
 import { VideoFeed } from '../components/Videos';
 import { useSparksFeed } from '../hooks/useSparksFeed.js';
 import { toast } from 'sonner';
@@ -44,7 +46,11 @@ const VideosScreen = () => {
     feedType,
     setFeedType,
     setCurrentIndex,
-  } = useVideoStore();
+  } = useVideoStore(useShallow((state) => ({
+    feedType: state.feedType,
+    setFeedType: state.setFeedType,
+    setCurrentIndex: state.setCurrentIndex,
+  })));
 
   const [viewMode, setViewMode] = useState('feed'); // 'feed' | 'grid'
   const prevUrlTabRef = useRef(null);
@@ -155,7 +161,7 @@ const VideosScreen = () => {
     <div
       className="h-full w-full overflow-hidden relative"
       style={{
-        background: isDark ? '#03071B' : '#F6F8FC',
+        background: isDark ? 'var(--arv-canvas)' : 'var(--arv-canvas)',
       }}
     >
       {/* Background sync progress bar */}
@@ -258,10 +264,10 @@ const GridView = memo(({
       <div className="flex flex-col gap-4 mb-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className={`text-2xl sm:text-3xl font-black tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+            <h1 className={`text-2xl sm:text-3xl font-black tracking-tight ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
               Sparks Showcase
             </h1>
-            <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            <p className={`text-sm mt-1 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
               Multi-format creator originals — Short Sparks, Series, Tutorials &amp; Audio-Visuals
             </p>
           </div>
@@ -273,11 +279,11 @@ const GridView = memo(({
                 onClick={onSwitchToFeed}
                 className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
-                    ? 'bg-[#080E27] border-white/10 text-white hover:bg-white/10'
-                    : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
+                    ? 'bg-arv-surface-inset border-white/10 text-onmedia hover:bg-white/10'
+                    : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] shadow-sm'
                 }`}
               >
-                <Smartphone className="w-4 h-4 text-purple-400" />
+                <Smartphone className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                 <span>Sparks Feed</span>
               </button>
 
@@ -286,11 +292,11 @@ const GridView = memo(({
                 onClick={onOpenReels}
                 className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
-                    ? 'bg-pink-500/15 border-pink-500/30 text-pink-300 hover:bg-pink-500/25'
-                    : 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-brand-violet)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-brand-violet)_25%,transparent)]'
+                    : 'bg-[color-mix(in_srgb,var(--arv-brand-violet)_12%,transparent)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)] hover:bg-[color-mix(in_srgb,var(--arv-brand-violet)_12%,transparent)]'
                 }`}
               >
-                <Flame className="w-4 h-4 text-pink-500" />
+                <Flame className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                 <span>Sparks Player</span>
               </button>
 
@@ -300,8 +306,8 @@ const GridView = memo(({
                 aria-label="Search Videos"
                 className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center cursor-pointer transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
-                    ? 'bg-[#080E27] border-white/10 text-white hover:bg-white/10'
-                    : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
+                    ? 'bg-arv-surface-inset border-white/10 text-onmedia hover:bg-white/10'
+                    : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] shadow-sm'
                 }`}
               >
                 <Search className="w-4 h-4" />
@@ -311,7 +317,7 @@ const GridView = memo(({
                 type="button"
                 onClick={onCreateVideo}
                 aria-label="Create Video"
-                className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-md hover:brightness-110 transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-arvdoul-gradient text-onmedia text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-md hover:brightness-110 transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Camera className="w-4 h-4" />
                 <span className="hidden sm:inline">Create</span>
@@ -323,7 +329,7 @@ const GridView = memo(({
         {/* Tab Filters (shown only when TopAppBar is absent to avoid duplicate navigation bars) */}
         {!hasTopAppBar && (
           <div className={`flex items-center gap-1 border-b overflow-x-auto no-scrollbar ${
-            isDark ? 'border-white/10' : 'border-slate-200'
+            isDark ? 'border-white/10' : 'border-arv-line'
           }`}>
             {[
               { id: 'sparks', label: 'Sparks', icon: Sparkles },
@@ -341,8 +347,8 @@ const GridView = memo(({
                   onClick={() => onFeedTypeChange?.(tab.id)}
                   className={`relative min-h-[44px] px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     active
-                      ? isDark ? 'text-white' : 'text-slate-950'
-                      : isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                      ? isDark ? 'text-onmedia' : 'text-arv-ink'
+                      : isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'
                   }`}
                 >
                   {TabIcon && <TabIcon className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -370,11 +376,11 @@ const GridView = memo(({
                 className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   active
                     ? isDark
-                      ? 'bg-purple-500/20 border-purple-400/50 text-white'
-                      : 'bg-purple-50 border-purple-300 text-purple-800'
+                      ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_50%,transparent)] text-onmedia'
+                      : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]'
                     : isDark
-                      ? 'bg-white/[0.04] border-white/10 text-slate-400 hover:text-white'
-                      : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                      ? 'bg-white/[0.04] border-white/10 text-arv-ink-muted hover:text-onmedia'
+                      : 'bg-white border-arv-line text-arv-ink-secondary hover:text-arv-ink'
                 }`}
               >
                 {fmt.label}
@@ -400,7 +406,7 @@ const GridView = memo(({
             <div
               key={idx}
               className={`aspect-[9/16] rounded-3xl animate-pulse border ${
-                isDark ? 'bg-white/[0.06] border-white/10' : 'bg-slate-200/80 border-slate-200'
+                isDark ? 'bg-white/[0.06] border-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_80%,transparent)] border-arv-line'
               }`}
             />
           ))}
@@ -432,7 +438,10 @@ const GridView = memo(({
             const originalIndex = videos.findIndex((v) => v.id === video.id);
             const targetIndex = originalIndex >= 0 ? originalIndex : 0;
             const thumbSrc = video.thumbnailUrl || video.thumbnail || null;
-            const creatorLabel = video.creator?.name || video.creator?.username || 'Creator';
+            const creatorLabel = resolveActorName(
+              [video.creator?.name, video.creator?.username],
+              video.creator?.id || video.creatorId || video.authorId
+            );
             const creatorInitial = creatorLabel.slice(0, 1).toUpperCase();
             const isPpv = (video.monetization?.type === 'ppv' || video.monetization?.type === 'pay_per_view') && Number(video.monetization?.price) > 0;
             const sparkFormat = normalizeSparkFormat(video);
@@ -450,8 +459,8 @@ const GridView = memo(({
                 onClick={() => onVideoClick(video, targetIndex)}
                 className={`w-full text-left relative ${aspectClass} rounded-3xl overflow-hidden group cursor-pointer shadow-xl border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                   isDark
-                    ? 'border-white/10 bg-[#080E27]'
-                    : 'border-slate-200/80 bg-slate-200'
+                    ? 'border-white/10 bg-arv-surface-inset'
+                    : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] bg-arv-surface-secondary'
                 }`}
               >
                 {thumbSrc ? (
@@ -462,7 +471,7 @@ const GridView = memo(({
                     loading="lazy"
                   />
                 ) : (
-                  <div className={`w-full h-full flex items-center justify-center ${isDark ? 'bg-[#0C153A] text-white/40' : 'bg-slate-200 text-slate-500'}`}>
+                  <div className={`w-full h-full flex items-center justify-center ${'bg-arv-surface-inset text-arv-ink-muted'}`}>
                     <Film className="w-8 h-8 opacity-50" aria-hidden="true" />
                   </div>
                 )}
@@ -475,18 +484,18 @@ const GridView = memo(({
                   <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10 pointer-events-none">
                     <div>
                       {isPpv && (
-                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-200 border border-amber-400/35 inline-flex items-center gap-1 tabular-nums ${
-                          blurEnabled ? 'bg-amber-500/25 backdrop-blur-md' : 'bg-[#1D1506]/90'
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-[var(--arv-warning)] border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] inline-flex items-center gap-1 tabular-nums ${
+                          blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)]'
                         }`}>
                           <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                          <Coins className="w-2.5 h-2.5 text-amber-300" aria-hidden="true" />
+                          <Coins className="w-2.5 h-2.5 text-[var(--arv-warning)]" aria-hidden="true" />
                           <span>{Number(video.monetization.price)}</span>
                         </span>
                       )}
                     </div>
                     {video.duration ? (
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-white/95 border border-white/10 font-mono tabular-nums shrink-0 ${
-                        blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)] border border-white/10 font-mono tabular-nums shrink-0 ${
+                        blurEnabled ? 'bg-black/60 backdrop-blur' : 'bg-black/90'
                       }`}>
                         {formatDuration(Number(video.duration))}
                       </span>
@@ -497,9 +506,9 @@ const GridView = memo(({
                 {/* Play Button Icon on Hover */}
                 <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10">
                   <div className={`w-12 h-12 rounded-full border border-white/40 flex items-center justify-center shadow-xl ${
-                    blurEnabled ? 'bg-white/30 backdrop-blur-xl' : 'bg-[#03071B]/80'
+                    blurEnabled ? 'bg-white/30 backdrop-blur' : 'bg-black/80'
                   }`}>
-                    <Play className="w-6 h-6 text-white fill-white translate-x-0.5" />
+                    <Play className="w-6 h-6 text-onmedia fill-white translate-x-0.5" />
                   </div>
                 </div>
 
@@ -514,7 +523,7 @@ const GridView = memo(({
                       />
                     ) : (
                       <div
-                        className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white ring-1 ring-white/40 shrink-0"
+                        className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-onmedia ring-1 ring-white/40 shrink-0"
                         style={{ background: BRAND_GRADIENT }}
                         aria-hidden="true"
                       >
@@ -522,26 +531,26 @@ const GridView = memo(({
                       </div>
                     )}
                     {(video.creator?.username || video.creator?.name) && (
-                      <span className="text-white text-xs font-bold truncate drop-shadow-md">
+                      <span className="text-onmedia text-xs font-bold truncate drop-shadow-md">
                         {video.creator?.username ? `@${video.creator.username}` : video.creator.name}
                       </span>
                     )}
                   </div>
 
                   {(video.title || video.description) && (
-                    <p className="text-white/95 text-xs font-semibold line-clamp-1 drop-shadow-md">
+                    <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)] text-xs font-semibold line-clamp-1 drop-shadow-md">
                       {video.title || video.description}
                     </p>
                   )}
 
-                  <div className="flex items-center gap-1.5 text-[11px] text-white/75 font-medium tabular-nums truncate">
+                  <div className="flex items-center gap-1.5 text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] font-medium tabular-nums truncate">
                     <span>{video.views == null ? '—' : video.views.toLocaleString()} views</span>
                     <span aria-hidden="true">·</span>
                     <span>{video.likesFormatted || (video.likes == null ? '—' : video.likes.toLocaleString())} likes</span>
                     {sparkFormat?.id !== 'short' && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-white/85">{chapterCount > 0 ? `${sparkFormat.label} (${chapterCount})` : sparkFormat.label}</span>
+                        <span className="text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]">{chapterCount > 0 ? `${sparkFormat.label} (${chapterCount})` : sparkFormat.label}</span>
                       </>
                     )}
                   </div>
@@ -560,8 +569,8 @@ const GridView = memo(({
             disabled={loadingMore}
             className={`min-h-[44px] px-6 py-2.5 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 disabled:opacity-60 cursor-pointer ${
               isDark
-                ? 'bg-[#080E27] border-white/15 text-white hover:bg-white/10'
-                : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
+                ? 'bg-arv-surface-inset border-white/15 text-onmedia hover:bg-white/10'
+                : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] shadow-sm'
             }`}
           >
             {loadingMore && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}

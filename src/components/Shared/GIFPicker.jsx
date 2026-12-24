@@ -177,48 +177,48 @@ export default function GIFPicker({ onSelect, onClose }) {
   const hasLiveApiResults = GIPHY_API_KEY && apiResults.length > 0;
 
   return (
-    <div className="w-full max-w-md bg-gray-900 border border-gray-700/80 rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+    <div className="w-full max-w-md bg-[var(--arv-bg-dark)] border border-[color-mix(in_srgb,var(--arv-border-strong)_80%,transparent)] rounded-3xl overflow-hidden shadow-2xl flex flex-col">
       {/* Header with Search */}
-      <div className="flex items-center gap-2 px-3.5 py-3 border-b border-gray-800 bg-gray-950/60">
-        <Search className="w-4 h-4 text-purple-400 shrink-0" />
+      <div className="flex items-center gap-2 px-3.5 py-3 border-b border-arv-line-strong bg-[color-mix(in_srgb,var(--arv-bg-dark-deep)_60%,transparent)]">
+        <Search className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0" />
         <input aria-label="Search GIFs &amp; reactions…"
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search GIFs & reactions…"
-          className="flex-1 bg-transparent outline-none text-xs sm:text-sm text-white placeholder-gray-500"
+          className="flex-1 bg-transparent outline-none text-xs sm:text-sm text-onmedia placeholder:text-arv-ink-muted"
         />
         {query && (
-          <button
+          <button type="button"
             onClick={() => setQuery('')}
-            className="text-gray-400 hover:text-white p-1 text-xs"
+            className="text-arv-ink-muted hover:text-onmedia p-1 text-xs"
           >
             Clear
           </button>
         )}
-        <button
+        <button type="button"
           onClick={onClose}
           aria-label="Close"
-          className="p-1.5 rounded-xl hover:bg-white/10 text-gray-400 hover:text-white transition"
+          className="p-1.5 rounded-xl hover:bg-white/10 text-arv-ink-muted hover:text-onmedia transition"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Category Pills */}
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-gray-800/60 overflow-x-auto scrollbar-hide bg-gray-900/80">
+      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-[color-mix(in_srgb,var(--arv-border-strong)_60%,transparent)] overflow-x-auto scrollbar-hide bg-[color-mix(in_srgb,var(--arv-bg-dark)_80%,transparent)]">
         {CURATED_CATEGORIES.map((cat) => {
           const Icon = cat.icon;
           const isActive = selectedCategory === cat.id;
           return (
-            <button
+            <button type="button"
               key={cat.id}
               onClick={() => setSelectedCategory(cat.id)}
               className={cn(
                 "px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap flex items-center gap-1 transition",
                 isActive
-                  ? "bg-purple-600 text-white shadow-md shadow-black/20"
-                  : "bg-white/5 text-gray-400 hover:text-white hover:bg-white/10"
+                  ? "bg-[var(--arv-brand-violet)] text-onmedia shadow-md shadow-black/20"
+                  : "bg-white/5 text-arv-ink-muted hover:text-onmedia hover:bg-white/10"
               )}
             >
               <Icon className="w-3 h-3" />
@@ -231,21 +231,21 @@ export default function GIFPicker({ onSelect, onClose }) {
       {/* Body: Results Grid */}
       <div className="h-72 overflow-y-auto p-2.5 scrollbar-thin">
         {error && !hasLiveApiResults && (
-          <p className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300" role="status">
+          <p className="mb-2 rounded-lg border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] px-2.5 py-1.5 text-[11px] text-[var(--arv-warning)]" role="status">
             {error}
           </p>
         )}
         {loading ? (
           <div className="h-full flex items-center justify-center">
-            <Loader2 className="w-6 h-6 text-purple-500 animate-spin" />
+            <Loader2 className="w-6 h-6 text-[var(--arv-brand-violet)] animate-spin" />
           </div>
         ) : hasLiveApiResults ? (
           <div className="grid grid-cols-3 gap-1.5">
             {apiResults.map((gif) => (
-              <button
+              <button type="button"
                 key={gif.id}
                 onClick={() => onSelect?.(gif.images?.fixed_width?.url || gif.images?.original?.url, gif)}
-                className="aspect-square overflow-hidden rounded-xl bg-gray-800 hover:scale-105 active:scale-95 transition group relative"
+                className="aspect-square overflow-hidden rounded-xl bg-[var(--arv-bg-dark-elevated)] hover:scale-105 active:scale-95 transition group relative"
               >
                 <LazyImage
                   src={gif.images?.fixed_width_small?.url || gif.images?.fixed_width?.url}
@@ -259,10 +259,10 @@ export default function GIFPicker({ onSelect, onClose }) {
         ) : filteredCurated.length > 0 ? (
           <div className="grid grid-cols-3 gap-1.5">
             {filteredCurated.map((gif) => (
-              <button
+              <button type="button"
                 key={gif.id}
                 onClick={() => onSelect?.(gif.url, gif)}
-                className="aspect-square overflow-hidden rounded-xl bg-gray-800 hover:scale-105 active:scale-95 transition group relative"
+                className="aspect-square overflow-hidden rounded-xl bg-[var(--arv-bg-dark-elevated)] hover:scale-105 active:scale-95 transition group relative"
                 title={gif.title}
               >
                 <LazyImage
@@ -272,24 +272,24 @@ export default function GIFPicker({ onSelect, onClose }) {
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-1.5">
-                  <span className="text-[10px] text-white font-medium truncate drop-shadow">{gif.title}</span>
+                  <span className="text-[10px] text-onmedia font-medium truncate drop-shadow">{gif.title}</span>
                 </div>
               </button>
             ))}
           </div>
         ) : (
           <div className="h-full flex flex-col items-center justify-center text-center p-4">
-            <Sparkles className="w-8 h-8 text-purple-400 mb-2 opacity-60" />
-            <p className="text-xs text-gray-400">No matching GIFs found</p>
-            <p className="text-[11px] text-gray-500 mt-0.5">Try searching for &apos;party&apos;, &apos;love&apos;, &apos;clap&apos;, or select another category</p>
+            <Sparkles className="w-8 h-8 text-[var(--arv-brand-violet)] mb-2 opacity-60" />
+            <p className="text-xs text-arv-ink-muted">No matching GIFs found</p>
+            <p className="text-[11px] text-arv-ink-secondary mt-0.5">Try searching for &apos;party&apos;, &apos;love&apos;, &apos;clap&apos;, or select another category</p>
           </div>
         )}
       </div>
 
       {/* Footer Branding */}
-      <div className="px-3 py-1.5 bg-gray-950/80 border-t border-gray-800 text-[10px] text-gray-500 flex items-center justify-between">
+      <div className="px-3 py-1.5 bg-[color-mix(in_srgb,var(--arv-bg-dark-deep)_80%,transparent)] border-t border-arv-line-strong text-[10px] text-arv-ink-secondary flex items-center justify-between">
         <span>Arvdoul Instant Reactions</span>
-        <span className="text-purple-400 font-semibold">Ready to share</span>
+        <span className="text-[var(--arv-brand-violet)] font-semibold">Ready to share</span>
       </div>
     </div>
   );

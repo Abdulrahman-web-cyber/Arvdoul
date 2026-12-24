@@ -16,6 +16,7 @@ import { format, isPast, isFuture, isToday } from "date-fns";
 import { LazyImage } from '../../components/Shared/LazyImage';
 import RichText from '../../components/Shared/RichText.jsx';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import ErrorState from '../../design-system/ErrorState.jsx';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
@@ -63,6 +64,8 @@ const EventDetailScreen = () => {
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [attendeeRoster, setAttendeeRoster] = useState(null);
   const [rosterLoading, setRosterLoading] = useState(false);
+  const [rosterError, setRosterError] = useState(null);
+  const [rosterNonce, setRosterNonce] = useState(0);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [notifyTitle, setNotifyTitle] = useState('');
   const [notifyMessage, setNotifyMessage] = useState('');
@@ -165,12 +168,14 @@ const EventDetailScreen = () => {
     let cancelled = false;
     const loadRoster = async () => {
       setRosterLoading(true);
+      setRosterError(null);
       try {
         const roster = await eventService.getEventAttendees(eventId, { viewerId: user?.uid });
         if (!cancelled) setAttendeeRoster(roster);
       } catch (err) {
         if (!cancelled) {
-          setAttendeeRoster([]);
+          setAttendeeRoster(null);
+          setRosterError('The attendee roster could not be loaded. No attendee data was changed.');
           __log.warn('Could not load attendee roster:', err?.message);
         }
       } finally {
@@ -179,7 +184,7 @@ const EventDetailScreen = () => {
     };
     loadRoster();
     return () => { cancelled = true; };
-  }, [eventId, eventService, event?.updatedAt, user?.uid]);
+  }, [eventId, eventService, event?.updatedAt, user?.uid, rosterNonce]);
 
   const resolveTierCoins = useCallback((tier) => {
     if (!tier || event?.tickets?.isFree === true) return 0;
@@ -469,17 +474,17 @@ const EventDetailScreen = () => {
     const end = toValidDate(event.endDate);
     const now = new Date();
 
-    if (event.status === 'cancelled') return { text: 'Cancelled', className: 'bg-rose-600 text-white' };
-    if (event.status === 'ended' || (end && isPast(end))) return { text: 'Ended', className: 'bg-slate-600 text-white' };
-    if (event.status === 'live' || (now >= start && (!end || now <= end))) return { text: 'Live Now', className: 'bg-rose-500 text-white animate-pulse' };
-    if (isToday(start)) return { text: 'Today', className: 'bg-amber-500 text-white' };
-    if (isFuture(start)) return { text: 'Upcoming', className: 'bg-emerald-500 text-white' };
+    if (event.status === 'cancelled') return { text: 'Cancelled', className: 'bg-[var(--arv-error)] text-onmedia' };
+    if (event.status === 'ended' || (end && isPast(end))) return { text: 'Ended', className: 'bg-[var(--arv-bg-dark-accent)] text-onmedia' };
+    if (event.status === 'live' || (now >= start && (!end || now <= end))) return { text: 'Live Now', className: 'bg-[var(--arv-error)] text-onmedia animate-pulse' };
+    if (isToday(start)) return { text: 'Today', className: 'bg-[var(--arv-warning)] text-onmedia' };
+    if (isFuture(start)) return { text: 'Upcoming', className: 'bg-[var(--arv-success)] text-onmedia' };
     return null;
   };
 
   if (loading && !event) {
     return (
-      <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] flex items-center justify-center">
+      <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas flex items-center justify-center">
         <div className="w-12 h-12 border-4 border-arvdoul-purple border-t-transparent rounded-full animate-spin" />
       </div>
     );
@@ -487,15 +492,15 @@ const EventDetailScreen = () => {
 
   if (!event) {
     return (
-      <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] flex items-center justify-center">
+      <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas flex items-center justify-center">
         <div className="text-center space-y-3">
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+          <h2 className="text-xl font-bold text-arv-ink dark:text-onmedia">
             Event not found
           </h2>
           <button
             type="button"
             onClick={() => navigate('/event')}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold text-purple-600 dark:text-purple-300 hover:underline"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline"
           >
             Back to Events
           </button>
@@ -521,9 +526,9 @@ const EventDetailScreen = () => {
         : (isFuture(startDate) || event.status === 'live' || isToday(startDate)));
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B]">
+    <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas">
       {/* Hero */}
-      <div className="relative h-64 md:h-80 bg-[#03071B]">
+      <div className="relative h-64 md:h-80 bg-arv-canvas">
         {event.coverImage ? (
           <LazyImage
             src={event.coverImage}
@@ -543,9 +548,9 @@ const EventDetailScreen = () => {
             type="button"
             aria-label="Go back"
             onClick={() => navigate(-1)}
-            className={`min-w-[44px] min-h-[44px] flex items-center justify-center bg-black/45 hover:bg-black/65 border border-white/15 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${blurEnabled ? 'backdrop-blur-md' : ''}`}
+            className={`min-w-[44px] min-h-[44px] flex items-center justify-center bg-black/45 hover:bg-black/65 border border-white/15 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${blurEnabled ? 'backdrop-blur' : ''}`}
           >
-            <ArrowLeft className="w-5 h-5 text-white" />
+            <ArrowLeft className="w-5 h-5 text-onmedia" />
           </button>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -555,19 +560,19 @@ const EventDetailScreen = () => {
               </span>
             )}
             {event.type === 'digital' && (
-              <span className={`px-3 py-1.5 bg-sky-500/85 text-white text-xs font-semibold rounded-full flex items-center gap-1.5 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}>
+              <span className={`px-3 py-1.5 bg-[color-mix(in_srgb,var(--arv-info)_85%,transparent)] text-onmedia text-xs font-semibold rounded-full flex items-center gap-1.5 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}>
                 <Video className="w-3.5 h-3.5" />
                 Digital
               </span>
             )}
             {event.type === 'physical' && (
-              <span className={`px-3 py-1.5 bg-emerald-500/85 text-white text-xs font-semibold rounded-full flex items-center gap-1.5 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}>
+              <span className={`px-3 py-1.5 bg-[color-mix(in_srgb,var(--arv-success)_85%,transparent)] text-onmedia text-xs font-semibold rounded-full flex items-center gap-1.5 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}>
                 <MapPin className="w-3.5 h-3.5" />
                 Physical
               </span>
             )}
             {event.type === 'hybrid' && (
-              <span className={`px-3 py-1.5 bg-purple-500/85 text-white text-xs font-semibold rounded-full flex items-center gap-1.5 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}>
+              <span className={`px-3 py-1.5 bg-[color-mix(in_srgb,var(--arv-surface-selected)_85%,transparent)] text-onmedia text-xs font-semibold rounded-full flex items-center gap-1.5 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}>
                 <Globe className="w-3.5 h-3.5" />
                 Hybrid
               </span>
@@ -576,10 +581,10 @@ const EventDetailScreen = () => {
         </div>
 
         {/* Event Info Overlay */}
-        <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
+        <div className="absolute bottom-0 left-0 right-0 p-6 text-onmedia">
           <div className="max-w-4xl mx-auto">
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-2">{event.title}</h1>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-white/90 tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] tabular-nums">
               {startDate && (
                 <>
                   <div className="flex items-center gap-1.5">
@@ -610,8 +615,8 @@ const EventDetailScreen = () => {
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-6">
             {/* Tabs */}
-            <div className="bg-white dark:bg-[#090F2D] rounded-2xl border border-slate-200/90 dark:border-white/[0.08] overflow-hidden shadow-sm">
-              <div className="flex border-b border-slate-200/80 dark:border-white/[0.08]">
+            <div className="bg-white dark:bg-arv-surface-inset rounded-2xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] dark:border-white/[0.08] overflow-hidden shadow-sm">
+              <div className="flex border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08]">
                 {['details', 'schedule', 'attendees'].map((tab) => (
                   <button
                     key={tab}
@@ -620,8 +625,8 @@ const EventDetailScreen = () => {
                     className={`
                       flex-1 min-h-[44px] py-3 text-sm font-semibold transition-colors capitalize
                       ${activeTab === tab
-                        ? 'border-b-2 border-arvdoul-purple text-arvdoul-purple dark:text-purple-300'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}
+                        ? 'border-b-2 border-arvdoul-purple text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]'
+                        : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-arv-ink dark:hover:text-arv-ink-muted'}
                     `}
                   >
                     {tab}
@@ -636,54 +641,54 @@ const EventDetailScreen = () => {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                   >
-                    <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
+                    <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-4">
                       About This Event
                     </h2>
 
                     {event.description ? (
-                      <div className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                      <div className="text-arv-ink dark:text-arv-ink whitespace-pre-wrap leading-relaxed">
                         <RichText text={event.description} />
                       </div>
                     ) : (
-                      <p className="text-slate-500 dark:text-slate-400 italic">No description provided</p>
+                      <p className="text-arv-ink-secondary dark:text-arv-ink-secondary italic">No description provided</p>
                     )}
 
                     {/* Stats */}
                     <div className="grid grid-cols-3 gap-4 mt-8">
-                      <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
-                        <div className="text-2xl font-bold text-indigo-600">
+                      <div className="text-center p-4 bg-arv-surface-inset rounded-xl">
+                        <div className="text-2xl font-bold text-[var(--arv-info)]">
                           {typeof event.stats?.attendeeCount === 'number' ? event.stats.attendeeCount : '—'}
                         </div>
-                        <div className="text-sm text-gray-500">Attending</div>
+                        <div className="text-sm text-arv-ink-secondary">Attending</div>
                       </div>
                       {typeof event.stats?.interestedCount === 'number' && event.stats.interestedCount > 0 && (
-                        <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
-                          <div className="text-2xl font-bold text-indigo-600">
+                        <div className="text-center p-4 bg-arv-surface-inset rounded-xl">
+                          <div className="text-2xl font-bold text-[var(--arv-info)]">
                             {event.stats.interestedCount}
                           </div>
-                          <div className="text-sm text-gray-500">Interested</div>
+                          <div className="text-sm text-arv-ink-secondary">Interested</div>
                         </div>
                       )}
                       {event.capacity > 0 && (
-                        <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
-                          <div className="text-2xl font-bold text-indigo-600">
+                        <div className="text-center p-4 bg-arv-surface-inset rounded-xl">
+                          <div className="text-2xl font-bold text-[var(--arv-info)]">
                             {event.capacity}
                           </div>
-                          <div className="text-sm text-gray-500">Capacity</div>
+                          <div className="text-sm text-arv-ink-secondary">Capacity</div>
                         </div>
                       )}
-                      <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
-                        <div className="text-2xl font-bold text-indigo-600">
+                      <div className="text-center p-4 bg-arv-surface-inset rounded-xl">
+                        <div className="text-2xl font-bold text-[var(--arv-info)]">
                           {typeof event.stats?.waitlistCount === 'number' ? event.stats.waitlistCount : '—'}
                         </div>
-                        <div className="text-sm text-gray-500">Waitlisted</div>
+                        <div className="text-sm text-arv-ink-secondary">Waitlisted</div>
                       </div>
                       {typeof event.stats?.feedbackScore === 'number' && event.stats.feedbackScore > 0 && (
-                        <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
-                          <div className="text-2xl font-bold text-indigo-600">
+                        <div className="text-center p-4 bg-arv-surface-inset rounded-xl">
+                          <div className="text-2xl font-bold text-[var(--arv-info)]">
                             {event.stats.feedbackScore.toFixed(1)}
                           </div>
-                          <div className="text-sm text-gray-500">Rating</div>
+                          <div className="text-sm text-arv-ink-secondary">Rating</div>
                         </div>
                       )}
                     </div>
@@ -692,14 +697,14 @@ const EventDetailScreen = () => {
                     {event.capacity > 0 && stats && (
                       <div className="mt-4">
                         <div className="flex justify-between text-sm mb-1">
-                          <span className="text-gray-500">Capacity</span>
-                          <span className="text-gray-700 dark:text-gray-300">
+                          <span className="text-arv-ink-secondary">Capacity</span>
+                          <span className="text-arv-ink dark:text-arv-ink">
                             {stats.registered} / {event.capacity}
                           </span>
                         </div>
-                        <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                        <div className="h-2 bg-arv-surface-secondary dark:bg-[var(--arv-bg-dark-glass)] rounded-full overflow-hidden">
                           <div 
-                            className={`h-full transition-all ${stats.isFull ? 'bg-red-500' : 'bg-indigo-500'}`}
+                            className={`h-full transition-all ${stats.isFull ? 'bg-[var(--arv-error)]' : 'bg-[var(--arv-info)]'}`}
                             style={{ width: `${Math.min(stats.attendeePercentage, 100)}%` }}
                           />
                         </div>
@@ -714,7 +719,7 @@ const EventDetailScreen = () => {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                   >
-                    <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
+                    <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-4">
                       Event Schedule
                     </h2>
                     
@@ -723,18 +728,18 @@ const EventDetailScreen = () => {
                         {event.schedule.map((item, index) => (
                           <div 
                             key={index}
-                            className="flex gap-4 p-4 bg-gray-50 dark:bg-gray-700 rounded-xl"
+                            className="flex gap-4 p-4 bg-arv-surface-inset rounded-xl"
                           >
-                            <div className="text-indigo-600 dark:text-indigo-400 font-medium">
+                            <div className="text-[var(--arv-info)] dark:text-[var(--arv-info)] font-medium">
                               {item.startTime}
                             </div>
                             <div>
-                              <p className="font-medium text-gray-900 dark:text-white">{item.title}</p>
+                              <p className="font-medium text-arv-ink dark:text-onmedia">{item.title}</p>
                               {item.description && (
-                                <p className="text-sm text-gray-500 mt-1">{item.description}</p>
+                                <p className="text-sm text-arv-ink-secondary mt-1">{item.description}</p>
                               )}
                               {item.speaker && (
-                                <p className="text-sm text-indigo-600 dark:text-indigo-400 mt-1">
+                                <p className="text-sm text-[var(--arv-info)] dark:text-[var(--arv-info)] mt-1">
                                   Speaker: {item.speaker}
                                 </p>
                               )}
@@ -743,7 +748,7 @@ const EventDetailScreen = () => {
                         ))}
                       </div>
                     ) : (
-                      <p className="text-gray-500 italic">No schedule provided</p>
+                      <p className="text-arv-ink-secondary italic">No schedule provided</p>
                     )}
                   </motion.div>
                 )}
@@ -754,7 +759,7 @@ const EventDetailScreen = () => {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                   >
-                    <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
+                    <h2 className="text-lg font-bold text-arv-ink dark:text-onmedia mb-4">
                       Attendees
                     </h2>
                     {isOrganizer && (
@@ -765,13 +770,13 @@ const EventDetailScreen = () => {
                           onChange={(e) => setTicketCodeInput(e.target.value)}
                           placeholder="Enter ticket code (e.g. TKT-XXXX)"
                           aria-label="Check in by ticket code"
-                          className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#03071B] text-sm font-mono uppercase text-slate-900 dark:text-white outline-none"
+                          className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/15 bg-white dark:bg-arv-canvas text-sm font-mono uppercase text-arv-ink dark:text-onmedia outline-none"
                         />
                         <button
                           type="submit"
                           disabled={!ticketCodeInput.trim() || checkingInCode}
                           style={{ background: BRAND_GRADIENT }}
-                          className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
+                          className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia cursor-pointer disabled:opacity-50 shrink-0"
                         >
                           {checkingInCode ? 'Checking in…' : 'Check in code'}
                         </button>
@@ -781,18 +786,24 @@ const EventDetailScreen = () => {
                     {rosterLoading ? (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
                         {[0, 1, 2, 3].map((i) => (
-                          <div key={i} className="p-3 bg-gray-50 dark:bg-gray-700 rounded-xl text-center animate-pulse">
-                            <div className="w-16 h-16 mx-auto rounded-full bg-gray-200 dark:bg-gray-600 mb-2" />
-                            <div className="h-4 w-20 mx-auto rounded bg-gray-200 dark:bg-gray-600" />
+                          <div key={i} className="p-3 bg-arv-surface-inset rounded-xl text-center animate-pulse">
+                            <div className="w-16 h-16 mx-auto rounded-full bg-arv-surface-raised mb-2" />
+                            <div className="h-4 w-20 mx-auto rounded bg-arv-surface-raised" />
                           </div>
                         ))}
                       </div>
+                    ) : rosterError ? (
+                      <ErrorState
+                        title="Could not load attendees"
+                        message={rosterError}
+                        onRetry={() => setRosterNonce((n) => n + 1)}
+                      />
                     ) : attendeeRoster && attendeeRoster.length > 0 ? (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
                         {attendeeRoster.slice(0, 16).map((attendee) => (
                           <div
                             key={attendee.id}
-                            className="p-3 bg-gray-50 dark:bg-gray-700 rounded-xl text-center"
+                            className="p-3 bg-arv-surface-inset rounded-xl text-center"
                           >
                             <button
                               type="button"
@@ -803,14 +814,14 @@ const EventDetailScreen = () => {
                               <LazyImage
                                 src={getSafeAvatarUrl(attendee.photoURL, attendee.displayName || attendee.username || '', attendee.id)}
                                 alt=""
-                                className="w-16 h-16 mx-auto rounded-full object-cover mb-2 bg-gray-200 dark:bg-gray-600"
+                                className="w-16 h-16 mx-auto rounded-full object-cover mb-2 bg-arv-surface-raised"
                               />
-                              <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                              <p className="text-sm font-medium text-arv-ink dark:text-onmedia truncate">
                                 {resolveActorName([attendee.displayName, attendee.username], attendee.id)}
                               </p>
                             </button>
                             {attendee.status === 'checked_in' ? (
-                              <span className="text-xs text-green-600 flex items-center justify-center gap-1 mt-1">
+                              <span className="text-xs text-[var(--arv-success)] flex items-center justify-center gap-1 mt-1">
                                 <Check className="w-3 h-3" />
                                 Checked In
                               </span>
@@ -818,7 +829,7 @@ const EventDetailScreen = () => {
                               <button
                                 type="button"
                                 onClick={() => handleCheckIn(attendee.id)}
-                                className="mt-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                                className="mt-1 text-xs text-[var(--arv-info)] dark:text-[var(--arv-info)] hover:underline"
                               >
                                 Check in
                               </button>
@@ -827,28 +838,28 @@ const EventDetailScreen = () => {
                         ))}
                       </div>
                     ) : null}
-                    {!rosterLoading && attendeeRoster && attendeeRoster.length > 0 && (
-                      <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                    {!rosterLoading && !rosterError && attendeeRoster && attendeeRoster.length > 0 && (
+                      <p className="mt-3 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                         Showing {Math.min(16, attendeeRoster.length)} of {attendeeRoster.totalCount || attendeeRoster.length}
                         {attendeeRoster.truncated ? ' (roster limited to 200)' : ''}
                       </p>
                     )}
-                    {!rosterLoading && attendeeRoster && attendeeRoster.length === 0 && (
+                    {!rosterLoading && !rosterError && attendeeRoster && attendeeRoster.length === 0 && (
                       Object.keys(event.attendees || {}).length > 0 ? (
-                        <p className="text-gray-500 italic">
+                        <p className="text-arv-ink-secondary italic">
                           The attendee list is only visible to the organizer and to attendees.
                         </p>
                       ) : (
-                        <p className="text-gray-500 italic">No attendees yet</p>
+                        <p className="text-arv-ink-secondary italic">No attendees yet</p>
                       )
                     )}
 
                     {(event.stats?.waitlistCount || 0) > 0 && (
                       <div className="mt-6">
-                        <h3 className="font-medium text-gray-900 dark:text-white mb-2">
+                        <h3 className="font-medium text-arv-ink dark:text-onmedia mb-2">
                           Waitlist ({event.stats.waitlistCount})
                         </h3>
-                        <p className="text-sm text-gray-500">
+                        <p className="text-sm text-arv-ink-secondary">
                           {event.stats.waitlistCount} people are on the waitlist
                         </p>
                         {isOrganizer && (
@@ -856,7 +867,7 @@ const EventDetailScreen = () => {
                             type="button"
                             onClick={handlePromote}
                             disabled={promoting}
-                            className="mt-3 px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium disabled:opacity-50"
+                            className="mt-3 px-4 py-2 text-sm bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia rounded-lg font-medium disabled:opacity-50"
                           >
                             {promoting ? 'Promoting...' : 'Promote next attendee'}
                           </button>
@@ -872,8 +883,8 @@ const EventDetailScreen = () => {
           {/* Sidebar */}
           <div className="space-y-6">
             {/* Registration Card */}
-            <div className="bg-white dark:bg-[#090F2D] rounded-2xl p-6 border border-slate-200/90 dark:border-white/[0.08] shadow-sm sticky top-24">
-              <h3 className="font-bold text-slate-900 dark:text-white mb-4">
+            <div className="bg-white dark:bg-arv-surface-inset rounded-2xl p-6 border border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] dark:border-white/[0.08] shadow-sm sticky top-24">
+              <h3 className="font-bold text-arv-ink dark:text-onmedia mb-4">
                 {isOrganizer ? 'Event Management' : 'Register for Event'}
               </h3>
 
@@ -884,17 +895,17 @@ const EventDetailScreen = () => {
                     type="button"
                     onClick={() => navigate(`/event/${eventId}/edit`)}
                     style={{ background: BRAND_GRADIENT }}
-                    className="w-full min-h-[44px] py-3 text-white rounded-xl font-semibold hover:brightness-105 transition-all flex items-center justify-center gap-2"
+                    className="w-full min-h-[44px] py-3 text-onmedia rounded-xl font-semibold hover:brightness-105 transition-all flex items-center justify-center gap-2"
                   >
                     <Settings className="w-5 h-5" />
                     Edit Event
                   </button>
-                  <div className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl">
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mb-2">Share your event</p>
+                  <div className="p-4 bg-arv-canvas-elevated dark:bg-white/[0.04] rounded-xl">
+                    <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary mb-2">Share your event</p>
                     <button
                       type="button"
                       onClick={handleCopyEventLink}
-                      className="w-full min-h-[44px] py-2 border border-slate-300 dark:border-white/15 rounded-lg text-slate-700 dark:text-slate-200 text-sm font-medium flex items-center justify-center gap-2 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                      className="w-full min-h-[44px] py-2 border border-arv-line dark:border-white/15 rounded-lg text-arv-ink dark:text-arv-ink text-sm font-medium flex items-center justify-center gap-2 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors"
                     >
                       <Share2 className="w-4 h-4" />
                       Copy Event Link
@@ -911,7 +922,7 @@ const EventDetailScreen = () => {
                             maxLength={120}
                             aria-label="Announcement title"
                             placeholder="Announcement title"
-                            className="w-full min-h-[44px] px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#03071B] text-slate-900 dark:text-white"
+                            className="w-full min-h-[44px] px-3 py-2 text-sm rounded-lg border border-arv-line dark:border-white/15 bg-white dark:bg-arv-canvas text-arv-ink dark:text-onmedia"
                           />
                           <textarea
                             value={notifyMessage}
@@ -920,7 +931,7 @@ const EventDetailScreen = () => {
                             rows={3}
                             aria-label="Announcement message"
                             placeholder="What should attendees know?"
-                            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#03071B] text-slate-900 dark:text-white"
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-arv-line dark:border-white/15 bg-white dark:bg-arv-canvas text-arv-ink dark:text-onmedia"
                           />
                           <div className="flex gap-2">
                             <button
@@ -928,14 +939,14 @@ const EventDetailScreen = () => {
                               onClick={handleNotifyAttendees}
                               disabled={notifying}
                               style={{ background: BRAND_GRADIENT }}
-                              className="flex-1 min-h-[44px] py-2 text-white rounded-lg text-sm font-semibold disabled:opacity-50 hover:brightness-105"
+                              className="flex-1 min-h-[44px] py-2 text-onmedia rounded-lg text-sm font-semibold disabled:opacity-50 hover:brightness-105"
                             >
                               {notifying ? 'Sending...' : 'Send to attendees'}
                             </button>
                             <button
                               type="button"
                               onClick={() => setNotifyOpen(false)}
-                              className="min-h-[44px] px-3 py-2 border border-slate-300 dark:border-white/15 rounded-lg text-sm text-slate-700 dark:text-slate-300"
+                              className="min-h-[44px] px-3 py-2 border border-arv-line dark:border-white/15 rounded-lg text-sm text-arv-ink dark:text-arv-ink"
                             >
                               Cancel
                             </button>
@@ -945,7 +956,7 @@ const EventDetailScreen = () => {
                         <button
                           type="button"
                           onClick={() => setNotifyOpen(true)}
-                          className="w-full min-h-[44px] py-2 border border-slate-300 dark:border-white/15 rounded-lg text-slate-700 dark:text-slate-200 text-sm font-medium flex items-center justify-center gap-2 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                          className="w-full min-h-[44px] py-2 border border-arv-line dark:border-white/15 rounded-lg text-arv-ink dark:text-arv-ink text-sm font-medium flex items-center justify-center gap-2 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors"
                         >
                           <Megaphone className="w-4 h-4" />
                           Notify attendees
@@ -958,7 +969,7 @@ const EventDetailScreen = () => {
                       type="button"
                       onClick={handleCancelEvent}
                       disabled={cancelling}
-                      className="w-full min-h-[44px] py-3 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 rounded-xl font-medium hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                      className="w-full min-h-[44px] py-3 border border-[var(--arv-error)] dark:border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] rounded-xl font-medium hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
                     >
                       <X className="w-5 h-5" />
                       {cancelling ? 'Cancelling...' : 'Cancel Event'}
@@ -967,34 +978,34 @@ const EventDetailScreen = () => {
                 </div>
               ) : isRegistered || isWaitlisted ? (
                 <div className="space-y-3">
-                  <div className="flex items-center gap-3 p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl">
-                    <Check className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div className="flex items-center gap-3 p-4 bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] rounded-xl">
+                    <Check className="w-6 h-6 text-[var(--arv-success)] dark:text-[var(--arv-success)] shrink-0" />
                     <div>
-                      <p className="font-medium text-emerald-800 dark:text-emerald-300">
+                      <p className="font-medium text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                         {isRegistered ? 'You\'re registered!' : 'On the waitlist'}
                       </p>
-                      <p className="text-sm text-emerald-600 dark:text-emerald-400">
+                      <p className="text-sm text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                         {isRegistered ? 'See you there!' : 'We\'ll notify you if a spot opens up'}
                       </p>
                     </div>
                   </div>
                   {myTicket?.status === 'active' && (
-                    <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="p-4 rounded-xl border border-arv-line dark:border-white/10 bg-arv-canvas-elevated dark:bg-white/[0.04] space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                         <span>Ticket Pass · {myTicket.tierName || 'General'}</span>
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">Active</span>
+                        <span className="font-semibold text-[var(--arv-success)] dark:text-[var(--arv-success)]">Active</span>
                       </div>
-                      <p className="font-mono text-sm font-bold text-slate-900 dark:text-white tracking-wider">
+                      <p className="font-mono text-sm font-bold text-arv-ink dark:text-onmedia tracking-wider">
                         {myTicket.ticketCode}
                       </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                      <p className="text-xs text-arv-ink-secondary dark:text-arv-ink tabular-nums">
                         Paid: {formatCountUnknown(myTicket.coinsPaid)} coins
                       </p>
                       <button
                         type="button"
                         disabled={refundingTicket}
                         onClick={handleRefundTicket}
-                        className="w-full min-h-[44px] py-2 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
+                        className="w-full min-h-[44px] py-2 border border-[var(--arv-error)] dark:border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] rounded-xl text-xs font-semibold hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] transition-colors disabled:opacity-50"
                       >
                         {refundingTicket ? 'Refunding...' : 'Request Ticket Refund'}
                       </button>
@@ -1004,13 +1015,13 @@ const EventDetailScreen = () => {
                     type="button"
                     disabled={refundingTicket}
                     onClick={handleCancelRegistration}
-                    className="w-full min-h-[44px] py-3 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 rounded-xl font-medium hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
+                    className="w-full min-h-[44px] py-3 border border-[var(--arv-error)] dark:border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] rounded-xl font-medium hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] transition-colors disabled:opacity-50"
                   >
                     {refundingTicket ? 'Processing...' : 'Cancel Registration'}
                   </button>
                   {isRegistered && (
-                    <div className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl">
-                      <p className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                    <div className="p-4 bg-arv-canvas-elevated dark:bg-white/[0.04] rounded-xl">
+                      <p className="text-sm font-medium text-arv-ink dark:text-arv-ink mb-2">
                         {myRating > 0 ? 'Your rating' : 'Rate this event'}
                       </p>
                       <div className="flex items-center gap-1">
@@ -1022,7 +1033,7 @@ const EventDetailScreen = () => {
                             aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
                             onClick={() => handleSubmitFeedback(star)}
                             className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-2xl leading-none transition-colors disabled:opacity-50 ${
-                              star <= myRating ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-300'
+                              star <= myRating ? 'text-[var(--arv-warning)]' : 'text-arv-ink-muted dark:text-arv-ink-muted hover:text-[var(--arv-warning)]'
                             }`}
                           >
                             ★
@@ -1033,12 +1044,12 @@ const EventDetailScreen = () => {
                   )}
                 </div>
               ) : event.status === 'cancelled' ? (
-                <div className="p-4 bg-rose-50 dark:bg-rose-950/30 rounded-xl text-center">
-                  <X className="w-8 h-8 text-rose-500 mx-auto mb-2" />
-                  <p className="font-medium text-rose-800 dark:text-rose-300">
+                <div className="p-4 bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] rounded-xl text-center">
+                  <X className="w-8 h-8 text-[var(--arv-error)] mx-auto mb-2" />
+                  <p className="font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     Event Cancelled
                   </p>
-                  <p className="text-sm text-rose-600 dark:text-rose-400 mt-1">
+                  <p className="text-sm text-[var(--arv-error)] dark:text-[var(--arv-error)] mt-1">
                     This event has been cancelled
                   </p>
                 </div>
@@ -1047,7 +1058,7 @@ const EventDetailScreen = () => {
                   {/* Ticket Selection */}
                   {(event.tickets?.tiers?.length > 1 || (event.tickets?.isFree !== true && event.tickets?.tiers?.length === 1)) && (
                     <div className="space-y-2">
-                      <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      <label className="text-sm font-medium text-arv-ink dark:text-arv-ink">
                         Select Ticket
                       </label>
                       <div className="space-y-2">
@@ -1059,8 +1070,8 @@ const EventDetailScreen = () => {
                               className={`
                                 min-h-[44px] flex items-center justify-between p-3 rounded-xl border-2 cursor-pointer transition-all
                                 ${selectedTicket === tier.name
-                                  ? 'border-arvdoul-purple bg-purple-50 dark:bg-purple-500/15'
-                                  : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'}
+                                  ? 'border-arvdoul-purple bg-[var(--arv-surface-selected)] dark:bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)]'
+                                  : 'border-arv-line dark:border-white/10 hover:border-arv-line dark:hover:border-white/25'}
                               `}
                             >
                               <div className="flex items-center gap-3">
@@ -1072,18 +1083,18 @@ const EventDetailScreen = () => {
                                   className="sr-only"
                                 />
                                 <div>
-                                  <p className="font-medium text-slate-900 dark:text-white">{tier.name}</p>
-                                  <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                                  <p className="font-medium text-arv-ink dark:text-onmedia">{tier.name}</p>
+                                  <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
                                     {tier.quantity} available
                                   </p>
                                 </div>
                               </div>
                               <div className="text-right tabular-nums">
-                                <span className="block font-bold text-slate-900 dark:text-white">
+                                <span className="block font-bold text-arv-ink dark:text-onmedia">
                                   {tierCoins === 0 ? 'Free' : `$${Number(tier.price || tierCoins / COINS_PER_DOLLAR).toFixed(2)}`}
                                 </span>
                                 {tierCoins > 0 && (
-                                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                                  <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                                     {tierCoins.toLocaleString()} coins
                                   </span>
                                 )}
@@ -1096,7 +1107,7 @@ const EventDetailScreen = () => {
                   )}
 
                   {activeTierCoins > 0 && !paidEventsEnabled && (
-                    <p className="text-xs text-amber-600 dark:text-amber-300">
+                    <p className="text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                       Paid event ticketing is temporarily paused. Please check back soon.
                     </p>
                   )}
@@ -1106,7 +1117,7 @@ const EventDetailScreen = () => {
                     onClick={handleRegister}
                     disabled={registering || (activeTierCoins > 0 && !paidEventsEnabled && !stats?.isFull)}
                     style={{ background: BRAND_GRADIENT }}
-                    className="w-full min-h-[44px] py-3 text-white rounded-xl font-semibold hover:brightness-105 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                    className="w-full min-h-[44px] py-3 text-onmedia rounded-xl font-semibold hover:brightness-105 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     <Ticket className="w-5 h-5" />
                     {registering ? 'Processing...' :
@@ -1116,14 +1127,14 @@ const EventDetailScreen = () => {
 
                   {isInterested ? (
                     <div className="space-y-2">
-                      <div className="p-3 bg-purple-50 dark:bg-purple-500/15 rounded-xl text-sm text-purple-700 dark:text-purple-200 font-medium text-center">
+                      <div className="p-3 bg-[var(--arv-surface-selected)] dark:bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] rounded-xl text-sm text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] font-medium text-center">
                         You're marked Interested
                       </div>
                       <button
                         type="button"
                         onClick={() => handleToggleInterested(true)}
                         disabled={registering}
-                        className="w-full min-h-[44px] py-2.5 border border-slate-300 dark:border-white/15 text-slate-700 dark:text-slate-200 rounded-xl text-sm font-medium hover:bg-slate-50 dark:hover:bg-white/10 transition-colors disabled:opacity-50"
+                        className="w-full min-h-[44px] py-2.5 border border-arv-line dark:border-white/15 text-arv-ink dark:text-arv-ink rounded-xl text-sm font-medium hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors disabled:opacity-50"
                       >
                         Remove Interested
                       </button>
@@ -1133,19 +1144,19 @@ const EventDetailScreen = () => {
                       type="button"
                       onClick={() => handleToggleInterested(false)}
                       disabled={registering}
-                      className="w-full min-h-[44px] py-2.5 border border-purple-300 dark:border-purple-500/40 text-purple-700 dark:text-purple-300 rounded-xl text-sm font-medium hover:bg-purple-50 dark:hover:bg-purple-500/10 transition-colors disabled:opacity-50"
+                      className="w-full min-h-[44px] py-2.5 border border-[var(--arv-brand-violet)] dark:border-[color-mix(in_srgb,var(--arv-brand-soft-violet)_40%,transparent)] text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] rounded-xl text-sm font-medium hover:bg-[var(--arv-surface-selected)] dark:hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] transition-colors disabled:opacity-50"
                     >
                       Mark Interested
                     </button>
                   )}
 
-                  <p className="text-xs text-center text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-center text-arv-ink-secondary dark:text-arv-ink-secondary">
                     By registering, you agree to the event terms
                   </p>
                 </div>
               ) : (
-                <div className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl text-center">
-                  <p className="text-slate-500 dark:text-slate-400">Registration is closed</p>
+                <div className="p-4 bg-arv-canvas-elevated dark:bg-white/[0.04] rounded-xl text-center">
+                  <p className="text-arv-ink-secondary dark:text-arv-ink-secondary">Registration is closed</p>
                 </div>
               )}
 
@@ -1153,7 +1164,7 @@ const EventDetailScreen = () => {
               <button
                 type="button"
                 onClick={handleShareEvent}
-                className="w-full min-h-[44px] mt-4 py-2 border border-slate-300 dark:border-white/15 rounded-xl text-slate-700 dark:text-slate-200 text-sm font-medium flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-white/10 transition-colors"
+                className="w-full min-h-[44px] mt-4 py-2 border border-arv-line dark:border-white/15 rounded-xl text-arv-ink dark:text-arv-ink text-sm font-medium flex items-center justify-center gap-2 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors"
               >
                 <Share2 className="w-4 h-4" />
                 Share Event
@@ -1161,8 +1172,8 @@ const EventDetailScreen = () => {
             </div>
 
             {/* Date & Time Card */}
-            <div className="bg-white dark:bg-[#090F2D] rounded-2xl p-6 border border-slate-200/90 dark:border-white/[0.08] shadow-sm">
-              <h3 className="font-bold text-slate-900 dark:text-white mb-4">
+            <div className="bg-white dark:bg-arv-surface-inset rounded-2xl p-6 border border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] dark:border-white/[0.08] shadow-sm">
+              <h3 className="font-bold text-arv-ink dark:text-onmedia mb-4">
                 Date &amp; Time
               </h3>
               <div className="space-y-3">
@@ -1170,10 +1181,10 @@ const EventDetailScreen = () => {
                   <div className="flex items-start gap-3">
                     <Calendar className="w-5 h-5 text-arvdoul-purple mt-0.5 shrink-0" />
                     <div className="tabular-nums">
-                      <p className="font-medium text-slate-900 dark:text-white">
+                      <p className="font-medium text-arv-ink dark:text-onmedia">
                         {format(startDate, 'EEEE, MMMM d, yyyy')}
                       </p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
                         {format(startDate, 'h:mm a')}
                         {endDate && ` - ${format(endDate, 'h:mm a')}`}
                       </p>
@@ -1184,10 +1195,10 @@ const EventDetailScreen = () => {
                   <div className="flex items-start gap-3">
                     <MapPin className="w-5 h-5 text-arvdoul-purple mt-0.5 shrink-0" />
                     <div className="min-w-0">
-                      <p className="font-medium text-slate-900 dark:text-white">
+                      <p className="font-medium text-arv-ink dark:text-onmedia">
                         {event.type === 'digital' ? 'Online Event' : 'Location'}
                       </p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400 break-words">{event.location}</p>
+                      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary break-words">{event.location}</p>
                       {safeDigitalLink && (
                         <a href={safeDigitalLink} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold text-arvdoul-purple hover:underline mt-1">
                           <span>Join Link</span>

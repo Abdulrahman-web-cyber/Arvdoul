@@ -66,13 +66,13 @@ const PCD_CSS = `
   --pcd-tx:#F5F7FF;--pcd-tx2:#B4BFDE;--pcd-link:#8EC3FF;--pcd-focus:#7DB6FF;--pcd-edge:rgba(255,255,255,.10);
   --pcd-up:#6EE7B7;--pcd-down:#FCA5A5;--pcd-line:rgba(255,255,255,.07);
   --pcd-cell:rgba(255,255,255,.015);--pcd-cell-hover:rgba(255,255,255,.06);--pcd-cell-press:rgba(255,255,255,.10);
-  --pcd-base:rgba(255,255,255,.025);--pcd-solid:#03071B;
+  --pcd-base:rgba(255,255,255,.025);--pcd-solid:var(--arv-canvas);
   --pcd-ctl:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.03));--pcd-ctl-solid:#0B102E;
   --pcd-spec:.15;--pcd-spec2:.04;--pcd-cv:.09;--pcd-cb:.13;--pcd-gloss:.06;
   --pcd-shadow:0 14px 26px -22px rgba(0,0,0,.48),0 2px 6px -3px rgba(0,0,0,.20);
   --pcd-inset:inset 0 1px 1px rgba(255,255,255,.16),inset 0 -10px 16px -14px rgba(var(--pcd-b),.22),inset 0 0 14px rgba(130,110,255,.05);
   --pcd-rim:linear-gradient(140deg,rgba(255,255,255,.26),rgba(255,255,255,.06) 30%,rgba(255,255,255,.02) 56%,rgba(var(--pcd-b),.28));
-  --pcd-ring-in:rgba(3,7,27,.84);--pcd-opt-bg:#03071B;--pcd-opt-tx:#F5F7FF;
+  --pcd-ring-in:rgba(3,7,27,.84);--pcd-opt-bg:var(--arv-canvas);--pcd-opt-tx:#F5F7FF;
   --pcd-spark-a:var(--arv-brand-violet);--pcd-spark-b:var(--arv-brand-blue);
   display:block;width:100%;min-width:0;color:var(--pcd-tx);color-scheme:dark;
   font-family:inherit;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
@@ -203,7 +203,7 @@ button.pcd-folded-cell{cursor:pointer;transition:background-color .15s ease}
     radial-gradient(80% 70% at 102% 122%,rgba(var(--pcd-b),.5) 0%,transparent 62%),
     var(--pcd-brand);
   background-origin:border-box;
-  box-shadow:0 14px 24px -14px rgba(68,49,247,.7),inset 0 1px 1px rgba(255,255,255,.6),inset 0 -8px 14px -10px rgba(5,20,120,.55);
+  box-shadow:0 14px 24px -14px rgba(79,25,237,.7),inset 0 1px 1px rgba(255,255,255,.6),inset 0 -8px 14px -10px rgba(5,20,120,.55);
   transition:transform .15s ease,filter .15s ease}
 @media (hover:hover){.pcd-cta:hover{filter:brightness(1.07)}}
 .pcd-cta:active{transform:scale(.97)}

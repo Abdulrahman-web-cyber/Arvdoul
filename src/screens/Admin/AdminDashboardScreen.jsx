@@ -114,11 +114,11 @@ const AdminDashboardScreen = () => {
   }, [user, isPermitted]);
 
   const StatCard = ({ title, value, icon: Icon, trend, trendUp, color }) => (
-    <div className="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-800">
+    <div className="bg-arv-surface-raised rounded-xl p-5 border border-arv-line dark:border-arv-line">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{title}</p>
-          <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+          <p className="text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary">{title}</p>
+          <p className="text-2xl font-bold text-arv-ink dark:text-onmedia tabular-nums mt-1">
             {value === null || value === undefined
               ? '—'
               : typeof value === 'number'
@@ -126,7 +126,7 @@ const AdminDashboardScreen = () => {
                 : value}
           </p>
           {trend && (
-            <p className={`text-xs mt-2 flex items-center gap-1 tabular-nums ${trendUp ? 'text-emerald-600' : 'text-red-600'}`}>
+            <p className={`text-xs mt-2 flex items-center gap-1 tabular-nums ${trendUp ? 'text-[var(--arv-success)]' : 'text-[var(--arv-error)]'}`}>
               <TrendingUp className={`w-3.5 h-3.5 ${!trendUp ? 'rotate-180' : ''}`} />
               {trend}
             </p>
@@ -143,17 +143,17 @@ const AdminDashboardScreen = () => {
     <button
       type="button"
       onClick={() => navigate(route)}
-      className="flex items-start gap-3.5 p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-colors text-left w-full cursor-pointer"
+      className="flex items-start gap-3.5 p-4 bg-arv-surface-raised rounded-xl border border-arv-line dark:border-arv-line hover:border-arv-line dark:hover:border-arv-line-strong transition-colors text-left w-full cursor-pointer"
     >
       <div className={`p-2.5 rounded-lg shrink-0 ${color}`}>
         <Icon className="w-5 h-5" />
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">{title}</h3>
-          <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0" />
+          <h3 className="text-sm font-semibold text-arv-ink dark:text-onmedia truncate">{title}</h3>
+          <ArrowUpRight className="w-4 h-4 text-arv-ink-muted shrink-0" />
         </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{description}</p>
+        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1 line-clamp-2">{description}</p>
       </div>
     </button>
   );
@@ -166,23 +166,23 @@ const AdminDashboardScreen = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-slate-400 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-[100dvh] bg-arv-surface-inset flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-arv-line border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[var(--arv-bg-dark)] text-onmedia">
         <div className="text-center p-8 max-w-sm">
-          <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto mb-3" />
+          <AlertTriangle className="w-10 h-10 text-[var(--arv-warning)] mx-auto mb-3" />
           <h2 className="text-2xl font-bold mb-2">Dashboard unavailable</h2>
-          <p className="text-slate-400 text-sm">{error}</p>
+          <p className="text-arv-ink-muted text-sm">{error}</p>
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="mt-4 px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm font-medium cursor-pointer"
+            className="mt-4 px-4 py-2 bg-[var(--arv-bg-dark-elevated)] hover:bg-[var(--arv-bg-dark-glass)] rounded-lg text-sm font-medium cursor-pointer"
           >
             Go Home
           </button>
@@ -192,7 +192,7 @@ const AdminDashboardScreen = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-[100dvh] bg-arv-surface-inset text-arv-ink dark:text-arv-ink">
       <AdminNavHeader
         title="Platform Overview"
         subtitle="Aggregate telemetry, governance controls, and server-written audit activity"
@@ -201,7 +201,7 @@ const AdminDashboardScreen = () => {
           <button
             type="button"
             onClick={() => navigate('/admin/audit-logs')}
-            className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 transition whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--arv-bg-dark)] dark:bg-white text-onmedia dark:text-arv-ink-muted hover:opacity-90 transition whitespace-nowrap shrink-0 cursor-pointer"
           >
             Inspect Audit Trail
           </button>
@@ -215,25 +215,25 @@ const AdminDashboardScreen = () => {
               title="Total Users"
               value={stats.totalUsers}
               icon={Users}
-              color="bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400"
+              color="bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] text-[var(--arv-info)] dark:bg-[color-mix(in_srgb,var(--arv-info)_60%,transparent)] dark:text-[var(--arv-info)]"
             />
             <StatCard
               title="Active Users (30d)"
               value={stats.activeUsers}
               icon={Activity}
-              color="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400"
+              color="bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)] dark:bg-[color-mix(in_srgb,var(--arv-success)_60%,transparent)] dark:text-[var(--arv-success)]"
             />
             <StatCard
               title="Total Posts"
               value={stats.totalPosts}
               icon={FileText}
-              color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              color="bg-arv-surface-inset text-arv-ink dark:bg-arv-surface-raised dark:text-arv-ink"
             />
             <StatCard
               title="Pending Reports"
               value={stats.pendingReports}
               icon={Flag}
-              color="bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400"
+              color="bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] dark:bg-[color-mix(in_srgb,var(--arv-error)_60%,transparent)] dark:text-[var(--arv-error)]"
             />
           </div>
 
@@ -242,31 +242,31 @@ const AdminDashboardScreen = () => {
               title="Total Communities"
               value={stats.totalCommunities}
               icon={Users}
-              color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              color="bg-arv-surface-inset text-arv-ink dark:bg-arv-surface-raised dark:text-arv-ink"
             />
             <StatCard
               title="Total Events"
               value={stats.totalEvents}
               icon={Clock}
-              color="bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400"
+              color="bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_60%,transparent)] dark:text-[var(--arv-warning)]"
             />
             <StatCard
               title="Comment Reports"
               value={stats.totalReports}
               icon={AlertTriangle}
-              color="bg-orange-50 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400"
+              color="bg-[color-mix(in_srgb,var(--arv-warning)_12%,transparent)] text-[var(--arv-warning)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_60%,transparent)] dark:text-[var(--arv-warning)]"
             />
             <StatCard
               title="Platform Revenue"
               value={stats.revenue === null ? 'Unavailable' : `$${Number(stats.revenue).toLocaleString()}`}
               icon={DollarSign}
-              color="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400"
+              color="bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)] dark:bg-[color-mix(in_srgb,var(--arv-success)_60%,transparent)] dark:text-[var(--arv-success)]"
             />
           </div>
         </section>
 
         <section>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-3">
+          <h2 className="text-base font-semibold text-arv-ink dark:text-onmedia mb-3">
             Platform Governance &amp; Controls
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -275,117 +275,117 @@ const AdminDashboardScreen = () => {
               description="View and manage user accounts"
               icon={Users}
               route="/admin/users"
-              color="bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400"
+              color="bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] text-[var(--arv-info)] dark:bg-[color-mix(in_srgb,var(--arv-info)_60%,transparent)] dark:text-[var(--arv-info)]"
             />
             <QuickAction
               title="Content Moderation"
               description="Review reported content and strikes"
               icon={Shield}
               route="/admin/moderation"
-              color="bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400"
+              color="bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] dark:bg-[color-mix(in_srgb,var(--arv-error)_60%,transparent)] dark:text-[var(--arv-error)]"
             />
             <QuickAction
               title="Content Management"
               description="Manage posts, media, and comments"
               icon={FileText}
               route="/admin/content"
-              color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              color="bg-arv-surface-inset text-arv-ink dark:bg-arv-surface-raised dark:text-arv-ink"
             />
             <QuickAction
               title="Economy Oversight"
               description="Tokenomics, treasury, and creator payouts"
               icon={Coins}
               route="/admin/economy"
-              color="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400"
+              color="bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)] dark:bg-[color-mix(in_srgb,var(--arv-success)_60%,transparent)] dark:text-[var(--arv-success)]"
             />
             <QuickAction
               title="Creator Verification"
               description="Review creator badge applications"
               icon={UserCheck}
               route="/admin/verification"
-              color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              color="bg-arv-surface-inset text-arv-ink dark:bg-arv-surface-raised dark:text-arv-ink"
             />
             <QuickAction
               title="Feature Flags"
               description="Live overrides and emergency switches"
               icon={Zap}
               route="/admin/flags"
-              color="bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400"
+              color="bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_60%,transparent)] dark:text-[var(--arv-warning)]"
             />
             <QuickAction
               title="System Health"
               description="Observability, SLOs, and diagnostics"
               icon={Activity}
               route="/admin/health"
-              color="bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-400"
+              color="bg-[color-mix(in_srgb,var(--arv-success)_12%,transparent)] text-[var(--arv-success)] dark:bg-[color-mix(in_srgb,var(--arv-success)_60%,transparent)] dark:text-[var(--arv-success)]"
             />
             <QuickAction
               title="Security Audit Logs"
               description="Forensic investigation and trails"
               icon={ShieldCheck}
               route="/admin/audit-logs"
-              color="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              color="bg-arv-surface-inset text-arv-ink dark:bg-arv-surface-raised dark:text-arv-ink"
             />
             <QuickAction
               title="Support Tickets"
               description="AI triage and customer inquiries"
               icon={MessageCircle}
               route="/admin/tickets"
-              color="bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400"
+              color="bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] dark:bg-[color-mix(in_srgb,var(--arv-error)_60%,transparent)] dark:text-[var(--arv-error)]"
             />
             <QuickAction
               title="Community Governance"
               description="Hub verification and community strikes"
               icon={Users}
               route="/admin/communities"
-              color="bg-cyan-50 text-cyan-600 dark:bg-cyan-950/60 dark:text-cyan-400"
+              color="bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)] text-[var(--arv-info)] dark:bg-[color-mix(in_srgb,var(--arv-info)_60%,transparent)] dark:text-[var(--arv-info)]"
             />
           </div>
         </section>
 
         {/* Live Audit Activity */}
-        <section className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+        <section className="bg-arv-surface-raised rounded-xl border border-arv-line dark:border-arv-line overflow-hidden">
+          <div className="px-5 py-4 border-b border-arv-line dark:border-arv-line flex items-center justify-between gap-4">
+            <h2 className="text-base font-semibold text-arv-ink dark:text-onmedia">
               Recent Audit Activity
             </h2>
             <button
               type="button"
               onClick={() => navigate('/admin/audit-logs')}
-              className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-xs font-medium text-arv-ink-secondary dark:text-arv-ink hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               View full log
             </button>
           </div>
 
           {recentLogs.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="p-8 text-center text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
               No administrative interventions have been recorded in the audit log yet.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-[var(--arv-border-subtle)]">
               {recentLogs.map((entry) => (
                 <div
                   key={entry.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                  className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_40%,transparent)] transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-white">
+                    <div className="flex items-center gap-2 text-sm font-medium text-arv-ink dark:text-onmedia">
                       <span className="font-mono text-xs">{entry.action || 'admin_action'}</span>
                       {entry.targetType && (
                         <>
-                          <span aria-hidden="true" className="text-slate-400">·</span>
-                          <span className="text-xs text-slate-500 dark:text-slate-400 capitalize">{entry.targetType}</span>
+                          <span aria-hidden="true" className="text-arv-ink-muted">·</span>
+                          <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary capitalize">{entry.targetType}</span>
                         </>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                    <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5 truncate tabular-nums">
                       Actor {entry.actorId || entry.actorUid || 'system'}
                       <span aria-hidden="true"> · </span>
                       {formatLogTime(entry.createdAt)}
                     </p>
                   </div>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                  <span className="text-xs font-mono text-arv-ink-secondary dark:text-arv-ink-secondary shrink-0 tabular-nums">
                     {entry.targetId || entry.id}
                   </span>
                 </div>

@@ -237,8 +237,8 @@ export default function ProfilePreviewScreen({
   if (!authInitialized || propLoading || (!effectiveProfile && currentUserId)) {
     return (
       <div className={cn(
-        'min-h-screen pb-20 pt-2',
-        isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+        'min-h-[100dvh] pb-20 pt-2',
+        'arv-page'
       )}>
         <ProfileSkeleton isDark={isDark} />
       </div>
@@ -248,8 +248,8 @@ export default function ProfilePreviewScreen({
   return (
     <ErrorBoundary>
       <div className={cn(
-        'min-h-screen pb-24 transition-colors',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+        'min-h-[100dvh] pb-24 transition-colors',
+        'arv-page'
       )}>
         {/* Perspective Selector Header (inline panel inside MainLayout, ScreenHeader standalone) */}
         {hasTopAppBar ? (
@@ -257,10 +257,10 @@ export default function ProfilePreviewScreen({
             <div
               className={cn(
                 'flex items-center justify-between gap-2.5 flex-wrap px-3 sm:px-4 py-2.5 rounded-2xl border',
-                blurEnabled ? 'backdrop-blur-xl' : '',
+                blurEnabled ? 'backdrop-blur' : '',
                 isDark
                   ? 'bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                  : 'bg-white/90 border-slate-200/90 shadow-xs'
+                  : 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-xs'
               )}
             >
               <div
@@ -268,7 +268,7 @@ export default function ProfilePreviewScreen({
                 aria-label="Preview perspective"
                 className={cn(
                   'flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar',
-                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-100/90 border-slate-200/80'
+                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
                 )}
               >
                 {PERSPECTIVES.map((p) => {
@@ -282,8 +282,8 @@ export default function ProfilePreviewScreen({
                       className={cn(
                         'min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         active
-                          ? 'bg-arvdoul-gradient text-white shadow-sm'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-arvdoul-gradient text-onmedia shadow-sm'
+                          : 'text-arv-ink-secondary dark:text-arv-ink hover:text-arv-ink dark:hover:text-onmedia'
                       )}
                     >
                       {p.label}
@@ -295,7 +295,7 @@ export default function ProfilePreviewScreen({
               <button
                 type="button"
                 onClick={handleEdit}
-                className="min-h-[40px] px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[40px] px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm bg-arvdoul-gradient text-onmedia hover:opacity-95 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>Edit Profile</span>
@@ -314,7 +314,7 @@ export default function ProfilePreviewScreen({
                   aria-label="Preview perspective"
                   className={cn(
                     'flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar',
-                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-100/90 border-slate-200/80'
+                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
                   )}
                 >
                   {PERSPECTIVES.map((p) => {
@@ -328,8 +328,8 @@ export default function ProfilePreviewScreen({
                         className={cn(
                           'min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                           active
-                            ? 'bg-arvdoul-gradient text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-arvdoul-gradient text-onmedia shadow-sm'
+                            : 'text-arv-ink-secondary dark:text-arv-ink hover:text-arv-ink dark:hover:text-onmedia'
                         )}
                       >
                         {p.label}
@@ -340,7 +340,7 @@ export default function ProfilePreviewScreen({
                 <button
                   type="button"
                   onClick={handleEdit}
-                  className="min-h-[40px] px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[40px] px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm bg-arvdoul-gradient text-onmedia hover:opacity-95 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Edit Profile</span>
@@ -356,7 +356,7 @@ export default function ProfilePreviewScreen({
           {viewPerspective !== 'owner' && (
             <div className={cn(
               "px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center gap-2",
-              isDark ? "bg-amber-500/10 border-amber-500/25 text-amber-300" : "bg-amber-50 border-amber-200 text-amber-800"
+              isDark ? "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] text-[var(--arv-warning)]" : "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[var(--arv-warning)] text-[var(--arv-warning)]"
             )}>
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>{PERSPECTIVES.find((p) => p.id === viewPerspective)?.desc}</span>

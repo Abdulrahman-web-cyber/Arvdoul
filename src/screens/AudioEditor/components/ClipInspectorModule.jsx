@@ -124,12 +124,12 @@ export default function ClipInspectorModule({
   return (
     <div className={cn(
       "rounded-2xl border p-4 transition-colors",
-      isDark ? "bg-[#03071B]/90 border-white/10" : "bg-white border-gray-200 shadow-sm"
+      isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] border-white/10" : "bg-white border-arv-line shadow-sm"
     )}>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="space-y-3">
           <div className="flex items-center justify-between border-b pb-2 border-inherit">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-arv-ink-muted">
               {selectedClip ? 'Selected Clip' : 'No Clip Selected'}
             </span>
             <button
@@ -140,8 +140,8 @@ export default function ClipInspectorModule({
               className={cn(
                 "min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-3 rounded-xl border transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                 isReversed
-                  ? "bg-arvdoul-purple/20 text-purple-400 border-arvdoul-purple/40"
-                  : isDark ? "border-white/10 text-gray-300 hover:bg-white/5" : "border-gray-200 text-gray-600 hover:bg-gray-100"
+                  ? "bg-arvdoul-purple/20 text-[var(--arv-brand-violet)] border-arvdoul-purple/40"
+                  : isDark ? "border-white/10 text-arv-ink-muted hover:bg-white/5" : "border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]"
               )}
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -150,17 +150,17 @@ export default function ClipInspectorModule({
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
-            <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-gray-50 border-gray-200")}>
-              <span className="text-[10px] text-gray-400 block">Start</span>
+            <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-arv-canvas-elevated border-arv-line")}>
+              <span className="text-[10px] text-arv-ink-muted block">Start</span>
               <span className="font-mono font-bold">{start === null ? '—' : formatClock(start)}</span>
             </div>
-            <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-gray-50 border-gray-200")}>
-              <span className="text-[10px] text-gray-400 block">End</span>
+            <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-arv-canvas-elevated border-arv-line")}>
+              <span className="text-[10px] text-arv-ink-muted block">End</span>
               <span className="font-mono font-bold">{end === null ? '—' : formatClock(end)}</span>
             </div>
-            <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-gray-50 border-gray-200")}>
-              <span className="text-[10px] text-gray-400 block">Length</span>
-              <span className="font-mono font-bold text-purple-400">
+            <div className={cn("p-2 rounded-lg border", isDark ? "bg-white/5 border-white/5" : "bg-arv-canvas-elevated border-arv-line")}>
+              <span className="text-[10px] text-arv-ink-muted block">Length</span>
+              <span className="font-mono font-bold text-[var(--arv-brand-violet)]">
                 {selectedClip ? formatClock(selectedClip.duration) : '—'}
               </span>
             </div>
@@ -168,14 +168,14 @@ export default function ClipInspectorModule({
 
           <div className="space-y-2 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="text-gray-400">Clip peak</span>
+              <span className="text-arv-ink-muted">Clip peak</span>
               <span className="font-mono font-bold">
                 {peakDb === null ? '—' : `${peakDb.toFixed(1)} dBFS`}
               </span>
             </div>
 
             <div className="flex items-center justify-between">
-              <span className="text-gray-400">Volume</span>
+              <span className="text-arv-ink-muted">Volume</span>
               <span className="font-mono font-bold">{clipVolume} dB</span>
             </div>
             <input
@@ -187,11 +187,11 @@ export default function ClipInspectorModule({
               value={clipVolume}
               disabled={!selectedClip}
               onChange={(e) => commitVolume(Number(e.target.value))}
-              className="w-full accent-arvdoul-purple h-1.5 bg-gray-700 rounded-lg cursor-pointer disabled:opacity-40"
+              className="w-full accent-arvdoul-purple h-1.5 bg-[var(--arv-bg-dark-glass)] rounded-lg cursor-pointer disabled:opacity-40"
             />
 
             <div className="flex items-center justify-between">
-              <span className="text-gray-400">Pan</span>
+              <span className="text-arv-ink-muted">Pan</span>
               <span className="font-mono font-bold">
                 {clipPan === 0 ? 'Center' : clipPan > 0 ? `R ${clipPan}` : `L ${Math.abs(clipPan)}`}
               </span>
@@ -205,19 +205,19 @@ export default function ClipInspectorModule({
               value={clipPan}
               disabled={!selectedClip}
               onChange={(e) => commitPan(Number(e.target.value))}
-              className="w-full accent-arvdoul-indigo h-1.5 bg-gray-700 rounded-lg cursor-pointer disabled:opacity-40"
+              className="w-full accent-arvdoul-indigo h-1.5 bg-[var(--arv-bg-dark-glass)] rounded-lg cursor-pointer disabled:opacity-40"
             />
           </div>
         </div>
 
         <div className="space-y-2 border-y py-4 md:border-y-0 md:border-x md:px-4 md:py-0 border-inherit">
           <div className="flex items-center justify-between pb-1">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Signal</span>
-            <Radio className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+            <span className="text-xs font-bold uppercase tracking-wider text-arv-ink-muted">Signal</span>
+            <Radio className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" aria-hidden="true" />
           </div>
-          <div className="space-y-2 text-xs text-gray-400">
+          <div className="space-y-2 text-xs text-arv-ink-muted">
             <div className="flex items-center gap-2">
-              <Activity className="w-3.5 h-3.5 text-purple-400 shrink-0" aria-hidden="true" />
+              <Activity className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
               <span>Live master signal, measured at the analyser.</span>
             </div>
             <p className="text-[11px] leading-relaxed">
@@ -229,7 +229,7 @@ export default function ClipInspectorModule({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 pb-1">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Spectrum Analyzer</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-arv-ink-muted">Spectrum Analyzer</span>
             <div className="flex items-center gap-1 text-[11px]">
               {['Spectrum', 'Spectrogram'].map((m) => (
                 <button
@@ -240,8 +240,8 @@ export default function ClipInspectorModule({
                   className={cn(
                     "min-h-[44px] px-3 rounded-xl font-semibold cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     visualizerMode === m
-                      ? "bg-arvdoul-gradient text-white"
-                      : isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+                      ? "bg-arvdoul-gradient text-onmedia"
+                      : isDark ? "text-arv-ink-muted hover:text-onmedia hover:bg-white/5" : "text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]"
                   )}
                 >
                   {m}
@@ -252,10 +252,10 @@ export default function ClipInspectorModule({
 
           <div className={cn(
             "w-full h-32 rounded-xl overflow-hidden border relative flex items-end p-2",
-            isDark ? "bg-[#0B1130] border-white/10" : "bg-slate-900 border-gray-300"
+            isDark ? "bg-arv-surface-raised border-white/10" : "bg-[var(--arv-bg-dark)] border-arv-line"
           )}>
             <canvas ref={canvasRef} width={280} height={120} className="w-full h-full" />
-            <div className="absolute top-1.5 right-2 text-[9px] font-mono tabular-nums text-purple-400">
+            <div className="absolute top-1.5 right-2 text-[9px] font-mono tabular-nums text-[var(--arv-brand-violet)]">
               20Hz — 20kHz
             </div>
           </div>

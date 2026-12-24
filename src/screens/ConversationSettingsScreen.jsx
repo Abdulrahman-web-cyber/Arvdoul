@@ -15,6 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { cn } from '../lib/utils';
+import { resolveActorName } from '../services/profileReadModel.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import storageService from '../services/storageService.js';
@@ -166,11 +167,11 @@ export default function ConversationSettingsScreen() {
   const [showAddMembers, setShowAddMembers] = useState(false);
 
   const colors = {
-    bg: isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]',
-    card: isDark ? 'bg-[#090F2D] border border-white/[0.08]' : 'bg-white border border-slate-200/90 shadow-xs',
-    text: isDark ? 'text-white' : 'text-slate-900',
-    secondary: isDark ? 'text-slate-400' : 'text-slate-600',
-    sectionLabel: isDark ? 'text-slate-400' : 'text-slate-500',
+    bg: 'arv-page',
+    card: isDark ? 'bg-arv-surface-inset border border-white/[0.08]' : 'bg-white border border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-xs',
+    text: isDark ? 'text-onmedia' : 'text-arv-ink',
+    secondary: isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary',
+    sectionLabel: isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary',
   };
 
   useEffect(() => {
@@ -625,7 +626,7 @@ export default function ConversationSettingsScreen() {
     if (surface) {
       return { backgroundImage: surface };
     }
-    return { backgroundColor: isDark ? '#03071B' : '#F6F8FC' };
+    return { backgroundColor: isDark ? 'var(--arv-canvas)' : 'var(--arv-canvas)' };
   }, [themeConfig.hasCustomWallpaper, themeConfig.customWallpaper?.imageUrl, isDark, activePreset]);
 
   return (
@@ -670,7 +671,7 @@ export default function ConversationSettingsScreen() {
                     onClick={() => navigate(`/profile/${directPeerId}`)}
                     className={cn(
                       'min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                     )}
                   >
                     View Profile
@@ -679,7 +680,7 @@ export default function ConversationSettingsScreen() {
                 <button
                   type="button"
                   onClick={() => navigate(`/messages/${conversationId}`)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-onmedia shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   Open Conversation
@@ -697,7 +698,7 @@ export default function ConversationSettingsScreen() {
                   <button
                     type="button"
                     onClick={() => setShowAddMembers(true)}
-                    className="w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-95 text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-95 text-onmedia shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
@@ -705,7 +706,7 @@ export default function ConversationSettingsScreen() {
                     </div>
                     <div className="flex-1 text-left">
                       <p className="font-semibold text-sm">Add Members</p>
-                      <p className="text-xs text-white/80">Invite friends or search anyone on Arvdoul</p>
+                      <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Invite friends or search anyone on Arvdoul</p>
                     </div>
                   </button>
                 )}
@@ -737,7 +738,7 @@ export default function ConversationSettingsScreen() {
               <div className={cn('p-4 rounded-2xl space-y-4', colors.card)}>
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center shrink-0">
                       <Palette className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
@@ -755,7 +756,7 @@ export default function ConversationSettingsScreen() {
                 <div
                   className={cn(
                     'relative h-36 w-full rounded-2xl overflow-hidden border',
-                    isDark ? 'border-white/10' : 'border-slate-200/90'
+                    isDark ? 'border-white/10' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)]'
                   )}
                 >
                   <div
@@ -782,16 +783,16 @@ export default function ConversationSettingsScreen() {
                     <div className="flex items-center justify-between text-[10px] font-semibold">
                       <span
                         className={cn(
-                          'px-2 py-0.5 rounded-lg backdrop-blur-md',
-                          isDark ? 'bg-black/35 text-slate-200' : 'bg-white/75 text-slate-700'
+                          'px-2 py-0.5 rounded-lg backdrop-blur',
+                          isDark ? 'bg-black/35 text-arv-ink-muted' : 'bg-white/75 text-arv-ink'
                         )}
                       >
                         Full-Screen Backdrop Preview
                       </span>
                       <span
                         className={cn(
-                          'px-2 py-0.5 rounded-lg backdrop-blur-md',
-                          isDark ? 'bg-black/35 text-slate-300' : 'bg-white/75 text-slate-700'
+                          'px-2 py-0.5 rounded-lg backdrop-blur',
+                          isDark ? 'bg-black/35 text-arv-ink-muted' : 'bg-white/75 text-arv-ink'
                         )}
                       >
                         {isDark ? 'Dark' : 'Light'}
@@ -801,10 +802,10 @@ export default function ConversationSettingsScreen() {
                       <div className="flex justify-start">
                         <div
                           className={cn(
-                            'px-3 py-1.5 rounded-2xl rounded-bl-md text-xs max-w-[75%] backdrop-blur-md border',
+                            'px-3 py-1.5 rounded-2xl rounded-bl-md text-xs max-w-[75%] backdrop-blur border',
                             isDark
-                              ? 'bg-[#0E1638]/85 text-slate-100 border-white/12'
-                              : 'bg-white/92 text-slate-900 border-slate-200/80 shadow-xs'
+                              ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_85%,transparent)] text-arv-ink-muted border-white/12'
+                              : 'bg-white/92 text-arv-ink border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-xs'
                           )}
                         >
                           Looks crisp across the entire chat!
@@ -812,7 +813,7 @@ export default function ConversationSettingsScreen() {
                       </div>
                       <div className="flex justify-end">
                         <div
-                          className="px-3 py-1.5 rounded-2xl rounded-br-md text-xs text-white max-w-[75%] shadow-sm"
+                          className="px-3 py-1.5 rounded-2xl rounded-br-md text-xs text-onmedia max-w-[75%] shadow-sm"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           Matches Light & Dark modes smoothly
@@ -838,8 +839,8 @@ export default function ConversationSettingsScreen() {
                     className={cn(
                       'flex-1 min-w-[180px] min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-60',
                       isDark
-                        ? 'bg-white/[0.06] hover:bg-white/[0.11] border-white/12 text-white'
-                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
+                        ? 'bg-white/[0.06] hover:bg-white/[0.11] border-white/12 text-onmedia'
+                        : 'bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink'
                     )}
                   >
                     {uploadingWallpaper ? (
@@ -859,7 +860,7 @@ export default function ConversationSettingsScreen() {
                     <button
                       type="button"
                       onClick={handleActivateUploadedWallpaper}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia shadow-xs hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Use Uploaded Photo
@@ -871,10 +872,10 @@ export default function ConversationSettingsScreen() {
                       type="button"
                       onClick={handleRemoveWallpaper}
                       className={cn(
-                        'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500',
+                        'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--arv-error)]',
                         isDark
-                          ? 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                          : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                          ? 'border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)]'
+                          : 'border-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)]'
                       )}
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -888,7 +889,7 @@ export default function ConversationSettingsScreen() {
                   <div
                     className={cn(
                       'rounded-xl p-3 space-y-3 border',
-                      isDark ? 'bg-white/[0.03] border-white/[0.08]' : 'bg-slate-50/90 border-slate-200/80'
+                      isDark ? 'bg-white/[0.03] border-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
                     )}
                   >
                     <div className="space-y-1.5">
@@ -909,7 +910,7 @@ export default function ConversationSettingsScreen() {
                         value={themeConfig.dimOpacity}
                         onChange={(e) => handleDimChange(e.target.value)}
                         aria-label="Wallpaper contrast dim overlay"
-                        className="w-full accent-purple-600 cursor-pointer"
+                        className="w-full accent-[var(--arv-brand-violet)] cursor-pointer"
                       />
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -930,10 +931,10 @@ export default function ConversationSettingsScreen() {
                             className={cn(
                               'min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                               themeConfig.blurPx === opt.val
-                                ? 'bg-arvdoul-purple text-white'
+                                ? 'bg-arvdoul-purple text-onmedia'
                                 : isDark
-                                  ? 'bg-white/[0.07] text-slate-300 hover:bg-white/[0.12]'
-                                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                                  ? 'bg-white/[0.07] text-arv-ink-muted hover:bg-white/[0.12]'
+                                  : 'bg-white text-arv-ink border border-arv-line hover:bg-[var(--arv-surface-hover)]'
                             )}
                           >
                             {opt.label}
@@ -961,14 +962,14 @@ export default function ConversationSettingsScreen() {
                               ? 'border-arvdoul-purple ring-2 ring-arvdoul-purple/25'
                               : isDark
                                 ? 'border-white/10 hover:bg-white/5'
-                                : 'border-slate-200 hover:bg-slate-50'
+                                : 'border-arv-line hover:bg-[var(--arv-surface-hover)]'
                           )}
                         >
                           <div
                             className="h-9 w-full rounded-lg flex items-center justify-center relative overflow-hidden"
                             style={{ background: preset.previewGradient }}
                           >
-                            {active && <Check className="w-4 h-4 text-white drop-shadow" aria-hidden="true" />}
+                            {active && <Check className="w-4 h-4 text-onmedia drop-shadow" aria-hidden="true" />}
                           </div>
                           <span className={cn('text-[11px] font-semibold truncate block', colors.text)}>
                             {preset.name}
@@ -995,7 +996,7 @@ export default function ConversationSettingsScreen() {
                   colors.card
                 )}
               >
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-[var(--arv-info)] flex items-center justify-center shrink-0">
                   <Pin className={cn('w-5 h-5', pinned && 'rotate-45 text-arvdoul-purple')} aria-hidden="true" />
                 </div>
                 <div className="flex-1 text-left">
@@ -1032,14 +1033,14 @@ export default function ConversationSettingsScreen() {
                   colors.card
                 )}
               >
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] flex items-center justify-center shrink-0">
                   {archived ? <ArchiveRestore className="w-5 h-5" aria-hidden="true" /> : <Archive className="w-5 h-5" aria-hidden="true" />}
                 </div>
                 <div className="flex-1 text-left">
                   <p className={cn('font-medium text-sm', colors.text)}>{archived ? 'Unarchive Conversation' : 'Archive Conversation'}</p>
                   <p className={cn('text-xs', colors.secondary)}>{archived ? 'Move back to your main inbox' : 'Move to the Archived folder'}</p>
                 </div>
-                {acting && <Loader2 className="w-4 h-4 animate-spin text-amber-500" aria-hidden="true" />}
+                {acting && <Loader2 className="w-4 h-4 animate-spin text-[var(--arv-warning)]" aria-hidden="true" />}
               </button>
             </section>
 
@@ -1050,7 +1051,7 @@ export default function ConversationSettingsScreen() {
               </h3>
               <div className={cn('p-4 rounded-2xl space-y-2.5', colors.card)}>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-[var(--arv-info)] flex items-center justify-center shrink-0">
                     <Timer className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="flex-1 text-left">
@@ -1078,10 +1079,10 @@ export default function ConversationSettingsScreen() {
                       className={cn(
                         'min-h-[44px] rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         disappearAfter === opt.value
-                          ? 'bg-arvdoul-purple text-white'
+                          ? 'bg-arvdoul-purple text-onmedia'
                           : isDark
-                            ? 'bg-white/5 hover:bg-white/10 text-slate-300'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            ? 'bg-white/5 hover:bg-white/10 text-arv-ink-muted'
+                            : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                       )}
                     >
                       {opt.label}
@@ -1099,7 +1100,7 @@ export default function ConversationSettingsScreen() {
                   colors.card
                 )}
               >
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] flex items-center justify-center shrink-0">
                   {disableReceipts ? <EyeOff className="w-5 h-5" aria-hidden="true" /> : <Eye className="w-5 h-5" aria-hidden="true" />}
                 </div>
                 <div className="flex-1 text-left">
@@ -1131,7 +1132,7 @@ export default function ConversationSettingsScreen() {
                   colors.card
                 )}
               >
-                <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-[var(--arv-info)] flex items-center justify-center shrink-0">
                   {exporting ? (
                     <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
                   ) : (
@@ -1153,7 +1154,7 @@ export default function ConversationSettingsScreen() {
                   colors.card
                 )}
               >
-                <div className="w-10 h-10 rounded-xl bg-slate-500/15 text-slate-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_15%,transparent)] text-arv-ink-muted flex items-center justify-center shrink-0">
                   <Clock className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="flex-1 text-left">
@@ -1167,15 +1168,15 @@ export default function ConversationSettingsScreen() {
                 onClick={handleDeleteChat}
                 disabled={acting}
                 className={cn(
-                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500',
+                  'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--arv-error)]',
                   colors.card
                 )}
               >
-                <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="flex-1 text-left">
-                  <p className="text-sm font-medium text-rose-500">Delete Conversation</p>
+                  <p className="text-sm font-medium text-[var(--arv-error)]">Delete Conversation</p>
                   <p className={cn('text-xs', colors.secondary)}>Remove this chat from your inbox</p>
                 </div>
               </button>
@@ -1186,15 +1187,15 @@ export default function ConversationSettingsScreen() {
                   onClick={handleLeave}
                   disabled={acting}
                   className={cn(
-                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500',
+                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--arv-error)]',
                     colors.card
                   )}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] flex items-center justify-center shrink-0">
                     <LogOut className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="flex-1 text-left">
-                    <p className="text-sm font-medium text-red-500">Leave {conv?.type === 'channel' ? 'Channel' : 'Group'}</p>
+                    <p className="text-sm font-medium text-[var(--arv-error)]">Leave {conv?.type === 'channel' ? 'Channel' : 'Group'}</p>
                     <p className={cn('text-xs', colors.secondary)}>You will no longer see messages</p>
                   </div>
                 </button>
@@ -1206,16 +1207,16 @@ export default function ConversationSettingsScreen() {
                   onClick={handleBlockPeer}
                   disabled={acting}
                   className={cn(
-                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500',
+                    'w-full min-h-[56px] flex items-center gap-3 p-4 rounded-2xl transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--arv-error)]',
                     colors.card
                   )}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] flex items-center justify-center shrink-0">
                     <Ban className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="flex-1 text-left">
-                    <p className="text-sm font-medium text-red-500">
-                      Block {directPeerProfile?.displayName || 'User'}
+                    <p className="text-sm font-medium text-[var(--arv-error)]">
+                      Block {resolveActorName([directPeerProfile?.displayName, directPeerProfile?.username], directPeerProfile?.uid || directPeerProfile?.id)}
                     </p>
                     <p className={cn('text-xs', colors.secondary)}>Prevent calls, messages, and profile access</p>
                   </div>
@@ -1224,7 +1225,7 @@ export default function ConversationSettingsScreen() {
             </section>
 
             <div className="flex items-center justify-center gap-2 pt-2">
-              <Settings className="w-4 h-4 text-gray-400" aria-hidden="true" />
+              <Settings className="w-4 h-4 text-arv-ink-muted" aria-hidden="true" />
               <p className={cn('text-xs', colors.secondary)}>Arvdoul messaging</p>
             </div>
           </>

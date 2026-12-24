@@ -87,8 +87,8 @@ const VideoBottomSheet = memo(({
   if (!isOpen) return null;
 
   const surfaceBtnClass = isDark
-    ? 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
-    : 'bg-black/[0.04] hover:bg-black/[0.08] text-gray-900 border border-black/10';
+    ? 'bg-white/5 hover:bg-white/10 text-onmedia border border-white/10'
+    : 'bg-black/[0.04] hover:bg-black/[0.08] text-arv-ink border border-black/10';
 
   const recordShare = async (platform = 'arvdoul') => {
     if (!video?.id) return;
@@ -341,22 +341,22 @@ const VideoBottomSheet = memo(({
           transition={motionEnabled ? SPRING_ANIMATION.bottomSheet : { duration: 0 }}
           onClick={(e) => e.stopPropagation()}
           className={`relative w-full max-w-xl rounded-t-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] border-t shadow-2xl max-h-[85vh] overflow-y-auto ${
-            blurEnabled ? 'backdrop-blur-2xl' : ''
+            blurEnabled ? 'backdrop-blur' : ''
           } ${
-            isDark ? 'bg-[#080F2E]/95 border-white/12' : 'bg-white/95 border-gray-200'
+            isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/12' : 'bg-white/95 border-arv-line'
           }`}
         >
           {/* Header */}
           <div className="flex items-center justify-between mb-5">
-            <h2 className={`font-bold text-lg ${isDark ? 'text-white' : 'text-gray-900'}`}>Share Spark</h2>
+            <h2 className={`font-bold text-lg ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Share Spark</h2>
             <motion.button
               type="button"
               whileTap={motionEnabled ? { scale: 0.9 } : undefined}
               onClick={onClose}
               aria-label="Close options"
-              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10 hover:bg-white/15' : 'bg-gray-100 hover:bg-gray-200'}`}
+              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10 hover:bg-white/15' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)]'}`}
             >
-              <X className={`w-5 h-5 ${isDark ? 'text-white' : 'text-gray-700'}`} />
+              <X className={`w-5 h-5 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`} />
             </motion.button>
           </div>
 
@@ -368,14 +368,14 @@ const VideoBottomSheet = memo(({
               onClick={handleCopyLink}
               className={`flex flex-col items-center gap-2 p-3.5 rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
-              <div className={`w-12 h-12 rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'} flex items-center justify-center`}>
+              <div className={`w-12 h-12 rounded-full ${isDark ? 'bg-white/10' : 'bg-arv-surface-inset'} flex items-center justify-center`}>
                 {copied ? (
-                  <Check className="w-5 h-5 text-emerald-400" />
+                  <Check className="w-5 h-5 text-[var(--arv-success)]" />
                 ) : (
-                  <LinkIcon className={`w-5 h-5 ${isDark ? 'text-white' : 'text-gray-900'}`} />
+                  <LinkIcon className={`w-5 h-5 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`} />
                 )}
               </div>
-              <span className={`${isDark ? 'text-white/80' : 'text-gray-700'} text-xs font-medium`}>
+              <span className={`${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]' : 'text-arv-ink'} text-xs font-medium`}>
                 {copied ? 'Copied!' : 'Copy Link'}
               </span>
             </motion.button>
@@ -389,7 +389,7 @@ const VideoBottomSheet = memo(({
               <div className="w-12 h-12 rounded-full bg-[#1DA1F2]/20 flex items-center justify-center">
                 <Twitter className="w-5 h-5 text-[#1DA1F2]" />
               </div>
-              <span className={`${isDark ? 'text-white/80' : 'text-gray-700'} text-xs font-medium`}>X / Twitter</span>
+              <span className={`${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]' : 'text-arv-ink'} text-xs font-medium`}>X / Twitter</span>
             </motion.button>
 
             <motion.button
@@ -401,7 +401,7 @@ const VideoBottomSheet = memo(({
               <div className="w-12 h-12 rounded-full bg-[#4267B2]/20 flex items-center justify-center">
                 <Facebook className="w-5 h-5 text-[#4267B2]" />
               </div>
-              <span className={`${isDark ? 'text-white/80' : 'text-gray-700'} text-xs font-medium`}>Facebook</span>
+              <span className={`${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]' : 'text-arv-ink'} text-xs font-medium`}>Facebook</span>
             </motion.button>
 
             <motion.button
@@ -413,7 +413,7 @@ const VideoBottomSheet = memo(({
               <div className="w-12 h-12 rounded-full bg-[#25D366]/20 flex items-center justify-center">
                 <MessageCircle className="w-5 h-5 text-[#25D366]" />
               </div>
-              <span className={`${isDark ? 'text-white/80' : 'text-gray-700'} text-xs font-medium`}>WhatsApp</span>
+              <span className={`${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]' : 'text-arv-ink'} text-xs font-medium`}>WhatsApp</span>
             </motion.button>
           </div>
 
@@ -423,7 +423,7 @@ const VideoBottomSheet = memo(({
               type="button"
               whileTap={motionEnabled ? { scale: 0.98 } : undefined}
               onClick={handleShare}
-              className="w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl text-white font-semibold shadow-lg"
+              className="w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl text-onmedia font-semibold shadow-lg"
               style={{ background: BRAND_GRADIENT }}
             >
               <Share2 className="w-5 h-5" />
@@ -440,7 +440,7 @@ const VideoBottomSheet = memo(({
                 }}
                 className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
               >
-                <ExternalLink className="w-5 h-5 text-blue-400" />
+                <ExternalLink className="w-5 h-5 text-[var(--arv-info)]" />
                 <span className="font-medium">Open Full Spark View</span>
               </motion.button>
             )}
@@ -452,7 +452,7 @@ const VideoBottomSheet = memo(({
               disabled={saving}
               className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
-              <Clock className="w-5 h-5 text-amber-400" />
+              <Clock className="w-5 h-5 text-[var(--arv-warning)]" />
               <span className="font-medium">{saving ? 'Updating...' : 'Save to Watch Later'}</span>
               <Plus className="w-5 h-5 ml-auto opacity-70" />
             </motion.button>
@@ -463,7 +463,7 @@ const VideoBottomSheet = memo(({
               onClick={openCollectionPicker}
               className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
-              <Bookmark className="w-5 h-5 text-purple-400" />
+              <Bookmark className="w-5 h-5 text-[var(--arv-brand-violet)]" />
               <span className="font-medium">Add to Collection</span>
               <Plus className="w-5 h-5 ml-auto opacity-70" />
             </motion.button>
@@ -475,7 +475,7 @@ const VideoBottomSheet = memo(({
               disabled={downloading || downloadsDisabled}
               className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors disabled:opacity-50 ${surfaceBtnClass}`}
             >
-              <Download className="w-5 h-5 text-emerald-400" />
+              <Download className="w-5 h-5 text-[var(--arv-success)]" />
               <span className="font-medium">
                 {downloadsDisabled
                   ? 'Downloads off by creator'
@@ -507,7 +507,7 @@ const VideoBottomSheet = memo(({
                 onClick={handleNotInterested}
                 className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
               >
-                <EyeOff className="w-5 h-5 text-slate-400" />
+                <EyeOff className="w-5 h-5 text-arv-ink-muted" />
                 <span className="font-medium">Not Interested</span>
               </motion.button>
             )}
@@ -518,8 +518,8 @@ const VideoBottomSheet = memo(({
                 whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={handleDeleteSpark}
                 disabled={deleting}
-                className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors text-red-400 ${
-                  isDark ? 'bg-red-500/10 hover:bg-red-500/20 border border-red-500/25' : 'bg-red-50 hover:bg-red-100 border border-red-200'
+                className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors text-[var(--arv-error)] ${
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] border border-[var(--arv-error)]'
                 }`}
               >
                 <Trash2 className="w-5 h-5" />
@@ -530,7 +530,7 @@ const VideoBottomSheet = memo(({
                 type="button"
                 whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={() => setShowReportModal(true)}
-                className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors text-red-400 ${surfaceBtnClass}`}
+                className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors text-[var(--arv-error)] ${surfaceBtnClass}`}
               >
                 <Flag className="w-5 h-5" />
                 <span className="font-medium">Report Spark</span>
@@ -546,15 +546,15 @@ const VideoBottomSheet = memo(({
                 animate={{ opacity: 1 }}
                 exit={motionEnabled ? { opacity: 0 } : undefined}
                 className={`absolute inset-0 rounded-t-3xl p-6 flex flex-col ${
-                  blurEnabled ? 'backdrop-blur-2xl' : ''
+                  blurEnabled ? 'backdrop-blur' : ''
                 } ${
-                  isDark ? 'bg-[#080F2E]/95' : 'bg-white/95'
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)]' : 'bg-white/95'
                 }`}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between mb-5">
-                  <h2 className={`${isDark ? 'text-white' : 'text-gray-900'} font-bold text-lg flex items-center gap-2`}>
-                    <AlertTriangle className="w-5 h-5 text-amber-400" />
+                  <h2 className={`${isDark ? 'text-onmedia' : 'text-arv-ink'} font-bold text-lg flex items-center gap-2`}>
+                    <AlertTriangle className="w-5 h-5 text-[var(--arv-warning)]" />
                     Report Spark
                   </h2>
                   <motion.button
@@ -562,13 +562,13 @@ const VideoBottomSheet = memo(({
                     whileTap={motionEnabled ? { scale: 0.9 } : undefined}
                     onClick={() => setShowReportModal(false)}
                     aria-label="Back to options"
-                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
+                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-arv-surface-inset'}`}
                   >
-                    <X className={`w-5 h-5 ${isDark ? 'text-white' : 'text-gray-900'}`} />
+                    <X className={`w-5 h-5 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`} />
                   </motion.button>
                 </div>
 
-                <p className={`${isDark ? 'text-white/65' : 'text-gray-600'} text-sm mb-4`}>
+                <p className={`${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)]' : 'text-arv-ink-secondary'} text-sm mb-4`}>
                   Help us understand what is wrong with this Spark
                 </p>
 
@@ -582,22 +582,22 @@ const VideoBottomSheet = memo(({
                       className={`w-full flex items-center gap-3 p-4 rounded-xl transition-colors ${
                         reportReason === reason.value
                           ? isDark
-                            ? 'bg-purple-500/20 border border-purple-500/50 text-white'
-                            : 'bg-purple-50 border border-purple-500 text-purple-950'
+                            ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_50%,transparent)] text-onmedia'
+                            : 'bg-[var(--arv-surface-selected)] border border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]'
                           : isDark
-                            ? 'bg-white/5 hover:bg-white/10 text-white/85'
-                            : 'bg-black/[0.04] hover:bg-black/[0.08] text-gray-800'
+                            ? 'bg-white/5 hover:bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)]'
+                            : 'bg-black/[0.04] hover:bg-black/[0.08] text-arv-ink'
                       }`}
                     >
                       <div
                         className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
                           reportReason === reason.value
-                            ? 'border-purple-500 bg-purple-500'
-                            : isDark ? 'border-white/30' : 'border-gray-400'
+                            ? 'border-[var(--arv-brand-violet)] bg-[var(--arv-brand-violet)]'
+                            : isDark ? 'border-white/30' : 'border-arv-line'
                         }`}
                       >
                         {reportReason === reason.value && (
-                          <Check className="w-3 h-3 text-white" />
+                          <Check className="w-3 h-3 text-onmedia" />
                         )}
                       </div>
                       <span className="text-sm font-medium">{reason.label}</span>
@@ -610,7 +610,7 @@ const VideoBottomSheet = memo(({
                   whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                   onClick={submitReport}
                   disabled={!reportReason || reporting}
-                  className="w-full p-4 min-h-[48px] rounded-2xl bg-gradient-to-r from-red-500 to-red-600 text-white font-semibold disabled:opacity-50"
+                  className="w-full p-4 min-h-[48px] rounded-2xl bg-gradient-to-r from-[var(--arv-error)] to-[var(--arv-error)] text-onmedia font-semibold disabled:opacity-50"
                 >
                   {reporting ? 'Submitting...' : 'Submit Report'}
                 </motion.button>
@@ -626,15 +626,15 @@ const VideoBottomSheet = memo(({
                 animate={{ opacity: 1 }}
                 exit={motionEnabled ? { opacity: 0 } : undefined}
                 className={`absolute inset-0 rounded-t-3xl p-6 flex flex-col ${
-                  blurEnabled ? 'backdrop-blur-2xl' : ''
+                  blurEnabled ? 'backdrop-blur' : ''
                 } ${
-                  isDark ? 'bg-[#080F2E]/95' : 'bg-white/95'
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)]' : 'bg-white/95'
                 }`}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className={`${isDark ? 'text-white' : 'text-gray-900'} font-bold text-lg flex items-center gap-2`}>
-                    <Bookmark className="w-5 h-5 text-purple-400" />
+                  <h2 className={`${isDark ? 'text-onmedia' : 'text-arv-ink'} font-bold text-lg flex items-center gap-2`}>
+                    <Bookmark className="w-5 h-5 text-[var(--arv-brand-violet)]" />
                     Add to Collection
                   </h2>
                   <motion.button
@@ -642,9 +642,9 @@ const VideoBottomSheet = memo(({
                     whileTap={motionEnabled ? { scale: 0.9 } : undefined}
                     onClick={() => setShowCollectionPicker(false)}
                     aria-label="Back to options"
-                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
+                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-arv-surface-inset'}`}
                   >
-                    <X className={`w-5 h-5 ${isDark ? 'text-white' : 'text-gray-900'}`} />
+                    <X className={`w-5 h-5 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`} />
                   </motion.button>
                 </div>
 
@@ -657,7 +657,7 @@ const VideoBottomSheet = memo(({
                     placeholder="New collection name"
                     maxLength={60}
                     className={`flex-1 px-4 py-2.5 rounded-xl text-sm outline-none ${
-                      isDark ? 'bg-white/10 text-white placeholder-white/40' : 'bg-black/5 text-gray-900 placeholder-gray-400'
+                      isDark ? 'bg-white/10 text-onmedia placeholder-white/40' : 'bg-black/5 text-arv-ink placeholder:text-arv-ink-muted'
                     }`}
                   />
                   <motion.button
@@ -665,7 +665,7 @@ const VideoBottomSheet = memo(({
                     whileTap={motionEnabled ? { scale: 0.95 } : undefined}
                     onClick={createCollectionAndAdd}
                     disabled={!newCollectionName.trim() || collectionBusy}
-                    className="px-4 py-2.5 min-h-[44px] rounded-xl text-white text-sm font-semibold disabled:opacity-50"
+                    className="px-4 py-2.5 min-h-[44px] rounded-xl text-onmedia text-sm font-semibold disabled:opacity-50"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     Create
@@ -674,9 +674,9 @@ const VideoBottomSheet = memo(({
 
                 <div className="flex-1 overflow-y-auto space-y-2">
                   {collectionsLoading ? (
-                    <p className={`text-sm text-center py-6 ${isDark ? 'text-white/50' : 'text-gray-500'}`}>Loading collections...</p>
+                    <p className={`text-sm text-center py-6 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>Loading collections...</p>
                   ) : collections.length === 0 ? (
-                    <p className={`text-sm text-center py-6 ${isDark ? 'text-white/50' : 'text-gray-500'}`}>
+                    <p className={`text-sm text-center py-6 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>
                       No collections yet. Create one above.
                     </p>
                   ) : (
@@ -688,11 +688,11 @@ const VideoBottomSheet = memo(({
                         onClick={() => addToCollection(col.id)}
                         disabled={collectionBusy}
                         className={`w-full min-h-[44px] flex items-center justify-between p-4 rounded-xl transition-colors disabled:opacity-50 ${
-                          isDark ? 'bg-white/5 hover:bg-white/10 text-white' : 'bg-black/[0.04] hover:bg-black/10 text-gray-900'
+                          isDark ? 'bg-white/5 hover:bg-white/10 text-onmedia' : 'bg-black/[0.04] hover:bg-black/10 text-arv-ink'
                         }`}
                       >
                         <span className="font-medium text-sm truncate">{col.name}</span>
-                        <span className={`text-xs ${isDark ? 'text-white/50' : 'text-gray-500'}`}>
+                        <span className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>
                           {unknownNumber(col.itemCount) ?? '—'}
                         </span>
                       </motion.button>

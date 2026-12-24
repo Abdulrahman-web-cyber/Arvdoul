@@ -30,7 +30,7 @@ export const ASPECT_RATIOS = [
 ];
 
 export const BACKGROUND_COLORS = [
-  { id: 'dark', color: '#03071B', label: 'Deep Blue' },
+  { id: 'dark', color: 'var(--arv-canvas)', label: 'Deep Blue' },
   { id: 'black', color: '#000000', label: 'Black' },
   { id: 'white', color: '#FFFFFF', label: 'Pure White' },
   { id: 'slate', color: '#1E293B', label: 'Slate' },
@@ -373,31 +373,31 @@ export default function Collage({
   };
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur">
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
         className={cn(
           "w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden relative",
-          isDark ? "bg-[#03071B] border-white/10 text-white" : "bg-white border-gray-200 text-gray-900"
+          isDark ? "bg-arv-canvas border-white/10 text-onmedia" : "bg-white border-arv-line text-arv-ink"
         )}
       >
         {/* Hidden Export Canvas */}
         <canvas ref={canvasRef} className="hidden" />
 
         {/* Modal Header */}
-        <div className={cn('flex items-center justify-between px-6 py-4 border-b shrink-0', isDark ? 'border-white/10' : 'border-slate-200')}>
+        <div className={cn('flex items-center justify-between px-6 py-4 border-b shrink-0', isDark ? 'border-white/10' : 'border-arv-line')}>
           <div className="flex items-center gap-2.5">
             <div
-              className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg"
+              className="w-10 h-10 rounded-2xl flex items-center justify-center text-onmedia shadow-lg"
               style={{ background: BRAND_GRADIENT }}
             >
               <Grid className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold">Photo Collage Studio</h2>
-              <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-500')}>Combine up to 6 photos with creative grid styles</p>
+              <p className={cn('text-xs', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>Combine up to 6 photos with creative grid styles</p>
             </div>
           </div>
 
@@ -405,7 +405,7 @@ export default function Collage({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className={cn('min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition', isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100')}
+            className={cn('min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition', isDark ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -414,7 +414,7 @@ export default function Collage({
         {/* Main Workspace */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
           {/* Preview Canvas Area */}
-          <div className={cn('flex-1 p-4 sm:p-6 flex items-center justify-center overflow-auto relative', isDark ? 'bg-black/40' : 'bg-slate-100')}>
+          <div className={cn('flex-1 p-4 sm:p-6 flex items-center justify-center overflow-auto relative', isDark ? 'bg-black/40' : 'bg-arv-surface-inset')}>
             <div
               className="relative shadow-2xl transition-all duration-300 overflow-hidden flex items-center justify-center max-w-full max-h-[50vh] md:max-h-[65vh]"
               style={{
@@ -427,8 +427,8 @@ export default function Collage({
             >
               {selectedImages.length === 0 ? (
                 <div className="text-center p-8">
-                  <ImageIcon className="w-12 h-12 text-slate-500 mx-auto mb-2" />
-                  <p className="text-sm font-semibold text-slate-400">Add photos to start your collage</p>
+                  <ImageIcon className="w-12 h-12 text-arv-ink-secondary mx-auto mb-2" />
+                  <p className="text-sm font-semibold text-arv-ink-muted">Add photos to start your collage</p>
                 </div>
               ) : (
                 <div
@@ -478,7 +478,7 @@ export default function Collage({
                           <button
                             type="button"
                             onClick={() => handleSwap(idx, idx - 1)}
-                            className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white"
+                            className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-onmedia"
                             aria-label={`Swap photo ${idx + 1} left`}
                             title="Swap Left"
                           >
@@ -488,7 +488,7 @@ export default function Collage({
                         <button
                           type="button"
                           onClick={() => handleRemoveImage(img.id)}
-                          className="p-1.5 rounded-lg bg-rose-500/80 hover:bg-rose-500 text-white"
+                          className="p-1.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-error)_80%,transparent)] hover:bg-[var(--arv-error)] text-onmedia"
                           aria-label={`Remove photo ${idx + 1}`}
                           title="Remove Photo"
                         >
@@ -503,11 +503,11 @@ export default function Collage({
           </div>
 
           {/* Controls Sidebar */}
-          <div className={cn('w-full md:w-80 border-t md:border-t-0 md:border-l p-4 sm:p-5 space-y-4 overflow-y-auto shrink-0', isDark ? 'border-white/10' : 'border-slate-200 bg-white')}>
+          <div className={cn('w-full md:w-80 border-t md:border-t-0 md:border-l p-4 sm:p-5 space-y-4 overflow-y-auto shrink-0', isDark ? 'border-white/10' : 'border-arv-line bg-white')}>
             {/* Image Thumbnails & Add */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className={cn('text-xs font-bold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                <label className={cn('text-xs font-bold uppercase tracking-wider', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                   Photos ({selectedImages.length}/6)
                 </label>
                 {selectedImages.length < 6 && (
@@ -532,13 +532,13 @@ export default function Collage({
 
               <div className="grid grid-cols-4 gap-2">
                 {selectedImages.map((img, idx) => (
-                  <div key={img.id} className={cn('relative aspect-square rounded-xl overflow-hidden border group', isDark ? 'border-white/10' : 'border-slate-200')}>
+                  <div key={img.id} className={cn('relative aspect-square rounded-xl overflow-hidden border group', isDark ? 'border-white/10' : 'border-arv-line')}>
                     <LazyImage src={img.url} alt={`Collage thumbnail ${idx + 1}`} className="w-full h-full object-cover" />
                     <button
                       type="button"
                       onClick={() => handleRemoveImage(img.id)}
                       aria-label={`Remove thumbnail ${idx + 1}`}
-                      className="absolute top-1 right-1 p-1 rounded-full bg-black/65 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition after:content-[''] after:absolute after:-inset-2"
+                      className="absolute top-1 right-1 p-1 rounded-full bg-black/65 text-onmedia opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition after:content-[''] after:absolute after:-inset-2"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -549,7 +549,7 @@ export default function Collage({
 
             {/* Layout Presets */}
             <div>
-              <label className={cn('text-xs font-bold uppercase tracking-wider block mb-2', isDark ? 'text-slate-400' : 'text-slate-600')}>
+              <label className={cn('text-xs font-bold uppercase tracking-wider block mb-2', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 Layout Arrangement
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -564,11 +564,11 @@ export default function Collage({
                         "p-2 rounded-xl text-left border text-xs flex items-center gap-2 transition",
                         activeLayout === layout.id
                           ? isDark
-                            ? "bg-purple-600/30 border-purple-500 text-white"
-                            : "bg-purple-50 border-purple-400 text-purple-900 font-semibold"
+                            ? "bg-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] border-[var(--arv-brand-violet)] text-onmedia"
+                            : "bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)] font-semibold"
                           : isDark
-                          ? "bg-white/5 border-white/5 text-slate-400 hover:text-white"
-                          : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                          ? "bg-white/5 border-white/5 text-arv-ink-muted hover:text-onmedia"
+                          : "bg-arv-canvas-elevated border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]"
                       )}
                     >
                       <Icon className="w-4 h-4 text-arvdoul-purple shrink-0" />
@@ -581,7 +581,7 @@ export default function Collage({
 
             {/* Aspect Ratio */}
             <div>
-              <label className={cn('text-xs font-bold uppercase tracking-wider block mb-2', isDark ? 'text-slate-400' : 'text-slate-600')}>
+              <label className={cn('text-xs font-bold uppercase tracking-wider block mb-2', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 Aspect Ratio
               </label>
               <div className="grid grid-cols-4 gap-1.5">
@@ -593,10 +593,10 @@ export default function Collage({
                     className={cn(
                       "min-h-[38px] py-1.5 rounded-xl text-xs font-semibold transition text-center",
                       aspectRatio === ar.id
-                        ? "text-white shadow"
+                        ? "text-onmedia shadow"
                         : isDark
-                        ? "bg-white/5 text-slate-400 hover:text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        ? "bg-white/5 text-arv-ink-muted hover:text-onmedia"
+                        : "bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]"
                     )}
                     style={aspectRatio === ar.id ? { background: BRAND_GRADIENT } : undefined}
                   >
@@ -610,7 +610,7 @@ export default function Collage({
             <div className="space-y-3">
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className={cn('font-medium', isDark ? 'text-slate-400' : 'text-slate-600')}>Border Spacing</span>
+                  <span className={cn('font-medium', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>Border Spacing</span>
                   <span className="font-mono text-arvdoul-purple">{spacing}px</span>
                 </div>
                 <input aria-label="Border Spacing"
@@ -625,7 +625,7 @@ export default function Collage({
 
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className={cn('font-medium', isDark ? 'text-slate-400' : 'text-slate-600')}>Corner Roundness</span>
+                  <span className={cn('font-medium', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>Corner Roundness</span>
                   <span className="font-mono text-arvdoul-purple">{radius}px</span>
                 </div>
                 <input aria-label="Corner Roundness"
@@ -641,7 +641,7 @@ export default function Collage({
 
             {/* Background Color */}
             <div>
-              <label className={cn('text-xs font-bold uppercase tracking-wider block mb-2', isDark ? 'text-slate-400' : 'text-slate-600')}>
+              <label className={cn('text-xs font-bold uppercase tracking-wider block mb-2', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 Background Theme
               </label>
               <div className="flex items-center gap-2">
@@ -655,7 +655,7 @@ export default function Collage({
                       "w-7 h-7 rounded-full border-2 transition-all",
                       bgColor === bg.color
                         ? "border-arvdoul-purple scale-110"
-                        : isDark ? "border-white/15 opacity-85 hover:opacity-100" : "border-slate-300 opacity-85 hover:opacity-100"
+                        : isDark ? "border-white/15 opacity-85 hover:opacity-100" : "border-arv-line opacity-85 hover:opacity-100"
                     )}
                     aria-label={`Background: ${bg.label}`}
                     title={bg.label}
@@ -667,11 +667,11 @@ export default function Collage({
         </div>
 
         {/* Modal Footer */}
-        <div className={cn('px-6 py-3.5 border-t flex items-center justify-between shrink-0', isDark ? 'border-white/10' : 'border-slate-200')}>
+        <div className={cn('px-6 py-3.5 border-t flex items-center justify-between shrink-0', isDark ? 'border-white/10' : 'border-arv-line')}>
           <button
             type="button"
             onClick={onClose}
-            className={cn('min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold', isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900')}
+            className={cn('min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold', isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink')}
           >
             Cancel
           </button>
@@ -683,7 +683,7 @@ export default function Collage({
               disabled={selectedImages.length < 2 || isExporting}
               className={cn(
                 'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-40',
-                isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200'
+                isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink border border-arv-line'
               )}
             >
               <Download className="w-3.5 h-3.5" />
@@ -694,7 +694,7 @@ export default function Collage({
               type="button"
               onClick={() => handleExport(true)}
               disabled={selectedImages.length < 2 || isExporting}
-              className="min-h-[44px] px-5 py-2.5 rounded-full hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-black/25 active:scale-95 transition disabled:opacity-40 flex items-center gap-1.5"
+              className="min-h-[44px] px-5 py-2.5 rounded-full hover:opacity-95 text-onmedia text-xs font-bold shadow-lg shadow-black/25 active:scale-95 transition disabled:opacity-40 flex items-center gap-1.5"
               style={{ background: BRAND_GRADIENT }}
             >
               <Sparkles className="w-3.5 h-3.5" />

@@ -3,6 +3,7 @@
 import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
 import { Component, createRef } from "react";
+import { ShieldAlert } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { ERROR_CODES } from "../utils/errorCodes";
 import { withLanguage } from '../i18n/index.js';
@@ -39,6 +40,10 @@ class GlobalErrorBoundaryBase extends Component {
     }
   }
 
+  componentWillUnmount() {
+    if (this.copyResetTimer) clearTimeout(this.copyResetTimer);
+  }
+
   static getDerivedStateFromError(error) {
     return { hasError: true, error };
   }
@@ -60,7 +65,7 @@ class GlobalErrorBoundaryBase extends Component {
       /* reporting must never throw */
     }
 
-    __log.error("💥 ARVDOUL CRASH:", error, errorInfo);
+    __log.error("ARVDOUL CRASH:", error, errorInfo);
 
     // React render errors do not reach the window 'error' listener, so forward
     // them to the crash reporter explicitly. It is dynamically imported to keep
@@ -72,8 +77,8 @@ class GlobalErrorBoundaryBase extends Component {
           source: 'GlobalErrorBoundary',
           componentStack: errorInfo?.componentStack,
         });
-      }).catch(() => {
-        /* remote reporting must never throw */
+      }).catch((importError) => {
+        logIgnored('src/app/GlobalErrorBoundary.jsx:crash-reporter')(importError);
       });
     } catch (error) { logIgnored('src/app/GlobalErrorBoundary.jsx:77')(error);
       /* reporting must never throw */
@@ -137,7 +142,8 @@ class GlobalErrorBoundaryBase extends Component {
         isRecovering: false
       });
 
-    } catch {
+    } catch (recoveryError) {
+      logIgnored('src/app/GlobalErrorBoundary.jsx:handleRecover')(recoveryError);
       this.setState({ isRecovering: false });
 
       if (this.state.recoveryAttempts >= 2) {
@@ -149,8 +155,12 @@ class GlobalErrorBoundaryBase extends Component {
   handleReload = () => window.location.reload();
 
   handleReset = () => {
-    localStorage.clear();
-    sessionStorage.clear();
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+    } catch (storageError) {
+      logIgnored('src/app/GlobalErrorBoundary.jsx:handleReset')(storageError);
+    }
     // Also drop any service worker / cache state that could be serving stale
     // code, so "Clear Cache & Reset" actually clears everything.
     this.purgeServiceWorkerState().finally(() => window.location.reload());
@@ -165,7 +175,8 @@ class GlobalErrorBoundaryBase extends Component {
 
     try {
       await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
-    } catch {
+    } catch (clipboardError) {
+      logIgnored('src/app/GlobalErrorBoundary.jsx:handleCopy')(clipboardError);
       // Clipboard API unavailable (insecure context/webview) - manual fallback
       const textarea = document.createElement("textarea");
       textarea.value = JSON.stringify(data, null, 2);
@@ -173,50 +184,36 @@ class GlobalErrorBoundaryBase extends Component {
       textarea.style.opacity = "0";
       document.body.appendChild(textarea);
       textarea.select();
-      document.execCommand("copy");
+      if (!document.execCommand("copy")) {
+        __log.warn('Clipboard copy fallback was rejected');
+      }
       document.body.removeChild(textarea);
     }
     this.setState({ copied: true });
-    setTimeout(() => this.setState({ copied: false }), 1500);
+    this.copyResetTimer = setTimeout(() => this.setState({ copied: false }), 1500);
   };
 
   // Optical semantic elevation (zero-glow)
   getGlow(type) {
-    const theme = this.props.theme?.resolvedTheme;
-    const isDark = theme === 'dark';
-
     const styles = {
-      purple: isDark
-        ? "shadow-lg border-white/15"
-        : "shadow-md border-slate-200/90",
-
-      blue: isDark
-        ? "shadow-lg border-blue-400/25"
-        : "shadow-md border-blue-200",
-
-      red: isDark
-        ? "shadow-lg border-rose-500/30"
-        : "shadow-md border-rose-200"
+      purple: "shadow-md border-arv-line-strong",
+      blue: "shadow-md border-[var(--arv-info)]",
+      red: "shadow-md border-[var(--arv-error)]",
     };
 
     return styles[type] || "";
   }
 
   renderSection(title, content, color = "purple") {
-    const theme = this.props.theme?.resolvedTheme;
-    const isDark = theme === "dark";
-
     return (
       <div
         className={`
-          rounded-xl border p-3 mb-3 backdrop-blur-md
+          rounded-xl border p-3 mb-3 backdrop-blur
+          bg-[var(--arv-surface-overlay)] border-arv-line
           ${this.getGlow(color)}
-          ${isDark ? "bg-black/40 border-white/10" : "bg-white/70 border-gray-200"}
         `}
       >
-        <p className={`text-xs uppercase tracking-wider mb-2
-          ${isDark ? "text-gray-400" : "text-gray-500"}
-        `}>
+        <p className="text-xs uppercase tracking-wider mb-2 text-arv-ink-secondary">
           {title}
         </p>
 
@@ -228,17 +225,12 @@ class GlobalErrorBoundaryBase extends Component {
   render() {
     if (!this.state.hasError) return this.props.children;
 
-    const theme = this.props.theme?.resolvedTheme;
-    const isDark = theme === "dark";
-
-    const bg = isDark
-      ? "bg-[#05060a] text-white"
-      : "bg-gray-50 text-gray-900";
+    const bg = "bg-arv-canvas text-arv-ink";
 
     const { t } = this.props;
 
     return (
-      <div role="alert" className={`min-h-screen flex items-center justify-center p-4 ${bg}`}>
+      <div role="alert" className={`min-h-[100dvh] flex items-center justify-center p-4 ${bg}`}>
 
         <div className="w-full max-w-xl">
 
@@ -247,9 +239,9 @@ class GlobalErrorBoundaryBase extends Component {
 
             <div
               className={`w-16 h-16 mx-auto rounded-full flex items-center justify-center
-              ${this.getGlow("red")} bg-red-500/20`}
+              ${this.getGlow("red")} bg-[var(--arv-surface-overlay)]`}
             >
-              <span className="text-2xl" aria-hidden="true">💥</span>
+              <ShieldAlert className="w-7 h-7 text-[var(--arv-error)]" aria-hidden="true" />
             </div>
 
             <h1
@@ -260,11 +252,11 @@ class GlobalErrorBoundaryBase extends Component {
               {t('crash.title')}
             </h1>
 
-            <p className={`text-sm mt-1 ${isDark ? "text-gray-400" : "text-gray-600"}`}>
+            <p className="text-sm mt-1 text-arv-ink-secondary">
               {t('crash.subtitle')}
             </p>
 
-            <p className="text-[11px] text-gray-500 mt-2">
+            <p className="text-[11px] text-arv-ink-muted mt-2">
               {t('crash.crashId')}: {Date.now()}
             </p>
 
@@ -273,7 +265,7 @@ class GlobalErrorBoundaryBase extends Component {
           {/* ERROR */}
           {this.renderSection(
             t('crash.errorMessage'),
-              <p className="text-red-400 font-medium break-words">
+              <p className="text-[var(--arv-error)] font-medium break-words">
                 {this.state.error?.message || t('crash.unknownError')} <span className="text-xs opacity-60">(code: {ERROR_CODES.INTERNAL_ERROR})</span>
               </p>,
             "red"
@@ -283,7 +275,7 @@ class GlobalErrorBoundaryBase extends Component {
           {this.state.error?.stack &&
             this.renderSection(
               t('crash.stackTrace'),
-              <pre className="text-[11px] text-purple-400 overflow-auto whitespace-pre-wrap">
+              <pre className="text-[11px] text-[var(--arv-brand-soft-violet)] overflow-auto whitespace-pre-wrap">
                 {this.state.error.stack}
               </pre>,
               "purple"
@@ -293,7 +285,7 @@ class GlobalErrorBoundaryBase extends Component {
           {this.state.errorInfo?.componentStack &&
             this.renderSection(
               t('crash.componentTrace'),
-              <pre className="text-[11px] text-blue-400 overflow-auto whitespace-pre-wrap">
+              <pre className="text-[11px] text-[var(--arv-info)] overflow-auto whitespace-pre-wrap">
                 {this.state.errorInfo.componentStack}
               </pre>,
               "blue"
@@ -302,10 +294,10 @@ class GlobalErrorBoundaryBase extends Component {
           {/* ACTIONS */}
           <div className="space-y-3 mt-5">
 
-            <button
+            <button type="button"
               onClick={this.handleRecover}
               disabled={this.state.isRecovering}
-              className={`w-full py-3 rounded-xl font-semibold text-white
+              className={`w-full py-3 rounded-xl font-semibold text-onmedia
               bg-arvdoul-gradient
               ${this.getGlow("purple")} transition hover:scale-[1.02]
               disabled:opacity-60 disabled:cursor-not-allowed`}
@@ -313,28 +305,26 @@ class GlobalErrorBoundaryBase extends Component {
               {this.state.isRecovering ? t('common.loading') : t('crash.autoRecover')}
             </button>
 
-            <button
+            <button type="button"
               onClick={this.handleCopy}
-              className={`w-full py-3 rounded-xl font-semibold text-white
-              bg-gradient-to-r from-blue-600 to-cyan-500
+              className={`w-full py-3 rounded-xl font-semibold text-onmedia
+              bg-arvdoul-blue hover:bg-arvdoul-indigo
               ${this.getGlow("blue")} transition hover:scale-[1.02]`}
             >
               {this.state.copied ? t('crash.copied') : t('crash.copyReport')}
             </button>
 
-            <button
+            <button type="button"
               onClick={this.handleReload}
-              className={`w-full py-3 rounded-xl font-semibold
-              ${isDark ? "bg-gray-800 text-white" : "bg-gray-200 text-gray-900"}
-              transition hover:scale-[1.02]`}
+              className="w-full py-3 rounded-xl font-semibold bg-arv-surface-raised text-arv-ink transition hover:scale-[1.02]"
             >
               {t('crash.reload')}
             </button>
 
-            <button
+            <button type="button"
               onClick={this.handleReset}
-              className={`w-full py-3 rounded-xl font-semibold text-red-500
-              bg-red-500/10 border border-red-500/30
+              className={`w-full py-3 rounded-xl font-semibold text-[var(--arv-error)]
+              bg-[var(--arv-surface-hover)] border border-[var(--arv-error)]
               ${this.getGlow("red")}
               transition hover:scale-[1.02]`}
             >
@@ -344,7 +334,7 @@ class GlobalErrorBoundaryBase extends Component {
           </div>
 
           {/* FOOTER */}
-          <div className="mt-6 text-center text-[11px] text-gray-500">
+          <div className="mt-6 text-center text-[11px] text-arv-ink-muted">
             {t('crash.recoveryAttempts')}: {this.state.recoveryAttempts}
           </div>
 

@@ -68,6 +68,7 @@ import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
 import { ProfileSkeleton } from '../../components/UI/Skeleton.jsx';
 import { readWarmConnections, readWarmProfile } from '../../utils/localContentCache.js';
 import ProfileCreatorDashboard from '../../components/profile/ProfileCreatorDashboard';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 /**
  * Lazy-loads a component through its default export (or the named export that matches the
@@ -290,7 +291,7 @@ const PMS_CSS = `
   --v:200,43,255;--b:0,136,255;--gold:245,196,81;--gold2:217,145,14;
   --tx:#F5F7FF;--tx2:#B4BFDE;--link:#8EC3FF;--focus:#7DB6FF;
   --err:#FCA5A5;--err-bg:rgba(239,68,68,.10);--err-bd:rgba(239,68,68,.30);
-  --base:rgba(255,255,255,.035);--solid:#0B1435;--rim-bd:rgba(255,255,255,.14);--lite-bd:rgba(255,255,255,.16);
+  --base:rgba(255,255,255,.035);--solid:var(--arv-surface-raised);--rim-bd:rgba(255,255,255,.14);--lite-bd:rgba(255,255,255,.16);
   --spec:.12;--spec2:.03;--cv:.08;--cb:.12;--cg:.18;--gloss:.045;--blur:20px;
   --shadow:0 14px 26px -22px rgba(0,0,0,.48),0 2px 6px -3px rgba(0,0,0,.20);
   --inset:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -10px 16px -14px rgba(var(--b),.18);
@@ -346,7 +347,7 @@ const PMS_CSS = `
     radial-gradient(80% 70% at 102% 122%,rgba(var(--b),.5) 0%,transparent 62%),
     var(--pms-brand);
   background-origin:padding-box;background-clip:padding-box;
-  box-shadow:0 14px 24px -14px rgba(68,49,247,.65),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px -10px rgba(5,20,120,.55);
+  box-shadow:0 14px 24px -14px rgba(79,25,237,.65),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px -10px rgba(5,20,120,.55);
   transition:transform .15s,filter .15s}
 /* glass variant: restores the glass surface that the signature rule above would otherwise override */
 .pms-btn.pms-glass{color:var(--tx);border-color:var(--rim-bd);border-radius:14px;
@@ -992,6 +993,7 @@ export default function ProfileMyScreen() {
   }, [currentUserId, isOwnerView, analytics?.totalViews]);
 
   const [viewersSheetOpen, setViewersSheetOpen] = useState(false);
+  const viewersDialog = useDialogA11y({ open: viewersSheetOpen, onClose: () => setViewersSheetOpen(false) });
   const [viewersState, setViewersState] = useState({ loading: false, items: [], error: null });
 
   const openProfileViewers = useCallback(async ({ forceRefresh = false } = {}) => {
@@ -1631,7 +1633,7 @@ export default function ProfileMyScreen() {
           >
             <div className="flex items-center gap-3 min-w-0">
               <span
-                className="w-10 h-10 rounded-2xl text-white grid place-items-center shrink-0"
+                className="w-10 h-10 rounded-2xl text-onmedia grid place-items-center shrink-0"
                 style={{ background: BRAND_GRADIENT }}
                 aria-hidden="true"
               >
@@ -1730,7 +1732,7 @@ export default function ProfileMyScreen() {
             style={{ '--i': 0.5 }}
           >
             <span className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-arvdoul-gradient text-white grid place-items-center shrink-0">
+              <span className="w-8 h-8 rounded-xl bg-arvdoul-gradient text-onmedia grid place-items-center shrink-0">
                 <UserPlus className="w-4 h-4" aria-hidden="true" />
               </span>
               <span className="min-w-0 truncate">
@@ -1830,7 +1832,7 @@ export default function ProfileMyScreen() {
               </section>
 
               {isOwnerView && (
-                <section aria-label="Story highlights" className="min-w-0 lg:col-span-5">
+                <section aria-label="Vibe highlights" className="min-w-0 lg:col-span-5">
                   {highlightsReady ? (
                     <SectionGuard label="Highlights" resetKey={ctxKey}>
                       <ProfileHighlightsSection
@@ -2032,7 +2034,10 @@ export default function ProfileMyScreen() {
 
       {viewersSheetOpen && isOwnerView && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 arv-media-overlay"
+          ref={viewersDialog.dialogRef}
+          onKeyDown={viewersDialog.handleKeyDown}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label="Profile viewers"
@@ -2045,7 +2050,7 @@ export default function ProfileMyScreen() {
           >
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b" style={{ borderColor: 'var(--rim-bd)' }}>
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl text-white grid place-items-center shrink-0" style={{ background: BRAND_GRADIENT }}>
+                <span className="w-9 h-9 rounded-xl text-onmedia grid place-items-center shrink-0" style={{ background: BRAND_GRADIENT }}>
                   <Eye className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
@@ -2079,7 +2084,7 @@ export default function ProfileMyScreen() {
                 <div className="py-10 text-center text-sm" style={{ color: 'var(--tx2)' }}>Loading recent viewers…</div>
               ) : viewersState.error ? (
                 <div className="py-8 text-center space-y-3">
-                  <p className="text-sm text-rose-400">{viewersState.error}</p>
+                  <p className="text-sm text-[var(--arv-error)]">{viewersState.error}</p>
                   <button type="button" onClick={() => openProfileViewers({ forceRefresh: true })} className="pms-btn">
                     Retry
                   </button>
@@ -2144,7 +2149,7 @@ export default function ProfileMyScreen() {
     </>,
     cn(
       'overflow-x-clip pb-[calc(5rem+env(safe-area-inset-bottom,0px))]',
-      isDark ? 'selection:bg-blue-500/30' : 'selection:bg-blue-500/20'
+      isDark ? 'selection:bg-[color-mix(in_srgb,var(--arv-info)_30%,transparent)]' : 'selection:bg-[color-mix(in_srgb,var(--arv-info)_20%,transparent)]'
     )
   );
 }

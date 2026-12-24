@@ -66,7 +66,7 @@ const QuestionPreview = React.memo(({ htmlContent }) => {
 
   return (
     <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-2`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[#A5B4FC]">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">
         Question Preview
       </p>
       {clean ? (
@@ -75,7 +75,7 @@ const QuestionPreview = React.memo(({ htmlContent }) => {
           dangerouslySetInnerHTML={{ __html: clean }}
         />
       ) : (
-        <p className="text-sm text-slate-400 italic">Your question will appear here.</p>
+        <p className="text-sm text-arv-ink-muted italic">Your question will appear here.</p>
       )}
     </div>
   );
@@ -109,13 +109,13 @@ export default function CreateQuestion() {
       LinkExtension.configure({
         openOnClick: true,
         HTMLAttributes: {
-          class: 'text-arvdoul-indigo dark:text-[#A5B4FC] underline hover:opacity-80',
+          class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] underline hover:opacity-80',
           rel: 'noopener noreferrer',
           target: '_blank',
         },
       }),
       UserMention.configure({
-        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] font-semibold' },
         suggestion: mentionSuggestion,
         renderLabel({ node }) {
           return `@${node.attrs.label ?? node.attrs.id}`;
@@ -126,7 +126,7 @@ export default function CreateQuestion() {
       }),
       HashtagMention.configure({
         char: '#',
-        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] font-semibold' },
         suggestion: hashtagSuggestion,
         renderLabel({ node }) {
           return `#${node.attrs.label ?? node.attrs.id}`;
@@ -166,7 +166,7 @@ export default function CreateQuestion() {
     editorProps: {
       attributes: {
         class:
-          'prose dark:prose-invert max-w-none focus:outline-none min-h-[170px] text-slate-800 dark:text-slate-100 text-[15px] leading-relaxed',
+          'prose dark:prose-invert max-w-none focus:outline-none min-h-[170px] text-arv-ink dark:text-arv-ink text-[15px] leading-relaxed',
         'aria-label': 'Question text',
       },
     },
@@ -208,10 +208,10 @@ export default function CreateQuestion() {
     <div className="max-w-3xl mx-auto w-full py-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Ask a Question
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Invite thoughtful answers from your audience
           </p>
         </div>
@@ -221,7 +221,7 @@ export default function CreateQuestion() {
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
             aria-label={previewOpen ? 'Switch to question editor' : 'Preview question'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -232,7 +232,7 @@ export default function CreateQuestion() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
             aria-label="Save draft"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -254,14 +254,14 @@ export default function CreateQuestion() {
           <span
             className={
               isNearLimit
-                ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)] font-semibold'
+                : 'text-arv-ink-secondary dark:text-arv-ink-secondary'
             }
           >
             {charCount} / {MAX_CHARS} characters{isNearLimit ? ' · Approaching limit' : ''}
           </span>
 
-          <div aria-live="polite" className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+          <div aria-live="polite" className="flex items-center gap-1.5 text-arv-ink-secondary dark:text-arv-ink-secondary">
             {autoSaveStatus === 'saving' && (
               <>
                 <LoadingSpinner size="xs" />
@@ -270,7 +270,7 @@ export default function CreateQuestion() {
             )}
             {autoSaveStatus === 'saved' && lastSavedAt && (
               <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
                 <span>
                   Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>

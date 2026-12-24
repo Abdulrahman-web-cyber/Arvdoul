@@ -68,7 +68,7 @@ describe('Messaging & Calling Production Upgrades', () => {
     expect(inbox).toContain('quickDesktopContacts');
   });
 
-  test('MessageBubble renders interactive poll options, votes accurately, and places E2EE lock icon cleanly inside footer', () => {
+  test('MessageBubble renders interactive poll options and never claims E2EE', () => {
     const onVotePoll = jest.fn();
     const msg = {
       id: 'm_poll_1',
@@ -97,7 +97,6 @@ describe('Messaging & Calling Production Upgrades', () => {
         currentUid="u1"
         senderName="Alice"
         onVotePoll={onVotePoll}
-        theme="dark"
       />
     );
 
@@ -113,6 +112,6 @@ describe('Messaging & Calling Production Upgrades', () => {
     // Ensure outer encrypted row wrapper does not use the horizontal squishing bug (`flex items-center gap-2`)
     const outerWrapper = container.firstChild;
     expect(outerWrapper.className).not.toContain('flex items-center gap-2');
-    expect(screen.getByLabelText('End-to-end encrypted')).toBeInTheDocument();
+    expect(screen.queryByLabelText('End-to-end encrypted')).toBeNull();
   });
 });

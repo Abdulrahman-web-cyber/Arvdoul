@@ -23,6 +23,7 @@ import { enqueueAction } from '../offline/syncEngine.js';
 import { copyToClipboard, getPostUrl, shareUrl } from '../utils/shareUtils.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { patchWarmFeedPost } from '../utils/localContentCache.js';
+import { useDialogA11y } from '../hooks/useDialogA11y.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -165,7 +166,7 @@ export default function PostOptionsDrawer({
   const [coinBalance, setCoinBalance] = useState(null);
   const [safetyExpanded, setSafetyExpanded] = useState(false);
   const deleteTimerRef = useRef(null);
-  const drawerRef = useRef(null);
+  const { dialogRef, handleKeyDown } = useDialogA11y({ open: isOpen, onClose });
   const modalRef = useRef(null);
   const dragControls = useDragControls();
   const abortControllerRef = useRef(null);
@@ -333,33 +334,6 @@ export default function PostOptionsDrawer({
     }
   }, [modal, currentUser]);
 
-  // Scroll lock & focus trap
-  useEffect(() => {
-    if (!isOpen) {
-      document.body.style.overflow = '';
-      return;
-    }
-    document.body.style.overflow = 'hidden';
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') { onClose(); return; }
-      if (e.key === 'Tab') {
-        const focusable = drawerRef.current?.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-        if (focusable?.length) {
-          const first = focusable[0];
-          const last = focusable[focusable.length - 1];
-          if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }
-          else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    setTimeout(() => drawerRef.current?.querySelector('button')?.focus(), 100);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
-    };
-  }, [isOpen, onClose]);
-
   // Cleanup delete timer on close
   useEffect(() => { if (!isOpen) clearDeleteTimer(); }, [isOpen, clearDeleteTimer]);
 
@@ -396,8 +370,8 @@ export default function PostOptionsDrawer({
 
   const closeModal = useCallback(() => {
     setModal(null);
-    setTimeout(() => drawerRef.current?.querySelector('button')?.focus(), 100);
-  }, []);
+    setTimeout(() => dialogRef.current?.querySelector('button')?.focus(), 100);
+  }, [dialogRef]);
 
   const allowShare = safePost.engagementControls?.enableShares !== false && safePost.allowSharing !== false;
   const allowSave = safePost.engagementControls?.enableSaves !== false;
@@ -1011,10 +985,12 @@ export default function PostOptionsDrawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-2xl z-[90]"
+            className="fixed inset-0 arv-media-overlay z-[90]"
           />
           <motion.div
-            ref={drawerRef}
+            ref={dialogRef}
+            onKeyDown={handleKeyDown}
+            tabIndex={-1}
             drag={!isDesktop ? "y" : false}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={0.2}
@@ -1025,9 +1001,8 @@ export default function PostOptionsDrawer({
               isDesktop
                 ? 'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[92vw] max-w-5xl rounded-3xl'
                 : 'fixed bottom-0 left-0 right-0 rounded-t-3xl',
-              'z-[91] overflow-visible', // overflow-visible to avoid clipping shadows
-              isDark ? 'bg-[#080F2E]/95' : 'bg-[#F6F8FC]/95',
-              'backdrop-blur-2xl border border-slate-200/80 dark:border-white/10'
+              'arv-glass-f z-[91] overflow-visible', // overflow-visible to avoid clipping shadows
+              isDark ? 'text-onmedia' : 'text-arv-ink'
             )}
             style={{ boxShadow: shadows.strong }}
             role="dialog" aria-modal="true" aria-label="Post options"
@@ -1046,7 +1021,7 @@ export default function PostOptionsDrawer({
             )}
 
             {/* Header */}
-            <div className="px-5 pt-5 pb-3 border-b border-slate-200/70 dark:border-white/10">
+            <div className="px-5 pt-5 pb-3 border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10">
               <div className="flex items-center gap-4">
                 <button type="button" onClick={() => navigate(`/profile/${ownerId}`)} aria-label={`Visit ${safePost.authorName || 'author'}'s profile`} className="flex-shrink-0">
                   <LazyImage
@@ -1057,30 +1032,30 @@ export default function PostOptionsDrawer({
                 </button>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-bold text-lg text-slate-900 dark:text-white">{safePost.authorName}</h3>
-                    {authorMeta.isVerified && <CheckCircle className="w-5 h-5 text-cyan-400" aria-label="Verified" />}
-                    {authorMeta.isCreator && <Sparkles className="w-5 h-5 text-amber-400" aria-label="Creator" />}
+                    <h3 className="font-bold text-lg text-arv-ink dark:text-onmedia">{safePost.authorName}</h3>
+                    {authorMeta.isVerified && <CheckCircle className="w-5 h-5 text-[var(--arv-info)]" aria-label="Verified" />}
+                    {authorMeta.isCreator && <Sparkles className="w-5 h-5 text-[var(--arv-warning)]" aria-label="Creator" />}
                     {authorMeta.position && !authorMeta.loading && (
-                      <span className="text-xs font-medium px-2 py-0.5 rounded-full text-white shadow-sm" style={{ background: BRAND_GRADIENT }}>
+                      <span className="text-xs font-medium px-2 py-0.5 rounded-full text-onmedia shadow-sm" style={{ background: BRAND_GRADIENT }}>
                         {authorMeta.position.title} {authorMeta.position.emoji}
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 text-sm mt-1 text-gray-500 dark:text-gray-400">
+                  <div className="flex items-center gap-3 text-sm mt-1 text-arv-ink-secondary dark:text-arv-ink-secondary">
                     <span>@{safePost.authorUsername}</span>
                     <span>•</span>
                     <span className="flex items-center gap-1 tabular-nums"><Users className="w-4 h-4" aria-label="Followers" /> {authorMeta.followerCount == null ? '—' : authorMeta.followerCount.toLocaleString()}</span>
                   </div>
                   {authorMeta.isCreator && authorMeta.creatorScore > 0 && (
                     <div className="mt-2 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                      <div className="h-1.5 flex-1 bg-arv-surface-secondary dark:bg-[var(--arv-bg-dark-glass)] rounded-full overflow-hidden">
                         <div className="h-full rounded-full" style={{ width: `${Math.min(100, authorMeta.creatorScore)}%`, background: BRAND_GRADIENT }} />
                       </div>
                       <span className="text-xs font-semibold text-arvdoul-purple dark:text-arvdoul-glow-magenta tabular-nums">Creator Score {authorMeta.creatorScore}</span>
                     </div>
                   )}
                 </div>
-                <button type="button" onClick={onClose} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors" aria-label="Close">
+                <button type="button" onClick={onClose} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 transition-colors" aria-label="Close">
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -1105,8 +1080,8 @@ export default function PostOptionsDrawer({
                     className={cn(
                       'flex items-center justify-center gap-3 py-4 rounded-2xl transition-all',
                       act.primary
-                        ? 'bg-arvdoul-gradient text-white hover:opacity-95'
-                        : 'bg-white/80 dark:bg-white/5 text-slate-800 dark:text-gray-200 border border-slate-200/70 dark:border-white/10',
+                        ? 'bg-arvdoul-gradient text-onmedia hover:opacity-95'
+                        : 'bg-white/80 dark:bg-white/5 text-arv-ink dark:text-arv-ink border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10',
                       (act.disabled || uiState.loadingAction === act.id) && 'opacity-50 cursor-wait'
                     )}
                     style={{ boxShadow: shadows.card, transition: 'box-shadow 0.2s, transform 0.1s' }}
@@ -1143,8 +1118,8 @@ export default function PostOptionsDrawer({
                       className={cn(
                         'flex flex-col items-center justify-center min-h-[80px] p-3 rounded-xl transition-all',
                         act.primary
-                          ? 'bg-arvdoul-gradient text-white'
-                          : 'bg-white/80 dark:bg-white/5 text-slate-700 dark:text-gray-300 border border-slate-200/70 dark:border-white/10',
+                          ? 'bg-arvdoul-gradient text-onmedia'
+                          : 'bg-white/80 dark:bg-white/5 text-arv-ink dark:text-arv-ink border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10',
                         (act.disabled || uiState.loadingAction === act.id) && 'opacity-50 cursor-wait'
                       )}
                       style={{ boxShadow: shadows.card, transition: 'box-shadow 0.2s, transform 0.1s' }}
@@ -1180,8 +1155,8 @@ export default function PostOptionsDrawer({
                       className={cn(
                         'flex flex-col items-center justify-center min-h-[80px] p-3 rounded-xl transition-all',
                         act.primary
-                          ? 'bg-arvdoul-gradient text-white'
-                          : 'bg-white/80 dark:bg-white/5 text-slate-700 dark:text-gray-300 border border-slate-200/70 dark:border-white/10',
+                          ? 'bg-arvdoul-gradient text-onmedia'
+                          : 'bg-white/80 dark:bg-white/5 text-arv-ink dark:text-arv-ink border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10',
                         uiState.loadingAction === act.id && 'opacity-50 cursor-wait'
                       )}
                       style={{ boxShadow: shadows.card, transition: 'box-shadow 0.2s, transform 0.1s' }}
@@ -1215,7 +1190,7 @@ export default function PostOptionsDrawer({
                       disabled={act.disabled || uiState.loadingAction === act.id}
                       whileTap={!prefersReducedMotion.current ? { scale: 0.95 } : {}}
                       className={cn(
-                        'flex flex-col items-center justify-center min-h-[80px] p-3 rounded-xl transition-all bg-gray-100/70 dark:bg-gray-800/70 text-gray-700 dark:text-gray-300',
+                        'flex flex-col items-center justify-center min-h-[80px] p-3 rounded-xl transition-all bg-[color-mix(in_srgb,var(--arv-surface-inset)_70%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-surface-raised)_70%,transparent)] text-arv-ink dark:text-arv-ink',
                         (act.disabled || uiState.loadingAction === act.id) && 'opacity-50 cursor-wait'
                       )}
                       style={{ boxShadow: shadows.card, transition: 'box-shadow 0.2s, transform 0.1s' }}
@@ -1242,12 +1217,12 @@ export default function PostOptionsDrawer({
                   transition={{ delay: 0.25 }}
                   className="overflow-visible" // ensure shadows not clipped
                 >
-                  <button
+                  <button type="button"
                     onClick={() => setSafetyExpanded(!safetyExpanded)}
-                    className="w-full min-h-[44px] flex items-center justify-between px-4 py-3 rounded-2xl bg-white/80 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 text-sm font-medium text-slate-800 dark:text-gray-200 transition-all hover:bg-white dark:hover:bg-white/10"
+                    className="w-full min-h-[44px] flex items-center justify-between px-4 py-3 rounded-2xl bg-white/80 dark:bg-white/5 border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10 text-sm font-medium text-arv-ink dark:text-arv-ink transition-all hover:bg-white dark:hover:bg-white/10"
                   >
                     <div className="flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-amber-500" aria-hidden="true" />
+                      <Shield className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
                       <span>Safety &amp; Controls</span>
                     </div>
                     {safetyExpanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
@@ -1271,8 +1246,8 @@ export default function PostOptionsDrawer({
                               className={cn(
                                 'flex flex-col items-center justify-center min-h-[80px] p-3 rounded-xl transition-all',
                                 act.danger
-                                  ? 'bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20'
-                                  : 'bg-gray-100/70 dark:bg-gray-800/70 text-gray-700 dark:text-gray-300',
+                                  ? 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)]'
+                                  : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_70%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-surface-raised)_70%,transparent)] text-arv-ink dark:text-arv-ink',
                                 uiState.loadingAction === act.id && 'opacity-50 cursor-wait'
                               )}
                               style={{ boxShadow: shadows.card, transition: 'box-shadow 0.2s, transform 0.1s' }}
@@ -1283,7 +1258,7 @@ export default function PostOptionsDrawer({
                               {uiState.loadingAction === act.id ? (
                                 <Loader2 className="w-5 h-5 mb-1 animate-spin" />
                               ) : (
-                                <act.icon className={cn('w-5 h-5 mb-1', act.danger && 'text-red-500')} aria-hidden="true" />
+                                <act.icon className={cn('w-5 h-5 mb-1', act.danger && 'text-[var(--arv-error)]')} aria-hidden="true" />
                               )}
                               <span className="text-xs text-center">{act.label}</span>
                             </motion.button>
@@ -1399,19 +1374,19 @@ const ConfirmModal = ({ title, message, confirmText, danger, onConfirm, onCancel
   const isDark = theme === 'dark';
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-xl" onClick={onCancel} />
+      <div className="absolute inset-0 arv-media-overlay" onClick={onCancel} />
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur-2xl', isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-[#F6F8FC] border-slate-200 text-slate-900')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', isDark ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink')}
       >
-        <AlertCircle className={cn('w-14 h-14 mx-auto mb-3', danger ? 'text-red-500' : 'text-yellow-500')} />
+        <AlertCircle className={cn('w-14 h-14 mx-auto mb-3', danger ? 'text-[var(--arv-error)]' : 'text-[var(--arv-warning)]')} />
         <h3 className="text-xl font-bold mb-2 text-center">{title}</h3>
-        <p className="text-center text-slate-600 dark:text-gray-300 mb-5 text-sm">{message}</p>
+        <p className="text-center text-arv-ink-secondary dark:text-arv-ink mb-5 text-sm">{message}</p>
         <div className="flex gap-3">
-          <button type="button" onClick={onCancel} className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 text-sm">Cancel</button>
-          <button type="button" onClick={onConfirm} disabled={loading} className={cn('flex-1 py-2.5 rounded-xl font-medium text-white text-sm', danger ? 'bg-gradient-to-r from-red-500 to-rose-600' : 'bg-arvdoul-gradient', loading && 'opacity-50')}>{loading ? 'Processing...' : confirmText}</button>
+          <button type="button" onClick={onCancel} className="flex-1 py-2.5 rounded-xl border border-arv-line dark:border-white/15 text-sm">Cancel</button>
+          <button type="button" onClick={onConfirm} disabled={loading} className={cn('flex-1 py-2.5 rounded-xl font-medium text-onmedia text-sm', danger ? 'bg-gradient-to-r from-[var(--arv-error)] to-[var(--arv-error)]' : 'bg-arvdoul-gradient', loading && 'opacity-50')}>{loading ? 'Processing...' : confirmText}</button>
         </div>
       </motion.div>
     </div>
@@ -1422,21 +1397,21 @@ const ReportModal = ({ reasons, value, onChange, onConfirm, onCancel, loading, t
   const isDark = theme === 'dark';
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-xl" onClick={onCancel} />
+      <div className="absolute inset-0 arv-media-overlay" onClick={onCancel} />
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur-2xl', isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-[#F6F8FC] border-slate-200 text-slate-900')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', isDark ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink')}
       >
         <h3 className="text-xl font-bold mb-4 text-center">Report Post</h3>
-        <select aria-label="Report Post" value={value} onChange={(e) => onChange(e.target.value)} className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 mb-4 text-sm">
+        <select aria-label="Report Post" value={value} onChange={(e) => onChange(e.target.value)} className="w-full p-2.5 rounded-xl border border-arv-line dark:border-white/15 bg-white dark:bg-white/5 mb-4 text-sm">
           <option value="">Select reason...</option>
           {reasons.map(r => <option key={r}>{r}</option>)}
         </select>
         <div className="flex gap-3">
-          <button type="button" onClick={onCancel} className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 text-sm">Cancel</button>
-          <button type="button" onClick={onConfirm} disabled={!value || loading} className="flex-1 py-2.5 rounded-xl bg-red-500 text-white font-medium text-sm disabled:opacity-50">{loading ? 'Submitting...' : 'Submit'}</button>
+          <button type="button" onClick={onCancel} className="flex-1 py-2.5 rounded-xl border border-arv-line dark:border-white/15 text-sm">Cancel</button>
+          <button type="button" onClick={onConfirm} disabled={!value || loading} className="flex-1 py-2.5 rounded-xl bg-[var(--arv-error)] text-onmedia font-medium text-sm disabled:opacity-50">{loading ? 'Submitting...' : 'Submit'}</button>
         </div>
       </motion.div>
     </div>
@@ -1447,29 +1422,29 @@ const TipModal = ({ onSelectAmount, onCancel, loading, coinBalance, theme }) => 
   const amounts = [5,20,50,100,200];
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-xl" onClick={onCancel} />
+      <div className="absolute inset-0 arv-media-overlay" onClick={onCancel} />
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur-2xl', theme==='dark'?'bg-[#080F2E] border-white/10 text-white':'bg-[#F6F8FC] border-slate-200 text-slate-900')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', theme==='dark'?'bg-arv-surface-raised border-white/10 text-onmedia':'bg-arv-canvas border-arv-line text-arv-ink')}
       >
         <h3 className="text-xl font-bold mb-2 text-center">Tip Creator</h3>
         {coinBalance!==null && (
           <p className="text-center text-sm mb-4 inline-flex items-center justify-center gap-1 w-full">
             <span>Your balance: {coinBalance}</span>
-            <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />
+            <Coins className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
           </p>
         )}
         <div className="grid grid-cols-3 gap-2.5 mb-5">
           {amounts.map(amt => (
-            <button type="button" key={amt} onClick={()=>onSelectAmount(amt)} disabled={loading} className="py-2.5 rounded-xl bg-arvdoul-gradient text-white font-medium text-sm shadow-md inline-flex items-center justify-center gap-1">
+            <button type="button" key={amt} onClick={()=>onSelectAmount(amt)} disabled={loading} className="py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia font-medium text-sm shadow-md inline-flex items-center justify-center gap-1">
               <span>{amt}</span>
               <Coins className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           ))}
         </div>
-        <button type="button" onClick={onCancel} className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-white/15 text-sm">Cancel</button>
+        <button type="button" onClick={onCancel} className="w-full py-2.5 rounded-xl border border-arv-line dark:border-white/15 text-sm">Cancel</button>
       </motion.div>
     </div>
   );
@@ -1481,28 +1456,28 @@ const GiftModal = ({ onSelectGift, onCancel, loading, coinBalance, theme }) => {
   }));
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-xl" onClick={onCancel} />
+      <div className="absolute inset-0 arv-media-overlay" onClick={onCancel} />
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur-2xl', theme==='dark'?'bg-[#080F2E] border-white/10 text-white':'bg-[#F6F8FC] border-slate-200 text-slate-900')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', theme==='dark'?'bg-arv-surface-raised border-white/10 text-onmedia':'bg-arv-canvas border-arv-line text-arv-ink')}
       >
         <h3 className="text-xl font-bold mb-2 text-center">Send a Gift</h3>
         {coinBalance!==null && (
           <p className="text-center text-sm mb-4 inline-flex items-center justify-center gap-1 w-full">
             <span>Balance: {coinBalance}</span>
-            <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />
+            <Coins className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
           </p>
         )}
         <div className="grid grid-cols-2 gap-2.5 mb-5">
           {gifts.map(g => (
-            <button type="button" key={g.value} onClick={()=>onSelectGift(g.value)} disabled={loading} className="py-2.5 rounded-xl bg-arvdoul-gradient text-white font-medium text-sm shadow-md flex items-center justify-center gap-1.5">
+            <button type="button" key={g.value} onClick={()=>onSelectGift(g.value)} disabled={loading} className="py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia font-medium text-sm shadow-md flex items-center justify-center gap-1.5">
               <span>{g.icon}</span> <span>{g.name}</span>
             </button>
           ))}
         </div>
-        <button type="button" onClick={onCancel} className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-white/15 text-sm">Cancel</button>
+        <button type="button" onClick={onCancel} className="w-full py-2.5 rounded-xl border border-arv-line dark:border-white/15 text-sm">Cancel</button>
       </motion.div>
     </div>
   );
@@ -1512,19 +1487,19 @@ const BoostModal = ({ onSelectDays, onCancel, loading, coinBalance, theme, costP
   const days = [1,3,7,30];
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-xl" onClick={onCancel} />
+      <div className="absolute inset-0 arv-media-overlay" onClick={onCancel} />
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur-2xl', theme==='dark'?'bg-[#080F2E] border-white/10 text-white':'bg-[#F6F8FC] border-slate-200 text-slate-900')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', theme==='dark'?'bg-arv-surface-raised border-white/10 text-onmedia':'bg-arv-canvas border-arv-line text-arv-ink')}
       >
         <h3 className="text-xl font-bold mb-2 text-center">Boost Post</h3>
         <p className="text-center text-sm mb-2">Reach more people with coins</p>
         {coinBalance!==null && (
           <p className="text-center text-sm mb-4 inline-flex items-center justify-center gap-1 w-full">
             <span>Balance: {coinBalance}</span>
-            <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />
+            <Coins className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
           </p>
         )}
         <div className="grid grid-cols-2 gap-2.5 mb-5">
@@ -1532,7 +1507,7 @@ const BoostModal = ({ onSelectDays, onCancel, loading, coinBalance, theme, costP
             const total = d * costPerDay;
             const insufficient = coinBalance !== null && total > coinBalance;
             return (
-              <button type="button" key={d} onClick={()=>onSelectDays(d)} disabled={loading || insufficient} className={cn('py-2.5 rounded-xl bg-arvdoul-gradient text-white font-medium text-sm shadow-md inline-flex items-center justify-center gap-1', insufficient && 'opacity-50 cursor-not-allowed')}>
+              <button type="button" key={d} onClick={()=>onSelectDays(d)} disabled={loading || insufficient} className={cn('py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia font-medium text-sm shadow-md inline-flex items-center justify-center gap-1', insufficient && 'opacity-50 cursor-not-allowed')}>
                 <span>{d} day{d!==1?'s':''} ({total}</span>
                 <Coins className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>)</span>
@@ -1540,7 +1515,7 @@ const BoostModal = ({ onSelectDays, onCancel, loading, coinBalance, theme, costP
             );
           })}
         </div>
-        <button type="button" onClick={onCancel} className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-white/15 text-sm">Cancel</button>
+        <button type="button" onClick={onCancel} className="w-full py-2.5 rounded-xl border border-arv-line dark:border-white/15 text-sm">Cancel</button>
       </motion.div>
     </div>
   );

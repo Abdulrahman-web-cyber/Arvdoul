@@ -45,19 +45,19 @@ export default function ActionRibbon({
               aria-pressed={isActive}
               className={`group flex flex-col items-center justify-center min-w-[64px] min-h-[48px] sm:min-w-[72px] py-1.5 px-2.5 rounded-2xl transition-all duration-200 active:scale-95 select-none border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 isActive
-                  ? 'bg-arvdoul-gradient text-white font-bold shadow-sm border-white/25 ring-1 ring-white/20'
+                  ? 'bg-arvdoul-gradient text-onmedia font-bold shadow-sm border-white/25 ring-1 ring-white/20'
                   : isDark
-                    ? 'bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border-white/5'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-slate-200/80'
+                    ? 'bg-white/5 hover:bg-white/10 text-arv-ink-muted hover:text-onmedia border-white/5'
+                    : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink hover:text-arv-ink border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
               }`}
             >
               <Icon
                 className={`w-4 h-4 sm:w-5 sm:h-5 mb-1 ${
                   isActive
-                    ? 'text-white'
+                    ? 'text-onmedia'
                     : isDark
-                      ? 'text-gray-300 group-hover:text-white'
-                      : 'text-slate-600 group-hover:text-slate-900'
+                      ? 'text-arv-ink-muted group-hover:text-onmedia'
+                      : 'text-arv-ink-secondary group-hover:text-arv-ink'
                 }`}
               />
               <span className="text-[11px] sm:text-xs tracking-tight">{tool.label}</span>

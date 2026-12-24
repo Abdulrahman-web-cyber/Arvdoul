@@ -8,23 +8,23 @@ import { logIgnored } from '../utils/logIgnored.js';
 // live sharded viewer counts, real-time WS + Firestore comments with pinning & moderation,
 // audience roster, live analytics & history, and server-verified coin gifts & tips.
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '@context/ThemeContext';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { getLiveService } from '../services/liveService';
 import { createRealtimeRoomClient } from '../services/realtimeRoomClient';
 import { getMonetizationService } from '../services/monetizationService';
 import { getUserService } from '../services/userService';
 import { getSocialGraphService } from '../services/socialGraphService';
-import { useEscapeClose } from '../hooks/useEscapeClose';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { formatCount } from '../lib/searchUtils.jsx';
 import { unknownNumber } from '../lib/unknownNumber.js';
-import { resolveActorName, resolveAvatarUrl } from '../services/profileReadModel.js';
+import { pickDisplayName, resolveActorName, resolveAvatarUrl } from '../services/profileReadModel.js';
 import { shareUrl } from '../utils/shareUtils.js';
 import { formatCoinsAsUsd } from '../shared/levelConfig.cjs';
 import ScreenHeader from '../components/Shared/ScreenHeader';
@@ -67,6 +67,7 @@ import {
   Clock,
   RefreshCw,
 } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y.js';
 
 const POLL_MS = 2500;
 
@@ -85,12 +86,40 @@ function mergeCommentLists(prevList, nextItems) {
     .slice(-80);
 }
 
+function formatLiveDuration(seconds) {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return [hours, minutes, secs].map((part) => String(part).padStart(2, '0')).join(':');
+}
+
+// The elapsed clock ticks every second. Keeping it in the screen made the whole
+// broadcaster/viewer tree re-render once a second; this isolated label does not.
+const LiveElapsed = memo(function LiveElapsed({ startedAt }) {
+  const [seconds, setSeconds] = useState(() => (
+    startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0
+  ));
+
+  useEffect(() => {
+    if (!startedAt) return undefined;
+    setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    const id = setInterval(() => {
+      setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [startedAt]);
+
+  return <>{formatLiveDuration(seconds)}</>;
+});
+
 export default function LiveScreen() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const deepLinkStreamId = searchParams.get('stream');
   const { user } = useAuth();
   const { theme } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
   const isDark = theme === 'dark';
   const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
@@ -124,8 +153,6 @@ export default function LiveScreen() {
   // Pre-flight & Start/Edit Stream Modal State
   const [showStartModal, setShowStartModal] = useState(false);
   const [showEditSettingsModal, setShowEditSettingsModal] = useState(false);
-  useEscapeClose(showStartModal, () => setShowStartModal(false));
-  useEscapeClose(showEditSettingsModal, () => setShowEditSettingsModal(false));
 
   const [eligibility, setEligibility] = useState(null);
   const [eligibilityLoading, setEligibilityLoading] = useState(false);
@@ -145,7 +172,6 @@ export default function LiveScreen() {
   const [myStream, setMyStream] = useState(null); // { id, title, category, visibility, monetization, pinnedComment, startedAt }
   const myStreamRef = useRef(null);
   useEffect(() => { myStreamRef.current = myStream; }, [myStream]);
-  const [duration, setDuration] = useState(0);
   const [viewerCount, setViewerCount] = useState(null);
   const [hostEarnings, setHostEarnings] = useState({ totalGifts: 0, totalTips: 0, coinsEarned: 0, coinGoal: 0 });
   const [hostPanelTab, setHostPanelTab] = useState('chat'); // 'chat' | 'viewers'
@@ -155,9 +181,8 @@ export default function LiveScreen() {
   const [loadingHostViewers, setLoadingHostViewers] = useState(false);
   const [hostCelebration, setHostCelebration] = useState(null);
   const [endedSummary, setEndedSummary] = useState(null);
-  useEscapeClose(Boolean(endedSummary), () => setEndedSummary(null));
+  const endedDialog = useDialogA11y({ open: Boolean(endedSummary), onClose: () => setEndedSummary(null) });
 
-  const durationRef = useRef(null);
   const viewerPollRef = useRef(null);
   const hostCommentPollRef = useRef(null);
 
@@ -423,14 +448,14 @@ export default function LiveScreen() {
       } else if (ev.type === 'live-gift') {
         triggerCelebration('host', {
           kind: 'gift',
-          actor: ev.senderName || 'Supporter',
+          actor: resolveActorName([ev.senderName], ev.senderId || ev.userId),
           emoji: ev.emoji || '🎁',
           label: `sent ${ev.giftName || 'a gift'} (${ev.coinValue || 0} coins)`,
         });
       } else if (ev.type === 'live-tip') {
         triggerCelebration('host', {
           kind: 'tip',
-          actor: ev.senderName || 'Supporter',
+          actor: resolveActorName([ev.senderName], ev.senderId || ev.userId),
           emoji: '✨',
           label: `tipped ${ev.amount || 0} coins`,
           note: ev.note || null,
@@ -440,7 +465,7 @@ export default function LiveScreen() {
 
     client.joinRoom(`live:${streamId}`, {
       userId: user.uid,
-      displayName: user.displayName || user.username || 'Host',
+      displayName: resolveActorName([user.displayName, user.username], user.uid),
       role: 'broadcaster',
       stream: capturedStream,
     });
@@ -461,17 +486,8 @@ export default function LiveScreen() {
       coinGoal: streamMeta?.monetization?.coinGoal || 0,
     });
     setHostComments([]);
-    setDuration(
-      streamMeta?.startTime
-        ? Math.max(0, Math.floor((Date.now() - new Date(streamMeta.startTime).getTime()) / 1000))
-        : 0
-    );
-
-    if (durationRef.current) clearInterval(durationRef.current);
     if (viewerPollRef.current) clearInterval(viewerPollRef.current);
     if (hostCommentPollRef.current) clearInterval(hostCommentPollRef.current);
-
-    durationRef.current = setInterval(() => setDuration((d) => d + 1), 1000);
 
     const pollHostMetrics = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -544,7 +560,7 @@ export default function LiveScreen() {
         giftsEnabled,
         tipsEnabled,
         coinGoal,
-        streamerName: user.displayName || user.username || null,
+        streamerName: pickDisplayName([user.displayName, user.username], { fallback: null }),
       });
       const streamId = result?.stream?.id || result?.streamId || result?.id;
       if (!streamId) {
@@ -634,12 +650,15 @@ export default function LiveScreen() {
     if (!user?.uid || !myStream) return;
     const endedId = myStream.id;
     const endedTitle = myStream.title;
-    const fallbackDuration = Math.floor(duration / 60);
+    const durationSeconds = myStream.startedAt
+      ? Math.max(0, Math.floor((Date.now() - myStream.startedAt) / 1000))
+      : 0;
+    const fallbackDuration = Math.floor(durationSeconds / 60);
     let summary = {
       id: endedId,
       title: endedTitle,
       duration: fallbackDuration,
-      durationSeconds: duration,
+      durationSeconds,
       totalViewers: viewerCount || 0,
       coinsEarned: hostEarnings.coinsEarned || 0,
       totalGifts: hostEarnings.totalGifts || 0,
@@ -659,13 +678,11 @@ export default function LiveScreen() {
     } catch {
       toast.error('Broadcast ended, but final stats could not be saved.');
     }
-    if (durationRef.current) clearInterval(durationRef.current);
     if (viewerPollRef.current) clearInterval(viewerPollRef.current);
     if (hostCommentPollRef.current) clearInterval(hostCommentPollRef.current);
     stopLocalMedia();
     setMyStream(null);
     setViewerCount(null);
-    setDuration(0);
     setEndedSummary(summary);
     loadStreams();
     if (lobbyTab === 'studio') loadStudioOverview();
@@ -770,8 +787,7 @@ export default function LiveScreen() {
   // Unmount while LIVE: stop the stream server-side and clear timers + tracks
   useEffect(() => {
     return () => {
-      if (durationRef.current) clearInterval(durationRef.current);
-      if (viewerPollRef.current) clearInterval(viewerPollRef.current);
+        if (viewerPollRef.current) clearInterval(viewerPollRef.current);
       if (hostCommentPollRef.current) clearInterval(hostCommentPollRef.current);
       if (previewStreamRef.current) {
         previewStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -962,14 +978,14 @@ export default function LiveScreen() {
       } else if (ev.type === 'live-gift') {
         triggerCelebration('watch', {
           kind: 'gift',
-          actor: ev.senderName || 'Supporter',
+          actor: resolveActorName([ev.senderName], ev.senderId || ev.userId),
           emoji: ev.emoji || '🎁',
           label: `sent ${ev.giftName || 'a gift'} (${ev.coinValue || 0} coins)`,
         });
       } else if (ev.type === 'live-tip') {
         triggerCelebration('watch', {
           kind: 'tip',
-          actor: ev.senderName || 'Supporter',
+          actor: resolveActorName([ev.senderName], ev.senderId || ev.userId),
           emoji: '✨',
           label: `tipped ${ev.amount || 0} coins`,
           note: ev.note || null,
@@ -979,7 +995,7 @@ export default function LiveScreen() {
 
     watchClient.joinRoom(`live:${watchStreamId}`, {
       userId: user.uid,
-      displayName: user.displayName || user.username || 'Viewer',
+      displayName: resolveActorName([user.displayName, user.username], user.uid),
       role: 'viewer',
     });
 
@@ -1072,7 +1088,7 @@ export default function LiveScreen() {
       const res = await svc().sendLiveGift(watching.id, user.uid, streamerId, gift.id);
       if (res?.success) {
         if (typeof res.newBalance === 'number') setWalletBalance(res.newBalance);
-        const senderLabel = user.displayName || user.username || 'Supporter';
+        const senderLabel = resolveActorName([user.displayName, user.username], user.uid);
         toast.success(`${gift.emoji} ${gift.name} sent!`);
         triggerCelebration('watch', {
           kind: 'gift',
@@ -1081,6 +1097,7 @@ export default function LiveScreen() {
           label: `sent ${gift.name} (${gift.coinValue} coins)`,
         });
         watchClientRef.current?.broadcast('live-gift', {
+          senderId: user.uid,
           senderName: senderLabel,
           giftName: gift.name,
           emoji: gift.emoji,
@@ -1101,7 +1118,7 @@ export default function LiveScreen() {
       const res = await svc().sendLiveTip(watching.id, user.uid, amount);
       if (res?.success) {
         if (typeof res.newBalance === 'number') setWalletBalance(res.newBalance);
-        const senderLabel = user.displayName || user.username || 'Supporter';
+        const senderLabel = resolveActorName([user.displayName, user.username], user.uid);
         toast.success(`Tipped ${amount} coins!`);
         triggerCelebration('watch', {
           kind: 'tip',
@@ -1111,6 +1128,7 @@ export default function LiveScreen() {
           note: note || null,
         });
         watchClientRef.current?.broadcast('live-tip', {
+          senderId: user.uid,
           senderName: senderLabel,
           amount,
           note: note || null,
@@ -1181,13 +1199,6 @@ export default function LiveScreen() {
     }
   };
 
-  const fmtDuration = (s) => {
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = s % 60;
-    return [h, m, sec].map((n) => String(n).padStart(2, '0')).join(':');
-  };
-
   const streamerName = (stream) =>
     resolveActorName(
       [stream?.streamerName, stream?.userName, stream?.userProfile?.displayName, stream?.streamerUsername],
@@ -1218,12 +1229,12 @@ export default function LiveScreen() {
   const hostGoalPct = hostCoinGoal > 0 ? Math.min(100, Math.round((hostEarnings.coinsEarned / hostCoinGoal) * 100)) : 0;
 
   return (
-    <div className={isDark ? 'min-h-screen bg-[#03071B] text-white pb-24' : 'min-h-screen bg-[#F6F8FC] text-slate-900 pb-24'}>
+    <div className={isDark ? 'min-h-[100dvh] bg-arv-canvas text-onmedia pb-24' : 'min-h-[100dvh] bg-arv-canvas text-arv-ink pb-24'}>
       {/* Header */}
       <ScreenHeader
         title="Live Broadcasts"
         subtitle={activeStreams.length > 0 ? `${formatCount(activeStreams.length)} active now` : 'Real-time creator streams'}
-        onBack={() => navigate(-1)}
+        onBack={hasTopAppBar ? undefined : () => navigate(-1)}
         actions={
           <div className="flex items-center gap-2 shrink-0">
             {user?.uid && (
@@ -1234,23 +1245,23 @@ export default function LiveScreen() {
                 className={
                   isDark
                     ? 'min-h-[44px] px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold flex items-center gap-1.5 tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
-                    : 'min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                    : 'min-h-[44px] px-3 py-2 rounded-xl bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] border border-arv-line text-xs font-semibold flex items-center gap-1.5 tabular-nums cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
                 }
               >
-                <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />
+                <Coins className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
                 <span>{loadingBalance && walletBalance == null ? '…' : formatCount(walletBalance)}</span>
               </button>
             )}
             {myStream && (
-              <span className="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-rose-500/15 text-rose-500 text-xs font-semibold items-center gap-1.5 tabular-nums">
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" /> LIVE · {fmtDuration(duration)}
+              <span className="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] text-xs font-semibold items-center gap-1.5 tabular-nums">
+                <span className="w-2 h-2 rounded-full bg-[var(--arv-error)] animate-pulse" /> LIVE · <LiveElapsed startedAt={myStream?.startedAt} />
               </span>
             )}
             <button
               type="button"
               onClick={() => setShowStartModal(true)}
               disabled={Boolean(myStream)}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia text-sm font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <Radio className="w-4 h-4" aria-hidden="true" />
               <span>{myStream ? 'Streaming' : 'Go Live'}</span>
@@ -1264,7 +1275,7 @@ export default function LiveScreen() {
         <section aria-label="Live broadcast studio" className="max-w-6xl mx-auto px-4 pt-5">
           <div
             data-material-tier={materialTier}
-            className="rounded-3xl overflow-hidden border border-rose-500/30 bg-[#080F2E] text-white shadow-xl"
+            className="rounded-3xl overflow-hidden border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] bg-[var(--arv-bg-dark-glass)] text-onmedia shadow-xl"
           >
             <div className="grid grid-cols-1 lg:grid-cols-12">
               {/* Left: Video Preview + Controls + Monetization Progress */}
@@ -1279,7 +1290,7 @@ export default function LiveScreen() {
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="text-center px-4 text-slate-400 text-sm">
+                    <div className="text-center px-4 text-onmedia-muted text-sm">
                       <Camera className="w-9 h-9 mx-auto mb-2 opacity-60" />
                       {localMediaStream ? 'Camera paused (audio live)' : 'Broadcast active (audio/video capture disabled)'}
                     </div>
@@ -1287,11 +1298,11 @@ export default function LiveScreen() {
 
                   {/* Top status pills */}
                   <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-1 rounded-md bg-rose-600 text-white text-xs font-semibold tabular-nums flex items-center gap-1.5">
+                    <span className="px-2.5 py-1 rounded-md bg-[var(--arv-error)] text-onmedia text-xs font-semibold tabular-nums flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                      LIVE · {fmtDuration(duration)}
+                      LIVE · <LiveElapsed startedAt={myStream?.startedAt} />
                     </span>
-                    <span className={`px-2.5 py-1 rounded-md border border-white/10 text-white text-xs font-medium flex items-center gap-1.5 tabular-nums ${blurEnabled ? 'bg-black/70 backdrop-blur-md' : 'bg-[#080F2E]'}`}>
+                    <span className={`px-2.5 py-1 rounded-md border border-white/10 text-onmedia text-xs font-medium flex items-center gap-1.5 tabular-nums ${blurEnabled ? 'bg-black/70 backdrop-blur' : 'bg-[var(--arv-bg-dark-glass)]'}`}>
                       <Eye className="w-3.5 h-3.5" aria-hidden="true" /> {viewerCount ?? '—'} viewers
                     </span>
                   </div>
@@ -1304,15 +1315,15 @@ export default function LiveScreen() {
                         animate={{ y: 0, opacity: 1 }}
                         exit={motionEnabled ? { y: -12, opacity: 0 } : undefined}
                         transition={motionEnabled ? undefined : { duration: 0 }}
-                        className={`absolute bottom-3 left-3 right-3 p-3 rounded-2xl border border-amber-400/40 flex items-center gap-3 shadow-xl ${blurEnabled ? 'bg-[#03071B]/90 backdrop-blur-xl' : 'bg-[#03071B]'}`}
+                        className={`absolute bottom-3 left-3 right-3 p-3 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] flex items-center gap-3 shadow-xl ${blurEnabled ? 'bg-black/90 backdrop-blur' : 'bg-black'}`}
                       >
                         <span className="text-2xl leading-none" aria-hidden="true">{hostCelebration.emoji}</span>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-amber-200 truncate">
+                          <p className="text-xs font-semibold text-[var(--arv-warning)] truncate">
                             {hostCelebration.actor} {hostCelebration.label}
                           </p>
                           {hostCelebration.note && (
-                            <p className="text-xs text-slate-200 mt-0.5 break-words">{hostCelebration.note}</p>
+                            <p className="text-xs text-onmedia-muted mt-0.5 break-words">{hostCelebration.note}</p>
                           )}
                         </div>
                       </motion.div>
@@ -1324,17 +1335,17 @@ export default function LiveScreen() {
                 <div className="px-4 py-3 bg-white/[0.03] border-t border-white/10 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-sm text-white truncate">{myStream.title}</p>
-                      <p className="text-xs text-slate-400 truncate">
+                      <p className="font-semibold text-sm text-onmedia truncate">{myStream.title}</p>
+                      <p className="text-xs text-onmedia-muted truncate">
                         {myStream.category || 'General'} · {myStream.visibility} broadcast
                       </p>
                     </div>
                     <div className="flex items-center gap-4 text-xs tabular-nums">
-                      <span className="flex items-center gap-1.5 text-amber-300 font-semibold">
+                      <span className="flex items-center gap-1.5 text-[var(--arv-warning)] font-semibold">
                         <Coins className="w-4 h-4" aria-hidden="true" />
                         {formatCount(hostEarnings.coinsEarned)} earned
                       </span>
-                      <span className="text-slate-300">
+                      <span className="text-onmedia-muted">
                         {formatCount(hostEarnings.totalGifts)} gifts · {formatCount(hostEarnings.totalTips)} tips
                       </span>
                     </div>
@@ -1342,9 +1353,9 @@ export default function LiveScreen() {
 
                   {hostCoinGoal > 0 && (
                     <div>
-                      <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1 tabular-nums">
+                      <div className="flex items-center justify-between text-[11px] text-onmedia-muted mb-1 tabular-nums">
                         <span className="flex items-center gap-1">
-                          <Target className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" /> Stream Coin Goal
+                          <Target className="w-3.5 h-3.5 text-[var(--arv-error)]" aria-hidden="true" /> Stream Coin Goal
                         </span>
                         <span>{formatCount(hostEarnings.coinsEarned)} / {formatCount(hostCoinGoal)} ({hostGoalPct}%)</span>
                       </div>
@@ -1367,7 +1378,7 @@ export default function LiveScreen() {
                       onClick={handleToggleMic}
                       className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl bg-white/10 hover:bg-white/15 cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
-                      {isMicMuted ? <MicOff className="w-4 h-4 text-rose-400" /> : <Mic className="w-4 h-4" />}
+                      {isMicMuted ? <MicOff className="w-4 h-4 text-[var(--arv-error)]" /> : <Mic className="w-4 h-4" />}
                     </button>
                     <button
                       type="button"
@@ -1375,7 +1386,7 @@ export default function LiveScreen() {
                       onClick={handleToggleCam}
                       className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl bg-white/10 hover:bg-white/15 cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
-                      {isCamOff ? <VideoOff className="w-4 h-4 text-rose-400" /> : <Video className="w-4 h-4" />}
+                      {isCamOff ? <VideoOff className="w-4 h-4 text-[var(--arv-error)]" /> : <Video className="w-4 h-4" />}
                     </button>
                     <button
                       type="button"
@@ -1407,7 +1418,7 @@ export default function LiveScreen() {
                   <button
                     type="button"
                     onClick={handleStopLive}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <PhoneOff className="w-4 h-4" /> End Stream
                   </button>
@@ -1421,7 +1432,7 @@ export default function LiveScreen() {
                     type="button"
                     onClick={() => setHostPanelTab('chat')}
                     className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                      hostPanelTab === 'chat' ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'
+                      hostPanelTab === 'chat' ? 'bg-white/15 text-onmedia' : 'text-onmedia-muted hover:text-onmedia'
                     }`}
                   >
                     Live Chat ({formatCount(hostComments.length)})
@@ -1430,7 +1441,7 @@ export default function LiveScreen() {
                     type="button"
                     onClick={() => setHostPanelTab('viewers')}
                     className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                      hostPanelTab === 'viewers' ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'
+                      hostPanelTab === 'viewers' ? 'bg-white/15 text-onmedia' : 'text-onmedia-muted hover:text-onmedia'
                     }`}
                   >
                     Audience ({viewerCount ?? '—'})
@@ -1440,17 +1451,17 @@ export default function LiveScreen() {
                 {hostPanelTab === 'chat' ? (
                   <>
                     {myStream.pinnedComment && (
-                      <div className="px-3.5 py-2 bg-amber-500/15 border-b border-amber-500/25 flex items-center gap-2 text-xs">
-                        <Pin className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                        <p className="flex-1 min-w-0 truncate text-amber-100">
-                          <span className="font-semibold">{myStream.pinnedComment.displayName || 'Viewer'}: </span>
+                      <div className="px-3.5 py-2 bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border-b border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] flex items-center gap-2 text-xs">
+                        <Pin className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
+                        <p className="flex-1 min-w-0 truncate text-[var(--arv-warning)]">
+                          <span className="font-semibold">{resolveActorName([myStream.pinnedComment.displayName], myStream.pinnedComment.userId)}: </span>
                           {myStream.pinnedComment.content}
                         </p>
                         <button
                           type="button"
                           onClick={() => handleHostPinComment(myStream.pinnedComment)}
                           aria-label="Unpin comment"
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-amber-300 hover:text-white hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[var(--arv-warning)] hover:text-onmedia hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <PinOff className="w-3.5 h-3.5" />
                         </button>
@@ -1459,7 +1470,7 @@ export default function LiveScreen() {
 
                     <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5">
                       {hostComments.length === 0 ? (
-                        <p className="text-slate-400 text-xs text-center pt-10">
+                        <p className="text-onmedia-muted text-xs text-center pt-10">
                           Viewer chat messages will appear here in real time.
                         </p>
                       ) : (
@@ -1476,15 +1487,15 @@ export default function LiveScreen() {
                                 className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5"
                               />
                               <div className="flex-1 min-w-0">
-                                <span className={`font-semibold ${isHostMsg ? 'text-rose-400' : 'text-arvdoul-purple'}`}>
+                                <span className={`font-semibold ${isHostMsg ? 'text-[var(--arv-error)]' : 'text-arvdoul-purple'}`}>
                                   {cName}
                                 </span>
                                 {isHostMsg && (
-                                  <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                                  <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--arv-error)]">
                                     Host
                                   </span>
                                 )}
-                                <span className="text-slate-200 ml-1.5 break-words">{c.content || c.comment}</span>
+                                <span className="text-onmedia-muted ml-1.5 break-words">{c.content || c.comment}</span>
                               </div>
                               {c.id && (
                                 <div className="flex items-center gap-0.5 shrink-0">
@@ -1492,7 +1503,7 @@ export default function LiveScreen() {
                                     type="button"
                                     onClick={() => handleHostPinComment(c)}
                                     aria-label={isPinned ? 'Unpin comment' : 'Pin comment'}
-                                    className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isPinned ? 'text-amber-400' : 'text-slate-400 hover:text-white'}`}
+                                    className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isPinned ? 'text-[var(--arv-warning)]' : 'text-onmedia-muted hover:text-onmedia'}`}
                                   >
                                     <Pin className="w-3.5 h-3.5" />
                                   </button>
@@ -1500,7 +1511,7 @@ export default function LiveScreen() {
                                     type="button"
                                     onClick={() => handleHostDeleteComment(c.id)}
                                     aria-label="Delete message"
-                                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-onmedia-muted hover:text-[var(--arv-error)] hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1519,14 +1530,14 @@ export default function LiveScreen() {
                         onChange={(e) => setHostCommentText(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && handleHostSendComment()}
                         placeholder="Reply as host…"
-                        className="flex-1 min-h-[44px] px-3.5 py-2 rounded-full bg-white/10 text-xs text-white placeholder:text-slate-400 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="flex-1 min-h-[44px] px-3.5 py-2 rounded-full bg-white/10 text-xs text-onmedia placeholder:text-onmedia-muted outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       />
                       <button
                         type="button"
                         onClick={handleHostSendComment}
                         aria-label="Send host reply"
                         style={{ background: BRAND_GRADIENT }}
-                        className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-onmedia cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <Send className="w-4 h-4" />
                       </button>
@@ -1534,12 +1545,12 @@ export default function LiveScreen() {
                   </>
                 ) : (
                   <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                    <div className="flex items-center justify-between text-[11px] text-onmedia-muted mb-1">
                       <span>Active viewers</span>
                       <button
                         type="button"
                         onClick={handleLoadHostViewers}
-                        className="min-h-[36px] px-2.5 rounded-lg flex items-center gap-1 hover:text-white hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-h-[36px] px-2.5 rounded-lg flex items-center gap-1 hover:text-onmedia hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <RefreshCw className={`w-3 h-3 ${loadingHostViewers ? 'animate-spin' : ''}`} /> Refresh
                       </button>
@@ -1551,7 +1562,7 @@ export default function LiveScreen() {
                         ))}
                       </div>
                     ) : hostViewers.length === 0 ? (
-                      <p className="text-slate-400 text-xs text-center pt-10">
+                      <p className="text-onmedia-muted text-xs text-center pt-10">
                         No active viewers in the room yet.
                       </p>
                     ) : (
@@ -1568,10 +1579,10 @@ export default function LiveScreen() {
                               />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1">
-                                  <span className="text-xs font-semibold text-white truncate">{vName}</span>
+                                  <span className="text-xs font-semibold text-onmedia truncate">{vName}</span>
                                   {v.isVerified && <CheckCircle2 className="w-3.5 h-3.5 text-arvdoul-blue shrink-0" />}
                                 </div>
-                                {v.username && <p className="text-[11px] text-slate-400 truncate">@{v.username}</p>}
+                                {v.username && <p className="text-[11px] text-onmedia-muted truncate">@{v.username}</p>}
                               </div>
                             </div>
                           </div>
@@ -1594,10 +1605,10 @@ export default function LiveScreen() {
             animate={{ opacity: 1 }}
             exit={motionEnabled ? { opacity: 0 } : undefined}
             transition={motionEnabled ? undefined : { duration: 0 }}
-            className="fixed inset-0 z-50 bg-black text-white flex flex-col"
+            className="fixed inset-0 z-50 bg-black text-onmedia flex flex-col"
           >
             {/* Top Theater Bar */}
-            <div className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b border-white/10 ${blurEnabled ? 'bg-black/75 backdrop-blur-xl' : 'bg-[#03071B]'}`}>
+            <div className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b border-white/10 ${blurEnabled ? 'bg-black/75 backdrop-blur' : 'bg-black'}`}>
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
@@ -1621,7 +1632,7 @@ export default function LiveScreen() {
                       <CheckCircle2 className="w-3.5 h-3.5 text-arvdoul-blue shrink-0" />
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-300 truncate">{watching.title || 'Live broadcast'}</p>
+                  <p className="text-[11px] text-onmedia-muted truncate">{watching.title || 'Live broadcast'}</p>
                 </div>
 
                 {watching.userId && watching.userId !== user?.uid && (
@@ -1631,10 +1642,10 @@ export default function LiveScreen() {
                     disabled={watchFollowStatus.loading}
                     className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       watchFollowStatus.isFollowing
-                        ? 'bg-white/15 text-white hover:bg-white/20'
+                        ? 'bg-white/15 text-onmedia hover:bg-white/20'
                         : watchFollowStatus.requestStatus === 'pending'
-                          ? 'bg-amber-500/20 text-amber-200'
-                          : 'bg-rose-600 hover:bg-rose-500 text-white'
+                          ? 'bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)]'
+                          : 'bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia'
                     }`}
                   >
                     {watchFollowStatus.isFollowing ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
@@ -1650,8 +1661,8 @@ export default function LiveScreen() {
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 text-xs font-semibold tabular-nums">
-                <span className="px-2.5 py-1 rounded-md bg-rose-600/25 text-rose-400 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" /> LIVE
+                <span className="px-2.5 py-1 rounded-md bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)] flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[var(--arv-error)] animate-pulse" /> LIVE
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-white/10 flex items-center gap-1">
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" /> {watchViewers ?? '—'}
@@ -1672,14 +1683,14 @@ export default function LiveScreen() {
                       aria-label="Safety and report options"
                       className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
-                      <ShieldAlert className="w-4 h-4 text-slate-300" />
+                      <ShieldAlert className="w-4 h-4 text-onmedia-muted" />
                     </button>
                     {showWatchSafetyMenu && (
-                      <div className="absolute right-0 mt-1 w-52 rounded-2xl border border-white/15 bg-[#080F2E] shadow-2xl p-1.5 z-40 text-xs">
+                      <div className="absolute right-0 mt-1 w-52 rounded-2xl border border-white/15 bg-[var(--arv-bg-dark-glass)] shadow-2xl p-1.5 z-40 text-xs">
                         <button
                           type="button"
                           onClick={handleReportHost}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl hover:bg-white/10 text-left flex items-center gap-2 text-amber-300 cursor-pointer"
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl hover:bg-white/10 text-left flex items-center gap-2 text-[var(--arv-warning)] cursor-pointer"
                         >
                           <ShieldAlert className="w-4 h-4" /> Report Broadcast
                         </button>
@@ -1687,7 +1698,7 @@ export default function LiveScreen() {
                           <button
                             type="button"
                             onClick={() => setConfirmBlockHost(true)}
-                            className="w-full min-h-[40px] px-3 py-2 rounded-xl hover:bg-white/10 text-left flex items-center gap-2 text-rose-400 cursor-pointer"
+                            className="w-full min-h-[40px] px-3 py-2 rounded-xl hover:bg-white/10 text-left flex items-center gap-2 text-[var(--arv-error)] cursor-pointer"
                           >
                             <Ban className="w-4 h-4" /> Block Host
                           </button>
@@ -1695,7 +1706,7 @@ export default function LiveScreen() {
                           <button
                             type="button"
                             onClick={handleBlockHost}
-                            className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 text-left flex items-center gap-2 text-rose-200 font-semibold cursor-pointer"
+                            className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-left flex items-center gap-2 text-[var(--arv-error)] font-semibold cursor-pointer"
                           >
                             <Ban className="w-4 h-4" /> Confirm Block Host
                           </button>
@@ -1726,11 +1737,11 @@ export default function LiveScreen() {
                     />
                   </div>
                   <h2 className="text-2xl font-bold mb-1">{streamerName(watching)}</h2>
-                  <p className="text-slate-300 text-sm mb-3">{watching.title || 'Live stream'}</p>
-                  <div className="flex items-center justify-center gap-4 text-xs text-slate-300 tabular-nums">
+                  <p className="text-onmedia-muted text-sm mb-3">{watching.title || 'Live stream'}</p>
+                  <div className="flex items-center justify-center gap-4 text-xs text-onmedia-muted tabular-nums">
                     <span className="flex items-center gap-1"><Users className="w-4 h-4" /> {watchViewers ?? '—'} watching</span>
                     <span className="flex items-center gap-1">
-                      <Wifi className="w-4 h-4 text-emerald-500" />
+                      <Wifi className="w-4 h-4 text-[var(--arv-success)]" />
                       {remoteVideoReady ? (hostMediaState.isCamOff ? 'Camera paused' : 'Audio live') : 'Connected'}
                     </span>
                   </div>
@@ -1740,20 +1751,20 @@ export default function LiveScreen() {
               {/* Pinned Comment & Coin Goal Overlays */}
               <div className="absolute top-3 left-3 right-3 z-20 flex flex-col gap-2 pointer-events-none max-w-md">
                 {watching.pinnedComment && (
-                  <div className={`px-3.5 py-2 rounded-2xl border border-amber-400/35 text-xs flex items-center gap-2 shadow-lg ${blurEnabled ? 'bg-black/75 backdrop-blur-xl' : 'bg-[#080F2E]'}`}>
-                    <Pin className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                    <p className="truncate text-white">
-                      <span className="font-semibold text-amber-300">{watching.pinnedComment.displayName || 'Host'}: </span>
+                  <div className={`px-3.5 py-2 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] text-xs flex items-center gap-2 shadow-lg ${blurEnabled ? 'bg-black/75 backdrop-blur' : 'bg-[var(--arv-bg-dark-glass)]'}`}>
+                    <Pin className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
+                    <p className="truncate text-onmedia">
+                      <span className="font-semibold text-[var(--arv-warning)]">{resolveActorName([watching.pinnedComment.displayName], watching.pinnedComment.userId)}: </span>
                       {watching.pinnedComment.content}
                     </p>
                   </div>
                 )}
 
                 {watchCoinGoal > 0 && (
-                  <div className={`px-3.5 py-2 rounded-2xl border border-white/15 text-[11px] shadow-lg ${blurEnabled ? 'bg-black/70 backdrop-blur-xl' : 'bg-[#080F2E]'}`}>
-                    <div className="flex items-center justify-between text-slate-200 mb-1 tabular-nums">
+                  <div className={`px-3.5 py-2 rounded-2xl border border-white/15 text-[11px] shadow-lg ${blurEnabled ? 'bg-black/70 backdrop-blur' : 'bg-[var(--arv-bg-dark-glass)]'}`}>
+                    <div className="flex items-center justify-between text-onmedia-muted mb-1 tabular-nums">
                       <span className="flex items-center gap-1 font-medium">
-                        <Target className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" /> Stream Goal
+                        <Target className="w-3.5 h-3.5 text-[var(--arv-error)]" aria-hidden="true" /> Stream Goal
                       </span>
                       <span className="font-semibold">{formatCount(watchCoinsEarned)} / {formatCount(watchCoinGoal)} ({watchGoalPct}%)</span>
                     </div>
@@ -1772,15 +1783,15 @@ export default function LiveScreen() {
                     animate={{ y: 0, opacity: 1, scale: 1 }}
                     exit={motionEnabled ? { y: -12, opacity: 0 } : undefined}
                     transition={motionEnabled ? undefined : { duration: 0 }}
-                    className={`absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-20 p-3.5 rounded-2xl border border-amber-400/45 flex items-center gap-3 shadow-2xl ${blurEnabled ? 'bg-[#080F2E]/95 backdrop-blur-xl' : 'bg-[#080F2E]'}`}
+                    className={`absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-20 p-3.5 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_45%,transparent)] flex items-center gap-3 shadow-2xl ${blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_95%,transparent)] backdrop-blur' : 'bg-[var(--arv-bg-dark-glass)]'}`}
                   >
                     <span className="text-3xl leading-none" aria-hidden="true">{watchCelebration.emoji}</span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-amber-300 truncate">
+                      <p className="text-xs font-bold text-[var(--arv-warning)] truncate">
                         {watchCelebration.actor} {watchCelebration.label}
                       </p>
                       {watchCelebration.note && (
-                        <p className="text-xs text-white mt-0.5 break-words">{watchCelebration.note}</p>
+                        <p className="text-xs text-onmedia mt-0.5 break-words">{watchCelebration.note}</p>
                       )}
                     </div>
                   </motion.div>
@@ -1810,10 +1821,10 @@ export default function LiveScreen() {
             </div>
 
             {/* Interactive Live Chat & Input Bar */}
-            <div className="h-64 sm:h-72 flex flex-col border-t border-white/10 bg-[#03071B]">
+            <div className="h-64 sm:h-72 flex flex-col border-t border-white/10 bg-black">
               <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
                 {comments.length === 0 && (
-                  <p className="text-slate-400 text-sm text-center pt-6">No comments yet — say hello!</p>
+                  <p className="text-onmedia-muted text-sm text-center pt-6">No comments yet — say hello!</p>
                 )}
                 {comments.map((c, i) => {
                   const cName = resolveActorName([c.displayName, c.userName], c.userId);
@@ -1827,22 +1838,22 @@ export default function LiveScreen() {
                         className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5"
                       />
                       <div className="flex-1 min-w-0">
-                        <span className={`font-semibold ${isHostAuthor ? 'text-rose-400' : 'text-arvdoul-purple'}`}>
+                        <span className={`font-semibold ${isHostAuthor ? 'text-[var(--arv-error)]' : 'text-arvdoul-purple'}`}>
                           {cName}
                         </span>
                         {isHostAuthor && (
-                          <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                          <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--arv-error)]">
                             Host
                           </span>
                         )}
-                        <span className="text-slate-200 ml-2 break-words">{c.content || c.comment}</span>
+                        <span className="text-onmedia-muted ml-2 break-words">{c.content || c.comment}</span>
                       </div>
                       {(user?.uid === watching?.userId || user?.uid === c.userId) && c.id && (
                         <button
                           type="button"
                           onClick={() => handleDeleteLiveComment(c.id)}
                           aria-label="Delete live chat message"
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-400 hover:bg-white/10 opacity-75 hover:opacity-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-onmedia-muted hover:text-[var(--arv-error)] hover:bg-white/10 opacity-75 hover:opacity-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1859,7 +1870,7 @@ export default function LiveScreen() {
                     onClick={() => setShowGifts((v) => !v)}
                     aria-label="Support creator with gifts or tips"
                     className={`min-h-[44px] min-w-[44px] px-3 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                      showGifts ? 'bg-amber-500/25 text-amber-300' : 'bg-white/10 hover:bg-white/20 text-amber-400'
+                      showGifts ? 'bg-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] text-[var(--arv-warning)]' : 'bg-white/10 hover:bg-white/20 text-[var(--arv-warning)]'
                     }`}
                   >
                     <Gift className="w-5 h-5" />
@@ -1872,13 +1883,13 @@ export default function LiveScreen() {
                   onChange={(e) => setCommentText(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSendComment()}
                   placeholder="Say something…"
-                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-full bg-white/10 outline-none text-sm text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-full bg-white/10 outline-none text-sm text-onmedia placeholder:text-onmedia-muted focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 />
                 <button
                   type="button"
                   onClick={handleSendReaction}
                   aria-label="Send heart reaction"
-                  className="min-h-[44px] min-w-[44px] rounded-full bg-white/10 hover:bg-rose-500/25 text-rose-400 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] min-w-[44px] rounded-full bg-white/10 hover:bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Heart className="w-5 h-5" />
                 </button>
@@ -1887,7 +1898,7 @@ export default function LiveScreen() {
                   onClick={handleSendComment}
                   aria-label="Send"
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[44px] min-w-[44px] rounded-full text-white flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[44px] min-w-[44px] rounded-full text-onmedia flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <Send className="w-5 h-5" />
                 </button>
@@ -1916,17 +1927,17 @@ export default function LiveScreen() {
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
         {/* Segmented Lobby Navigation + Search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className={isDark ? 'inline-flex p-1 rounded-2xl bg-white/[0.05] border border-white/[0.08]' : 'inline-flex p-1 rounded-2xl bg-white border border-slate-200 shadow-sm'}>
+          <div className={isDark ? 'inline-flex p-1 rounded-2xl bg-white/[0.05] border border-white/[0.08]' : 'inline-flex p-1 rounded-2xl bg-white border border-arv-line shadow-sm'}>
             <button
               type="button"
               onClick={() => setLobbyTab('discover')}
               className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 lobbyTab === 'discover'
-                  ? (isDark ? 'bg-white/15 text-white' : 'bg-slate-900 text-white')
-                  : (isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900')
+                  ? (isDark ? 'bg-white/15 text-onmedia' : 'bg-[var(--arv-bg-dark)] text-onmedia')
+                  : (isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink')
               }`}
             >
-              <Radio className="w-3.5 h-3.5 text-rose-500" aria-hidden="true" />
+              <Radio className="w-3.5 h-3.5 text-[var(--arv-error)]" aria-hidden="true" />
               Discover Live
             </button>
             {user?.uid && (
@@ -1935,8 +1946,8 @@ export default function LiveScreen() {
                 onClick={() => setLobbyTab('studio')}
                 className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   lobbyTab === 'studio'
-                    ? (isDark ? 'bg-white/15 text-white' : 'bg-slate-900 text-white')
-                    : (isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900')
+                    ? (isDark ? 'bg-white/15 text-onmedia' : 'bg-[var(--arv-bg-dark)] text-onmedia')
+                    : (isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink')
                 }`}
               >
                 <History className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1947,7 +1958,7 @@ export default function LiveScreen() {
 
           {lobbyTab === 'discover' && (
             <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <Search className="w-4 h-4 text-arv-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
               <input
                 type="search"
                 value={searchQuery}
@@ -1956,8 +1967,8 @@ export default function LiveScreen() {
                 aria-label="Search live broadcasts"
                 className={
                   isDark
-                    ? 'w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-[#080F2E] border border-white/[0.08] text-sm text-white placeholder:text-slate-400 outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
-                    : 'w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 outline-none shadow-sm focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                    ? 'w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-arv-surface-raised border border-white/[0.08] text-sm text-onmedia placeholder:text-arv-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
+                    : 'w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-white border border-arv-line text-sm text-arv-ink placeholder:text-arv-ink-muted outline-none shadow-sm focus-visible:ring-2 focus-visible:ring-arvdoul-purple'
                 }
               />
             </div>
@@ -1978,10 +1989,10 @@ export default function LiveScreen() {
                     onClick={() => setSelectedCategory(cat)}
                     className={`min-h-[44px] sm:min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       active
-                        ? 'bg-rose-600 text-white shadow-sm'
+                        ? 'bg-[var(--arv-error)] text-onmedia shadow-sm'
                         : isDark
-                          ? 'bg-white/[0.06] hover:bg-white/[0.11] text-slate-300 border border-white/[0.08]'
-                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                          ? 'bg-white/[0.06] hover:bg-white/[0.11] text-arv-ink-muted border border-white/[0.08]'
+                          : 'bg-white hover:bg-[var(--arv-surface-hover)] text-arv-ink border border-arv-line'
                     }`}
                   >
                     {cat}
@@ -2003,12 +2014,12 @@ export default function LiveScreen() {
                 onRetry={loadStreams}
               />
             ) : filteredStreams.length === 0 ? (
-              <div className={isDark ? 'text-center py-20 px-6 rounded-3xl border border-dashed border-white/15 bg-[#080F2E]/50' : 'text-center py-20 px-6 rounded-3xl border border-dashed border-slate-300 bg-white/80'}>
-                <Radio className="w-12 h-12 text-rose-500/75 mx-auto mb-4" aria-hidden="true" />
+              <div className={isDark ? 'text-center py-20 px-6 rounded-3xl border border-dashed border-white/15 bg-[color-mix(in_srgb,var(--arv-surface-raised)_50%,transparent)]' : 'text-center py-20 px-6 rounded-3xl border border-dashed border-arv-line bg-white/80'}>
+                <Radio className="w-12 h-12 text-[color-mix(in_srgb,var(--arv-error)_75%,transparent)] mx-auto mb-4" aria-hidden="true" />
                 <h2 className="text-lg font-bold mb-2">
                   {activeStreams.length === 0 ? 'No live broadcasts right now' : 'No matching live broadcasts'}
                 </h2>
-                <p className={isDark ? 'text-slate-400 text-sm mb-6 max-w-md mx-auto' : 'text-slate-600 text-sm mb-6 max-w-md mx-auto'}>
+                <p className={isDark ? 'text-arv-ink-muted text-sm mb-6 max-w-md mx-auto' : 'text-arv-ink-secondary text-sm mb-6 max-w-md mx-auto'}>
                   {activeStreams.length === 0
                     ? 'Start a broadcast to stream video, interact with real-time chat, and receive gifts and tips.'
                     : 'Try clearing your search or choosing another category.'}
@@ -2017,7 +2028,7 @@ export default function LiveScreen() {
                   <button
                     type="button"
                     onClick={() => setShowStartModal(true)}
-                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     Go Live Now
                   </button>
@@ -2025,7 +2036,7 @@ export default function LiveScreen() {
                   <button
                     type="button"
                     onClick={() => { setSearchQuery(''); setSelectedCategory('All'); }}
-                    className={isDark ? 'min-h-[44px] px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-semibold cursor-pointer' : 'min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold cursor-pointer'}
+                    className={isDark ? 'min-h-[44px] px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-semibold cursor-pointer' : 'min-h-[44px] px-5 py-2.5 rounded-xl bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-sm font-semibold cursor-pointer'}
                   >
                     Reset Filters
                   </button>
@@ -2055,7 +2066,7 @@ export default function LiveScreen() {
                 {[1, 2, 3, 4].map((i) => (
                   <div
                     key={i}
-                    className={isDark ? 'h-24 rounded-2xl bg-white/[0.06] animate-pulse' : 'h-24 rounded-2xl bg-slate-200/80 animate-pulse'}
+                    className={isDark ? 'h-24 rounded-2xl bg-white/[0.06] animate-pulse' : 'h-24 rounded-2xl bg-[color-mix(in_srgb,var(--arv-surface-secondary)_80%,transparent)] animate-pulse'}
                   />
                 ))}
               </div>
@@ -2073,26 +2084,26 @@ export default function LiveScreen() {
                       label: 'Broadcasts (30d)',
                       value: studioAnalytics?.totalStreams ?? null,
                       icon: Radio,
-                      tone: 'text-rose-500',
+                      tone: 'text-[var(--arv-error)]',
                     },
                     {
                       label: 'Total Viewers',
                       value: studioAnalytics?.totalViewers ?? null,
                       icon: Users,
-                      tone: 'text-sky-500',
+                      tone: 'text-[var(--arv-info)]',
                     },
                     {
                       label: 'Coins Earned',
                       value: studioAnalytics?.totalCoins ?? null,
                       sub: studioAnalytics?.totalCoins != null ? formatCoinsAsUsd(studioAnalytics.totalCoins) : null,
                       icon: Coins,
-                      tone: 'text-amber-500',
+                      tone: 'text-[var(--arv-warning)]',
                     },
                     {
                       label: 'Gifts & Tips',
                       value: studioAnalytics != null ? (studioAnalytics.totalGifts + studioAnalytics.totalTips) : null,
                       icon: Sparkles,
-                      tone: 'text-emerald-500',
+                      tone: 'text-[var(--arv-success)]',
                     },
                   ].map(({ label, value, sub, icon: Icon, tone }) => (
                     <div
@@ -2100,18 +2111,18 @@ export default function LiveScreen() {
                       data-material-tier={materialTier}
                       className={
                         isDark
-                          ? 'p-4 rounded-2xl border border-white/[0.08] bg-[#080F2E]/90'
-                          : 'p-4 rounded-2xl border border-slate-200/90 bg-white shadow-sm'
+                          ? 'p-4 rounded-2xl border border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)]'
+                          : 'p-4 rounded-2xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] bg-white shadow-sm'
                       }
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className={isDark ? 'text-xs text-slate-400 font-medium' : 'text-xs text-slate-600 font-medium'}>
+                        <span className={isDark ? 'text-xs text-arv-ink-muted font-medium' : 'text-xs text-arv-ink-secondary font-medium'}>
                           {label}
                         </span>
                         <Icon className={`w-4 h-4 ${tone}`} aria-hidden="true" />
                       </div>
                       <p className="text-2xl font-bold tabular-nums">{formatCount(value)}</p>
-                      {sub && <p className={isDark ? 'text-[11px] text-slate-400 mt-0.5' : 'text-[11px] text-slate-500 mt-0.5'}>{sub}</p>}
+                      {sub && <p className={isDark ? 'text-[11px] text-arv-ink-muted mt-0.5' : 'text-[11px] text-arv-ink-secondary mt-0.5'}>{sub}</p>}
                     </div>
                   ))}
                 </div>
@@ -2121,19 +2132,19 @@ export default function LiveScreen() {
                   data-material-tier={materialTier}
                   className={
                     isDark
-                      ? 'rounded-3xl border border-white/[0.08] bg-[#080F2E]/90 overflow-hidden'
-                      : 'rounded-3xl border border-slate-200/90 bg-white shadow-sm overflow-hidden'
+                      ? 'rounded-3xl border border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] overflow-hidden'
+                      : 'rounded-3xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] bg-white shadow-sm overflow-hidden'
                   }
                 >
-                  <div className={isDark ? 'px-5 py-4 border-b border-white/[0.08] flex items-center justify-between' : 'px-5 py-4 border-b border-slate-200 flex items-center justify-between'}>
+                  <div className={isDark ? 'px-5 py-4 border-b border-white/[0.08] flex items-center justify-between' : 'px-5 py-4 border-b border-arv-line flex items-center justify-between'}>
                     <h2 className="text-sm font-bold flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4 text-rose-500" aria-hidden="true" />
+                      <TrendingUp className="w-4 h-4 text-[var(--arv-error)]" aria-hidden="true" />
                       Broadcast History
                     </h2>
                     <button
                       type="button"
                       onClick={loadStudioOverview}
-                      className={isDark ? 'min-h-[36px] px-2.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/10 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple' : 'min-h-[36px] px-2.5 rounded-lg text-xs text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'}
+                      className={isDark ? 'min-h-[36px] px-2.5 rounded-lg text-xs text-arv-ink-muted hover:text-onmedia hover:bg-white/10 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple' : 'min-h-[36px] px-2.5 rounded-lg text-xs text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)] flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'}
                     >
                       <RefreshCw className="w-3.5 h-3.5" /> Refresh
                     </button>
@@ -2141,29 +2152,29 @@ export default function LiveScreen() {
 
                   {studioHistory.length === 0 ? (
                     <div className="p-10 text-center">
-                      <p className={isDark ? 'text-sm text-slate-400 mb-4' : 'text-sm text-slate-600 mb-4'}>
+                      <p className={isDark ? 'text-sm text-arv-ink-muted mb-4' : 'text-sm text-arv-ink-secondary mb-4'}>
                         You have not hosted any live broadcasts yet.
                       </p>
                       <button
                         type="button"
                         onClick={() => setShowStartModal(true)}
-                        className="min-h-[44px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+                        className="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia text-xs font-semibold cursor-pointer"
                       >
                         Start Your First Stream
                       </button>
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                    <div className="divide-y divide-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:divide-white/[0.06]">
                       {studioHistory.map((item) => {
                         const isLiveNow = item.status === 'live';
                         return (
                           <div key={item.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
-                                <span className={`w-2 h-2 rounded-full shrink-0 ${isLiveNow ? 'bg-rose-500 animate-pulse' : 'bg-slate-400'}`} />
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${isLiveNow ? 'bg-[var(--arv-error)] animate-pulse' : 'bg-arv-surface-secondary'}`} />
                                 <p className="font-semibold text-sm truncate">{item.title || 'Untitled broadcast'}</p>
                               </div>
-                              <p className={isDark ? 'text-xs text-slate-400 mt-1 tabular-nums' : 'text-xs text-slate-500 mt-1 tabular-nums'}>
+                              <p className={isDark ? 'text-xs text-arv-ink-muted mt-1 tabular-nums' : 'text-xs text-arv-ink-secondary mt-1 tabular-nums'}>
                                 {item.category || 'General'} · {item.visibility || 'public'} · {item.duration ?? 0}m · {formatCount(item.stats?.totalViewers)} viewers · {formatCount(item.stats?.coinsEarned)} coins
                               </p>
                             </div>
@@ -2171,7 +2182,7 @@ export default function LiveScreen() {
                               <button
                                 type="button"
                                 onClick={() => handleResumeStream(item.id)}
-                                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+                                className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia text-xs font-semibold cursor-pointer"
                               >
                                 Resume
                               </button>
@@ -2238,7 +2249,7 @@ export default function LiveScreen() {
             animate={{ opacity: 1 }}
             exit={motionEnabled ? { opacity: 0 } : undefined}
             transition={motionEnabled ? undefined : { duration: 0 }}
-            className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/75 backdrop-blur-md' : 'bg-black/85'}`}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 arv-media-overlay"
             onClick={() => setEndedSummary(null)}
           >
             <motion.div
@@ -2246,41 +2257,45 @@ export default function LiveScreen() {
               animate={{ scale: 1, y: 0 }}
               exit={motionEnabled ? { scale: 0.96, y: 12 } : undefined}
               transition={motionEnabled ? undefined : { duration: 0 }}
+              ref={endedDialog.dialogRef}
+              onKeyDown={endedDialog.handleKeyDown}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
+              aria-labelledby="live-ended-title"
               className={
                 isDark
-                  ? 'w-full max-w-md rounded-3xl border border-white/10 bg-[#080F2E] text-white p-6 shadow-2xl'
-                  : 'w-full max-w-md rounded-3xl border border-slate-200 bg-white text-slate-900 p-6 shadow-2xl'
+                  ? 'arv-glass-f w-full max-w-md rounded-3xl text-onmedia p-6'
+                  : 'arv-glass-f w-full max-w-md rounded-3xl text-arv-ink p-6'
               }
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-lg font-bold flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-amber-400" /> Broadcast Summary
+                  <Sparkles className="w-5 h-5 text-[var(--arv-warning)]" /> Broadcast Summary
                 </h2>
                 <button
                   type="button"
                   onClick={() => setEndedSummary(null)}
                   aria-label="Close summary"
-                  className={isDark ? 'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple' : 'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'}
+                  className={isDark ? 'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple' : 'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--arv-surface-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple'}
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <p className={isDark ? 'text-sm text-slate-300 mb-5 truncate' : 'text-sm text-slate-600 mb-5 truncate'}>
-                {endedSummary.title || 'Live Broadcast'}
+              <p className={isDark ? 'text-sm text-arv-ink-muted mb-5 truncate' : 'text-sm text-arv-ink-secondary mb-5 truncate'}>
+                <span id="live-ended-title">{endedSummary.title || 'Live Broadcast'}</span>
               </p>
 
               <div className="grid grid-cols-2 gap-3 mb-5">
                 {[
-                  { label: 'Duration', val: unknownNumber(endedSummary.durationSeconds) == null ? '—' : fmtDuration(endedSummary.durationSeconds), icon: Clock },
+                  { label: 'Duration', val: unknownNumber(endedSummary.durationSeconds) == null ? '—' : formatLiveDuration(endedSummary.durationSeconds), icon: Clock },
                   { label: 'Viewers', val: formatCount(endedSummary.totalViewers), icon: Users },
                   { label: 'Coins Earned', val: formatCount(endedSummary.coinsEarned), icon: Coins },
                   { label: 'Gifts & Tips', val: unknownNumber(endedSummary.totalGifts) == null || unknownNumber(endedSummary.totalTips) == null ? '—' : formatCount(Number(endedSummary.totalGifts) + Number(endedSummary.totalTips)), icon: Gift },
                 ].map(({ label, val, icon: Icon }) => (
-                  <div key={label} className={isDark ? 'p-3.5 rounded-2xl bg-white/[0.05] border border-white/[0.08]' : 'p-3.5 rounded-2xl bg-slate-50 border border-slate-200'}>
-                    <p className={isDark ? 'text-[11px] text-slate-400 flex items-center gap-1' : 'text-[11px] text-slate-500 flex items-center gap-1'}>
+                  <div key={label} className={isDark ? 'p-3.5 rounded-2xl bg-white/[0.05] border border-white/[0.08]' : 'p-3.5 rounded-2xl bg-arv-canvas-elevated border border-arv-line'}>
+                    <p className={isDark ? 'text-[11px] text-arv-ink-muted flex items-center gap-1' : 'text-[11px] text-arv-ink-secondary flex items-center gap-1'}>
                       <Icon className="w-3.5 h-3.5" /> {label}
                     </p>
                     <p className="text-xl font-bold mt-1 tabular-nums">{val}</p>
@@ -2292,7 +2307,7 @@ export default function LiveScreen() {
                 type="button"
                 onClick={() => setEndedSummary(null)}
                 style={{ background: BRAND_GRADIENT }}
-                className="w-full min-h-[44px] py-2.5 rounded-xl text-white text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-full min-h-[44px] py-2.5 rounded-xl text-onmedia text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Done
               </button>

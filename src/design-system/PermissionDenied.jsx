@@ -17,6 +17,8 @@
 
 import Button from './Button.jsx';
 import { Lock } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext.jsx';
+import { brandCanvasBackground } from './tokens.js';
 
 export default function PermissionDenied({
   title = 'Access Denied',
@@ -25,19 +27,24 @@ export default function PermissionDenied({
   actionLabel = 'Go Home',
   className = '',
 }) {
+  const { isDark } = useTheme();
   return (
     <div
       role="alert"
-      className={`min-h-screen flex items-center justify-center bg-gray-950 text-white ${className}`}
+      className={`min-h-[100dvh] flex items-center justify-center px-4 py-10 ${className}`}
+      style={{ background: brandCanvasBackground(isDark) }}
     >
-      <div className="text-center p-8">
-        <div aria-hidden="true" className="mx-auto mb-4 w-14 h-14 rounded-full bg-red-500/10 border border-red-500/25 flex items-center justify-center text-red-500 dark:text-red-400">
-          <Lock className="w-6 h-6" />
+      <div className="arv-glass-f w-full max-w-md rounded-3xl p-8 text-center text-arv-ink">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]"
+        >
+          <Lock className="h-7 w-7" />
         </div>
-        <h2 className="text-2xl font-bold mb-2">{title}</h2>
-        <p className="text-gray-400">{message}</p>
+        <h2 className="text-2xl font-extrabold tracking-tight">{title}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-arv-ink-secondary">{message}</p>
         {onGoHome && (
-          <div className="mt-4 flex justify-center">
+          <div className="mt-6 flex justify-center">
             <Button variant="primary" size="md" onClick={onGoHome}>
               {actionLabel}
             </Button>

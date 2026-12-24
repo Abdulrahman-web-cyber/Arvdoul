@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/deviceCapabilities.js';
 
 const REDUCED_TRANSPARENCY_QUERY = '(prefers-reduced-transparency: reduce)';
@@ -14,45 +14,89 @@ function readReducedTransparency() {
   return window.matchMedia(REDUCED_TRANSPARENCY_QUERY).matches;
 }
 
-export function useAdaptiveMaterial() {
-  const [reducedTransparency, setReducedTransparency] = useState(readReducedTransparency);
-  const [tuning, setTuning] = useState(getAdaptiveTuning);
+function computeSnapshot() {
+  const tuning = getAdaptiveTuning();
+  const reducedTransparency = readReducedTransparency();
+  const tier = resolveMaterialTier({
+    isLiteMode: tuning.isLiteMode,
+    enableBackdropBlur: tuning.enableBackdropBlur,
+    reducedTransparency,
+  });
+  return Object.freeze({
+    tier,
+    isLiteMode: tuning.isLiteMode,
+    motionEnabled: tuning.enableComplexMotion,
+    autoplayVideo: tuning.autoplayVideo,
+    blurEnabled: tuning.enableBackdropBlur && !reducedTransparency,
+    reducedTransparency,
+    overscanPx: tuning.overscanPx,
+  });
+}
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const media = window.matchMedia(REDUCED_TRANSPARENCY_QUERY);
-    const onChange = (event) => setReducedTransparency(event.matches);
-    media.addEventListener?.('change', onChange);
-    return () => media.removeEventListener?.('change', onChange);
-  }, []);
+// One shared material snapshot for every glass surface. A per-hook subscription
+// meant every GlassCard/GlassButton opened its own matchMedia listener and
+// localStorage read; a feed with dozens of cards paid that cost on every mount.
+let snapshot = null;
+let listeners = new Set();
+let mediaQuery = null;
+let mediaListener = null;
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onChange = () => setTuning(getAdaptiveTuning());
-    window.addEventListener('arvdoul-litemode-change', onChange);
-    return () => window.removeEventListener('arvdoul-litemode-change', onChange);
-  }, []);
+function ensureSnapshot() {
+  if (!snapshot) snapshot = computeSnapshot();
+  return snapshot;
+}
 
-  useEffect(() => {
-    if (typeof syncAdaptiveDocumentAttributes === 'function') {
-      syncAdaptiveDocumentAttributes(tuning);
+function notify() {
+  snapshot = computeSnapshot();
+  syncAdaptiveDocumentAttributes(snapshot);
+  for (const listener of listeners) listener();
+}
+
+function bind() {
+  if (typeof window === 'undefined') return;
+  syncAdaptiveDocumentAttributes(snapshot);
+  window.addEventListener('arvdoul-litemode-change', notify);
+  if (typeof window.matchMedia === 'function') {
+    mediaQuery = window.matchMedia(REDUCED_TRANSPARENCY_QUERY);
+    mediaListener = () => notify();
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', mediaListener);
+    } else {
+      mediaQuery.addListener?.(mediaListener);
     }
-  }, [tuning, reducedTransparency]);
+  }
+}
 
-  return useMemo(() => {
-    return {
-      tier: resolveMaterialTier({
-        isLiteMode: tuning.isLiteMode,
-        enableBackdropBlur: tuning.enableBackdropBlur,
-        reducedTransparency,
-      }),
-      isLiteMode: tuning.isLiteMode,
-      motionEnabled: tuning.enableComplexMotion,
-      blurEnabled: tuning.enableBackdropBlur && !reducedTransparency,
-      reducedTransparency,
-      overscanPx: tuning.overscanPx,
-    };
-  }, [reducedTransparency, tuning]);
+function unbind() {
+  if (typeof window === 'undefined') return;
+  window.removeEventListener('arvdoul-litemode-change', notify);
+  if (mediaQuery) {
+    if (typeof mediaQuery.removeEventListener === 'function') {
+      mediaQuery.removeEventListener('change', mediaListener);
+    } else {
+      mediaQuery.removeListener?.(mediaListener);
+    }
+  }
+  mediaQuery = null;
+  mediaListener = null;
+}
+
+function subscribe(listener) {
+  ensureSnapshot();
+  listeners.add(listener);
+  if (listeners.size === 1) bind();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) unbind();
+  };
+}
+
+function getSnapshot() {
+  return ensureSnapshot();
+}
+
+export function useAdaptiveMaterial() {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 export default useAdaptiveMaterial;
