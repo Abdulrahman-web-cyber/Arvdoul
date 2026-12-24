@@ -1,4 +1,3 @@
-import { logIgnored } from '../../utils/logIgnored.js';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -10,7 +9,7 @@ import { useAppStore } from "../../store/appStore";
 import { useNavBadges } from "../../hooks/useNavBadges";
 import { getSafeAvatarUrl } from "../../utils/avatarUtils";
 import QuickAccessPanel from "./QuickAccessPanel";
-import { BRAND_GRADIENT, tokens } from "../../design-system/tokens.js";
+import { BRAND_GRADIENT, brandRgba, tokens } from "../../design-system/tokens.js";
 import { LazyImage } from '../../components/Shared/LazyImage';
 import GoldCoinsIcon from '../UI/GoldCoinsIcon.jsx';
 import { prefetchCreatePostAll, prefetchRoute } from "../../utils/routePrefetcher.js";
@@ -41,9 +40,13 @@ const MOTION = Object.freeze({
 const NAVIGATION_PATHS = Object.freeze({
   home: "/home",
   sparks: "/sparks",
+  videos: "/videos",
   messages: "/messages",
   createPost: "/create-post",
   profile: "/profile",
+  vibes: "/vibes",
+  coins: "/coins",
+  notifications: "/notifications",
 });
 
 const NAV_ITEMS = Object.freeze([
@@ -63,7 +66,7 @@ const NAV_ITEMS = Object.freeze([
   },
   {
     id: "chat",
-    label: "Messages",
+    label: "Chat",
     path: NAVIGATION_PATHS.messages,
     icon: "chat",
     matchPaths: ["/messages/*", "/chat/*"],
@@ -80,7 +83,22 @@ const NAV_ITEMS = Object.freeze([
     label: "Profile",
     path: NAVIGATION_PATHS.profile,
     icon: "profile",
-    matchPaths: ["/profile", "/profile/*", "/user/*", "/u/*"],
+    matchPaths: ["/profile", "/profile/*", "/user/*"],
+  },
+  {
+    id: "vibes",
+    label: "Vibes",
+    path: NAVIGATION_PATHS.vibes,
+    icon: "vibes",
+    matchPaths: ["/vibes", "/vibes/*", "/stories", "/stories/*"],
+  },
+  {
+    id: "alerts",
+    label: "Alerts",
+    path: NAVIGATION_PATHS.notifications,
+    icon: "alerts",
+    matchPaths: ["/notifications/*", "/alerts/*"],
+    badgeKey: "notifications",
   },
 ]);
 
@@ -142,11 +160,11 @@ const NavBadge = memo(function NavBadge({ count, dark, reducedMotion }) {
       transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.45 }}
       className="
         absolute -right-[6px] -top-[6px] z-30 flex min-h-[20px] min-w-[20px]
-        items-center justify-center rounded-full px-[5px] text-[10px] font-bold
-        leading-none text-onmedia border
+        items-center justify-center rounded-full px-[5px] text-[9px] font-bold
+        leading-none text-white border
       "
       style={{
-        background: "var(--arv-error)",
+        background: "linear-gradient(135deg,#FF375F 0%,#F43F5E 55%,#E11D48 100%)",
         borderColor: dark ? "rgba(255,255,255,.24)" : "rgba(255,255,255,.9)",
         boxShadow: dark
           ? "0 4px 10px rgba(0,0,0,.28),inset 0 1px 1px rgba(255,255,255,.28)"
@@ -382,7 +400,7 @@ const VibesIcon = memo(function VibesIcon({ active, _dark }) {
       {/* Vibe Sparkle star */}
       <path
         d="M21 4.5L21.6 6.1L23.2 6.7L21.6 7.3L21 8.9L20.4 7.3L18.8 6.7L20.4 6.1L21 4.5Z"
-        fill={active ? tokens.color.brand.violet : "currentColor"}
+        fill={active ? "#A855F7" : "currentColor"}
         opacity={active ? 1 : 0.85}
       />
     </svg>
@@ -404,8 +422,8 @@ const CoinsIcon = memo(function CoinsIcon() {
 
 const NavigationIcon = memo(function NavigationIcon({ type, active, dark }) {
   const iconClass = active
-    ? dark ? "text-[var(--arv-brand-soft-violet)]" : "text-[var(--arv-brand-violet)]"
-    : "text-arv-ink-secondary group-hover:text-arv-ink";
+    ? dark ? "text-[#C084FC]" : "text-[#6D22D9]"
+    : dark ? "text-white/[0.90]" : "text-[#0F172A]/[0.86]";
 
   if (type === "home") return <span className={iconClass}><HomeIcon active={active} /></span>;
   if (type === "sparks" || type === "reels") return <span className={iconClass}><ReelsIcon active={active} /></span>;
@@ -480,11 +498,11 @@ const NavigationItem = memo(function NavigationItem({
               className={`w-[24px] h-[24px] rounded-full object-cover transition-transform duration-200 ${
                 active
                   ? "ring-2 ring-arvdoul-purple scale-105 shadow-sm shadow-black/20"
-                  : "ring-1 ring-[color-mix(in_srgb,var(--arv-focus-ring)_40%,transparent)] dark:ring-white/20 group-hover:ring-arvdoul-purple/60"
+                  : "ring-1 ring-slate-400/40 dark:ring-white/20 group-hover:ring-arvdoul-purple/60"
               }`}
             />
             {user?.isCreator && (
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--arv-warning)] border border-[var(--arv-canvas)]" />
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 border border-white dark:border-[#060816]" />
             )}
           </div>
         ) : (
@@ -497,7 +515,7 @@ const NavigationItem = memo(function NavigationItem({
         <span
           className={[
             "relative z-10 -mt-[1px] h-[10px] whitespace-nowrap text-[9px] font-bold leading-[10px]",
-            dark ? "text-[var(--arv-brand-gold)]" : "text-[var(--arv-warning-light)]",
+            dark ? "text-[#FFD34E]" : "text-[#B45309]",
           ].join(" ")}
           aria-hidden="true"
         >
@@ -507,9 +525,12 @@ const NavigationItem = memo(function NavigationItem({
 
       <span
         className={[
-          "relative z-10 flex h-4 shrink-0 items-start justify-center whitespace-nowrap px-[2px] text-xs leading-4 transition-colors duration-200",
+          "relative z-10 flex h-[15px] shrink-0 items-start justify-center whitespace-nowrap px-[2px] text-[10.5px] leading-[15px] transition-colors duration-200",
           item.id === "coins" ? "mt-[1px]" : "mt-[4px]",
-          active ? "font-semibold text-arv-ink" : "font-medium text-arv-ink-secondary group-hover:text-arv-ink",
+          active ? "font-semibold" : "font-medium",
+          active
+            ? dark ? "text-white" : "text-[#0F172A]"
+            : dark ? "text-white/[0.78] group-hover:text-white" : "text-[#111827]/[0.78] group-hover:text-[#0F172A]",
         ].join(" ")}
       >
         {labelText}
@@ -548,23 +569,47 @@ NavigationItem.propTypes = {
    CREATE CONTROL – perfectly centered, three layers, no movement
    ========================================================================== */
 
-const CreateControl = memo(function CreateControl({ _reducedMotion, onCreate }) {
-  const buttonTop = 4;
-  const buttonSize = tokens.sizing.controlXl;
+const CreateControl = memo(function CreateControl({ dark, _reducedMotion, onCreate }) {
+  const buttonTop = 8;
+  const buttonSize = 52;
+  const ring1Size = 60;
+  const ring1Top = buttonTop - (ring1Size - buttonSize) / 2; // 4px
+  const ring2Size = 68;
+  const ring2Top = buttonTop - (ring2Size - buttonSize) / 2; // 0px
 
   return (
     <div className="relative flex h-[68px] w-full items-start justify-center">
+      {/* Outer ring (layer 1) */}
       <span
         aria-hidden="true"
         className="pointer-events-none absolute left-1/2 z-[2] -translate-x-1/2 rounded-full border"
         style={{
-          width: `${buttonSize + 8}px`,
-          height: `${buttonSize + 8}px`,
-          top: `${buttonTop - 4}px`,
-          borderColor: "var(--arv-border-strong)",
+          width: `${ring2Size}px`,
+          height: `${ring2Size}px`,
+          top: `${ring2Top}px`,
+          borderColor: dark ? "rgba(255,255,255,.28)" : "rgba(255,255,255,1)",
+          boxShadow: dark
+            ? "0 0 0 1px rgba(255,255,255,.08), inset 0 1px 0 rgba(255,255,255,.2), inset 0 -1px 0 rgba(0,0,0,.2)"
+            : "0 0 0 1px rgba(255,255,255,.6), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(0,0,0,.05)",
         }}
       />
 
+      {/* Inner ring (layer 2) */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 z-[3] -translate-x-1/2 rounded-full border"
+        style={{
+          width: `${ring1Size}px`,
+          height: `${ring1Size}px`,
+          top: `${ring1Top}px`,
+          borderColor: dark ? "rgba(255,255,255,.22)" : "rgba(255,255,255,.95)",
+          boxShadow: dark
+            ? "inset 0 1px 0 rgba(255,255,255,.15)"
+            : "inset 0 1px 0 rgba(255,255,255,.9)",
+        }}
+      />
+
+      {/* Plus button (layer 3) – no movement */}
       <button
         type="button"
         aria-label="Create post"
@@ -572,15 +617,25 @@ const CreateControl = memo(function CreateControl({ _reducedMotion, onCreate }) 
         onPointerEnter={() => prefetchCreatePostAll()}
         onTouchStart={() => prefetchCreatePostAll()}
         onFocus={() => prefetchCreatePostAll()}
-        className="absolute left-1/2 z-30 flex -translate-x-1/2 origin-center items-center justify-center rounded-full border border-white/40 outline-none focus-visible:ring-2 focus-visible:ring-white/90"
+        className="absolute left-1/2 z-30 flex -translate-x-1/2 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/90 origin-center"
         style={{
           width: `${buttonSize}px`,
           height: `${buttonSize}px`,
           top: `${buttonTop}px`,
           background: BRAND_GRADIENT,
-          boxShadow: "var(--arv-shadow-md)",
+          border: dark ? "1px solid rgba(255,255,255,.5)" : "1px solid rgba(255,255,255,1)",
+          boxShadow: dark
+            ? "0 12px 28px rgba(0,0,0,.35), inset 0 1px 1px rgba(255,255,255,.6), inset 0 -5px 10px rgba(0,0,0,.15)"
+            : "0 12px 28px rgba(17,24,39,.18), inset 0 1px 1px rgba(255,255,255,.9), inset 0 -5px 10px rgba(0,0,0,.08)",
         }}
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[2px] rounded-full"
+          style={{
+            background: "linear-gradient(145deg,rgba(255,255,255,.3) 0%,transparent 40%,rgba(0,0,0,.1) 100%)",
+          }}
+        />
         <svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true" className="relative z-10">
           <path d="M16 6v20M6 16h20" stroke="white" strokeWidth="2.25" strokeLinecap="round" />
         </svg>
@@ -590,6 +645,7 @@ const CreateControl = memo(function CreateControl({ _reducedMotion, onCreate }) 
 });
 
 CreateControl.propTypes = {
+  dark: PropTypes.bool.isRequired,
   reducedMotion: PropTypes.bool.isRequired,
   onCreate: PropTypes.func.isRequired,
 };
@@ -649,7 +705,7 @@ const NavigationHandle = memo(function NavigationHandle({
       state.longPressed = false;
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
-      } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:708')(error);
+      } catch {
         /* pointer capture is best-effort; the press still works */
       }
       longPressTimerRef.current = window.setTimeout(() => {
@@ -687,7 +743,7 @@ const NavigationHandle = memo(function NavigationHandle({
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
-      } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:746')(error);
+      } catch {
         /* release is best-effort */
       }
       resetPointer();
@@ -905,7 +961,7 @@ function BottomNav() {
   const openQuickAccess = useCallback(() => {
     setQuickAccessOpen(true);
     // Nav will hide automatically due to effect
-    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:964')(error);
+    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch {
       /* telemetry is best-effort */
     }
   }, [trackEvent]);
@@ -921,7 +977,7 @@ function BottomNav() {
       navigationLockRef.current = false;
     }, NAVIGATION_LOCK_MS);
 
-    try { trackEvent?.("bottom_nav_create_open", { destination: NAVIGATION_PATHS.createPost, source: "bottom_navigation" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:980')(error);
+    try { trackEvent?.("bottom_nav_create_open", { destination: NAVIGATION_PATHS.createPost, source: "bottom_navigation" }); } catch {
       /* telemetry is best-effort */
     }
 
@@ -937,7 +993,7 @@ function BottomNav() {
         navigationLockRef.current = false;
       }, NAVIGATION_LOCK_MS);
 
-      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:996')(error);
+      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch {
         /* telemetry is best-effort */
       }
 
@@ -954,7 +1010,7 @@ function BottomNav() {
 
   const navigateToWithLoading = useCallback(
     (path) => {
-      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:1013')(error);
+      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch {
         /* telemetry is best-effort */
       }
 
@@ -1016,7 +1072,14 @@ function BottomNav() {
       messages: normalizeCount(
         counts.messages ?? counts.message ?? counts.chat ?? counts.messagesUnread
       ),
+      vibes: normalizeCount(counts.vibes),
       profile: normalizeCount(counts.profile),
+      network: normalizeCount(
+        counts.network ?? counts.requests ?? counts.friendRequests ?? counts.networkRequests
+      ),
+      notifications: normalizeCount(
+        counts.notifications ?? counts.notification ?? counts.alerts ?? counts.notificationsUnread
+      ),
     };
   }, [unreadCounts]);
 
@@ -1049,13 +1112,10 @@ function BottomNav() {
         onFocusCapture={() => {
           if (!visible) setVisible(true);
         }}
-        className={`fixed inset-x-0 bottom-0 px-2 sm:px-3 ${
+        className={`fixed inset-x-0 bottom-0 z-[100] px-2 sm:px-3 ${
           isNavVisible ? "pointer-events-auto" : "pointer-events-none"
         }`}
-        style={{
-          paddingBottom: "max(8px, env(safe-area-inset-bottom))",
-          zIndex: "var(--arv-z-nav)",
-        }}
+        style={{ paddingBottom: "max(8px, env(safe-area-inset-bottom))" }}
       >
         <div className="relative mx-auto h-[68px] w-full" style={{ maxWidth: MAX_WIDTH }}>
           <NavigationHandle
@@ -1070,28 +1130,147 @@ function BottomNav() {
             key="arvdoul-bottom-navigation"
             id="arvdoul-bottom-navigation"
             data-material-tier={tier}
-            className="pointer-events-auto absolute inset-x-0 bottom-0 h-[68px] overflow-hidden rounded-[var(--arv-radius-xl)] border"
+            className="
+              pointer-events-auto absolute inset-x-0 bottom-0 h-[68px] overflow-hidden
+              rounded-[26px]
+            "
             style={{
               isolation: "isolate",
-              background: blurEnabled && tier === "liquid"
-                ? "var(--arv-surface-overlay)"
-                : "var(--arv-surface-raised)",
-              borderColor: "var(--arv-border-subtle)",
-              boxShadow: "var(--arv-shadow-md)",
+              background: !blurEnabled || tier !== "liquid"
+                ? (dark ? "#080F2E" : "#FFFFFF")
+                : dark
+                  ? [
+                      "linear-gradient(180deg,rgba(255,255,255,.04) 0%,rgba(255,255,255,.02) 34%,rgba(255,255,255,.01) 100%)",
+                      "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.018) 100%)",
+                      "rgba(3,7,27,.65)",
+                    ].join(",")
+                  : [
+                      "linear-gradient(180deg,rgba(255,255,255,.65) 0%,rgba(255,255,255,.45) 38%,rgba(255,255,255,.35) 100%)",
+                      "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.015) 100%)",
+                    ].join(","),
+              border: !blurEnabled || tier !== "liquid"
+                ? (dark ? "1px solid rgba(255,255,255,.12)" : "1px solid rgba(15,23,42,.10)")
+                : dark
+                  ? "1px solid rgba(255,255,255,.1)"
+                  : "1px solid rgba(255,255,255,.8)",
+              boxShadow: !blurEnabled || tier !== "liquid"
+                ? (dark ? "0 10px 24px rgba(0,0,0,.45)" : "0 8px 20px rgba(15,23,42,.10)")
+                : dark
+                  ? "0 24px 58px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.15)"
+                  : "0 22px 52px rgba(17,24,39,.1),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.03)",
               ...(blurEnabled && tier === "liquid"
                 ? {
-                    backdropFilter: "blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate))",
-                    WebkitBackdropFilter: "blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate))",
+                    backdropFilter: "blur(35px) saturate(180%)",
+                    WebkitBackdropFilter: "blur(35px) saturate(180%)",
                   }
                 : {}),
             }}
           >
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-8 top-0 h-px bg-white/20 dark:bg-white/10"
-            />
+                {blurEnabled && tier === "liquid" && (
+                  <>
+                    {/* Layer 1: Inner rim */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-[2px] rounded-[28px] border"
+                      style={{
+                        borderColor: dark ? "rgba(255,255,255,.06)" : "rgba(17,24,39,.05)",
+                      }}
+                    />
+
+                    {/* Layer 2: Top bevel */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[34px] top-[1px] h-px rounded-full"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(90deg,transparent,rgba(255,255,255,.25) 27%,rgba(255,255,255,.3) 50%,rgba(255,255,255,.2) 73%,transparent)"
+                          : "linear-gradient(90deg,transparent,rgba(255,255,255,.8) 27%,rgba(255,255,255,1) 50%,rgba(255,255,255,.8) 73%,transparent)",
+                      }}
+                    />
+
+                    {/* Layer 3: Diagonal refraction */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[30px]"
+                      style={{
+                        background:
+                          "linear-gradient(106deg,transparent 9%,rgba(255,255,255,.015) 33%,rgba(255,255,255,.05) 49%,rgba(255,255,255,.015) 64%,transparent 91%)",
+                      }}
+                    />
+
+                    {/* Layer 4: Outer glass reflection */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[30px]"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(145deg,rgba(255,255,255,.04) 0%,transparent 40%,rgba(255,255,255,.03) 100%)"
+                          : "linear-gradient(145deg,rgba(255,255,255,.1) 0%,transparent 40%,rgba(255,255,255,.08) 100%)",
+                      }}
+                    />
+
+                    {/* Layer 5: Left wall */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-[10px] left-[2px] top-[12px] w-px"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(180deg,transparent,rgba(200,43,255,.15) 46%,rgba(255,255,255,.1),transparent)"
+                          : `linear-gradient(180deg,transparent,${brandRgba(0.08)} 46%,rgba(255,255,255,.7),transparent)`,
+                      }}
+                    />
+
+                    {/* Layer 6: Right wall */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-[10px] right-[2px] top-[12px] w-px"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(180deg,transparent,rgba(5,91,251,.15) 46%,rgba(255,255,255,.09),transparent)"
+                          : "linear-gradient(180deg,transparent,rgba(5,91,251,.07) 46%,rgba(255,255,255,.65),transparent)",
+                      }}
+                    />
+
+                    {/* Layer 7: Center dome bridge */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-1/2 top-[-13px] z-[4] h-[42px] w-[126px] -translate-x-1/2 rounded-t-[70px] border-t"
+                      style={{
+                        background: dark
+                          ? "radial-gradient(ellipse at 50% 100%,rgba(255,255,255,.05),transparent 69%)"
+                          : "radial-gradient(ellipse at 50% 100%,rgba(255,255,255,.6),transparent 69%)",
+                        borderTopColor: dark
+                          ? "rgba(255,255,255,.1)"
+                          : "rgba(255,255,255,.9)",
+                      }}
+                    />
+
+                    {/* Layer 8: Lower optical edge */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[34px] bottom-[3px] h-px rounded-full"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(90deg,transparent,rgba(255,255,255,.06) 25%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.06) 75%,transparent)"
+                          : "linear-gradient(90deg,transparent,rgba(255,255,255,.5) 25%,rgba(255,255,255,.8) 50%,rgba(255,255,255,.5) 75%,transparent)",
+                      }}
+                    />
+
+                    {/* Layer 9: Bottom reflection */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[100px] bottom-0 h-[10px] rounded-full"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(180deg,transparent,rgba(255,255,255,.02))"
+                          : "linear-gradient(180deg,transparent,rgba(255,255,255,.2))",
+                      }}
+                    />
+                  </>
+                )}
+
                 {/* Content grid */}
-                <div className="relative z-20 grid h-[68px] w-full grid-cols-[repeat(2,minmax(0,1fr))_68px_repeat(2,minmax(0,1fr))] items-start gap-0 px-[2px]">
+                <div className="relative z-20 grid h-[68px] w-full grid-cols-[repeat(3,minmax(0,1fr))_68px_repeat(3,minmax(0,1fr))] items-start gap-0 px-[2px]">
                   <NavigationItem
                     item={NAV_ITEMS[0]}
                     active={activeId === "home"}
@@ -1120,6 +1299,7 @@ function BottomNav() {
                     onNavigate={navigateTo}
                   />
                   <CreateControl
+                    dark={dark}
                     reducedMotion={effectiveReducedMotion}
                     onCreate={openCreate}
                   />
@@ -1130,6 +1310,24 @@ function BottomNav() {
                     coinBalance={coinBalance}
                     dark={dark}
                     user={effectiveUser}
+                    reducedMotion={effectiveReducedMotion}
+                    onNavigate={navigateTo}
+                  />
+                  <NavigationItem
+                    item={NAV_ITEMS[5]}
+                    active={activeId === "vibes"}
+                    badgeCount={badges.vibes}
+                    coinBalance={coinBalance}
+                    dark={dark}
+                    reducedMotion={effectiveReducedMotion}
+                    onNavigate={navigateTo}
+                  />
+                  <NavigationItem
+                    item={NAV_ITEMS[6]}
+                    active={activeId === "alerts"}
+                    badgeCount={badges.notifications + badges.network}
+                    coinBalance={coinBalance}
+                    dark={dark}
                     reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />
